@@ -1,8 +1,12 @@
 import Foundation
 
+// MARK: - API v1 wire models
+// These mirror docs/API-CONTRACT.md and contracts/research-v1.schema.json exactly.
+// Presentation helpers below are derived, never encoded back to the wire.
+
 enum FeedMode: String, Codable, CaseIterable {
     case demo, live
-    var label: String { self == .demo ? "Sample research" : "Connected feed" }
+    var label: String { self == .demo ? "Fictional samples" : "Connected research" }
 }
 
 struct ResearchCompany: Codable, Identifiable, Hashable {
@@ -17,12 +21,20 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
         .init(symbol: "COST", name: "Costco", cik: "0000909832"),
         .init(symbol: "AAPL", name: "Apple", cik: "0000320193")
     ]
+
+    /// Official SEC EDGAR filing index for this issuer. This is an original-document
+    /// route, not evidence that the app has fetched or analyzed any filing.
+    var edgarURL: URL? {
+        URL(string: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=\(cik)&type=&dateb=&owner=include&count=40")
+    }
 }
 
 struct ResearchClaim: Codable, Hashable {
     var text: String
     var evidenceIds: [String]
     var type: String
+
+    var isFact: Bool { type == "fact" }
 }
 
 struct ResearchEvidence: Codable, Identifiable, Hashable {
@@ -32,6 +44,26 @@ struct ResearchEvidence: Codable, Identifiable, Hashable {
     var publishedAt: String
     var retrievedAt: String
     var excerpt: String
+
+    var host: String? { URL(string: url)?.host?.lowercased() }
+
+    /// Short owner label derived from the URL host; never inferred beyond it.
+    var ownerLabel: String {
+        guard let host else { return "Unknown source" }
+        if host == "sec.gov" || host.hasSuffix(".sec.gov") { return "U.S. SEC · \(host)" }
+        if host.hasSuffix(".invalid") || host == "example.com" { return "No real source" }
+        return host
+    }
+}
+
+enum ResearchCoverage: String {
+    case metadataOnly = "metadata_only"
+    case sourceExcerpt = "source_excerpt"
+    case illustrative
+}
+
+enum ResearchKind: String, CaseIterable {
+    case filing, earnings, companyUpdate = "company_update"
 }
 
 struct ResearchBrief: Codable, Identifiable, Hashable {
@@ -50,29 +82,65 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
     var sources: [ResearchEvidence]
     var coverage: String
     var isDemo: Bool
+    /// Optional in v1 (schema: officialSECURL for live filings). Supplemental; it is not
+    /// proof that the document was fetched.
+    var filingUrl: String?
+
+    var coverageValue: ResearchCoverage? { ResearchCoverage(rawValue: coverage) }
+    var kindValue: ResearchKind { ResearchKind(rawValue: kind) ?? .companyUpdate }
+    var isMetadataOnly: Bool { coverageValue == .metadataOnly }
 
     var kindLabel: String {
-        switch kind {
-        case "filing": "Filing"
-        case "earnings": "Earnings"
-        default: "Company update"
+        switch kindValue {
+        case .filing: isMetadataOnly ? "Filing notice" : "Filing"
+        case .earnings: "Earnings"
+        case .companyUpdate: "Company update"
+        }
+    }
+
+    var kindSymbol: String {
+        switch kindValue {
+        case .filing: "doc.text"
+        case .earnings: "chart.bar.doc.horizontal"
+        case .companyUpdate: "building.2"
         }
     }
 
     var coverageLabel: String {
-        switch coverage {
-        case "metadata_only": "Filing metadata only"
-        case "source_excerpt": "Based on source excerpts"
-        default: "Fictional example"
+        switch coverageValue {
+        case .metadataOnly: "Filing metadata only"
+        case .sourceExcerpt: "Source excerpts"
+        case .illustrative, .none: "Fictional sample"
+        }
+    }
+
+    var coverageSymbol: String {
+        switch coverageValue {
+        case .metadataOnly: "tag"
+        case .sourceExcerpt: "text.quote"
+        case .illustrative, .none: "flask"
         }
     }
 
     var coverageExplanation: String {
-        switch coverage {
-        case "metadata_only": "This update identifies a filing and its publication details. The underlying document has not been analyzed; this is not a company-performance assessment."
-        case "source_excerpt": "This brief covers the cited excerpts, not the full filing or all available company information. Interpretations may be incomplete."
-        default: "This is an original fictional scenario that demonstrates the reading experience. It is not a report about this company's actual performance."
+        switch coverageValue {
+        case .metadataOnly: "This identifies a filing and its publication details. The document itself has not been analyzed, so this is not an assessment of company performance."
+        case .sourceExcerpt: "This brief covers the cited excerpts only — not the full filing or everything known about the company. Interpretations may be incomplete."
+        case .illustrative, .none: "An original fictional scenario that demonstrates the reading experience. It is not a report about this company's actual performance, and no real document is cited."
         }
+    }
+
+    var filingURL: URL? {
+        guard let filingUrl, let url = URL(string: filingUrl), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    func evidence(_ id: String) -> ResearchEvidence? { sources.first { $0.id == id } }
+
+    /// Claims that cite a given evidence ID, in reading order.
+    func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim)] {
+        let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
+        return groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0) } }
     }
 }
 
@@ -85,40 +153,69 @@ struct ResearchFeedResponse: Codable {
 
 struct ResearchCompaniesResponse: Codable { var companies: [ResearchCompany] }
 
-enum ResearchDate {
-    static func display(_ string: String) -> String {
-        let parser = ISO8601DateFormatter()
-        if let date = parser.date(from: string) {
-            return date.formatted(date: .abbreviated, time: .omitted)
-        }
-        parser.formatOptions = [.withFullDate]
-        if let date = parser.date(from: String(string.prefix(10))) {
-            return date.formatted(date: .abbreviated, time: .omitted)
-        }
-        return string
+/// Contract fixtures in contracts/fixtures are wrapped: `{fixture_description, payload}`.
+/// The wrapper is never a feed response itself; callers must unwrap and keep the
+/// description attached so synthetic content stays labeled.
+struct ResearchFixtureEnvelope: Codable {
+    var fixtureDescription: String
+    var payload: ResearchFeedResponse
+}
+
+enum ResearchJSON {
+    static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
     }
 }
 
-enum ResearchSamples {
-    static func feed(symbols: Set<String>) -> [ResearchBrief] {
-        ResearchCompany.initial.filter { symbols.contains($0.symbol) }.map { company in
-            let source = ResearchEvidence(
-                id: "E1", title: "Fictional management note — sample content",
-                url: "https://example.com/fictional-research",
-                publishedAt: "2026-11-18", retrievedAt: "2026-11-18T12:00:00Z",
-                excerpt: "Fictional illustration: Assume an issuer described stronger customer demand while warning that capacity spending could rise. No actual company statement or financial result is represented."
-            )
-            return ResearchBrief(
-                id: "sample-\(company.symbol)-1", symbol: company.symbol, companyName: company.name,
-                title: "Demand, investment, and the questions between them",
-                publishedAt: source.publishedAt, retrievedAt: source.retrievedAt, kind: "company_update",
-                summary: "An example of a short, sourced research brief: start with what was said, separate competing interpretations, then decide what you want to investigate.",
-                facts: [.init(text: "The fictional source describes stronger demand and possible increases in capacity spending. These are sample inputs, not actual company disclosures.", evidenceIds: ["E1"], type: "fact")],
-                bullCase: [.init(text: "Illustrative interpretation: if stronger demand persists, additional capacity could support future growth. The sample does not establish that it will.", evidenceIds: ["E1"], type: "interpretation")],
-                bearCase: [.init(text: "Illustrative interpretation: higher spending could pressure cash flow before new capacity produces a return. No actual financial outcome is forecast.", evidenceIds: ["E1"], type: "interpretation")],
-                watchNext: ["Compare actual demand disclosures with capacity commitments.", "Check the full source before drawing a conclusion."],
-                sources: [source], coverage: "illustrative", isDemo: true
-            )
+// MARK: - Dates
+
+enum ResearchDate {
+    static func parse(_ string: String) -> Date? {
+        let full = ISO8601DateFormatter()
+        if let date = full.date(from: string) { return date }
+        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = full.date(from: string) { return date }
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]
+        // A date-only publication value is a calendar day; parsing it as UTC midnight would
+        // display the previous day west of Greenwich.
+        day.timeZone = .current
+        return day.date(from: String(string.prefix(10)))
+    }
+
+    static func display(_ string: String) -> String {
+        guard let date = parse(string) else { return string }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    static func displayWithTime(_ string: String) -> String {
+        guard let date = parse(string) else { return string }
+        // Date-only values have no meaningful time.
+        if string.count <= 10 { return date.formatted(date: .abbreviated, time: .omitted) }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// "Today", "Yesterday", "3 days ago", "Nov 1" — for scanning, always paired with an absolute date for VoiceOver.
+    static func age(_ string: String, now: Date = .now) -> String {
+        guard let date = parse(string) else { return string }
+        return age(date, now: now)
+    }
+
+    static func age(_ date: Date, now: Date = .now) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ..<0: return date.formatted(date: .abbreviated, time: .omitted)
+        case 0: return "Today"
+        case 1: return "Yesterday"
+        case 2..<14: return "\(days) days ago"
+        default:
+            if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+                return date.formatted(.dateTime.month(.abbreviated).day())
+            }
+            return date.formatted(date: .abbreviated, time: .omitted)
         }
     }
 }

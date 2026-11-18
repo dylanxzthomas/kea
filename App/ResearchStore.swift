@@ -1,135 +1,321 @@
 import Foundation
 import Combine
 
-private struct ResearchLocalState: Codable {
-    var symbols = ["NVDA", "MSFT"]
-    var saved: [ResearchBrief] = []
-    var mode: FeedMode?
-    var server = "http://127.0.0.1:8787"
-}
-
 @MainActor
 final class ResearchStore: ObservableObject {
+    enum FeedPhase: Equatable { case idle, loading, loaded, failed(String) }
+
+    /// Items currently on screen came from an earlier successful connected request.
+    struct RetainedFeed: Equatable {
+        enum Reason: Equatable { case savedCopy, refreshFailed }
+        var fetchedAt: Date
+        var reason: Reason
+    }
+
+    enum DirectoryState: Equatable { case bundled, loading, loaded(Date), failed(String) }
+
     @Published private(set) var companies = ResearchCompany.initial
+    @Published private(set) var directoryState = DirectoryState.bundled
     @Published private(set) var symbols: Set<String> = ["NVDA", "MSFT"]
-    @Published private(set) var saved: [ResearchBrief] = []
+    @Published private(set) var saved: [SavedSnapshot] = []
+    @Published private(set) var reads: [String: ReadRecord] = [:]
     @Published private(set) var items: [ResearchBrief] = []
     @Published private(set) var mode: FeedMode?
     @Published private(set) var server = "http://127.0.0.1:8787"
     @Published private(set) var warnings: [String] = []
-    @Published private(set) var errorMessage: String?
-    @Published private(set) var persistenceWarning: String?
-    @Published private(set) var isLoading = false
+    @Published private(set) var phase = FeedPhase.idle
     @Published private(set) var generatedAt: String?
+    @Published private(set) var lastSuccessAt: Date?
+    @Published private(set) var retained: RetainedFeed?
+    @Published private(set) var persistenceWarning: String?
+    @Published private(set) var onboardingComplete = false
+    @Published private(set) var recentlyRemoved: SavedSnapshot?
+    private(set) var todayAnchor: String?
 
     private var request: Task<Void, Never>?
+    private var directoryRequest: Task<Void, Never>?
     private var requestID = UUID()
-    private let fileURL: URL
+    private var pendingSave: Task<Void, Never>?
+    private var persistenceBlocked = false
+    private let files: ResearchFileStore
+    private static let stateFile = "reading-state.json"
+    private static let cacheFile = "feed-cache.json"
 
-    init() {
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Research", isDirectory: true)
-        fileURL = directory.appendingPathComponent("reading-state.json")
-        do {
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                let state = try JSONDecoder().decode(ResearchLocalState.self, from: Data(contentsOf: fileURL))
-                symbols = Set(state.symbols)
-                saved = state.saved
-                mode = state.mode
-                server = state.server
+    init(files: ResearchFileStore = .standard) {
+        self.files = files
+        switch files.load(ResearchLocalState.self, from: Self.stateFile) {
+        case .missing: break
+        case .loaded(let state): apply(state)
+        case .unreadable(let preserved):
+            if preserved != nil {
+                persistenceWarning = "Your previous reading state couldn't be opened. A copy was kept on this device; new changes will be saved normally."
+            } else {
+                persistenceBlocked = true
+                persistenceWarning = "Your previous reading state couldn't be opened. To protect it, changes in this session won't be saved."
             }
-        } catch {
-            persistenceWarning = "Your previous reading list could not be opened. New changes will be saved on this device."
+        }
+        if mode == .live, case .loaded(let cache) = files.load(ResearchFeedCache.self, from: Self.cacheFile), cache.server == server {
+            items = cache.response.items.filter { symbols.contains($0.symbol) }
+            warnings = cache.response.warnings
+            generatedAt = cache.response.generatedAt
+            lastSuccessAt = cache.fetchedAt
+            retained = RetainedFeed(fetchedAt: cache.fetchedAt, reason: .savedCopy)
+            phase = .loaded
         }
     }
 
-    func bootstrap() { if mode != nil { refresh() } }
+    private func apply(_ state: ResearchLocalState) {
+        symbols = Set(state.symbols)
+        saved = state.saved
+        mode = state.mode
+        server = state.server
+        reads = state.reads
+        onboardingComplete = state.onboardingComplete
+        todayAnchor = state.todayAnchor
+    }
+
+    func bootstrap() {
+        guard mode != nil else { return }
+        refresh()
+    }
+
+    // MARK: Mode and connection
 
     func configure(address: String, mode newMode: FeedMode) throws {
-        if newMode == .live { _ = try ResearchAPI(address: address) }
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if newMode == .live { _ = try ResearchAPI(address: trimmed) }
+        let changedDataset = newMode != mode || trimmed != server
         request?.cancel()
         requestID = UUID()
-        server = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        server = trimmed
         mode = newMode
-        items = []
-        generatedAt = nil
-        errorMessage = nil
-        warnings = []
+        onboardingComplete = true
+        if changedDataset {
+            // Never mix datasets across modes/servers.
+            items = []; warnings = []; generatedAt = nil; retained = nil; lastSuccessAt = nil
+            phase = .idle
+            files.remove(Self.cacheFile)
+            if newMode == .demo { companies = ResearchCompany.initial; directoryState = .bundled }
+        }
         saveState()
         refresh()
     }
 
-    func exploreSamples() {
-        try? configure(address: server, mode: .demo)
+    func exploreSamples() { try? configure(address: server, mode: .demo) }
+
+    func completeOnboarding() {
+        onboardingComplete = true
+        saveState()
     }
 
+    // MARK: Following
+
+    func isFollowing(_ symbol: String) -> Bool { symbols.contains(symbol) }
+
     func toggleCompany(_ company: ResearchCompany) {
-        if symbols.contains(company.symbol) { symbols.remove(company.symbol) }
-        else { symbols.insert(company.symbol) }
+        if symbols.contains(company.symbol) { symbols.remove(company.symbol) } else { symbols.insert(company.symbol) }
         saveState()
         if mode != nil { refresh() }
     }
 
-    func isSaved(_ brief: ResearchBrief) -> Bool { saved.contains { $0.id == brief.id } }
+    var followedCompanies: [ResearchCompany] {
+        let known = companies.filter { symbols.contains($0.symbol) }
+        let unknown = symbols.subtracting(known.map(\.symbol)).sorted().map { ResearchCompany(symbol: $0, name: $0, cik: "") }
+        return known + unknown
+    }
+
+    func company(_ symbol: String) -> ResearchCompany? {
+        companies.first { $0.symbol == symbol } ?? ResearchCompany.initial.first { $0.symbol == symbol }
+    }
+
+    // MARK: Saved snapshots
+
+    func isSaved(_ id: String) -> Bool { saved.contains { $0.id == id } }
+    func savedSnapshot(_ id: String) -> SavedSnapshot? { saved.first { $0.id == id } }
 
     func toggleSaved(_ brief: ResearchBrief) {
-        if isSaved(brief) { saved.removeAll { $0.id == brief.id } }
-        else { saved.insert(brief, at: 0) }
+        if let existing = savedSnapshot(brief.id) { remove(existing) }
+        else {
+            saved.insert(SavedSnapshot(brief: brief, savedAt: .now), at: 0)
+            recentlyRemoved = nil
+            saveState()
+        }
+    }
+
+    func remove(_ snapshot: SavedSnapshot) {
+        saved.removeAll { $0.id == snapshot.id }
+        recentlyRemoved = snapshot
         saveState()
     }
+
+    func undoRemove() {
+        guard let snapshot = recentlyRemoved, !isSaved(snapshot.id) else { recentlyRemoved = nil; return }
+        saved.insert(snapshot, at: 0)
+        saved.sort { ($0.savedAt ?? .distantPast) > ($1.savedAt ?? .distantPast) }
+        recentlyRemoved = nil
+        saveState()
+    }
+
+    func dismissUndo() { recentlyRemoved = nil }
+
+    // MARK: Brief resolution
+
+    /// Current feed version first, then the saved snapshot. Independent of Today's filters.
+    func currentBrief(_ id: String) -> ResearchBrief? { items.first { $0.id == id } }
+
+    func briefsFor(symbol: String) -> [ResearchBrief] {
+        var seen = Set<String>()
+        return (items + saved.map(\.brief)).filter { $0.symbol == symbol && seen.insert($0.id).inserted }
+            .sorted { (ResearchDate.parse($0.publishedAt) ?? .distantPast) > (ResearchDate.parse($1.publishedAt) ?? .distantPast) }
+    }
+
+    // MARK: Read state
+
+    func isRead(_ id: String) -> Bool { reads[id] != nil }
+    func anchor(for id: String) -> String? { reads[id]?.anchor }
+
+    func markOpened(_ id: String) {
+        var record = reads[id] ?? ReadRecord(firstOpenedAt: .now, lastOpenedAt: .now)
+        record.lastOpenedAt = .now
+        reads[id] = record
+        scheduleSave()
+    }
+
+    func setAnchor(_ anchor: String?, for id: String) {
+        guard var record = reads[id], record.anchor != anchor else { return }
+        record.anchor = anchor
+        reads[id] = record
+        scheduleSave()
+    }
+
+    func markEvidenceViewed(_ evidenceID: String, in briefID: String) {
+        guard var record = reads[briefID], !record.viewedEvidence.contains(evidenceID) else { return }
+        record.viewedEvidence.append(evidenceID)
+        reads[briefID] = record
+        scheduleSave()
+    }
+
+    func viewedEvidence(_ briefID: String) -> Set<String> { Set(reads[briefID]?.viewedEvidence ?? []) }
+
+    func setTodayAnchor(_ anchor: String?) {
+        guard todayAnchor != anchor else { return }
+        todayAnchor = anchor
+        scheduleSave()
+    }
+
+    // MARK: Feed
 
     func refresh() {
         request?.cancel()
         let currentID = UUID()
         requestID = currentID
-        errorMessage = nil
-        guard let mode else { return }
+        guard let mode else { phase = .idle; return }
         guard !symbols.isEmpty else {
-            items = []; warnings = []; generatedAt = nil; isLoading = false
+            items = []; warnings = []; generatedAt = nil; retained = nil
+            phase = .loaded
             return
         }
         if mode == .demo {
             items = ResearchSamples.feed(symbols: symbols)
-            warnings = ["Sample mode uses fictional scenarios. No live company information or prices are shown."]
+            warnings = []
             generatedAt = nil
-            isLoading = false
+            retained = nil
+            phase = .loaded
             return
         }
         let requestedSymbols = Array(symbols)
         let address = server
-        isLoading = true
-        // Clear old results so failure cannot pass stale or sample content off as a fresh feed.
-        items = []; warnings = []; generatedAt = nil
+        // Keep only earlier connected items for still-followed companies; they are labeled
+        // as retained if this refresh fails, and replaced on success.
+        items = items.filter { symbols.contains($0.symbol) && !$0.isDemo }
+        phase = .loading
+        loadDirectory()
         request = Task { [weak self] in
-            guard let self else { return }
             do {
                 let api = try ResearchAPI(address: address)
                 let response = try await api.feed(symbols: requestedSymbols, mode: .live)
                 try Task.checkCancellation()
-                guard self.requestID == currentID else { return }
+                guard let self, self.requestID == currentID else { return }
                 self.items = response.items
                 self.warnings = response.warnings
                 self.generatedAt = response.generatedAt
-                self.isLoading = false
-                // Discovery is optional; a successful feed remains useful if discovery fails.
-                if let available = try? await api.companies(), self.requestID == currentID, !available.isEmpty {
-                    self.companies = available
-                }
+                self.lastSuccessAt = .now
+                self.retained = nil
+                self.phase = .loaded
+                try? self.files.save(ResearchFeedCache(server: address, symbols: requestedSymbols.sorted(), response: response, fetchedAt: .now), to: Self.cacheFile)
             } catch is CancellationError {
-                if self.requestID == currentID { self.isLoading = false }
+                guard let self, self.requestID == currentID else { return }
+                self.phase = self.items.isEmpty ? .idle : .loaded
             } catch {
-                guard self.requestID == currentID else { return }
-                self.isLoading = false
-                self.errorMessage = error.localizedDescription
+                guard let self, self.requestID == currentID else { return }
+                self.phase = .failed(error.localizedDescription)
+                if self.items.isEmpty {
+                    // Those warnings described an earlier response, not this failure.
+                    self.warnings = []
+                } else {
+                    self.retained = RetainedFeed(fetchedAt: self.lastSuccessAt ?? self.retained?.fetchedAt ?? .now, reason: .refreshFailed)
+                }
             }
         }
     }
 
+    /// For pull-to-refresh: resolves when this refresh (or a newer one) finishes.
+    func refreshAndWait() async {
+        refresh()
+        await request?.value
+    }
+
+    var isLoading: Bool { phase == .loading }
+
+    func loadDirectory() {
+        guard mode == .live else { return }
+        directoryRequest?.cancel()
+        let address = server
+        directoryState = .loading
+        directoryRequest = Task { [weak self] in
+            do {
+                let available = try await ResearchAPI(address: address).companies()
+                try Task.checkCancellation()
+                guard let self, self.server == address, self.mode == .live else { return }
+                if !available.isEmpty { self.companies = available }
+                self.directoryState = .loaded(.now)
+            } catch is CancellationError {
+            } catch {
+                guard let self, self.server == address else { return }
+                self.directoryState = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Persistence
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.saveState()
+        }
+    }
+
+    func flush() {
+        pendingSave?.cancel()
+        saveState()
+    }
+
     private func saveState() {
+        guard !persistenceBlocked else { return }
+        var state = ResearchLocalState()
+        state.symbols = symbols.sorted()
+        state.saved = saved
+        state.mode = mode
+        state.server = server
+        state.reads = reads
+        state.onboardingComplete = onboardingComplete
+        state.todayAnchor = todayAnchor
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let state = ResearchLocalState(symbols: symbols.sorted(), saved: saved, mode: mode, server: server)
-            try JSONEncoder().encode(state).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            persistenceWarning = nil
+            try files.save(state, to: Self.stateFile)
+            if persistenceWarning?.hasPrefix("Changes are available") == true { persistenceWarning = nil }
         } catch {
             persistenceWarning = "Changes are available in this session, but could not be saved on this device."
         }
