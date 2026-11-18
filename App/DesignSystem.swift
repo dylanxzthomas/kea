@@ -1,11 +1,16 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Palette
-// "Field Notes on graphite": an editorial serif reading voice over quiet bento surfaces, with
-// one signal accent. Light: warm paper + forest. Dark: graphite + phosphor lime. Fictional
-// content always carries the violet "sample" treatment *and* a text label — never color alone.
-// Text pairings checked for WCAG AA (muted on canvas ≥ 5.9:1 light, ≥ 7:1 dark).
+// MARK: - Direction
+// "Monochrome ledger" (COSMOS-02). From Dylan's Cosmos finance board: true-black / cool-white
+// canvases, tonal charcoal surfaces, clean sans type, fine dividers instead of boxes, white or
+// ink primary actions, large light numerals only where a number matters. One cool blue is
+// reserved for focus/selection. Green/red are reserved for actual sourced change data (none
+// exists yet), so they are deliberately absent. Fictional content is marked by a quiet,
+// persistent text label — never by a competing color.
+//
+// API note: Palette/Font/component names are kept stable for the onboarding lane
+// (App/OnboardingViews.swift is owned by GPT). Their *appearance* changed, not their names.
 
 extension Color {
     init(light: UInt32, dark: UInt32) {
@@ -16,38 +21,49 @@ extension Color {
     }
 }
 
+/// Text pairs (checked): ink/canvas ≥ 18:1; muted on canvas 4.9:1 light, 6.2:1 dark;
+/// muted on surface 4.6:1 light, 5.7:1 dark; focus on canvas ≥ 4.8:1 both modes.
 enum Palette {
-    static let canvas = Color(light: 0xF4F1EA, dark: 0x0C0F11)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x161A1D)
-    static let raised = Color(light: 0xEBE7DD, dark: 0x22282C)
-    static let ink = Color(light: 0x18252B, dark: 0xEDEBE6)
-    static let muted = Color(light: 0x56605F, dark: 0x9BA4A7)
-    static let hairline = Color(light: 0xDAD5C9, dark: 0x2A3034)
-    static let accent = Color(light: 0x285848, dark: 0xB5E86F)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0C0F11)
-    static let accentWash = Color(light: 0xE3ECE6, dark: 0x1F2A1C)
-    static let caution = Color(light: 0xA7583C, dark: 0xF0A27F)
-    static let cautionWash = Color(light: 0xF6E7E0, dark: 0x2E1F19)
-    static let sample = Color(light: 0x6A4FA3, dark: 0xC3B1F5)
-    static let sampleWash = Color(light: 0xEEE9F6, dark: 0x231E33)
+    static let canvas = Color(light: 0xFFFFFF, dark: 0x000000)
+    static let surface = Color(light: 0xF5F5F7, dark: 0x111113)
+    static let raised = Color(light: 0xEBEBEE, dark: 0x1C1C1F)
+    static let hairline = Color(light: 0xE2E2E6, dark: 0x252528)
+    static let ink = Color(light: 0x0B0B0C, dark: 0xF5F5F7)
+    static let muted = Color(light: 0x6E6E73, dark: 0x8E8E93)
+    /// Decorative only (dividers, chevrons) — never body text.
+    static let faint = Color(light: 0xB4B4BA, dark: 0x48484C)
+    /// Primary actions are ink: black on light, white on dark.
+    static let accent = Color(light: 0x0B0B0C, dark: 0xF5F5F7)
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
+    static let accentWash = raised
+    /// Restrained cool accent for focus, selection and links.
+    static let focus = Color(light: 0x2F5BEA, dark: 0x8AA6FF)
+    static let caution = Color(light: 0x9A5800, dark: 0xF0B357)
+    static let cautionWash = Color(light: 0xFBF4E8, dark: 0x1C1710)
+    /// Sample marking is neutral; the words carry the meaning.
+    static let sample = Color(light: 0x45454A, dark: 0xC2C2C7)
+    static let sampleWash = surface
 }
 
 // MARK: - Type
 
 extension Font {
-    /// Serif reading voice for headlines and brief titles. Scales with Dynamic Type.
-    static func serif(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font { .system(style, design: .serif).weight(weight) }
-    /// Mono for tickers, IDs, accession numbers and labels.
+    /// Display/headline sans. Scales with Dynamic Type.
+    static func display(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { .system(style).weight(weight) }
+    /// Retained name for the onboarding lane; now renders the sans display style (the serif
+    /// direction was retired in COSMOS-02).
+    static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { display(style, weight: weight) }
+    /// Tickers, evidence IDs, accession numbers — data, not decoration.
     static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font { .system(style, design: .monospaced).weight(weight) }
 }
 
+/// Small sentence-case label (replaces letterspaced mono kickers).
 struct Kicker: View {
     let text: String
     var tint: Color = Palette.muted
     var body: some View {
-        Text(text.uppercased())
-            .font(.mono(.caption2, weight: .semibold))
-            .tracking(1.2)
+        Text(text)
+            .font(.footnote.weight(.medium))
             .foregroundStyle(tint)
     }
 }
@@ -56,11 +72,22 @@ struct SectionHeader: View {
     var kicker: String?
     let title: String
     var detail: String?
+    var trailing: (label: String, action: () -> Void)?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let kicker { Kicker(text: kicker, tint: Palette.accent) }
-            Text(title).font(.serif(.title2)).foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let trailing {
+                    Button(trailing.label, action: trailing.action)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Palette.muted)
+                        .frame(minHeight: 44)
+                }
+            }
+            if let kicker { Kicker(text: kicker) }
             if let detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,42 +97,76 @@ struct SectionHeader: View {
 // MARK: - Surfaces
 
 struct Surface: ViewModifier {
-    var padding: CGFloat = 18
+    var padding: CGFloat = 16
     var fill: Color = Palette.surface
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
 extension View {
-    func surface(padding: CGFloat = 18, fill: Color = Palette.surface) -> some View { modifier(Surface(padding: padding, fill: fill)) }
-
-    /// Comfortable reading measure on iPad / large widths.
+    func surface(padding: CGFloat = 16, fill: Color = Palette.surface) -> some View { modifier(Surface(padding: padding, fill: fill)) }
     func readableWidth(_ max: CGFloat = 700) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
-
     func canvasBackground() -> some View { background(Palette.canvas.ignoresSafeArea()) }
 }
 
-// MARK: - Labels and badges
+/// Fine full-width divider used between list rows.
+struct Hairline: View {
+    var inset: CGFloat = 0
+    var body: some View { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, inset).accessibilityHidden(true) }
+}
+
+// MARK: - Identity
+
+/// Neutral company mark. No logos (trademarks); the ticker is the mark.
+struct CompanyMark: View {
+    let symbol: String
+    var size: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    var body: some View {
+        let side = size * min(scale, 1.4)
+        Text(String(symbol.prefix(4)))
+            .font(.system(size: side * 0.28, weight: .bold, design: .monospaced))
+            .foregroundStyle(Palette.ink)
+            .minimumScaleFactor(0.6)
+            .lineLimit(1)
+            .frame(width: side, height: side)
+            .background(Palette.raised, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
 
 struct TickerChip: View {
     let symbol: String
     var prominent = false
     var body: some View {
         Text(symbol)
-            .font(.mono(prominent ? .subheadline : .caption, weight: .bold))
+            .font(.mono(prominent ? .subheadline : .caption, weight: .semibold))
             .foregroundStyle(Palette.ink)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityLabel("Ticker \(symbol.map(String.init).joined(separator: " "))")
     }
 }
+
+// MARK: - Labels
+
+/// One wrapping line of metadata: "NVDA · Earnings · 4 days ago". Never forces row width.
+func metaLine(_ parts: [String], emphasizeFirst: Bool = false) -> Text {
+    var text = Text("")
+    for (i, part) in parts.enumerated() {
+        if i > 0 { text = text + Text("  ·  ").foregroundStyle(Palette.faint) }
+        let piece = Text(part)
+        text = text + (i == 0 && emphasizeFirst ? piece.font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.ink) : piece)
+    }
+    return text
+}
+
 
 struct Badge: View {
     let text: String
@@ -113,13 +174,34 @@ struct Badge: View {
     var tint: Color = Palette.muted
     var fill: Color = .clear
     var body: some View {
-        Label { Text(text) } icon: { Image(systemName: symbol).imageScale(.small) }
+        HStack(spacing: 4) {
+            Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
+            Text(text)
+        }
             .font(.caption.weight(.medium))
             .foregroundStyle(tint)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, fill == .clear ? 0 : 8).padding(.vertical, fill == .clear ? 0 : 4)
+            .padding(.horizontal, fill == .clear ? 0 : 8).padding(.vertical, fill == .clear ? 0 : 3)
             .background(fill, in: Capsule())
+    }
+}
+
+/// Quiet outlined "Sample" mark used on every fictional row, brief and snapshot.
+struct SampleTag: View {
+    var text = "Sample"
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "flask").imageScale(.small)
+            Text(text)
+        }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Palette.sample)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .overlay(Capsule().strokeBorder(Palette.sample.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+            .accessibilityLabel("Fictional sample")
     }
 }
 
@@ -127,66 +209,66 @@ struct CoverageBadge: View {
     let brief: ResearchBrief
     var body: some View {
         if brief.isDemo {
-            Badge(text: "Fictional sample", symbol: "flask", tint: Palette.sample, fill: Palette.sampleWash)
+            SampleTag()
         } else {
-            Badge(text: brief.coverageLabel, symbol: brief.coverageSymbol, tint: Palette.muted, fill: Palette.raised)
+            Badge(text: brief.coverageLabel, symbol: brief.coverageSymbol, tint: Palette.muted)
         }
     }
 }
 
+/// Full-width sample explanation (reader, company sections). Outline only; no colored panel.
 struct SampleBanner: View {
-    var text = "Fictional samples. Invented scenarios under real tickers — no actual company information, documents or prices."
+    var text = "Fictional samples: invented scenarios under real tickers. No actual company information, documents or prices."
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "flask").font(.body.weight(.semibold)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Kicker(text: "Sample mode", tint: Palette.sample)
-                Text(text).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-            }
+            Image(systemName: "flask").foregroundStyle(Palette.sample).accessibilityHidden(true)
+            (Text("Sample. ").fontWeight(.semibold) + Text(text))
+                .font(.footnote).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(Palette.sample)
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.sample.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.sample.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Permanent, compact sample-mode label. The label itself always says "fictional"; the
-/// explanation expands on demand so it doesn't push research below the fold.
+/// Persistent compact sample-mode control; the explanation expands on demand.
 struct SampleModeLabel: View {
-    var title = "Sample mode · fictional"
+    var title = "Sample data · fictional"
     let detail: String
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: "flask").accessibilityHidden(true)
-                    Text(title).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                    Text(title).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "info.circle").imageScale(.small).accessibilityHidden(true)
                 }
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Palette.sample)
-                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
-                .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.sample.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .frame(minHeight: 32)
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.sample.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint("Explains what is fictional")
             if expanded {
-                Text(detail).font(.footnote).foregroundStyle(Palette.ink)
+                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
                     .transition(.opacity)
             }
         }
     }
 }
 
+/// Inline notice: icon + text on the canvas, no boxed panel. Caution tone colors the icon only.
 struct NoticeView: View {
     enum Tone { case neutral, caution, sample }
     let text: String
@@ -195,19 +277,17 @@ struct NoticeView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true).padding(.top, 1)
-            Text(text).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Text(text).foregroundStyle(tone == .neutral ? Palette.muted : Palette.ink).fixedSize(horizontal: false, vertical: true)
         }
         .font(.footnote)
-        .padding(14)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
-    private var tint: Color { switch tone { case .neutral: Palette.accent; case .caution: Palette.caution; case .sample: Palette.sample } }
-    private var fill: Color { switch tone { case .neutral: Palette.raised.opacity(0.7); case .caution: Palette.cautionWash; case .sample: Palette.sampleWash } }
+    private var tint: Color { switch tone { case .neutral: Palette.muted; case .caution: Palette.caution; case .sample: Palette.sample } }
 }
 
-/// Section-level availability, so one missing section never collapses the page.
+/// Section-level availability, stated in place. One quiet row, no dashed box.
 struct SectionStatusView: View {
     enum Status { case unavailable, fictional, empty }
     let status: Status
@@ -215,20 +295,17 @@ struct SectionStatusView: View {
     let message: String
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.title3).foregroundStyle(tint).frame(width: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: icon).font(.body).foregroundStyle(Palette.muted).frame(width: 22).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 Text(message).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.raised.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         .accessibilityElement(children: .combine)
     }
-    private var icon: String { switch status { case .unavailable: "square.dashed"; case .fictional: "flask"; case .empty: "tray" } }
-    private var tint: Color { status == .fictional ? Palette.sample : Palette.muted }
+    private var icon: String { switch status { case .unavailable: "circle.dashed"; case .fictional: "flask"; case .empty: "tray" } }
 }
 
 // MARK: - Controls
@@ -238,23 +315,23 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Palette.onAccent)
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            .frame(minHeight: 50)
-            .frame(maxWidth: .infinity)
-            .background(Palette.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Palette.accent, in: Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.medium))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 46)
-            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -265,19 +342,24 @@ struct FollowButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            if compact {
-                Image(systemName: isFollowing ? "checkmark" : "plus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(isFollowing ? Palette.onAccent : Palette.accent)
-                    .frame(width: 44, height: 44)
-                    .background(isFollowing ? Palette.accent : Palette.accentWash, in: Circle())
-            } else {
-                Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isFollowing ? Palette.onAccent : Palette.accent)
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(isFollowing ? Palette.accent : Palette.accentWash, in: Capsule())
+            Group {
+                if compact {
+                    Image(systemName: isFollowing ? "checkmark" : "plus")
+                        .font(.subheadline.weight(.bold))
+                        .frame(width: 34, height: 34)
+                        .background(isFollowing ? Palette.raised : Palette.accent, in: Circle())
+                        .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
+                        .frame(width: 44, height: 44)
+                } else {
+                    Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16).frame(minHeight: 36)
+                        .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
+                        .background(isFollowing ? Palette.raised : Palette.accent, in: Capsule())
+                        .frame(minHeight: 44)
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isFollowing ? "Following \(name)" : "Follow \(name)")
@@ -286,6 +368,46 @@ struct FollowButton: View {
     }
 }
 
+/// Text tabs with an underline indicator (board: "Order Book · History · Notes · Info").
+struct TextTabs<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+    @Namespace private var underline
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 22) {
+                ForEach(options, id: \.value) { option in
+                    let selected = option.value == selection
+                    Button {
+                        if reduceMotion { selection = option.value }
+                        else { withAnimation(.snappy(duration: 0.22)) { selection = option.value } }
+                    } label: {
+                        VStack(spacing: 8) {
+                            Text(option.title)
+                                .font(.subheadline.weight(selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Palette.ink : Palette.muted)
+                                .fixedSize()
+                            ZStack {
+                                Rectangle().fill(Color.clear).frame(height: 2)
+                                if selected { Rectangle().fill(Palette.ink).frame(height: 2).matchedGeometryEffect(id: "underline", in: underline) }
+                            }
+                        }
+                        .padding(.top, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+}
+
+/// Pill selector (evidence source switcher).
 struct FilterChip: View {
     let title: String
     let isSelected: Bool
@@ -293,11 +415,12 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14).frame(minHeight: 40)
+                .font(.mono(.subheadline, weight: .semibold))
+                .padding(.horizontal, 14).frame(minHeight: 34)
                 .foregroundStyle(isSelected ? Palette.onAccent : Palette.ink)
-                .background(isSelected ? Palette.accent : Palette.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(isSelected ? .clear : Palette.hairline, lineWidth: 1))
+                .background(isSelected ? Palette.accent : Palette.raised, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -312,13 +435,14 @@ struct EvidenceToken: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(id).font(.mono(.caption, weight: .bold))
+                Text(id).font(.mono(.caption, weight: .semibold))
                 Image(systemName: viewed ? "checkmark" : "arrow.up.right").font(.caption2.weight(.bold))
             }
-            .foregroundStyle(Palette.accent)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 32)
-            .background(Palette.accentWash, in: Capsule())
-            .contentShape(Rectangle().inset(by: -6))
+            .foregroundStyle(viewed ? Palette.muted : Palette.focus)
+            .padding(.horizontal, 9).frame(minWidth: 44, minHeight: 28)
+            .overlay(Capsule().strokeBorder(viewed ? Palette.hairline : Palette.focus.opacity(0.45), lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Source \(id)\(viewed ? ", viewed" : "")")
@@ -332,16 +456,17 @@ struct SkeletonCard: View {
     @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RoundedRectangle(cornerRadius: 6).frame(width: 80, height: 14)
-            RoundedRectangle(cornerRadius: 6).frame(height: 22)
-            RoundedRectangle(cornerRadius: 6).frame(width: 220, height: 22)
-            RoundedRectangle(cornerRadius: 6).frame(height: 12)
-            RoundedRectangle(cornerRadius: 6).frame(width: 160, height: 12)
+        HStack(alignment: .top, spacing: 14) {
+            Circle().frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 9) {
+                RoundedRectangle(cornerRadius: 4).frame(width: 120, height: 10)
+                RoundedRectangle(cornerRadius: 4).frame(height: 16)
+                RoundedRectangle(cornerRadius: 4).frame(width: 200, height: 16)
+            }
         }
         .foregroundStyle(Palette.raised)
-        .opacity(pulse ? 0.55 : 1)
-        .surface()
+        .opacity(pulse ? 0.5 : 1)
+        .padding(.vertical, 14)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
@@ -352,11 +477,16 @@ struct SkeletonCard: View {
 
 // MARK: - Brand
 
+/// Original mark: a solid square with a cut corner (a page / ledger tab) beside a plain sans
+/// wordmark. No ornament; renders in black or white.
 struct Wordmark: View {
     var body: some View {
-        HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.accent).frame(width: 10, height: 10).rotationEffect(.degrees(45))
-            Text("Research").font(.serif(.title3, weight: .semibold)).tracking(-0.3).foregroundStyle(Palette.ink)
+        HStack(spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.ink).frame(width: 18, height: 18)
+                Rectangle().fill(Palette.canvas).frame(width: 7, height: 7)
+            }
+            Text("Research").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Research")
@@ -364,7 +494,7 @@ struct Wordmark: View {
     }
 }
 
-/// Vertical flow layout for evidence tokens that wraps under large Dynamic Type sizes.
+/// Wrapping layout for evidence tokens under large Dynamic Type sizes.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

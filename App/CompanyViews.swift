@@ -16,49 +16,67 @@ struct CompaniesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                Text("Open a company to research it, or follow it for Today. Following isn't owning — no brokerage needed.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-
-                directoryStatus
+            LazyVStack(alignment: .leading, spacing: 0) {
+                directoryStatus.padding(.bottom, 6)
 
                 if following.isEmpty && others.isEmpty {
-                    SectionStatusView(status: .empty, title: "“\(search)” isn't currently supported",
-                                      message: "This build covers a small, curated set of US companies. It doesn't search the whole market or create companies it can't source.")
+                    TodayEmptyState(symbol: "magnifyingglass", title: "No supported match for “\(search)”",
+                                    message: "This build covers a small, curated set of US companies. It doesn't search the whole market.",
+                                    primary: ("Clear search", { search = "" }))
                 }
                 if !following.isEmpty {
-                    Kicker(text: "Following · \(following.count)", tint: Palette.accent).padding(.top, 8)
-                    ForEach(following) { CompanyRow(company: $0) }
+                    listHeader("Following", count: following.count)
+                    rows(following)
                 }
                 if !others.isEmpty {
-                    Kicker(text: "Supported · \(others.count)").padding(.top, 8)
-                    ForEach(others) { CompanyRow(company: $0) }
+                    listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                    rows(others)
                 }
+                Text("Following isn't owning — no holdings or brokerage needed.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                    .padding(.top, 20)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.bottom, 28)
             .readableWidth()
         }
         .canvasBackground()
-        .searchable(text: $search, prompt: "Search supported companies")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search supported companies")
         .navigationTitle("Companies")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+    }
+
+    private func listHeader(_ title: String, count: Int) -> some View {
+        HStack {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Spacer()
+            Text("\(count)").font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+        }
+        .padding(.top, 18).padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func rows(_ companies: [ResearchCompany]) -> some View {
+        ForEach(companies) { company in
+            VStack(spacing: 0) {
+                CompanyRow(company: company)
+                if company.id != companies.last?.id { Hairline(inset: 58) }
+            }
+        }
     }
 
     @ViewBuilder private var directoryStatus: some View {
         switch store.directoryState {
-        case .bundled:
-            Text("\(store.companies.count) supported companies · bounded directory").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+        case .bundled, .loaded:
+            EmptyView()
         case .loading:
-            Label("Loading the supported directory…", systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(Palette.muted)
-        case .loaded(let date):
-            Text("\(store.companies.count) supported · directory loaded \(date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            Label("Updating the supported list…", systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(Palette.muted)
         case .failed(let message):
-            VStack(alignment: .leading, spacing: 8) {
-                NoticeView(text: "The supported directory couldn't be loaded, so the built-in list is shown. \(message)", symbol: "exclamationmark.triangle", tone: .caution)
-                Button("Try again") { store.loadDirectory() }.buttonStyle(SecondaryButtonStyle())
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NoticeView(text: "Showing the built-in list. \(message)", symbol: "exclamationmark.triangle", tone: .caution)
+                Button("Retry") { store.loadDirectory() }.font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
             }
         }
     }
@@ -69,25 +87,25 @@ struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
     let company: ResearchCompany
 
+    private var status: String {
+        guard store.isFollowing(company.symbol) else { return "Not followed" }
+        let count = store.items.filter { $0.symbol == company.symbol }.count
+        return count == 0 ? "Following · nothing in Today" : "Following · \(count) in Today"
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Button { router.push(.company(company.symbol)) } label: {
                 HStack(spacing: 14) {
-                    Text(company.symbol)
-                        .font(.mono(.subheadline, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                        .frame(width: 58, height: 52)
-                        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
+                    CompanyMark(symbol: company.symbol)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(company.name).font(.headline).foregroundStyle(Palette.ink)
-                        Text("CIK \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted)
+                        Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -96,7 +114,7 @@ struct CompanyRow: View {
 
             FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name, compact: true) { store.toggleCompany(company) }
         }
-        .surface(padding: 12)
+        .padding(.vertical, 12)
     }
 }
 
@@ -110,54 +128,50 @@ struct CompanyView: View {
         if let company = store.company(symbol) {
             CompanyHub(company: company)
         } else {
-            RouteUnavailableView(title: "\(symbol) isn't supported", message: "This build covers a small, curated set of companies. Choose one from Companies.")
+            RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
     }
 }
 
-private enum HubSection: String, CaseIterable {
-    case business, latest, financials, readings, sources
-}
+enum HubTab: String, Hashable { case overview, research, financials, sources }
 
 struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     let company: ResearchCompany
 
+    @State private var tab = HubTab.overview
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
     @State private var evidenceShown = false
-    @State private var coverageExpanded = false
-    @State private var showAllLatest = false
 
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    identity
-                    // Understanding the business comes first. In connected mode the overview isn't
-                    // available yet, so the actual loaded research leads instead of an empty section.
-                    if isDemo || store.mode == nil {
-                        businessSection.id(HubSection.business)
-                        latestSection.id(HubSection.latest)
-                    } else {
-                        latestSection.id(HubSection.latest)
-                        businessSection.id(HubSection.business)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                identity.padding(.bottom, 12)
+                Section {
+                    VStack(alignment: .leading, spacing: 26) {
+                        switch tab {
+                        case .overview: overview
+                        case .research: researchList(limit: nil)
+                        case .financials: financials
+                        case .sources: sources
+                        }
                     }
-                    coveragePanel(proxy)
-                    financialSection.id(HubSection.financials)
-                    readingsSection.id(HubSection.readings)
-                    sourceHistory.id(HubSection.sources)
+                    .padding(.top, 18)
+                } header: {
+                    TextTabs(options: [(.overview, "Overview"), (.research, "Research"), (.financials, "Financials"), (.sources, "Sources")], selection: $tab)
+                        .background(Palette.canvas)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 32)
-                .readableWidth()
             }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+            .readableWidth()
         }
         .canvasBackground()
         .navigationTitle(company.symbol)
@@ -175,119 +189,70 @@ struct CompanyHub: View {
     // MARK: Identity
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                TickerChip(symbol: company.symbol, prominent: true)
-                if !company.cik.isEmpty { Text("CIK \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted).lineLimit(1) }
-                Spacer(minLength: 8)
-                FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
+                CompanyMark(symbol: company.symbol, size: 52)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(company.cik.isEmpty ? company.symbol : "\(company.symbol) · CIK \(company.cik)")
+                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
+                }
             }
-            Text(company.name).font(.serif(.largeTitle, weight: .medium)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-            if isDemo {
-                SampleModeLabel(detail: "The business profile, figures and readings on this page describe an imaginary company placed under \(company.symbol) to show planned coverage. Nothing here is about \(company.name).")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { followControl }
+                VStack(alignment: .leading, spacing: 8) { followControl }
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
     }
 
-    // MARK: Coverage (compact, expandable)
-
-    private struct CoverageLine: Identifiable {
-        let label: String
-        let status: String
-        let symbol: String
-        let available: Bool
-        let section: HubSection
-        var id: String { label }
-    }
-
-    private var coverageLines: [CoverageLine] {
-        [
-            .init(label: "Research loaded", status: briefs.isEmpty ? "None loaded" : "\(briefs.count) items · not a full history", symbol: "doc.text", available: !briefs.isEmpty, section: .latest),
-            .init(label: "Sources cited", status: "\(sourceCount)\(isDemo ? " · fictional" : " in loaded items")", symbol: "text.quote", available: sourceCount > 0, section: .sources),
-            .init(label: "Business overview", status: isDemo ? "Fictional example" : "Not available yet", symbol: isDemo ? "flask" : "square.dashed", available: isDemo, section: .business),
-            .init(label: "Financial evidence", status: isDemo ? "Fictional example" : "Not available yet", symbol: isDemo ? "flask" : "square.dashed", available: isDemo, section: .financials),
-            .init(label: "Transcripts, estimates, prices", status: "No permitted source", symbol: "square.dashed", available: false, section: .financials)
-        ]
-    }
-
-    private func coveragePanel(_ proxy: ScrollViewProxy) -> some View {
-        let missing = coverageLines.filter { !$0.available }.count
-        return VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { coverageExpanded.toggle() } } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.grid.2x2").foregroundStyle(Palette.muted).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Kicker(text: "Coverage")
-                        Text("\(briefs.count) loaded · \(missing) \(missing == 1 ? "section" : "sections") not available")
-                            .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: coverageExpanded ? "chevron.up" : "chevron.down").font(.caption.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                }
-                .padding(14)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Coverage: \(briefs.count) items loaded, \(missing) sections not available")
-            .accessibilityValue(coverageExpanded ? "Expanded" : "Collapsed")
-            if coverageExpanded {
-                Divider().overlay(Palette.hairline)
-                ForEach(coverageLines) { line in
-                    Button { jump(proxy, line.section) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: line.symbol).frame(width: 22)
-                                .foregroundStyle(line.symbol == "flask" ? Palette.sample : (line.available ? Palette.accent : Palette.muted))
-                                .accessibilityHidden(true)
-                            Text(line.label).font(.subheadline).foregroundStyle(Palette.ink)
-                            Spacer(minLength: 8)
-                            Text(line.status).font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.trailing).monospacedDigit()
-                        }
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityHint("Jumps to this section")
-                }
-                .padding(.bottom, 6)
-            }
+    @ViewBuilder private var followControl: some View {
+        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+        if isDemo {
+            SampleModeLabel(title: "Sample · fictional", detail: "The business profile, figures and readings here describe an imaginary company placed under \(company.symbol) to show what full coverage will look like. Nothing here is about \(company.name).")
         }
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
     }
 
-    private func jump(_ proxy: ScrollViewProxy, _ section: HubSection) {
-        withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(section, anchor: .top) }
+    // MARK: Overview
+
+    @ViewBuilder private var overview: some View {
+        if isDemo {
+            business
+            latestPreview
+            readings
+        } else {
+            latestPreview
+            business
+            readings
+        }
+        coverageLine
     }
 
-    // MARK: Business
-
-    @ViewBuilder private var businessSection: some View {
+    @ViewBuilder private var business: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: isDemo ? "Orientation · fictional example" : "Orientation", title: "The business")
+            SectionHeader(title: "The business")
             if isDemo {
                 let profile = SampleCompanyProfile.shared
                 Text(profile.businessSummary).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 12) {
-                    Kicker(text: "Revenue mix · fictional")
-                    ForEach(profile.segments) { segment in
-                        SegmentBar(segment: segment)
-                    }
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(profile.segments) { SegmentFigure(segment: $0) }
                 }
-                .surface()
-                VStack(alignment: .leading, spacing: 10) {
-                    Kicker(text: "Key operating questions · fictional", tint: Palette.accent)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Questions to answer").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 6)
                     ForEach(Array(profile.questions.enumerated()), id: \.offset) { i, q in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(String(format: "%02d", i + 1)).font(.mono(.footnote, weight: .bold)).foregroundStyle(Palette.accent).accessibilityHidden(true)
-                            Text(q).font(.subheadline).foregroundStyle(Palette.ink)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("\(i + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 14).accessibilityHidden(true)
+                            Text(q).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.vertical, 8)
+                        if i < profile.questions.count - 1 { Hairline(inset: 26) }
                     }
                 }
             } else {
-                SectionStatusView(status: .unavailable, title: "Business overview not available yet",
-                                  message: "Segments, drivers and risks will appear here once a sourced overview exists. Missing coverage isn't a statement that there are none.")
+                SectionStatusView(status: .unavailable, title: "No sourced overview yet",
+                                  message: "Segments, drivers and risks for \(company.name) appear here once they're sourced. Missing coverage isn't a statement that there are none.")
                 edgarButton
             }
         }
@@ -295,189 +260,292 @@ struct CompanyHub: View {
 
     @ViewBuilder private var edgarButton: some View {
         if let url = company.edgarURL, !company.cik.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                SafariLinkButton(title: "Original filings on SEC EDGAR", url: url, prominent: false)
-                Text("Opens the SEC's filing index. The app hasn't analyzed these documents.").font(.caption).foregroundStyle(Palette.muted)
-            }
+            SafariLinkButton(title: "Read original filings on SEC EDGAR", url: url, prominent: false)
         }
     }
 
-    // MARK: Latest research
+    @ViewBuilder private var latestPreview: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "Latest", trailing: briefs.count > 3 ? ("See all", { tab = .research }) : nil)
+            researchList(limit: 3)
+        }
+    }
 
-    @ViewBuilder private var latestSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Research", title: "Latest research", detail: briefs.isEmpty ? nil : "Loaded and saved items — not a complete history.")
+    @ViewBuilder private func researchList(limit: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if briefs.isEmpty {
-                if store.mode == nil {
-                    SectionStatusView(status: .empty, title: "No research source chosen", message: "Pick sample mode or a connected server in Settings to load research.")
-                } else if !store.isFollowing(company.symbol) {
-                    SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to load its items. A company-specific history that doesn't depend on following is planned.")
-                } else if store.isLoading {
-                    SkeletonCard()
-                } else if case .failed(let message) = store.phase {
-                    SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) Nothing is shown for \(company.symbol) until a refresh succeeds; this isn't the same as no new filings.")
-                } else {
-                    SectionStatusView(status: .empty, title: "No items in the last refresh", message: "The connected service returned nothing for \(company.symbol). Pull to refresh in Today to check again.")
-                }
-            }
-            VStack(spacing: 0) {
-                let shown = showAllLatest ? briefs : Array(briefs.prefix(3))
-                ForEach(shown) { brief in
-                    Button { router.push(store.currentBrief(brief.id) != nil ? .brief(brief.id) : .savedBrief(brief.id)) } label: {
-                        CompactBriefRow(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id))
-                    }
-                    .buttonStyle(.plain)
-                    if brief.id != shown.last?.id { Divider().overlay(Palette.hairline).padding(.leading, 14) }
-                }
-            }
-            .background(briefs.isEmpty ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(briefs.isEmpty ? Color.clear : Palette.hairline, lineWidth: 1))
-            if briefs.count > 3 && !showAllLatest {
-                Button("Show all \(briefs.count)") { showAllLatest = true }.buttonStyle(SecondaryButtonStyle())
-            }
-        }
-    }
-
-    // MARK: Financial evidence
-
-    @ViewBuilder private var financialSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Evidence", title: "Financials & earnings")
-            if isDemo {
-                SampleModeLabel(title: "Fictional figures", detail: "Invented numbers in an imaginary currency, demonstrating how period, unit, basis and calculation travel with every figure. Not \(company.name)'s results.")
-                Picker("Comparison", selection: $comparison) {
-                    ForEach(SampleCompanyProfile.Comparison.allCases) { Text($0 == .quarter ? "Quarter" : "Year").tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Comparison period")
-                Text(comparison.rawValue + ". Quarters are never compared with full years.").font(.caption).foregroundStyle(Palette.muted)
-                VStack(spacing: 0) {
-                    ForEach(SampleCompanyProfile.metrics(comparison)) { m in
-                        Button { metric = m } label: { MetricRow(metric: m) }.buttonStyle(.plain)
-                        if m.id != SampleCompanyProfile.metrics(comparison).last?.id { Divider().overlay(Palette.hairline) }
-                    }
-                }
-                .surface(padding: 4)
+                researchEmpty
             } else {
-                SectionStatusView(status: .unavailable, title: "Financial evidence not available yet",
-                                  message: "Verified metrics with period, unit and accounting basis need the planned financial-facts resource. No figures are estimated in the meantime.")
-                SectionStatusView(status: .unavailable, title: "Earnings calls, estimates and prices",
-                                  message: "Not shown. This build has no permitted source for transcripts, consensus estimates or market prices.")
+                let shown = limit.map { Array(briefs.prefix($0)) } ?? briefs
+                ForEach(shown) { brief in
+                    VStack(spacing: 0) {
+                        Button { router.push(store.currentBrief(brief.id) != nil ? .brief(brief.id) : .savedBrief(brief.id)) } label: {
+                            CompactBriefRow(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id))
+                        }
+                        .buttonStyle(.plain)
+                        if brief.id != shown.last?.id { Hairline() }
+                    }
+                }
+                if limit == nil {
+                    Text("Loaded and saved items for \(company.symbol). Not a complete history.")
+                        .font(.caption).foregroundStyle(Palette.muted).padding(.top, 12)
+                }
             }
         }
     }
 
-    // MARK: Interpretations
+    @ViewBuilder private var researchEmpty: some View {
+        if store.mode == nil {
+            SectionStatusView(status: .empty, title: "No research source chosen", message: "Choose sample data or a server in Settings.")
+        } else if !store.isFollowing(company.symbol) {
+            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to bring its research into Today and here.")
+        } else if store.isLoading {
+            SkeletonCard()
+        } else if case .failed(let message) = store.phase {
+            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as no new filings.")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
+                VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
+            }
+        } else {
+            SectionStatusView(status: .empty, title: "Nothing new for \(company.symbol)", message: "The last refresh returned no items for this company.")
+        }
+    }
 
-    @ViewBuilder private var readingsSection: some View {
+    @ViewBuilder private var readings: some View {
         let bull = briefs.flatMap { b in b.bullCase.map { (b, $0) } }
         let bear = briefs.flatMap { b in b.bearCase.map { (b, $0) } }
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Interpretation · not a forecast", title: "Where readings disagree", detail: bull.isEmpty && bear.isEmpty ? nil : "Collected from loaded items, each linked to its brief.")
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Where readings disagree", detail: "Interpretations, not forecasts. Each links to its brief.")
             if bull.isEmpty && bear.isEmpty {
-                SectionStatusView(status: .empty, title: "No supported interpretations loaded",
-                                  message: "Filing notices don't produce arguments. An empty list here doesn't mean there are no opportunities or risks.")
+                SectionStatusView(status: .empty, title: "No interpretations yet",
+                                  message: "Filing notices don't carry arguments. An empty list doesn't mean there are no opportunities or risks.")
             } else {
-                AggregatedReadings(title: "Constructive", symbol: "arrow.up.forward", tint: Palette.accent, items: bull)
-                AggregatedReadings(title: "Cautious", symbol: "exclamationmark.triangle", tint: Palette.caution, items: bear)
+                AggregatedReadings(title: "Constructive", symbol: "arrow.up.right", tint: Palette.ink, items: bull)
+                AggregatedReadings(title: "Cautious", symbol: "arrow.down.right", tint: Palette.ink, items: bear)
+            }
+        }
+    }
+
+    private var coverageLine: some View {
+        Button { tab = .sources } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.stack.3d.up").foregroundStyle(Palette.muted).accessibilityHidden(true)
+                Text(coverageSummary).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Hairline() }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows sources and coverage")
+    }
+
+    private var coverageSummary: String {
+        isDemo ? "Coverage: \(briefs.count) sample items · overview and financials are fictional examples"
+               : "Coverage: \(briefs.count) loaded · overview and financials not sourced yet"
+    }
+
+    // MARK: Financials
+
+    @ViewBuilder private var financials: some View {
+        if isDemo {
+            let metrics = SampleCompanyProfile.metrics(comparison)
+            VStack(alignment: .leading, spacing: 16) {
+                SampleBanner(text: "Invented figures in an imaginary currency, showing how period, unit, basis and calculation travel with each number. Not \(company.name)'s results.")
+                TextTabs(options: [(SampleCompanyProfile.Comparison.quarter, "Quarter"), (.year, "Year")], selection: $comparison)
+                if let margin = metrics.first(where: { $0.id == "operating-margin" }) {
+                    Button { metric = margin } label: { HeadlineFigure(metric: margin) }.buttonStyle(.plain)
+                }
+                VStack(spacing: 0) {
+                    if let first = metrics.first { MetricTableHeader(current: first.currentPeriod, prior: first.priorPeriod) }
+                    ForEach(metrics) { m in
+                        Button { metric = m } label: { MetricRow(metric: m) }.buttonStyle(.plain)
+                        if m.id != metrics.last?.id { Hairline() }
+                    }
+                }
+                Text("\(comparison.rawValue). Quarters are never compared with full years.").font(.caption).foregroundStyle(Palette.muted)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionStatusView(status: .unavailable, title: "No verified figures yet",
+                                  message: "Metrics will show their period, unit and accounting basis once sourced. Nothing is estimated meanwhile.")
+                SectionStatusView(status: .unavailable, title: "Prices, estimates and call transcripts",
+                                  message: "Not shown. There's no permitted source for them in this build.")
+                edgarButton
             }
         }
     }
 
     // MARK: Sources
 
-    @ViewBuilder private var sourceHistory: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Evidence", title: "Source history", detail: briefs.isEmpty ? nil : "Every source cited by loaded items. Tap to inspect.")
+    @ViewBuilder private var sources: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Sources", detail: briefs.isEmpty ? nil : "Every source cited by loaded items. Tap to inspect.")
             if briefs.isEmpty {
-                SectionStatusView(status: .empty, title: "No sources loaded", message: "Sources appear here once items for \(company.symbol) are loaded.")
+                SectionStatusView(status: .empty, title: "No sources loaded", message: "Sources appear once research for \(company.symbol) is loaded.")
             }
-            ForEach(briefs) { brief in
-                ForEach(brief.sources) { source in
-                    Button {
-                        evidence = (brief, source.id)
-                        evidenceShown = true
-                    } label: {
-                        SourceRow(source: source, viewed: store.viewedEvidence(brief.id).contains(source.id), isDemo: brief.isDemo)
+            VStack(spacing: 0) {
+                ForEach(briefs) { brief in
+                    ForEach(brief.sources) { source in
+                        Button {
+                            evidence = (brief, source.id)
+                            evidenceShown = true
+                        } label: {
+                            SourceRow(source: source, viewed: store.viewedEvidence(brief.id).contains(source.id), isDemo: brief.isDemo)
+                        }
+                        .buttonStyle(.plain)
+                        Hairline()
                     }
-                    .buttonStyle(.plain)
                 }
             }
             if !isDemo { edgarButton }
         }
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "Coverage")
+            coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
+            coverageRow("Business overview", isDemo ? "Fictional example" : "Not sourced yet")
+            coverageRow("Financial figures", isDemo ? "Fictional example" : "Not sourced yet")
+            coverageRow("Prices, estimates, transcripts", "No permitted source")
+        }
+    }
+
+    private func coverageRow(_ label: String, _ status: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).font(.subheadline).foregroundStyle(Palette.ink)
+            Spacer(minLength: 8)
+            Text(status).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Hairline() }
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct MetricBox: Identifiable { var metric: SampleCompanyProfile.Metric; var id: String { metric.id } }
 
-struct SegmentBar: View {
+/// Editorial share figure (board: large light numerals with a small label).
+struct SegmentFigure: View {
     let segment: SampleCompanyProfile.Segment
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 44
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(segment.name).font(.subheadline.weight(.semibold))
-                Text(segment.description).font(.caption).foregroundStyle(Palette.muted)
-                Spacer()
-                Text("\(ResearchNumber.format(segment.share, digits: 0))%").font(.mono(.subheadline, weight: .semibold)).monospacedDigit()
-            }
-            .foregroundStyle(Palette.ink)
+            Text("\(ResearchNumber.format(segment.share, digits: 0))%")
+                .font(.system(size: size, weight: .light)).monospacedDigit().foregroundStyle(Palette.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.raised)
-                    Capsule().fill(Palette.sample.opacity(0.75)).frame(width: geo.size.width * CGFloat(truncating: segment.share as NSNumber) / 100)
+                    Rectangle().fill(Palette.raised)
+                    Rectangle().fill(Palette.ink).frame(width: geo.size.width * CGFloat(truncating: segment.share as NSNumber) / 100)
                 }
             }
-            .frame(height: 8)
-            .accessibilityHidden(true)
+            .frame(height: 3)
+            Text(segment.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(segment.description).font(.caption).foregroundStyle(Palette.muted)
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface(padding: 14)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(segment.name), \(segment.description), \(ResearchNumber.format(segment.share, digits: 0)) percent of revenue, fictional")
     }
 }
 
-struct MetricRow: View {
+/// One headline number per view, large and light, with its period and change beside it.
+struct HeadlineFigure: View {
     let metric: SampleCompanyProfile.Metric
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                Spacer(minLength: 8)
-                values
-                Image(systemName: "info.circle").foregroundStyle(Palette.muted).accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Spacer()
-                    Image(systemName: "info.circle").foregroundStyle(Palette.muted).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0))
+                    .font(.system(size: size, weight: .thin)).monospacedDigit().foregroundStyle(Palette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(changeText).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text("vs \(metric.priorPeriod)").font(.caption).foregroundStyle(Palette.muted)
                 }
-                values
             }
+            Text("\(metric.currentPeriod) · \(metric.basis)").font(.caption).foregroundStyle(Palette.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). \(changeText).")
+        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(ResearchNumber.format(metric.current))\(metric.isPercent ? " percent" : ""). Change \(changeText) versus \(metric.priorPeriod).")
         .accessibilityHint("Opens definition and calculation")
         .accessibilityAddTraits(.isButton)
     }
 
-    private var values: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(display(metric.current)).font(.mono(.body, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text(metric.currentPeriod).font(.caption2).foregroundStyle(Palette.muted)
+    private var changeText: String {
+        if metric.isPercent { return "\(ResearchNumber.signed(metric.pointChange)) pts" }
+        return metric.change.map { "\(ResearchNumber.signed($0))%" } ?? "n/a"
+    }
+}
+
+/// Column header for the metric table: periods are named once, not per cell.
+struct MetricTableHeader: View {
+    let current: String
+    let prior: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        if !typeSize.isAccessibilitySize {
+            HStack(spacing: 12) {
+                Text("Metric").frame(maxWidth: .infinity, alignment: .leading)
+                Text(current).frame(width: MetricRow.column, alignment: .trailing)
+                Text(prior).frame(width: MetricRow.column, alignment: .trailing)
+                Text("Change").frame(width: MetricRow.column, alignment: .trailing)
+                Color.clear.frame(width: 10)
             }
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(display(metric.prior)).font(.mono(.body)).foregroundStyle(Palette.muted)
-                Text(metric.priorPeriod).font(.caption2).foregroundStyle(Palette.muted)
-            }
-            Text(changeText).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Palette.raised, in: Capsule())
+            .font(.caption).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.bottom, 6)
+            .overlay(alignment: .bottom) { Hairline() }
+            .accessibilityHidden(true)
         }
-        .monospacedDigit()
+    }
+}
+
+struct MetricRow: View {
+    static let column: CGFloat = 72
+    let metric: SampleCompanyProfile.Metric
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("\(metric.currentPeriod): \(display(metric.current))").foregroundStyle(Palette.ink)
+                    Text("\(metric.priorPeriod): \(display(metric.prior))").foregroundStyle(Palette.muted)
+                    Text("Change \(changeText)").foregroundStyle(Palette.ink)
+                }
+                .font(.mono(.subheadline))
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(metric.name).font(.subheadline).foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    cell(display(metric.current), Palette.ink, .semibold)
+                    cell(display(metric.prior), Palette.muted, .regular)
+                    cell(changeText, Palette.ink, .semibold)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.faint)
+                        .frame(width: 10).accessibilityHidden(true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). Change \(changeText).")
+        .accessibilityHint("Opens definition and calculation")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func cell(_ text: String, _ color: Color, _ weight: Font.Weight) -> some View {
+        Text(text).font(.mono(.subheadline, weight: weight)).foregroundStyle(color).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(width: Self.column, alignment: .trailing)
     }
 
     private func display(_ v: Decimal) -> String { metric.isPercent ? "\(ResearchNumber.format(v))%" : ResearchNumber.format(v, digits: 0) }
@@ -492,31 +560,23 @@ struct MetricSheet: View {
     let metric: SampleCompanyProfile.Metric
     let comparison: SampleCompanyProfile.Comparison
     @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .largeTitle) private var numeral: CGFloat = 56
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SampleBanner(text: "Fictional metric from an imaginary company. It demonstrates how a verified figure will carry its period, unit, basis and calculation.")
-                    Kicker(text: metric.name, tint: Palette.accent)
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0))
-                            .font(.system(size: numeral, weight: .thin)).monospacedDigit().foregroundStyle(Palette.ink)
-                        Text(metric.currentPeriod).font(.mono(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                    .accessibilityElement(children: .combine)
-                    Text(metric.definition).font(.serif(.body)).foregroundStyle(Palette.ink)
-                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+                    HeadlineFigure(metric: metric).accessibilityRemoveTraits(.isButton)
+                    SampleBanner(text: "Fictional metric from an imaginary company. It shows how a verified figure will carry its period, unit, basis and calculation.")
+                    Text(metric.definition).font(.body).foregroundStyle(Palette.ink)
+                    VStack(spacing: 0) {
                         row("Period", "\(metric.currentPeriod) vs \(metric.priorPeriod)")
                         row("Comparison", comparison.rawValue)
                         row("Unit", metric.unit)
                         row("Basis", metric.basis)
                         row("Formula", metric.formula)
-                        ForEach(metric.inputs, id: \.label) { input in row("Input · \(input.label)", input.value) }
+                        ForEach(metric.inputs, id: \.label) { input in row(input.label, input.value) }
                         row("Source", "Fictional sample — no document")
                     }
-                    .surface()
                 }
                 .padding(20)
                 .readableWidth(640)
@@ -530,10 +590,20 @@ struct MetricSheet: View {
     }
 
     private func row(_ label: String, _ value: String) -> some View {
-        GridRow(alignment: .firstTextBaseline) {
-            Kicker(text: label)
-            Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(label).font(.subheadline).foregroundStyle(Palette.muted).frame(width: 110, alignment: .leading)
+                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.subheadline).foregroundStyle(Palette.muted)
+                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .combine)
     }
 }
@@ -547,31 +617,32 @@ struct AggregatedReadings: View {
     let items: [(ResearchBrief, ResearchClaim)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: symbol).font(.headline).foregroundStyle(tint).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityAddTraits(.isHeader)
             if items.isEmpty {
                 Text("None supported in loaded items.").font(.subheadline).foregroundStyle(Palette.muted)
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button { router.push(store.currentBrief(item.0.id) != nil ? .brief(item.0.id) : .savedBrief(item.0.id)) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(item.1.text).font(.subheadline).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Text("From “\(item.0.title)” · \(item.1.evidenceIds.joined(separator: ", "))").font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                        Text("\(item.0.title) · \(item.1.evidenceIds.joined(separator: ", "))").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                     .padding(.leading, 12)
-                    .overlay(alignment: .leading) { Rectangle().fill(tint.opacity(0.6)).frame(width: 2) }
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the brief")
             }
         }
-        .surface()
+        .padding(.vertical, 4)
     }
 }
 
-/// Dense research row for the company hub: kind, age, title, coverage — one tap to the brief.
+/// Dense research row for the company hub.
 struct CompactBriefRow: View {
     let brief: ResearchBrief
     var isRead = false
@@ -579,22 +650,21 @@ struct CompactBriefRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.accent)
-                    Text(ResearchDate.age(brief.publishedAt)).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().lineLimit(1).fixedSize()
-                    if isRead { Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted) }
-                    if isSaved { Image(systemName: "bookmark.fill").font(.caption2).foregroundStyle(Palette.accent) }
-                }
-                Text(brief.title).font(.serif(.headline, weight: .medium))
+            VStack(alignment: .leading, spacing: 5) {
+                metaLine([brief.kindLabel, ResearchDate.age(brief.publishedAt)] + (isRead ? ["Read"] : []))
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(brief.title).font(.headline.weight(isRead ? .medium : .semibold))
                     .foregroundStyle(isRead ? Palette.muted : Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                CoverageBadge(brief: brief)
+                FlowLayout(spacing: 10) {
+                    CoverageBadge(brief: brief)
+                    if isSaved { Badge(text: "Saved", symbol: "bookmark.fill", tint: Palette.ink) }
+                }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 4).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 22).accessibilityHidden(true)
         }
-        .padding(14)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([brief.isDemo ? "Fictional sample" : brief.coverageLabel, brief.kindLabel, brief.title, "Published \(ResearchDate.display(brief.publishedAt))", isRead ? "Read" : nil, isSaved ? "Saved" : nil].compactMap { $0 }.joined(separator: ". "))
