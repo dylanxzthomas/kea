@@ -1,112 +1,201 @@
 import SwiftUI
 
-/// First launch: welcome → choose companies → choose a research source.
+/// First value comes before setup: one welcome can open a fictional brief.
+/// Company selection and an existing research connection remain optional.
 struct OnboardingView: View {
     @EnvironmentObject private var store: ResearchStore
-    @State private var step = 0
+    @EnvironmentObject private var router: AppRouter
+    @State private var showCompanies = false
     @State private var showConnection = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    HStack {
-                        Wordmark()
-                        Spacer()
-                        Text("\(step + 1) / 3").font(.mono(.caption)).foregroundStyle(Palette.muted)
-                            .accessibilityLabel("Step \(step + 1) of 3")
+                VStack(alignment: .leading, spacing: 32) {
+                    Wordmark().padding(.top, 8)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Get to the research.")
+                            .font(.largeTitle.weight(.semibold))
+                            .tracking(-0.8)
+                            .foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("A short brief gets you oriented. The evidence is one tap away.")
+                            .font(.body)
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    switch step {
-                    case 0: welcome
-                    case 1: chooseCompanies
-                    default: chooseSource
+
+                    readingPreview
+
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                        Text("Open a sample first. Make it yours whenever you're ready.")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(22)
+                .padding(24)
                 .readableWidth(600)
             }
             .canvasBackground()
+            .safeAreaInset(edge: .bottom, spacing: 0) { firstReadActions }
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showCompanies) { companyChoices }
             .sheet(isPresented: $showConnection) {
                 NavigationStack { ConnectionView() }
             }
         }
     }
 
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("Understand the companies you follow.")
-                .font(.serif(.largeTitle)).foregroundStyle(Palette.ink)
+    private var readingPreview: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityHidden(true)
+                Text("Inside a research brief")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 0)
+            }
+
+            Text("Growth is only part of the story.")
+                .font(.title2.weight(.semibold))
+                .tracking(-0.4)
+                .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text("Read what changed, see the evidence behind it, and keep facts apart from interpretation.")
-                .font(.body).foregroundStyle(Palette.muted)
-            VStack(alignment: .leading, spacing: 16) {
-                principle("building.columns", "Follow companies, not prices", "No holdings, brokerage or quotes needed.")
-                principle("text.quote", "Every claim shows its source", "Tap a citation to inspect the evidence, then return to your place.")
-                principle("arrow.left.and.right", "Readings, side by side", "Constructive and cautious interpretations are labeled — never presented as facts or forecasts.")
-            }
-            .surface(padding: 20)
-            Button { step = 1 } label: { Label("Choose companies", systemImage: "arrow.right") }
-                .buttonStyle(PrimaryButtonStyle())
+
+            Text("Explore how a brief separates what was reported from what it might mean. Read the original evidence without losing your place.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Rectangle().fill(Palette.hairline).frame(height: 1).accessibilityHidden(true)
+
+            Label("Fictional learning example", systemImage: "flask")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Palette.muted)
+            Text("The sample uses invented company scenarios and evidence. It is not real company research.")
+                .font(.caption)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .surface(padding: 22)
+        .accessibilityElement(children: .contain)
     }
 
-    private var chooseCompanies: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Choose companies").font(.serif(.largeTitle)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-            Text("A small, curated set is supported in this build. Change it anytime in Companies.")
-                .font(.subheadline).foregroundStyle(Palette.muted)
-            ForEach(store.companies) { company in
-                HStack(spacing: 14) {
-                    Text(company.symbol).font(.mono(.subheadline, weight: .bold)).foregroundStyle(Palette.ink)
-                        .frame(width: 58, height: 48)
-                        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityHidden(true)
-                    Text(company.name).font(.headline).foregroundStyle(Palette.ink)
-                    Spacer()
-                    FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name, compact: true) { store.toggleCompany(company) }
+    private var firstReadActions: some View {
+        VStack(spacing: 12) {
+            Button(action: exploreSampleResearch) {
+                HStack(spacing: 10) {
+                    Text("Explore sample research")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right").accessibilityHidden(true)
                 }
-                .surface(padding: 12)
             }
-            Button { step = 2 } label: { Label(store.symbols.isEmpty ? "Skip for now" : "Continue with \(store.symbols.count)", systemImage: "arrow.right") }
-                .buttonStyle(PrimaryButtonStyle())
-            Button("Back") { step = 0 }.frame(maxWidth: .infinity).frame(minHeight: 44)
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("onboarding.exploreSampleResearch")
+            .accessibilityHint("Opens a fictional research brief immediately. No setup is required.")
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { optionalActions }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 0) { optionalActions }
+            }
+
+            Text("Fictional examples. No account or connection needed.")
+                .font(.caption2)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .padding(.bottom, 12)
+        .readableWidth(600)
+        .background(Palette.canvas)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Palette.hairline).frame(height: 1).accessibilityHidden(true)
         }
     }
 
-    private var chooseSource: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Pick a research source").font(.serif(.largeTitle)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 12) {
-                Badge(text: "Recommended to explore", symbol: "flask", tint: Palette.sample, fill: Palette.sampleWash)
-                Text("Fictional samples").font(.serif(.title3)).foregroundStyle(Palette.ink)
-                Text("Invented scenarios that show the full reading flow — briefs, evidence, company pages. Labeled everywhere, including when saved. No real company information.")
-                    .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                Button { store.exploreSamples() } label: { Label("Explore fictional samples", systemImage: "arrow.right") }
-                    .buttonStyle(PrimaryButtonStyle())
+    @ViewBuilder
+    private var optionalActions: some View {
+        Button("Choose companies") { showCompanies = true }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.muted)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("onboarding.chooseCompanies")
+        Button("Connect research") { showConnection = true }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.muted)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("onboarding.connectResearch")
+    }
+
+    private var companyChoices: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Make it yours, when you want.")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Choose companies to organize your reading. You can change them later. Sample scenarios remain fictional.")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    ForEach(store.companies) { company in
+                        HStack(spacing: 14) {
+                            Text(company.symbol)
+                                .font(.mono(.subheadline, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .frame(width: 62, height: 46)
+                                .background(Palette.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .accessibilityHidden(true)
+                            Text(company.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                            Spacer(minLength: 8)
+                            FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name, compact: true) {
+                                store.toggleCompany(company)
+                            }
+                        }
+                        .surface(padding: 12)
+                    }
+                }
+                .padding(22)
+                .readableWidth(600)
             }
-            .surface(padding: 20)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Connected server").font(.serif(.title3)).foregroundStyle(Palette.ink)
-                Text("Development only. Live coverage is SEC filing metadata — the app knows a filing exists, not what it says.")
-                    .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                Button("Connect a server") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+            .canvasBackground()
+            .navigationTitle("Companies")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showCompanies = false }
+                        .fontWeight(.semibold)
+                }
             }
-            .surface(padding: 20)
-            Text("No prices, ratings, trading or alerts in this build.").font(.caption).foregroundStyle(Palette.muted)
-            Button("Back") { step = 1 }.frame(maxWidth: .infinity).frame(minHeight: 44)
         }
     }
 
-    private func principle(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Palette.accent).frame(width: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundStyle(Palette.ink)
-                Text(detail).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            }
+    private func exploreSampleResearch() {
+        store.exploreSamples()
+        // A returning/incomplete setup may have no supported sample companies.
+        // Seed one starter only for this explicit sample action, rather than
+        // presenting an empty first feed or demanding a company-selection step.
+        if !ResearchCompany.initial.contains(where: { store.symbols.contains($0.symbol) }),
+           let starter = ResearchCompany.initial.first {
+            store.toggleCompany(starter)
         }
-        .accessibilityElement(children: .combine)
+        router.today = store.items.first.map { [Route.brief($0.id)] } ?? []
+        router.show(.today)
+        store.completeOnboarding()
     }
 }
