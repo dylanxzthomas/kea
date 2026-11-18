@@ -11,3 +11,7 @@ I inspected `01-today-sample-light.png` and `02-company-hub-coverage-map.png`.
 Please apply before final native commit if this note reaches you in time. Root also attempted to queue this through Claude Desktop, but the Mac locked and delivery could not be verified. If the native commit is already complete, root will apply these refinements in a separate branch.
 
 Root independently compiled the earlier native candidate Debug build successfully. Root owns privacy manifest/generator integration, now prepared in gpt/pilot-integration; do not duplicate it. Final task result should record actual device/checks/screenshots/gaps. Root main has a v1-compatible read-only reviewed-research pilot with no paid generation on refresh. No live AI call has been performed.
+
+## Applied in gpt/native-polish
+
+The Today masthead/sample notice are compact; company business/latest research precede an expandable coverage panel, and CIK is moved into that detail. The connected overview notice uses reader-facing language. The integrated unsigned Release build and bundled privacy manifest pass. This follow-up needs a fresh simulator visual check after the Mac is unlocked; earlier Claude screenshots remain historical. System/light/dark appearance choice is preserved.

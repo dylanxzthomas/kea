@@ -356,3 +356,24 @@ struct FlowLayout: Layout {
         }
     }
 }
+
+/// Always identifies fictional content; detail expands without dominating research.
+struct CompactSampleNotice: View {
+    var text = "Invented scenarios under real tickers. No actual company information, documents or prices."
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            Text(text).font(.footnote).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        } label: {
+            Label("Sample mode · Fictional content", systemImage: "flask")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.sample)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Palette.sample)
+        .padding(12)
+        .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityHint("Expand for information about fictional samples")
+    }
+}
