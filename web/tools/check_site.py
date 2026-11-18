@@ -37,6 +37,8 @@ def inspect(root=ROOT, *, public=False):
         for tag in required:
             if not any(t == tag for t, _ in page.tags):
                 errors.append(f'{path.name}: missing {tag}')
+        if not any(urlsplit(link).path == 'cookies.html' for _, _, link in page.links):
+            errors.append(f'{path.name}: cookie preview route is missing from navigation')
         if len(page.ids) != len(set(page.ids)):
             errors.append(f'{path.name}: duplicate IDs')
         if not any(t == 'html' and a.get('lang') == 'en' for t, a in page.tags):
@@ -62,7 +64,7 @@ def inspect(root=ROOT, *, public=False):
                 target_page = Page(target.read_text())
                 if unquote(url.fragment) not in target_page.ids:
                     errors.append(f'{path.name}: missing anchor: {link}')
-    for required in ('index.html', 'privacy.html', 'terms.html'):
+    for required in ('index.html', 'privacy.html', 'terms.html', 'cookies.html'):
         if required not in pages:
             errors.append(f'Missing route: {required}')
     if public:
@@ -78,7 +80,9 @@ def inspect(root=ROOT, *, public=False):
         commit = config.get('release_commit') or ''
         if not re.fullmatch(r'[0-9a-f]{7,40}', commit): errors.append('Reviewed release commit is missing')
         if config.get('hosting_data_review_complete') is not True: errors.append('Hosting/log/provider data review is incomplete')
-        for name in ('privacy', 'terms'):
+        if config.get('cookie_inventory_review_complete') is not True: errors.append('Website cookie/storage inventory review is incomplete')
+        if config.get('cookie_inventory_reviewed_commit') != commit or not commit: errors.append('Website cookie/storage inventory is not bound to the release commit')
+        for name in ('privacy', 'terms', 'cookies'):
             record = config.get(name, {})
             if record.get('path') != f'{name}.html': errors.append(f'{name}: configured route does not match checked document')
             if record.get('approved') is not True or record.get('reviewed_commit') != commit:

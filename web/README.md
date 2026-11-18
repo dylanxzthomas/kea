@@ -1,6 +1,6 @@
 # Private support-site foundation
 
-This dependency-free static site belongs to the **new first-app repository**. It is a private development preview, not a deployed website, operative privacy policy or terms agreement. The working product name is Research. No legal identity, support email, price, retention period or legal guarantee is invented.
+This dependency-free static site belongs to the **new first-app repository**. It is a private development preview, not a deployed website, operative privacy policy, cookie policy or terms agreement. The working product name is Research. No legal identity, support email, price, retention period or legal guarantee is invented.
 
 ## Preview
 
@@ -18,6 +18,7 @@ Files:
 - `index.html`: task-first support, saved-reading recovery, connection troubleshooting, honest sample/source coverage and a report template.
 - `privacy.html`: incomplete development data map dated November 18, 2026, derived from `docs/PRIVACY-DATA-MAP.md`; clearly not a policy.
 - `terms.html`: explicit incomplete status and current product scope; no agreement or acceptance action.
+- `cookies.html`: incomplete website cookie/storage inventory; distinguishes native app storage and leaves public host/CDN practices unverified.
 - `assets/`: local neutral black/white/cool-gray system-sans styles and optional copy action. Responsive columns collapse below 700px; dark appearance and reduced-motion preferences are supported in source.
 - `config.json`: explicit publication configuration; all unresolved operator/contact/approval values remain null or false.
 
@@ -27,7 +28,7 @@ Files:
 python3 web/tools/check_site.py --public
 ```
 
-**This must currently fail.** Never use preview routes as App Store privacy or support URLs. To prepare a release, the operator/integration owner must first verify the actual signed app and chosen hosting/provider data flows; supply genuine identity, verified support contact, public HTTPS origin and a reviewed release commit; complete and review full privacy/terms documents; and replace the preview content/markers and navigation labels. The documents must be marked `data-policy-approved`, effective dates/approvals must be recorded in configuration, and approvals must match that release commit. The `mode` must be explicitly public. Re-run the public check before any authorized deployment.
+**This must currently fail.** Never use preview routes as App Store privacy or support URLs. To prepare a release, the operator/integration owner must first verify the actual signed app and chosen hosting/provider data flows; supply genuine identity, verified support contact, public HTTPS origin and a reviewed release commit; complete and review full privacy/terms/cookie documents; and replace the preview content/markers and navigation labels. The documents must be marked `data-policy-approved`, effective dates/approvals must be recorded in configuration, and approvals must match that release commit. The cookie/storage inventory must also be explicitly reviewed and bound to the release commit. The `mode` must be explicitly public. Re-run the public check before any authorized deployment.
 
 The checker validates configuration, local resource/link/anchor structure, preview/public separation and selected semantic HTML requirements. It does not certify legal correctness, test a working support mailbox, inspect hosting logs, check policy completeness or automatically publish a site. Setting boolean approval flags is not a substitute for review, and removing the visible private banner does not make a document approved. A deployment pipeline must actually call this gate; no external deployment pipeline exists yet.
 
