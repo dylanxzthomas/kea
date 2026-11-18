@@ -41,12 +41,14 @@ for path in files:
 assets_ref = obj("assets", "isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = \"<group>\";")
 assets_build = obj("assets-build", f"isa = PBXBuildFile; fileRef = {assets_ref};")
 info_ref = obj("info", "isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\";")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref])}; path = App; sourceTree = \"<group>\";")
+privacy_ref = obj("privacy-manifest", "isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = \"<group>\";")
+privacy_build = obj("privacy-manifest-build", f"isa = PBXBuildFile; fileRef = {privacy_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Research.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({assets_build},); runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({assets_build}, {privacy_build},); runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []
