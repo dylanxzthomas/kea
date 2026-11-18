@@ -131,6 +131,7 @@ struct CompanyHub: View {
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
     @State private var evidenceShown = false
+    @State private var coverageExpanded = false
 
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
@@ -141,9 +142,14 @@ struct CompanyHub: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     identity
+                    if isDemo {
+                        businessSection.id(HubSection.business)
+                        latestSection.id(HubSection.latest)
+                    } else {
+                        latestSection.id(HubSection.latest)
+                        businessSection.id(HubSection.business)
+                    }
                     coverageMap(proxy)
-                    businessSection.id(HubSection.business)
-                    latestSection.id(HubSection.latest)
                     financialSection.id(HubSection.financials)
                     readingsSection.id(HubSection.readings)
                     sourceHistory.id(HubSection.sources)
@@ -172,14 +178,14 @@ struct CompanyHub: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 TickerChip(symbol: company.symbol, prominent: true)
-                if !company.cik.isEmpty { Text("CIK \(company.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted) }
+
             }
             Text(company.name).font(.serif(.largeTitle)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             HStack(spacing: 10) {
                 FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
                 if isDemo { Badge(text: "Sample mode", symbol: "flask", tint: Palette.sample, fill: Palette.sampleWash) }
             }
-            Text(store.isFollowing(company.symbol) ? "Updates appear in Today. Unfollowing keeps anything you saved." : "Follow to bring updates into Today. You can research it without following.")
+            Text(store.isFollowing(company.symbol) ? "Research updates appear in Today." : "Follow for research updates in Today.")
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
         .padding(.top, 6)
@@ -188,18 +194,34 @@ struct CompanyHub: View {
     // MARK: Coverage map (bento)
 
     private func coverageMap(_ proxy: ScrollViewProxy) -> some View {
-        let latest = briefs.first.map { ResearchDate.age($0.publishedAt) } ?? "—"
-        return VStack(alignment: .leading, spacing: 10) {
-            Kicker(text: "Coverage map")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                CoverageTile(value: "\(briefs.count)", label: "Items loaded", status: briefs.isEmpty ? "None loaded" : "Not a full history") { jump(proxy, .latest) }
-                CoverageTile(value: latest, label: "Latest item", status: briefs.isEmpty ? "—" : "Publication date") { jump(proxy, .latest) }
-                CoverageTile(value: "\(sourceCount)", label: "Sources cited", status: isDemo ? "Fictional" : "In loaded items") { jump(proxy, .sources) }
-                CoverageTile(symbol: isDemo ? "flask" : "square.dashed", label: "Business overview", status: isDemo ? "Fictional example" : "Not available yet", dim: !isDemo) { jump(proxy, .business) }
-                CoverageTile(symbol: isDemo ? "flask" : "square.dashed", label: "Financial evidence", status: isDemo ? "Fictional example" : "Not available yet", dim: !isDemo) { jump(proxy, .financials) }
-                CoverageTile(symbol: "square.dashed", label: "Transcripts & estimates", status: "No permitted source", dim: true) { jump(proxy, .financials) }
-            }
+        DisclosureGroup(isExpanded: $coverageExpanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Loaded research is not a complete company history. Each item identifies its sources and coverage.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        FilterChip(title: "Latest research", isSelected: false) { jump(proxy, .latest) }
+                        FilterChip(title: "Financial evidence", isSelected: false) { jump(proxy, .financials) }
+                        FilterChip(title: "Sources", isSelected: false) { jump(proxy, .sources) }
+                    }
+                }
+                Text(isDemo ? "Business and financial examples are fictional. Transcripts and estimates are unavailable."
+                            : "Business overview, financial comparisons, transcripts and estimates are not available yet.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                if !company.cik.isEmpty {
+                    Text("SEC company identifier · \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted)
+                }
+            }.padding(.top, 10)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Coverage & sources").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("\(briefs.count) loaded items · \(sourceCount) cited sources")
+                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            }.frame(minHeight: 44, alignment: .leading)
         }
+        .tint(Palette.accent)
+        .padding(14)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func jump(_ proxy: ScrollViewProxy, _ section: HubSection) {
@@ -213,7 +235,7 @@ struct CompanyHub: View {
             SectionHeader(kicker: "Orientation", title: "The business")
             if isDemo {
                 let profile = SampleCompanyProfile.shared
-                SampleBanner(text: "Planned coverage, shown with an imaginary company. Segments and figures are invented and say nothing about \(company.name).")
+                CompactSampleNotice(text: "This imaginary company uses the \(company.symbol) ticker only as a sample label. Segments and figures are invented; they do not describe \(company.name).")
                 Text(profile.businessSummary).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 12) {
                     Kicker(text: "Revenue mix · fictional")
@@ -233,7 +255,7 @@ struct CompanyHub: View {
                 }
             } else {
                 SectionStatusView(status: .unavailable, title: "Business overview not available yet",
-                                  message: "The connected service provides company identity and filing notices. A sourced overview of segments, drivers and risks needs the planned company-overview resource. This is missing coverage — not a statement that the business has no drivers or risks.")
+                                  message: "A business overview has not been published for this company. You can read its original SEC filings below.")
                 edgarButton
             }
         }

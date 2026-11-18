@@ -71,7 +71,7 @@ struct TodayView: View {
     // MARK: Sections
 
     @ViewBuilder private var statusArea: some View {
-        if store.mode == .demo { SampleBanner() }
+        if store.mode == .demo { CompactSampleNotice() }
         if store.mode == .live { ConnectedStatusView() }
         if let warning = store.persistenceWarning {
             NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
@@ -147,33 +147,26 @@ struct TodayView: View {
 struct TodayMasthead: View {
     let itemCount: Int
     let companyCount: Int
-    @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 76
-    @Environment(\.dynamicTypeSize) private var dynamicType
-
     var body: some View {
-        let now = Date.now
-        VStack(alignment: .leading, spacing: 10) {
-            Wordmark()
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(now.formatted(.dateTime.day()))
-                    .font(.system(size: numeralSize, weight: .thin))
-                    .monospacedDigit()
-                    .tracking(-2)
-                    .foregroundStyle(Palette.ink)
-                VStack(alignment: .leading, spacing: 2) {
-                    Kicker(text: now.formatted(.dateTime.weekday(.wide)), tint: Palette.accent)
-                    Kicker(text: now.formatted(.dateTime.month(.wide).year()))
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Wordmark()
+                    Spacer(minLength: 12)
+                    Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Wordmark()
+                    Text(Date.now.formatted(date: .abbreviated, time: .omitted))
+                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(now.formatted(date: .complete, time: .omitted))
-
-            Text("Today's reading").font(.serif(.largeTitle)).foregroundStyle(Palette.ink)
+            Text("Today's reading").font(.serif(.title)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             if itemCount > 0 {
                 Text("\(itemCount) \(itemCount == 1 ? "item" : "items") across \(companyCount) \(companyCount == 1 ? "company" : "companies")")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
-                    .monospacedDigit()
+                    .font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
             }
         }
         .padding(.top, 6)
