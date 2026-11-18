@@ -140,6 +140,7 @@ class SECClient:
                     raise ResearchError("SEC returned an unexpected HTTP status.")
                 body = response.read(MAX_RESPONSE_BYTES + 1)
         except error.HTTPError as exc:
+            exc.close()
             raise ResearchError(f"SEC access failed (HTTP {exc.code}); no sample content substituted.") from None
         except (error.URLError, TimeoutError, OSError):
             raise ResearchError("SEC is unavailable or the request timed out; no sample content substituted.") from None

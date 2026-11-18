@@ -228,7 +228,7 @@ struct BriefReader: View {
                         .frame(minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens the supplied sources without claiming an exact summary quotation")
+                .accessibilityHint("Opens the source material included with this brief")
             }
         }
     }

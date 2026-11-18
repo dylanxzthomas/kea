@@ -2,7 +2,18 @@
 
 Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 
-## Current integrated build — November 18, 2026
+## Current refinement — neutral Cosmos system
+
+The user rejected the earlier colors. COSMOS-02 replaces lime/violet/paper with neutral charcoal, cool whites and restrained source focus; headings use system sans-serif. One welcome opens a fictional brief immediately, optional setup follows; reader sources are reachable beside the lead. Settings now has local inspection/export/confirmed reset, and offline help offers recovery actions. The original icon was recolored consistently.
+
+- Integrated backend suite: **223 passing tests** (207 prior, 13 HTTP hardening checks and 3 rejected-response resource cleanup checks).
+- Native checks independently pass: 56 fixture/validation/state checks and **38 temporary-store export/reset checks**. Actual user data was not touched.
+- Generic unsigned Debug and integrated Release builds pass for the neutral visual/first-use/data-control slice. The built Release privacy manifest remains present and valid. New native screenshots/runtime interaction checks are still pending.
+- The support/privacy/cookie/terms website is a **private, incomplete preview**, with offline structure checks passing and public publication deliberately blocked by unresolved operator/hosting/legal prerequisites. No legal policy or site was published.
+- New simulator rendering is blocked by the locked Mac. Do not use CLAUDE-01 screenshots to claim the new neutral design was rendered. The prepared Claude COSMOS-02 restart was not confirmed running.
+- No wake-up was confirmed: the desktop heartbeat request failed again. No unattended continuation is claimed.
+
+## Previous integrated build — November 18, 2026
 
 - GPT backend branches and actual Claude native commits `42981bd` and `c21b4cc` are integrated. The old analyst repository remains unchanged.
 - **207 offline backend tests pass** and all five v1 contract fixtures pass. No SEC/model requests or actual research publication occurred during these tests. Two existing mocked-HTTPError cleanup warnings remain non-failing.

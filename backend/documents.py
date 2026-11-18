@@ -285,6 +285,7 @@ class DocumentClient:
         except DocumentError:
             raise
         except error.HTTPError as exc:
+            exc.close()
             raise DocumentError(f"SEC document access failed (HTTP {exc.code}); no document substituted.") from None
         except (error.URLError, TimeoutError, OSError):
             raise DocumentError("SEC document acquisition failed or timed out; no document substituted.") from None

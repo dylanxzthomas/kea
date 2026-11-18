@@ -17,6 +17,6 @@ GPT directly inspected the public collection https://www.cosmos.so/dylanszeto/fi
 
 ## Verification and limitations
 
-Generic unsigned iOS Debug builds passed during integration. Native data-control checks use temporary stores only. Calculated text contrast: primary 16.31:1 dark / 18.47:1 light; secondary 7.40:1 / 5.70:1; fictional label 8.38:1 / 5.93:1; source focus 7.37:1 / 5.70:1. This is token math, not an Accessibility Inspector audit.
+Generic unsigned iOS Debug and integrated Release builds passed during integration. The 56 native fixture/state checks and 38 data-control checks independently pass; the latter use temporary stores only. Backend integration passes 223 tests including request limits and error-stream cleanup. Calculated text contrast: primary 16.31:1 dark / 18.47:1 light; secondary 7.40:1 / 5.70:1; fictional label 8.38:1 / 5.93:1; source focus 7.37:1 / 5.70:1. This is token math, not an Accessibility Inspector audit.
 
 The Mac remained locked, blocking GPT's native UI controls and confirmation of a new Claude desktop run. This pass has not yet been visually verified on a simulator. Earlier screenshots show the superseded lime/violet palette and must not be presented as the new rendering. The Claude redesign task is prepared; it is not claimed running. Actual live research, production policies, hosting and Apple distribution remain separate release work.
