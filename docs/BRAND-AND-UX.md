@@ -6,6 +6,8 @@ Seeking Alpha's [documented company layout](https://help.seekingalpha.com/premiu
 
 ## Three original directions
 
+User-supplied visual reference: https://www.cosmos.so/dylanszeto/finance-app . Claude is inspecting the collection. The descriptors below predate this reference and are provisional; use the collection to inform an original interface rather than copying assets.
+
 Working descriptors, not cleared trademarks or final app names. Typography uses native system families initially; do not delay the build for branding purchases.
 
 | Direction | Mood and typography | Palette | Voice example |
