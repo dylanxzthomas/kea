@@ -18,6 +18,10 @@ Working descriptors, not cleared trademarks or final app names. Typography uses 
 
 Recommend **Field Notes**: adult credibility with an approachable reading rhythm for 18–30-year-old investors. Personality comes from typography, pacing and precise writing—not neon gradients, glass panels, robots, meme charts or perpetual urgency. Verify contrast for actual text pairings; color never carries meaning alone. Support Dynamic Type and dark mode without simply inverting charts.
 
+## Implemented native direction
+
+The current design proof uses graphite with a lime accent, serif research headings and monospaced labels, informed by Dylan's Cosmos collection. Dark is the first-install default; Light and Match system remain available. The native refinement prioritizes research over a large date masthead or coverage dashboard. The descriptors above are historical options, not finalized consumer names or clearance claims. See tasks/CLAUDE-01-RESULT.md for actual simulator evidence and limits.
+
 ## Interaction principles
 
 Portrait-native first. The feed prioritizes company, actual development and time; the detail prioritizes conclusion, evidence and uncertainty. Use one persistent three-destination navigation: **Today, Companies, Saved**. Search belongs within Companies, not a competing destination. Push notifications deep-link to an event and preserve the previous context.

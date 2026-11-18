@@ -4,12 +4,12 @@ Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment tar
 
 ## Current integrated build — November 18, 2026
 
-- GPT backend branches and actual Claude native branch `42981bd` are merged. The old analyst repository remains unchanged.
+- GPT backend branches and actual Claude native commits `42981bd` and `c21b4cc` are integrated. The old analyst repository remains unchanged.
 - **207 offline backend tests pass** and all five v1 contract fixtures pass. No SEC/model requests or actual research publication occurred during these tests. Two existing mocked-HTTPError cleanup warnings remain non-failing.
 - Native Foundation contract/state checker independently passes: five fixture wrappers, mode/claim rejections, embedded copies, fictional samples, state migration and unreadable-file preservation.
 - Claude's iPhone 17 / iOS 27 simulator walkthrough verified onboarding → follow → company → reader → evidence → save → terminate/relaunch → reopen with reading/evidence state preserved. Real local HTTP empty/error flows were exercised without SEC credentials. See `tasks/CLAUDE-01-RESULT.md` for exact tested and untested cases.
-- GPT's follow-up hierarchy refinement compresses Today and sample notices, prioritizes business/latest research, and folds coverage details. The **integrated unsigned Release build passes** at `/tmp/first-app-final-build`. The built `Research.app/PrivacyInfo.xcprivacy` passes plist validation and contains UserDefaults reason CA92.1. This does not replace an App Store privacy/archive audit.
-- The follow-up layout changes have not been re-walked visually: the Mac locked and blocked GPT's UI controls. Claude's stored screenshots describe the earlier verified native commit.
+- Claude's simulator-verified refinement compresses Today and sample notices, prioritizes business/latest research, folds coverage details, and uses dark by default with Light/Match system choices. The **integrated unsigned Release build passes** at `/tmp/first-app-final-build`. The built `Research.app/PrivacyInfo.xcprivacy` passes plist validation and contains UserDefaults reason CA92.1. This does not replace an App Store privacy/archive audit.
+- Claude's second simulator pass verified the compact Today/sample label, company/coverage panel, connected failure copy, dark/light and accessibility-XL states. Current screenshots and exact limits are in its task report. GPT's own UI controls were blocked by a locked Mac; the final integrated Release compilation and manifest checks ran independently.
 - CI now includes native contract/state checking and built-manifest verification, but GitHub CI has not run; no remote repository was successfully created from this host.
 
 The product is still a **local pilot/design proof**. Live overview/financial research, hosted HTTPS service and operating configuration, source-rights review, actual model-quality evaluation, physical-device checks, Apple enrollment/signing and App Store submission are unfinished. V1 live research export deliberately omits unclassified interpretations/calculations; it does not invent bull/bear stances. Sample overview/financials are fictional.
