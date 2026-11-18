@@ -48,4 +48,4 @@ These are unsigned builds. No developer team, provisioning profile, App Store Co
 - `scripts/render_icon.swift`: original icon renderer; vector source is in the icon asset folder.
 - `scripts/native_api_smoke.swift`: optional native HTTP or offline fixture compatibility check.
 
-Further feature implementation is paused pending the Seeking Alpha workflow teardown and product decisions.
+Implementation has resumed after the workflow teardown. GPT source/research/storage branches and actual Claude native work are running. Claude reports simulator access in its desktop execution environment; the earlier unavailable-runtime result above describes the GPT execution environment. New implementation and simulator results must be recorded after verification.

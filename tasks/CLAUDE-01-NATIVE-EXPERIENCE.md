@@ -10,6 +10,8 @@ Read AGENTS.md, CLAUDE.md, docs/PRODUCT.md, docs/ARCHITECTURE.md, docs/WORKFLOWS
 
 ## Goal
 
+User visual reference: https://www.cosmos.so/dylanszeto/finance-app . Inspect when accessible; record transferable design principles and build an original interface. State access limitations honestly. This reference takes priority over provisional palette descriptors.
+
 Build a first-app experience that takes substantial inspiration from Seeking Alpha's research workflow, with original branding and a much more deliberate native reading experience. The product must support researching a company for the first time and keeping up with followed companies. It is not only a change journal, chatbot or ticker/news list.
 
 ## Owned scope
