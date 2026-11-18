@@ -3,6 +3,7 @@ import SwiftUI
 /// Offline-first help: recovery paths work without a support server or account.
 struct SupportHelpView: View {
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
@@ -15,7 +16,8 @@ struct SupportHelpView: View {
                         .font(.body).foregroundStyle(Palette.muted)
                 }
 
-                HStack(spacing: 12) {
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
                     Button("Saved research") { open(.saved) }.buttonStyle(PrimaryButtonStyle())
                     Button("Companies") { open(.companies) }.buttonStyle(SecondaryButtonStyle())
                 }
@@ -46,6 +48,11 @@ struct SupportHelpView: View {
 
     private func open(_ tab: AppTab) {
         router.showSettings = false
+        switch tab {
+        case .today: router.today = []
+        case .companies: router.companies = []
+        case .saved: router.saved = []
+        }
         router.show(tab)
     }
 }

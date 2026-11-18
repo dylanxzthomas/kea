@@ -26,13 +26,16 @@ struct CompaniesView: View {
                 if following.isEmpty && others.isEmpty {
                     SectionStatusView(status: .empty, title: "“\(search)” isn't currently supported",
                                       message: "This build covers a small, curated set of US companies. It doesn't search the whole market or create companies it can't source.")
+                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button("Show supported companies") { search = "" }.buttonStyle(SecondaryButtonStyle())
+                    }
                 }
                 if !following.isEmpty {
-                    Kicker(text: "Following · \(following.count)", tint: Palette.accent).padding(.top, 8)
+                    Kicker(text: "Following · \(following.count)", tint: Palette.accent).padding(.top, 8).accessibilityAddTraits(.isHeader)
                     ForEach(following) { CompanyRow(company: $0) }
                 }
                 if !others.isEmpty {
-                    Kicker(text: "Supported · \(others.count)").padding(.top, 8)
+                    Kicker(text: "Supported · \(others.count)").padding(.top, 8).accessibilityAddTraits(.isHeader)
                     ForEach(others) { CompanyRow(company: $0) }
                 }
             }
@@ -67,26 +70,29 @@ struct CompaniesView: View {
 struct CompanyRow: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let company: ResearchCompany
 
     var body: some View {
         HStack(spacing: 12) {
             Button { router.push(.company(company.symbol)) } label: {
-                HStack(spacing: 14) {
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
+                layout {
                     Text(company.symbol)
                         .font(.mono(.subheadline, weight: .bold))
                         .foregroundStyle(Palette.ink)
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                        .frame(width: 58, height: 52)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 58, minHeight: 52)
                         .background(Palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(company.name).font(.headline).foregroundStyle(Palette.ink)
                         Text("CIK \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted)
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -122,6 +128,7 @@ private enum HubSection: String, CaseIterable {
 struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let company: ResearchCompany
 
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
@@ -176,10 +183,11 @@ struct CompanyHub: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 TickerChip(symbol: company.symbol, prominent: true)
-                if !company.cik.isEmpty { Text("CIK \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted).lineLimit(1) }
-                Spacer(minLength: 8)
+                if !company.cik.isEmpty { Text("CIK \(company.cik)").font(.mono(.caption2)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
             }
             Text(company.name).font(.serif(.largeTitle, weight: .medium)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
@@ -235,19 +243,22 @@ struct CompanyHub: View {
                 Divider().overlay(Palette.hairline)
                 ForEach(coverageLines) { line in
                     Button { jump(proxy, line.section) } label: {
-                        HStack(spacing: 10) {
+                        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+                        layout {
                             Image(systemName: line.symbol).frame(width: 22)
                                 .foregroundStyle(line.symbol == "flask" ? Palette.sample : (line.available ? Palette.accent : Palette.muted))
                                 .accessibilityHidden(true)
                             Text(line.label).font(.subheadline).foregroundStyle(Palette.ink)
-                            Spacer(minLength: 8)
-                            Text(line.status).font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.trailing).monospacedDigit()
+                            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                            Text(line.status).font(.caption).foregroundStyle(Palette.muted)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing).monospacedDigit()
                         }
                         .padding(.horizontal, 14).frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(line.label): \(line.status)")
                     .accessibilityHint("Jumps to this section")
                 }
                 .padding(.bottom, 6)
@@ -310,14 +321,18 @@ struct CompanyHub: View {
             if briefs.isEmpty {
                 if store.mode == nil {
                     SectionStatusView(status: .empty, title: "No research source chosen", message: "Pick sample mode or a connected server in Settings to load research.")
+                    Button("Choose a research source") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
                 } else if !store.isFollowing(company.symbol) {
                     SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to load its items. A company-specific history that doesn't depend on following is planned.")
+                    FollowButton(isFollowing: false, name: company.name) { store.toggleCompany(company) }
                 } else if store.isLoading {
                     SkeletonCard()
                 } else if case .failed(let message) = store.phase {
                     SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) Nothing is shown for \(company.symbol) until a refresh succeeds; this isn't the same as no new filings.")
+                    Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
                 } else {
                     SectionStatusView(status: .empty, title: "No items in the last refresh", message: "The connected service returned nothing for \(company.symbol). Pull to refresh in Today to check again.")
+                    Button("Refresh research") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
                 }
             }
             VStack(spacing: 0) {
@@ -334,6 +349,7 @@ struct CompanyHub: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(briefs.isEmpty ? Color.clear : Palette.hairline, lineWidth: 1))
             if briefs.count > 3 && !showAllLatest {
                 Button("Show all \(briefs.count)") { showAllLatest = true }.buttonStyle(SecondaryButtonStyle())
+                    .accessibilityLabel("Show all \(briefs.count) research items")
             }
         }
     }
@@ -411,13 +427,15 @@ struct CompanyHub: View {
 private struct MetricBox: Identifiable { var metric: SampleCompanyProfile.Metric; var id: String { metric.id } }
 
 struct SegmentBar: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let segment: SampleCompanyProfile.Segment
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+            layout {
                 Text(segment.name).font(.subheadline.weight(.semibold))
                 Text(segment.description).font(.caption).foregroundStyle(Palette.muted)
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Text("\(ResearchNumber.format(segment.share, digits: 0))%").font(.mono(.subheadline, weight: .semibold)).monospacedDigit()
             }
             .foregroundStyle(Palette.ink)
@@ -436,6 +454,7 @@ struct SegmentBar: View {
 }
 
 struct MetricRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let metric: SampleCompanyProfile.Metric
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -458,13 +477,14 @@ struct MetricRow: View {
         .padding(.horizontal, 14).padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). \(changeText).")
+        .accessibilityLabel("\(metric.name), fictional. Unit: \(metric.unit). \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). \(changeAccessibilityText).")
         .accessibilityHint("Opens definition and calculation")
         .accessibilityAddTraits(.isButton)
     }
 
     private var values: some View {
-        HStack(spacing: 14) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(display(metric.current)).font(.mono(.body, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text(metric.currentPeriod).font(.caption2).foregroundStyle(Palette.muted)
@@ -486,12 +506,18 @@ struct MetricRow: View {
         guard let change = metric.change else { return "n/a" }
         return "\(ResearchNumber.signed(change))%"
     }
+    private var changeAccessibilityText: String {
+        if metric.isPercent { return "Change: \(ResearchNumber.signed(metric.pointChange)) percentage points" }
+        guard let change = metric.change else { return "Percentage change not available" }
+        return "Change: \(ResearchNumber.signed(change)) percent"
+    }
 }
 
 struct MetricSheet: View {
     let metric: SampleCompanyProfile.Metric
     let comparison: SampleCompanyProfile.Comparison
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var numeral: CGFloat = 56
 
     var body: some View {
@@ -500,7 +526,8 @@ struct MetricSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     SampleBanner(text: "Fictional metric from an imaginary company. It demonstrates how a verified figure will carry its period, unit, basis and calculation.")
                     Kicker(text: metric.name, tint: Palette.accent)
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                    layout {
                         Text(metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0))
                             .font(.system(size: numeral, weight: .thin)).monospacedDigit().foregroundStyle(Palette.ink)
                         Text(metric.currentPeriod).font(.mono(.footnote)).foregroundStyle(Palette.muted)
@@ -529,12 +556,20 @@ struct MetricSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
-        GridRow(alignment: .firstTextBaseline) {
-            Kicker(text: label)
-            Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private func row(_ label: String, _ value: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Kicker(text: label)
+                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            GridRow(alignment: .firstTextBaseline) {
+                Kicker(text: label)
+                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -564,6 +599,8 @@ struct AggregatedReadings: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(item.0.isDemo ? "Fictional sample. " : "")\(title) interpretation, not a forecast. \(item.1.text). From \(item.0.title). Evidence: \(item.1.evidenceIds.joined(separator: ", ")).")
                 .accessibilityHint("Opens the brief")
             }
         }
@@ -573,6 +610,7 @@ struct AggregatedReadings: View {
 
 /// Dense research row for the company hub: kind, age, title, coverage — one tap to the brief.
 struct CompactBriefRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let brief: ResearchBrief
     var isRead = false
     var isSaved = false
@@ -580,9 +618,10 @@ struct CompactBriefRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
                     Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.accent)
-                    Text(ResearchDate.age(brief.publishedAt)).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().lineLimit(1).fixedSize()
+                    Text(ResearchDate.age(brief.publishedAt)).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                     if isRead { Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted) }
                     if isSaved { Image(systemName: "bookmark.fill").font(.caption2).foregroundStyle(Palette.accent) }
                 }

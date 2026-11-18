@@ -97,7 +97,9 @@ struct TodayView: View {
 
     @ViewBuilder private var content: some View {
         if store.symbols.isEmpty {
-            TodayEmptyState(symbol: "building.columns", title: "Choose companies to follow", message: "Today shows research and filing notices for the companies you follow. Following needs no brokerage account or holdings.", actionTitle: "Choose companies") { router.show(.companies) }
+            TodayEmptyState(symbol: "building.columns", title: "Choose companies to follow", message: "Today shows research and filing notices for the companies you follow. Following needs no brokerage account or holdings.", actionTitle: "Choose companies") { router.companies = []; router.show(.companies) }
+        } else if store.mode == nil {
+            TodayEmptyState(symbol: "doc.text.magnifyingglass", title: "Choose a research source", message: "Explore fictional sample research or connect a research server in Settings.", actionTitle: "Choose a research source") { router.showSettings = true }
         } else if store.phase == .loading && store.items.isEmpty {
             Text("Checking sources for \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
                 .font(.footnote).foregroundStyle(Palette.muted)
@@ -207,7 +209,7 @@ struct ConnectedStatusView: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
                 }
                 .foregroundStyle(failed ? Palette.caution : Palette.accent)
-                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
+                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44)
                 .background(failed ? Palette.cautionWash : Palette.accentWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -272,6 +274,7 @@ struct RetainedNotice: View {
 struct FeedErrorCard: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let message: String
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -279,9 +282,10 @@ struct FeedErrorCard: View {
                 .font(.headline).foregroundStyle(Palette.caution)
             Text(message).font(.subheadline).foregroundStyle(Palette.ink)
             Text("You can still read saved research while the connection is unavailable.").font(.footnote).foregroundStyle(Palette.muted)
-            HStack(spacing: 10) {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 Button("Try again") { store.refresh() }.buttonStyle(PrimaryButtonStyle())
-                Button("Saved research") { router.show(.saved) }.buttonStyle(SecondaryButtonStyle())
+                Button("Saved research") { router.saved = []; router.show(.saved) }.buttonStyle(SecondaryButtonStyle())
             }
         }
         .surface()
@@ -371,7 +375,8 @@ struct BriefCard: View {
     private func companyRow(chevron: Bool) -> some View {
         HStack(spacing: 8) {
             TickerChip(symbol: brief.symbol)
-            Text(brief.companyName).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
+            Text(brief.companyName).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
             if chevron { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted) }
         }
         .frame(minHeight: 44)
@@ -394,7 +399,7 @@ struct BriefCard: View {
 
     private var ageText: some View {
         Text(ResearchDate.age(brief.publishedAt)).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
-            .lineLimit(1).fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var statusMarks: some View {
