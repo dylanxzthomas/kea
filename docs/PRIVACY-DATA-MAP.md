@@ -1,0 +1,49 @@
+# Privacy and data map
+
+November 18, 2026; inspected main `5973bb8`, not the unmerged Claude/native or GPT/research branches. Re-run this inventory against the signed release archive and selected hosting configuration. This document is an engineering inventory, not the public privacy policy or completed App Store privacy label.
+
+## Observed flows
+
+| Data | Current code / destination | Storage and behavior observed | Release decision still needed |
+|---|---|---|---|
+| Followed symbols | App/ResearchStore.swift; connected feed query sent by App/ResearchAPI.swift to configured research server | Local JSON saves symbols. Server receives selected symbols as URL query values; no account ID is sent by this code. | Production host/reverse-proxy query logging and retention; disclose actual use. Symbols may reveal interests even without a name. |
+| Saved briefs | ResearchStore.swift → Application Support/Research/reading-state.json | JSON snapshot remains on device in baseline; no save/sync endpoint. Writes use atomic file operation and file-protection option. | Test deletion/reset and backup/restore behavior. Do not promise “never leaves device” without considering OS backup and user sharing. |
+| Mode/server preference | Same JSON file | Stores sample/connected choice and configured address. Server URL parser rejects embedded username/password/query/fragment. | Production default and whether consumer configuration remains visible. |
+| Feed and company requests | URLSession.shared → configured host | Host sees normal connection/request information as well as symbols/mode. Client response-shape/mode checks reject sample-for-live substitution. | Hosting/CDN/error tooling and retention not selected; inspect actual requests and infrastructure. |
+| App source visits | Native Link opens supplied HTTPS source | User explicitly leaves/opens original source. Destination's request/session processing is outside this local JSON store. | Explain external links; verify no private note is appended. Audit final source-opening implementation. |
+| SEC source retrieval | backend/research_api.py + documents.py → SEC | Server uses explicitly configured SEC operator User-Agent/contact. Metadata cache is keyed by issuer CIK and retains original retrieval time. Document extraction is a separate bounded module. | Operator chooses real contact and retention. Never put provider/operator credentials or contact into app payloads/logs accidentally. |
+| Server logs | research_api.py handler log_message | Baseline suppresses raw URL, query, headers and operator contact in its custom handler logs. | Suppression does not govern a future proxy, platform access log, tracing service or crash reporter. Verify all deployed layers. |
+| Public-source evidence | backend cache and ingestion modules | SEC metadata cache is server-local. Main's feed does not publish full extracted research. | New research/storage branches need their own retention, access and source-permission inventory after merge. |
+| Analytics / advertising / crash SDK | None found in baseline native dependency setup | No app-defined telemetry upload, ad identifier use or third-party analytics SDK observed. | Do not equate no SDK with no server collection. Re-audit dependencies and platform services. |
+| Accounts, personal portfolios, payments, device tokens | Not implemented | No account, brokerage link, transaction import, StoreKit or push registration in baseline. | Reopen map before introducing any of these. |
+| User questions / AI processing | Not implemented in baseline | No native question upload or model request. | Do not silently add private notes to a shared company-research model packet. Future personal-data-to-AI processing needs its own disclosure and consent design. |
+
+## Label, manifest and public policy are different deliverables
+
+Apple's [App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/) defines collection in terms of off-device transmission and access beyond servicing a request in real time; declarations cover relevant third-party practices too. Local-only data is treated differently from retained server data. Therefore this project cannot yet choose a final “Data Not Collected” answer: the production service, request logs and retention are unresolved. Record actual purpose, linkage and retention for each collected type; do not infer tracking merely from a routine network request, or infer no collection merely from account-free design.
+
+A [privacy manifest](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests) and Xcode privacy report help inventory data use; they do not replace the public policy or App Store Connect answers. [Required-reason API declarations](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) must match actual APIs and approved purposes. Baseline uses FileManager/JSON rather than direct UserDefaults or AppStorage calls; do not paste a generic UserDefaults reason code into the app without auditing the merged code and archive. Audit covered APIs, linked frameworks/SDKs and packaging with the final binary. No manifest has been added by this documentation task.
+
+Apple requires a readily accessible [privacy policy link](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage) in the app and listing. The operator must supply real identity/contact, purposes, retention/deletion rules and third-party handling. Current source links and a local-storage explanation are not a complete public policy. No invented legal name, email, policy URL or vendor arrangement should be inserted to make a checklist appear complete.
+
+## Minimal pilot design decisions
+
+These are recommended decisions for integration, not changes already applied:
+
+- Keep follow/save/read state local and avoid accounts for the first useful reader. Let users reset local research state without collecting a support email.
+- Do not upload free-text notes for telemetry. Measure small-pilot tasks through consented observation or a participant diary before adding analytics infrastructure.
+- Configure short, explicit operational log retention and redact query values where practical. Record the actual hosting/CDN settings and who can access them. Choose a specific duration only when the operator can enforce it; no duration is claimed here.
+- Preserve source-version, review and correction records required for research integrity while keeping user data out of those shared records. Source documents and reviewer IDs are a separate dataset from private reading preferences.
+
+## Acceptance record to complete before release
+
+| Check | Owner | Evidence to attach |
+|---|---|---|
+| Final code/dependency inventory | Integration | Commit hash, dependency list, outbound domains and permission/API scan |
+| Traffic and log review | GPT backend + integration | Device capture plus backend/proxy/platform log sample with sensitive values redacted; actual retention settings |
+| Local lifecycle | Claude | Save/reopen; corrupt-file behavior; reset/delete; background/relaunch and backup expectations |
+| Privacy archive | Integration | Archive privacy report and manifest/API purpose review |
+| Public disclosures | Dylan | Working support/privacy URLs and matching App Store Connect answers |
+| Future feature change control | Feature owner | Updated map before analytics, accounts, uploads, AI note processing, purchases or push tokens ship |
+
+Do not mark these checks passed merely because this inventory exists.
