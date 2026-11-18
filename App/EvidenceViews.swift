@@ -57,8 +57,8 @@ struct EvidenceSheet: View {
 
     @ViewBuilder private func content(_ source: ResearchEvidence) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Kicker(text: "Source \(source.id)", tint: Palette.accent)
-            Text(source.title).font(.serif(.title2)).foregroundStyle(Palette.ink)
+            Kicker(text: "Source \(source.id)")
+            Text(source.title).font(.display(.title2)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Label(brief.isDemo ? "No real source · fictional" : source.ownerLabel, systemImage: brief.isDemo ? "flask" : "building.columns")

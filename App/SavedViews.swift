@@ -8,8 +8,7 @@ struct SavedView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Saved").font(.serif(.largeTitle)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-                    Text("Snapshots kept on this device with the sources, dates and labels you read. They open offline and are never rewritten by later versions.")
+                    Text("Kept on this device with their sources and labels. They open offline, and later versions never overwrite them.")
                         .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     if let warning = store.persistenceWarning {
                         NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution).padding(.top, 6)
@@ -23,17 +22,21 @@ struct SavedView: View {
             if store.saved.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: "bookmark").font(.title).foregroundStyle(Palette.accent).accessibilityHidden(true)
-                        Text("Nothing saved yet").font(.serif(.title3)).foregroundStyle(Palette.ink)
+                        Image(systemName: "bookmark").font(.title2).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        Text("Nothing saved yet").font(.display(.title3)).foregroundStyle(Palette.ink)
                         Text("Open any brief and tap the bookmark. You'll keep that exact version — its facts, readings and evidence — even if the feed changes or you're offline.")
                             .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        Button("Go to Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
+                        Button("Find something to read") { router.show(.today) }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                            .padding(.horizontal, 18).frame(minHeight: 44)
+                            .background(Palette.accent, in: Capsule())
+                            .buttonStyle(.plain)
                     }
-                    .surface(padding: 20)
+                    .padding(.vertical, 20)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 18, bottom: 4, trailing: 18))
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
             } else {
                 Section {
                     ForEach(store.saved) { snapshot in
@@ -50,20 +53,23 @@ struct SavedView: View {
                         }
                         .accessibilityAction(named: "Remove from Saved") { store.remove(snapshot) }
                         .accessibilityAction(named: "Open company") { router.push(.company(snapshot.brief.symbol)) }
+                        .listRowSeparator(.visible)
+                        .listRowSeparatorTint(Palette.hairline)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 54 }
                     }
                 } header: {
                     Kicker(text: "\(store.saved.count) saved")
                 }
+                .listSectionSeparator(.hidden, edges: .top)
                 .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 5, leading: 18, bottom: 5, trailing: 18))
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .canvasBackground()
         .navigationTitle("Saved")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .overlay(alignment: .bottom) { undoBar }
         .animation(.default, value: store.recentlyRemoved?.id)
@@ -100,32 +106,28 @@ struct SavedRow: View {
 
     var body: some View {
         let brief = snapshot.brief
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                TickerChip(symbol: brief.symbol)
-                Text(brief.companyName).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
-                Spacer(minLength: 4)
-                CoverageBadge(brief: brief)
+        HStack(alignment: .top, spacing: 14) {
+            CompanyMark(symbol: brief.symbol)
+            VStack(alignment: .leading, spacing: 5) {
+                metaLine([brief.symbol, snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved · date not recorded"], emphasizeFirst: true)
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(brief.title).font(.headline).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                FlowLayout(spacing: 10) {
+                    CoverageBadge(brief: brief)
+                    Text("Published \(ResearchDate.display(brief.publishedAt))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                }
+                if hasNewerVersion {
+                    Label("Today has a different version", systemImage: "arrow.triangle.branch")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                }
             }
-            Text(brief.title).font(.serif(.title3, weight: .medium)).foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { meta }
-                VStack(alignment: .leading, spacing: 4) { meta }
-            }
-            if hasNewerVersion {
-                Badge(text: "A different version is in Today", symbol: "arrow.triangle.branch", tint: Palette.accent, fill: Palette.accentWash)
-            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 14).accessibilityHidden(true)
         }
-        .surface()
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the saved version")
-    }
-
-    @ViewBuilder private var meta: some View {
-        Label(snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved (date not recorded)", systemImage: "bookmark.fill")
-            .font(.caption).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
-        Label("Published \(ResearchDate.display(snapshot.brief.publishedAt))", systemImage: "calendar")
-            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().lineLimit(1).fixedSize()
     }
 }

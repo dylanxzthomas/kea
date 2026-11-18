@@ -159,7 +159,7 @@ struct RouteUnavailableView: View {
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "questionmark.folder").font(.system(size: 44, weight: .light)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-            Text(title).font(.serif(.title2)).multilineTextAlignment(.center).foregroundStyle(Palette.ink)
+            Text(title).font(.display(.title2)).multilineTextAlignment(.center).foregroundStyle(Palette.ink)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button("Go to Today") { router.today = []; router.show(.today) }.buttonStyle(SecondaryButtonStyle())

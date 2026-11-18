@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum TodayFilter: String, CaseIterable, Identifiable {
-    case all = "All", unread = "Unread", filings = "Filings", earnings = "Earnings", updates = "Company updates"
+    case all = "All", unread = "Unread", filings = "Filings", earnings = "Earnings", updates = "Updates"
     var id: String { rawValue }
 
     func matches(_ brief: ResearchBrief, isRead: Bool) -> Bool {
@@ -24,19 +24,32 @@ struct TodayView: View {
 
     private var filter: TodayFilter { TodayFilter(rawValue: filterRaw) ?? .all }
     private var filtered: [ResearchBrief] { store.items.filter { filter.matches($0, isRead: store.isRead($0.id)) } }
+    private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                TodayHeader(itemCount: store.items.count, companyCount: Set(store.items.map(\.symbol)).count)
-                    .id("top")
-                statusArea
-                if !store.items.isEmpty { filterBar }
-                content
-                footer
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                VStack(alignment: .leading, spacing: 14) {
+                    TodayHeader()
+                    if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
+                    statusArea
+                }
+                .padding(.bottom, 8)
+                .id("top")
+
+                Section {
+                    content
+                    footer
+                } header: {
+                    if !store.items.isEmpty {
+                        TextTabs(options: TodayFilter.allCases.map { ($0, $0.rawValue) }, selection: filterBinding)
+                            .background(Palette.canvas)
+                            .accessibilityLabel("Filter")
+                    }
+                }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.bottom, 32)
             .readableWidth()
         }
@@ -44,7 +57,6 @@ struct TodayView: View {
         .canvasBackground()
         .refreshable { await store.refreshAndWait() }
         .navigationTitle("Today")
-        // The editorial header carries branding and Settings; the root needs no bar.
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }
@@ -64,11 +76,11 @@ struct TodayView: View {
         }
     }
 
-    // MARK: Sections
+    // MARK: Status (one quiet line each; details on demand)
 
     @ViewBuilder private var statusArea: some View {
         if store.mode == .demo {
-            SampleModeLabel(detail: "Invented scenarios placed under real tickers so the reading flow can be explored. No actual company information, documents or prices. Every fictional card, brief and saved item keeps this label.")
+            SampleModeLabel(detail: "Invented scenarios under real tickers so you can try the full reading flow. No actual company information, documents or prices. Every fictional item keeps a Sample tag, including after you save it.")
         }
         if store.mode == .live { ConnectedStatusView() }
         if let warning = store.persistenceWarning {
@@ -77,51 +89,54 @@ struct TodayView: View {
         if let retained = store.retained, !store.items.isEmpty {
             RetainedNotice(retained: retained)
         }
-        ForEach(store.warnings, id: \.self) { warning in
-            NoticeView(text: warning, symbol: "exclamationmark.triangle", tone: .caution)
-        }
-    }
-
-    private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(TodayFilter.allCases) { option in
-                    FilterChip(title: option.rawValue, isSelected: filter == option) { filterRaw = option.rawValue }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Filter")
+        if !store.warnings.isEmpty { SourceNotes(notes: store.warnings) }
     }
 
     @ViewBuilder private var content: some View {
         if store.symbols.isEmpty {
-            TodayEmptyState(symbol: "building.columns", title: "Choose companies to follow", message: "Today shows research and filing notices for the companies you follow. Following needs no brokerage account or holdings.", actionTitle: "Choose companies") { router.show(.companies) }
+            TodayEmptyState(symbol: "building.columns", title: "Pick a few companies",
+                            message: "Today collects research and filing notices for the companies you follow. No brokerage account needed.",
+                            primary: ("Choose companies", { router.show(.companies) }))
         } else if store.phase == .loading && store.items.isEmpty {
-            Text("Checking sources for \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
+            Text("Checking \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
                 .font(.footnote).foregroundStyle(Palette.muted)
+                .padding(.top, 12)
                 .accessibilityAddTraits(.updatesFrequently)
-            ForEach(0..<3, id: \.self) { _ in SkeletonCard() }
+            ForEach(0..<4, id: \.self) { _ in SkeletonCard() }
         } else if case .failed(let message) = store.phase, store.items.isEmpty {
-            FeedErrorCard(message: message)
+            TodayEmptyState(symbol: "wifi.exclamationmark", title: "Couldn't refresh Today",
+                            message: "\(message) Nothing was replaced with sample content.",
+                            primary: ("Try again", { store.refresh() }),
+                            secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.show(.saved) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
-            TodayEmptyState(symbol: "exclamationmark.bubble", title: "No items returned", message: "The server answered, but with the warnings above. A source that couldn't be checked is not the same as no new filings.", actionTitle: "Refresh") { store.refresh() }
+            TodayEmptyState(symbol: "exclamationmark.bubble", title: "No items came back",
+                            message: "The server responded with the notes above. A source that couldn't be checked isn't the same as no new filings.",
+                            primary: ("Refresh", { store.refresh() }),
+                            secondary: ("Browse companies", { router.show(.companies) }))
         } else if store.items.isEmpty && store.phase == .loaded {
-            TodayEmptyState(symbol: "checkmark.seal", title: "No supported updates", message: store.mode == .live
-                ? "The last check finished\(store.lastSuccessAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? "") and returned nothing for your companies. This build refreshes when you ask; it does not monitor continuously."
-                : "There's nothing to show for the companies you follow.", actionTitle: "Refresh") { store.refresh() }
+            TodayEmptyState(symbol: "checkmark.circle", title: "You're up to date",
+                            message: store.mode == .live
+                                ? "The last check\(store.lastSuccessAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? "") found nothing new for your companies. Refreshing is manual."
+                                : "Nothing to show for the companies you follow.",
+                            primary: ("Refresh", { store.refresh() }),
+                            secondary: ("Browse companies", { router.show(.companies) }))
         } else if filtered.isEmpty && !store.items.isEmpty {
-            TodayEmptyState(symbol: "line.3.horizontal.decrease.circle", title: "Nothing matches “\(filter.rawValue)”", message: "\(store.items.count) \(store.items.count == 1 ? "item is" : "items are") hidden by this filter.", actionTitle: "Show all") { filterRaw = TodayFilter.all.rawValue }
+            TodayEmptyState(symbol: "line.3.horizontal.decrease", title: "Nothing in \(filter.rawValue)",
+                            message: "\(store.items.count) \(store.items.count == 1 ? "item is" : "items are") in other tabs.",
+                            primary: ("Show all", { filterRaw = TodayFilter.all.rawValue }))
         } else {
             if store.phase == .loading {
                 Label("Refreshing…", systemImage: "arrow.triangle.2.circlepath")
                     .font(.footnote).foregroundStyle(Palette.muted)
+                    .padding(.top, 10)
             }
             ForEach(filtered) { brief in
-                BriefCard(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id),
-                          openBrief: { router.push(.brief(brief.id)) },
-                          openCompany: { router.push(.company(brief.symbol)) })
+                VStack(spacing: 0) {
+                    BriefCard(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id),
+                              openBrief: { router.push(.brief(brief.id)) },
+                              openCompany: { router.push(.company(brief.symbol)) })
+                    if brief.id != filtered.last?.id { Hairline(inset: 58) }
+                }
                 .id(brief.id)
             }
         }
@@ -129,68 +144,95 @@ struct TodayView: View {
 
     @ViewBuilder private var footer: some View {
         if !store.items.isEmpty {
-            Text(store.mode == .demo
-                 ? "Samples are created on this device. Pull to rebuild them."
-                 : "Pull to refresh. Each refresh reloads published items; nothing runs in the background.")
+            Text(store.mode == .demo ? "Pull down to rebuild samples." : "Pull down to refresh. Nothing runs in the background.")
                 .font(.caption).foregroundStyle(Palette.muted)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .multilineTextAlignment(.center)
-                .padding(.top, 8)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 20)
         }
     }
 }
 
-// MARK: - Masthead
+// MARK: - Header
 
-/// Compact editorial header: brand, dateline and count in ~110 pt so research starts in the
-/// upper third of the first screen.
 struct TodayHeader: View {
-    let itemCount: Int
-    let companyCount: Int
-
-    private var title: some View {
-        Text("Today").font(.serif(.largeTitle, weight: .medium)).foregroundStyle(Palette.ink)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func dateline(_ now: Date, alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Kicker(text: now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)), tint: Palette.accent)
-                .fixedSize()
-            if itemCount > 0 {
-                Kicker(text: "\(itemCount) items · \(companyCount) \(companyCount == 1 ? "co." : "cos.")")
-                    .monospacedDigit()
-                    .fixedSize()
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(now.formatted(date: .complete, time: .omitted) + (itemCount > 0 ? ", \(itemCount) items across \(companyCount) companies" : ""))
-    }
-
     var body: some View {
-        let now = Date.now
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center) {
                 Wordmark()
                 Spacer(minLength: 8)
                 SettingsToolbarButton()
                     .foregroundStyle(Palette.ink)
-                    .background(Palette.surface, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 1))
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    title
-                    Spacer(minLength: 8)
-                    dateline(now, alignment: .trailing)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    title
-                    dateline(now, alignment: .leading)
-                }
-            }
+            .padding(.bottom, 10)
+            Text("Today").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.subheadline).foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
+    }
+}
+
+/// "Morning note" built only from what is loaded: counts, kinds and tickers. No facts invented.
+struct TodaySummary: View {
+    let items: [ResearchBrief]
+    let unread: Int
+
+    var body: some View {
+        sentence
+            .font(.title3)
+            .foregroundStyle(Palette.muted)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(plain)
+    }
+
+    private var symbols: [String] {
+        var seen = Set<String>()
+        return items.map(\.symbol).filter { seen.insert($0).inserted }
+    }
+
+    private var tickerList: Text {
+        let list = symbols.prefix(4)
+        var text = Text("")
+        for (i, s) in list.enumerated() {
+            if i > 0 { text = text + Text(i == list.count - 1 ? " and " : ", ") }
+            text = text + Text(s).foregroundStyle(Palette.ink).fontWeight(.semibold)
+        }
+        if symbols.count > 4 { text = text + Text(" +\(symbols.count - 4)") }
+        return text
+    }
+
+    private var sentence: Text {
+        let count = Text("\(items.count) \(items.count == 1 ? "item" : "items")").foregroundStyle(Palette.ink).fontWeight(.semibold)
+        let unreadText = unread == 0 ? Text(". All read.") : Text(", ") + Text("\(unread) unread").foregroundStyle(Palette.ink) + Text(".")
+        return count + Text(" across ") + tickerList + unreadText
+    }
+
+    private var plain: String {
+        "\(items.count) items across \(symbols.joined(separator: ", ")). \(unread) unread."
+    }
+}
+
+/// Server notes collapsed to the first one, with the rest on demand.
+struct SourceNotes: View {
+    let notes: [String]
+    @State private var expanded = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            NoticeView(text: notes[0], symbol: "exclamationmark.triangle", tone: .caution)
+            if notes.count > 1 {
+                if expanded {
+                    ForEach(notes.dropFirst(), id: \.self) { NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution) }
+                }
+                Button(expanded ? "Show fewer notes" : "Show \(notes.count - 1) more \(notes.count == 2 ? "note" : "notes")") {
+                    withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                .frame(minHeight: 44)
+            }
+        }
     }
 }
 
@@ -199,16 +241,17 @@ struct ConnectedStatusView: View {
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: failed ? "exclamationmark.triangle" : "point.3.connected.trianglepath.dotted").accessibilityHidden(true)
-                    Text(summary).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                HStack(spacing: 7) {
+                    Circle().fill(failed ? Palette.caution : Palette.focus).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text(summary).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "info.circle").imageScale(.small).accessibilityHidden(true)
                 }
-                .foregroundStyle(failed ? Palette.caution : Palette.accent)
-                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
-                .background(failed ? Palette.cautionWash : Palette.accentWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(summary)
@@ -216,10 +259,9 @@ struct ConnectedStatusView: View {
             .accessibilityHint("Shows connection details")
             if expanded {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(detail).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Text(URL(string: store.server)?.host ?? store.server).font(.mono(.caption2)).foregroundStyle(Palette.muted)
                 }
-                .padding(.horizontal, 4)
                 .transition(.opacity)
             }
         }
@@ -228,21 +270,19 @@ struct ConnectedStatusView: View {
     private var failed: Bool { if case .failed = store.phase { true } else { false } }
 
     private var summary: String {
-        if store.phase == .loading { return "Connected · checking…" }
+        if store.phase == .loading { return "Connected · checking" }
         if failed { return "Connected · refresh failed" }
+        if let last = store.lastSuccessAt { return "Connected · updated \(last.formatted(date: .omitted, time: .shortened))" }
         return "Connected · manual refresh"
     }
 
     private var detail: String {
-        if store.phase == .loading { return "Checking for published items…" }
+        if store.phase == .loading { return "Checking for published items." }
         if failed {
             let last = store.lastSuccessAt.map { " Last successful check: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
             return "The latest refresh failed.\(last)"
         }
-        if let generated = store.generatedAt, store.retained == nil {
-            return "Feed assembled \(ResearchDate.displayWithTime(generated)). Live coverage is SEC filing metadata unless an item says otherwise. Nothing runs in the background."
-        }
-        return "Live coverage is SEC filing metadata unless an item says otherwise. Nothing runs in the background."
+        return "Live coverage is SEC filing metadata unless an item says otherwise. Refreshing is manual; nothing runs in the background."
     }
 }
 
@@ -250,10 +290,10 @@ struct RetainedNotice: View {
     @EnvironmentObject private var store: ResearchStore
     let retained: ResearchStore.RetainedFeed
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             NoticeView(text: text, symbol: retained.reason == .refreshFailed ? "wifi.exclamationmark" : "clock.arrow.circlepath", tone: retained.reason == .refreshFailed ? .caution : .neutral)
             if retained.reason == .refreshFailed {
-                Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
+                Button("Retry") { store.refresh() }.font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
             }
         }
     }
@@ -261,54 +301,55 @@ struct RetainedNotice: View {
         let when = retained.fetchedAt.formatted(date: .abbreviated, time: .shortened)
         switch retained.reason {
         case .savedCopy:
-            return store.phase == .loading ? "Showing the copy loaded \(when) while checking for updates." : "Showing the copy loaded \(when)."
+            return store.phase == .loading ? "Showing the copy from \(when) while checking." : "Showing the copy from \(when)."
         case .refreshFailed:
-            if case .failed(let message) = store.phase { return "Not refreshed. Showing items loaded \(when). \(message)" }
-            return "Not refreshed. Showing items loaded \(when)."
+            if case .failed(let message) = store.phase { return "Not refreshed — showing items from \(when). \(message)" }
+            return "Not refreshed — showing items from \(when)."
         }
     }
 }
 
-struct FeedErrorCard: View {
-    @EnvironmentObject private var store: ResearchStore
-    @EnvironmentObject private var router: AppRouter
-    let message: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Today couldn't be refreshed", systemImage: "exclamationmark.triangle")
-                .font(.headline).foregroundStyle(Palette.caution)
-            Text(message).font(.subheadline).foregroundStyle(Palette.ink)
-            Text("You can still read saved research while the connection is unavailable.").font(.footnote).foregroundStyle(Palette.muted)
-            HStack(spacing: 10) {
-                Button("Try again") { store.refresh() }.buttonStyle(PrimaryButtonStyle())
-                Button("Saved research") { router.show(.saved) }.buttonStyle(SecondaryButtonStyle())
-            }
-        }
-        .surface()
-    }
-}
-
+/// Empty and failure states: plain text block with a useful next action, never a fake success.
 struct TodayEmptyState: View {
     let symbol: String
     let title: String
     let message: String
-    let actionTitle: String
-    let action: () -> Void
+    let primary: (title: String, action: () -> Void)
+    var secondary: (title: String, action: () -> Void)?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: symbol).font(.title).foregroundStyle(Palette.accent).accessibilityHidden(true)
-            Text(title).font(.serif(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                .padding(.bottom, 2)
+            Text(title).font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Button(actionTitle, action: action).buttonStyle(SecondaryButtonStyle())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons }
+                VStack(alignment: .leading, spacing: 10) { buttons }
+            }
+            .padding(.top, 6)
         }
-        .surface(padding: 20)
+        .padding(.vertical, 28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(primary.title, action: primary.action)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.onAccent)
+            .padding(.horizontal, 18).frame(minHeight: 44)
+            .background(Palette.accent, in: Capsule())
+            .buttonStyle(.plain)
+        if let secondary {
+            Button(secondary.title, action: secondary.action).buttonStyle(SecondaryButtonStyle())
+        }
     }
 }
 
-// MARK: - Card
+// MARK: - Row
 
-/// A research/event card. Two sibling targets: the company row opens the company; the body
-/// opens the brief. Read state is subdued with a label, never by hiding the card.
+/// Dense research row. Tapping the mark opens the company; anywhere else opens the brief.
+/// Read state dims the title and adds a "Read" label; unread shows a dot and stays bold.
 struct BriefCard: View {
     let brief: ResearchBrief
     var isRead = false
@@ -316,24 +357,27 @@ struct BriefCard: View {
     let openBrief: () -> Void
     var openCompany: (() -> Void)?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    companyControl
-                    Spacer(minLength: 4)
-                    kindBadge
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    companyControl
-                    kindBadge
-                }
-            }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
+            if let openCompany {
+                Button(action: openCompany) { mark }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open \(brief.companyName)")
+            } else {
+                mark
+            }
             Button(action: openBrief) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    metaLine([brief.symbol, brief.kindLabel, ResearchDate.age(brief.publishedAt)], emphasizeFirst: true)
+                        .font(.caption)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+
                     Text(brief.title)
-                        .font(.serif(.title3, weight: .medium))
+                        .font(.headline.weight(isRead ? .medium : .semibold))
                         .foregroundStyle(isRead ? Palette.muted : Palette.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -342,19 +386,12 @@ struct BriefCard: View {
                         .foregroundStyle(Palette.muted)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Divider().overlay(Palette.hairline)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            CoverageBadge(brief: brief)
-                            ageText
-                            Spacer(minLength: 0)
-                            statusMarks
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            CoverageBadge(brief: brief)
-                            HStack(spacing: 10) { ageText; Spacer(minLength: 0); statusMarks }
-                        }
+                    FlowLayout(spacing: 10) {
+                        CoverageBadge(brief: brief)
+                        if isRead { Badge(text: "Read", symbol: "checkmark") }
+                        if isSaved { Badge(text: "Saved", symbol: "bookmark.fill", tint: Palette.ink) }
                     }
+                    .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -365,49 +402,24 @@ struct BriefCard: View {
             .accessibilityHint("Opens the brief")
             .accessibilityAddTraits(.isButton)
         }
-        .surface()
+        .padding(.vertical, 16)
     }
 
-    private func companyRow(chevron: Bool) -> some View {
-        HStack(spacing: 8) {
-            TickerChip(symbol: brief.symbol)
-            Text(brief.companyName).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
-            if chevron { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted) }
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private var companyControl: some View {
-        if let openCompany {
-            Button(action: openCompany) { companyRow(chevron: true) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(brief.companyName), open company")
-        } else {
-            companyRow(chevron: false)
-        }
-    }
-
-    private var kindBadge: some View {
-        Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.muted).accessibilityHidden(true)
-    }
-
-    private var ageText: some View {
-        Text(ResearchDate.age(brief.publishedAt)).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
-            .lineLimit(1).fixedSize()
-    }
-
-    @ViewBuilder private var statusMarks: some View {
-        if isRead || isSaved {
-            HStack(spacing: 10) {
-                if isRead { Badge(text: "Read", symbol: "checkmark", tint: Palette.muted) }
-                if isSaved { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(Palette.accent) }
+    /// Unread is a small focus dot on the mark, so titles stay aligned.
+    private var mark: some View {
+        CompanyMark(symbol: brief.symbol)
+            .overlay(alignment: .topTrailing) {
+                if !isRead {
+                    Circle().fill(Palette.focus).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Palette.canvas, lineWidth: 2))
+                        .offset(x: 1, y: -1)
+                }
             }
-        }
+            .frame(width: 44, height: 44)
     }
 
     private var accessibilityText: String {
-        var parts = [brief.isDemo ? "Fictional sample" : nil, brief.kindLabel, brief.title, brief.summary,
+        var parts = [isRead ? nil : "Unread", brief.isDemo ? "Fictional sample" : nil, brief.companyName, brief.kindLabel, brief.title, brief.summary,
                      "Published \(ResearchDate.display(brief.publishedAt))", brief.isDemo ? nil : brief.coverageLabel].compactMap { $0 }
         if isRead { parts.append("Read") }
         if isSaved { parts.append("Saved") }

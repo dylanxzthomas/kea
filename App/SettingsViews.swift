@@ -97,7 +97,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Developer")
                 } footer: {
-                    Text("Synthetic wire fixtures from contracts/fixtures, labeled and read-only. Debug builds only.")
+                    Text("Synthetic fixtures, labeled and read-only. Debug builds only.")
                 }
                 #endif
 
@@ -106,8 +106,6 @@ struct SettingsView: View {
                     Text("Research is a working name. Nothing here is investment advice.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .canvasBackground()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
@@ -239,7 +237,7 @@ struct ConnectionView: View {
     var body: some View {
         Form {
             Section {
-                Text("Connect a research server").font(.serif(.title2))
+                Text("Connect a research server").font(.display(.title2))
                 Text("For development. On a simulator, the local address reaches a server on this Mac. A physical iPhone needs a hosted HTTPS address.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -264,8 +262,6 @@ struct ConnectionView: View {
                 Text("Errors stay visible. Samples are never substituted for a failed connection. Nothing runs in the background.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if address.isEmpty { address = store.server } }

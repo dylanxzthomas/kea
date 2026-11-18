@@ -14,7 +14,7 @@ struct BriefRouteView: View {
         } else if let snapshot = store.savedSnapshot(id) {
             BriefReader(brief: snapshot.brief, context: .saved(snapshot))
         } else {
-            RouteUnavailableView(title: "This brief isn't available", message: "It's no longer in the loaded feed and wasn't saved on this device. Refresh Today or open the company to look for it.")
+            RouteUnavailableView(title: "This brief isn't here anymore", message: "It's not in the current feed and wasn't saved on this device. Refresh Today or open the company to find newer research.")
         }
     }
 }
@@ -45,7 +45,7 @@ struct BriefReader: View {
     @State private var evidence: EvidenceSelection?
     @State private var showAllFacts = false
     @State private var showAllSources = false
-    @State private var showSourceDetails = false
+    @State private var showCoverage = false
 
     private let factLimit = 4
     private let sourceLimit = 3
@@ -53,25 +53,25 @@ struct BriefReader: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
+                LazyVStack(alignment: .leading, spacing: 30) {
                     header.id("top")
-                    if case .saved(let snapshot) = context { savedBanner(snapshot).id("saved") }
+                    if case .saved(let snapshot) = context { savedNote(snapshot).id("saved") }
                     if case .preview(let description) = context {
                         NoticeView(text: "Synthetic contract fixture. \(description)", symbol: "testtube.2", tone: .sample).id("preview")
                     }
                     lead.id("lead")
-                    sourceDetails.id("coverage")
                     factsSection
                     readingsSection.id("readings")
                     if !brief.watchNext.isEmpty { questionsSection.id("questions") }
-                    if let url = brief.filingURL, !brief.isDemo { originalFilingCard(url).id("filing") }
+                    if let url = brief.filingURL, !brief.isDemo { originalFiling(url).id("filing") }
                     sourcesSection.id("sources")
-                    Text("Research frames questions; it doesn't tell you what to buy or sell. Check the complete original source before making decisions.")
+                    Text("Research frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
                         .font(.caption).foregroundStyle(Palette.muted).id("end")
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 40)
                 .readableWidth(680)
             }
             .scrollPosition(id: $anchor, anchor: .top)
@@ -81,10 +81,11 @@ struct BriefReader: View {
                         withAnimation { proxy.scrollTo("top", anchor: .top) }
                         showResumed = false
                     } label: {
-                        Label("Resumed where you left off · Top", systemImage: "arrow.up")
+                        Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
                             .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(.regularMaterial, in: Capsule())
+                            .background(Palette.accent, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 12)
@@ -146,73 +147,79 @@ struct BriefReader: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.accent)
-                CoverageBadge(brief: brief)
-            }
             Button { router.push(.company(brief.symbol)) } label: {
-                HStack(spacing: 8) {
-                    TickerChip(symbol: brief.symbol, prominent: true)
-                    Text(brief.companyName).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                HStack(spacing: 10) {
+                    CompanyMark(symbol: brief.symbol, size: 32)
+                    Text(brief.companyName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(context.isPreview)
             .accessibilityLabel("\(brief.companyName), open company")
 
-            Text(brief.title).font(.serif(.title)).foregroundStyle(Palette.ink)
+            Text(brief.title).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Published \(ResearchDate.displayWithTime(brief.publishedAt))")
-                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(brief.kindLabel) · Published \(ResearchDate.displayWithTime(brief.publishedAt)) · Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
+                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                if !brief.isDemo { CoverageBadge(brief: brief) }
+            }
 
             if brief.isDemo {
-                SampleModeLabel(detail: "Invented company scenario and evidence. This does not describe \(brief.companyName) or its actual performance.")
-            } else if brief.isMetadataOnly {
-                Text("Filing notice only · Document not analyzed")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                SampleBanner(text: "This scenario describes an imaginary company, not \(brief.companyName). It isn't a report on actual performance, and no real document is cited.")
+            } else {
+                coverageDisclosure
             }
         }
     }
 
-    private var sourceDetails: some View {
-        DisclosureGroup(isExpanded: $showSourceDetails) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
-                    .font(.caption).monospacedDigit()
-                Text(brief.coverageExplanation).font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
+    /// Coverage explained on demand rather than as a permanent panel.
+    private var coverageDisclosure: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { showCoverage.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: brief.coverageSymbol).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Text("What this covers").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: showCoverage ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(Palette.muted).padding(.top, 8)
-        } label: {
-            Text("Source dates & coverage").font(.footnote).foregroundStyle(Palette.muted)
-                .frame(minHeight: 44, alignment: .leading)
-        }.tint(Palette.muted)
+            .buttonStyle(.plain)
+            .accessibilityValue(showCoverage ? "Expanded" : "Collapsed")
+            if showCoverage {
+                Text(brief.coverageExplanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
-    private func savedBanner(_ snapshot: SavedSnapshot) -> some View {
+    private func savedNote(_ snapshot: SavedSnapshot) -> some View {
         let current = store.currentBrief(brief.id)
         let differs = current != nil && current != snapshot.brief
-        return VStack(alignment: .leading, spacing: 10) {
-            NoticeView(text: snapshot.savedAt.map { "Saved snapshot from \($0.formatted(date: .abbreviated, time: .shortened)). This is the version you kept; later versions never overwrite it." } ?? "Saved snapshot (saved before save times were recorded). This is the version you kept.", symbol: "bookmark.fill")
+        return VStack(alignment: .leading, spacing: 6) {
+            NoticeView(text: snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .shortened)). This is the version you kept; later versions never overwrite it." } ?? "Saved before save times were recorded. This is the version you kept.", symbol: "bookmark.fill")
             if differs {
                 Button { router.push(.brief(brief.id)) } label: {
-                    Label("The feed has a different version · Open it", systemImage: "arrow.triangle.branch")
+                    Label("Today has a different version — open it", systemImage: "arrow.triangle.branch")
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
         }
     }
 
-    // MARK: Body sections
+    // MARK: Body
 
     private var lead: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Kicker(text: "In brief", tint: Palette.muted)
-            Text(brief.summary).font(.body).foregroundStyle(Palette.ink).lineSpacing(4)
+            Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
             let sourceIDs = Array(Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))).sorted()
             if !sourceIDs.isEmpty {
@@ -233,16 +240,24 @@ struct BriefReader: View {
         }
     }
 
-    @ViewBuilder private var factsSection: some View {
-        SectionHeader(kicker: brief.isDemo ? "Facts · fictional inputs" : "Facts · from cited sources", title: "What the source says", detail: brief.isMetadataOnly ? "Filing metadata fields — the document itself wasn't read." : nil)
+    private var factsSection: some View {
+        VStack(alignment: .leading, spacing: 6) { factsContent }
+    }
+
+    @ViewBuilder private var factsContent: some View {
+        SectionHeader(kicker: brief.isDemo ? "Fictional inputs" : "Source statements", title: "What the source says",
+                      detail: brief.isMetadataOnly ? "Filing metadata fields. The document itself hasn't been read." : nil)
             .id("facts")
         if brief.facts.isEmpty {
             SectionStatusView(status: .empty, title: "No source facts", message: "This item carries no fact claims.")
         }
         let shown = showAllFacts ? brief.facts : Array(brief.facts.prefix(factLimit))
-        ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
-            ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", tint: Palette.ink, viewed: viewed) { evidence = .init(evidenceID: $0) }
-                .id("fact-\(index)")
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
+                ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", index: index + 1, viewed: viewed) { evidence = .init(evidenceID: $0) }
+                    .id("fact-\(index)")
+                if index < shown.count - 1 { Hairline(inset: 30) }
+            }
         }
         if brief.facts.count > factLimit && !showAllFacts {
             Button("Show all \(brief.facts.count) facts") { showAllFacts = true }.buttonStyle(SecondaryButtonStyle())
@@ -252,61 +267,75 @@ struct BriefReader: View {
     @ViewBuilder private var readingsSection: some View {
         let hasBull = !brief.bullCase.isEmpty, hasBear = !brief.bearCase.isEmpty
         VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Interpretation · not a forecast",
+            SectionHeader(kicker: "Interpretation, not a forecast",
                           title: hasBull && hasBear ? "Two readings" : (hasBull || hasBear ? "One supported reading" : "Readings"),
-                          detail: hasBull && hasBear ? "Shown side by side so you can see where they disagree. Each cites the evidence it rests on." : nil)
+                          detail: hasBull && hasBear ? "Side by side so you can see where they disagree." : nil)
             if !hasBull && !hasBear {
-                SectionStatusView(status: .empty, title: brief.isMetadataOnly ? "No interpretation for a filing notice" : "No interpretations supported",
-                                  message: brief.isMetadataOnly ? "The document hasn't been read, so the app offers no constructive or cautious reading. Open the original filing to form your own." : "The cited sources don't support an interpretation yet.")
+                SectionStatusView(status: .empty, title: brief.isMetadataOnly ? "No reading for a filing notice" : "No interpretations supported",
+                                  message: brief.isMetadataOnly ? "The document hasn't been read, so there's no constructive or cautious reading. Open the original filing to form your own." : "The cited sources don't support an interpretation yet.")
             } else {
-                ReadingBlock(title: "Constructive reading", symbol: "arrow.up.forward", tint: Palette.accent, wash: Palette.accentWash, claims: brief.bullCase,
-                             emptyMessage: "These sources don't support a constructive reading. That is a statement about the evidence here, not about the company.",
-                             viewed: viewed, idPrefix: "bull") { evidence = .init(evidenceID: $0) }
-                ReadingBlock(title: "Cautious reading", symbol: "exclamationmark.triangle", tint: Palette.caution, wash: Palette.cautionWash, claims: brief.bearCase,
-                             emptyMessage: "These sources don't support a cautious reading. That doesn't mean there are no risks.",
-                             viewed: viewed, idPrefix: "bear") { evidence = .init(evidenceID: $0) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) { readingBlocks }.frame(minWidth: 620)
+                    VStack(alignment: .leading, spacing: 12) { readingBlocks }
+                }
             }
         }
     }
 
+    @ViewBuilder private var readingBlocks: some View {
+        ReadingBlock(title: "Constructive", symbol: "arrow.up.right", claims: brief.bullCase,
+                     emptyMessage: "These sources don't support a constructive reading. That's about the evidence here, not the company.",
+                     viewed: viewed, idPrefix: "bull") { evidence = .init(evidenceID: $0) }
+        ReadingBlock(title: "Cautious", symbol: "arrow.down.right", claims: brief.bearCase,
+                     emptyMessage: "These sources don't support a cautious reading. That doesn't mean there are no risks.",
+                     viewed: viewed, idPrefix: "bear") { evidence = .init(evidenceID: $0) }
+    }
+
     private var questionsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(kicker: "Open questions", title: "What to watch next")
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "What to watch next")
             ForEach(Array(brief.watchNext.enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(String(format: "%02d", index + 1)).font(.mono(.footnote, weight: .bold)).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                    Text("\(index + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 16).accessibilityHidden(true)
                     Text(text).font(.body).foregroundStyle(Palette.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) { if index < brief.watchNext.count - 1 { Hairline(inset: 28) } }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Question \(index + 1): \(text)")
             }
         }
     }
 
-    private func originalFilingCard(_ url: URL) -> some View {
+    private func originalFiling(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Kicker(text: "Original filing", tint: Palette.accent)
-            Text("The app has not fetched or analyzed this document.").font(.subheadline).foregroundStyle(Palette.ink)
+            SectionHeader(title: "Original filing", detail: "Not fetched or analyzed by the app.")
             if context.isPreview {
                 Text("Links in synthetic fixtures are disabled.").font(.footnote).foregroundStyle(Palette.muted)
             } else {
-                SafariLinkButton(title: "Open on sec.gov", url: url)
+                SafariLinkButton(title: "Open on sec.gov", url: url, prominent: false)
             }
             Text(url.absoluteString).font(.mono(.caption2)).foregroundStyle(Palette.muted).textSelection(.enabled).lineLimit(2)
         }
-        .surface()
     }
 
-    @ViewBuilder private var sourcesSection: some View {
-        SectionHeader(kicker: "Evidence", title: "Sources", detail: "\(brief.sources.count) cited · tap to inspect")
+    private var sourcesSection: some View {
+        VStack(alignment: .leading, spacing: 6) { sourcesContent }
+    }
+
+    @ViewBuilder private var sourcesContent: some View {
+        SectionHeader(title: "Sources", detail: "\(brief.sources.count) cited · tap to inspect")
         let shown = showAllSources ? brief.sources : Array(brief.sources.prefix(sourceLimit))
-        ForEach(shown) { source in
-            Button { evidence = .init(evidenceID: source.id) } label: {
-                SourceRow(source: source, viewed: viewed.contains(source.id), isDemo: brief.isDemo)
+        VStack(spacing: 0) {
+            ForEach(shown) { source in
+                Button { evidence = .init(evidenceID: source.id) } label: {
+                    SourceRow(source: source, viewed: viewed.contains(source.id), isDemo: brief.isDemo)
+                }
+                .buttonStyle(.plain)
+                .id("source-\(source.id)")
+                .accessibilityHint("Opens the evidence sheet")
+                if source.id != shown.last?.id { Hairline() }
             }
-            .buttonStyle(.plain)
-            .id("source-\(source.id)")
-            .accessibilityHint("Opens the evidence sheet")
         }
         if brief.sources.count > sourceLimit && !showAllSources {
             Button("Show all \(brief.sources.count) sources") { showAllSources = true }.buttonStyle(SecondaryButtonStyle())
@@ -317,35 +346,37 @@ struct BriefReader: View {
 struct ClaimRow: View {
     let claim: ResearchClaim
     let label: String
-    let tint: Color
+    var index: Int?
     let viewed: Set<String>
     let open: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("\(label): \(claim.text)")
-            FlowLayout(spacing: 6) {
-                Kicker(text: claim.isFact ? "Fact" : "Interpretation", tint: tint)
-                    .padding(.trailing, 4)
-                    .frame(minHeight: 32)
-                    .accessibilityHidden(true)
-                ForEach(claim.evidenceIds, id: \.self) { id in
-                    EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id) }
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if let index {
+                Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 18, alignment: .leading).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(label): \(claim.text)")
+                FlowLayout(spacing: 6) {
+                    Text(claim.isFact ? "Fact" : "Interpretation")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .frame(minHeight: 44)
+                        .accessibilityHidden(true)
+                    ForEach(claim.evidenceIds, id: \.self) { id in
+                        EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id) }
+                    }
                 }
             }
         }
-        .padding(.leading, 14)
-        .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+        .padding(.vertical, 8)
     }
 }
 
 struct ReadingBlock: View {
     let title: String
     let symbol: String
-    let tint: Color
-    let wash: Color
     let claims: [ResearchClaim]
     let emptyMessage: String
     let viewed: Set<String>
@@ -353,20 +384,20 @@ struct ReadingBlock: View {
     let open: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(title, systemImage: symbol).font(.headline).foregroundStyle(tint)
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             if claims.isEmpty {
                 Text(emptyMessage).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(claims.enumerated()), id: \.offset) { index, claim in
-                ClaimRow(claim: claim, label: title, tint: tint, viewed: viewed, open: open)
+                ClaimRow(claim: claim, label: "\(title) reading", viewed: viewed, open: open)
                     .id("\(idPrefix)-\(index)")
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(wash.opacity(claims.isEmpty ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .surface(padding: 16, fill: claims.isEmpty ? Palette.canvas : Palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(claims.isEmpty ? Palette.hairline : .clear, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }
 
@@ -376,23 +407,24 @@ struct SourceRow: View {
     let isDemo: Bool
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(source.id).font(.mono(.footnote, weight: .bold)).foregroundStyle(Palette.accent)
-                .frame(minWidth: 30, alignment: .leading)
-            VStack(alignment: .leading, spacing: 5) {
+            Text(source.id).font(.mono(.footnote, weight: .semibold)).foregroundStyle(viewed ? Palette.muted : Palette.focus)
+                .frame(minWidth: 28, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
                 Text(source.excerpt).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2).multilineTextAlignment(.leading)
-                HStack(spacing: 8) {
-                    Text(isDemo ? "No real source" : source.ownerLabel).font(.caption2)
-                    Text("·").accessibilityHidden(true)
-                    Text(ResearchDate.display(source.publishedAt)).font(.caption2).monospacedDigit()
-                    if viewed { Badge(text: "Viewed", symbol: "checkmark", tint: Palette.muted) }
+                HStack(spacing: 6) {
+                    Text(isDemo ? "No real source" : source.ownerLabel)
+                    Text("·")
+                    Text(ResearchDate.display(source.publishedAt)).monospacedDigit()
+                    if viewed { Text("· Viewed") }
                 }
-                .foregroundStyle(Palette.muted)
+                .font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 3).accessibilityHidden(true)
         }
-        .surface(padding: 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
