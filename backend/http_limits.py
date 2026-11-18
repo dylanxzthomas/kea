@@ -6,6 +6,42 @@ import ipaddress
 import math
 import threading
 import time
+from urllib.parse import urlsplit
+
+
+def local_request_allowed(headers, *, server_port=None):
+    """Restrict browser access to this actual loopback authority, not a proxy.
+
+    A loopback bind alone does not validate an attacker-controlled Host after
+    DNS rebinding. Native clients normally omit Origin and remain supported.
+    This is request-origin restriction, not authentication of a local process.
+    """
+    hosts, origins = headers.get_all("Host", []), headers.get_all("Origin", [])
+    if len(hosts) != 1 or len(origins) > 1:
+        return False
+    def authority(value):
+        if not isinstance(value, str) or len(value) > 100 or value.endswith(":") or any(c.isspace() for c in value) or any(c in value for c in "\\/@?#,"):
+            raise ValueError()
+        parsed = urlsplit("http://" + value)
+        if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            raise ValueError()
+        port = parsed.port if parsed.port is not None else 80
+        if not 1 <= port <= 65535:
+            raise ValueError()
+        return parsed.hostname, port
+    try:
+        host = authority(hosts[0])
+        if server_port is not None and host[1] != server_port:
+            return False
+        if origins:
+            origin = urlsplit(origins[0])
+            if origin.scheme != "http" or origin.path or origin.query or origin.fragment or authority(origin.netloc) != host:
+                return False
+        if any(value.strip().lower() == "cross-site" for value in headers.get_all("Sec-Fetch-Site", [])):
+            return False
+        return True
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)

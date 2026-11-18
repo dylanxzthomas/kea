@@ -8,6 +8,7 @@ import queue
 import socket
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -64,6 +65,52 @@ class LimitTests(unittest.TestCase):
         defaults = {"peer_burst": 2, "peer_per_second": 1.0, "global_burst": 100,
                     "global_per_second": 100.0, "maximum_peers": 4, "idle_seconds": 10.0}
         return RequestLimiter(RateLimits(**(defaults | options)), clock=self.clock)
+
+    def raw_request(self, headers, *, target="/health", server_port=8787):
+        service = Service()
+        connection = MemorySocket(target)
+        connection.input = io.BytesIO(("GET "+target+" HTTP/1.1\r\n"+"\r\n".join(headers)+"\r\n\r\n").encode())
+        make_handler(service, limiter=self.limiter())(connection, ("127.0.0.1", 1), SimpleNamespace(server_port=server_port))
+        return bytes(connection.output), service
+
+    def test_actual_loopback_host_and_optional_same_origin_remain_supported(self):
+        for headers in (["Host: localhost:8787"], ["Host: 127.0.0.1:8787"],
+                        ["Host: localhost:8787", "Origin: http://localhost:8787"]):
+            raw, _ = self.raw_request(headers)
+            self.assertIn(b"200 OK", raw)
+
+    def test_rebinding_hosts_foreign_origins_duplicate_authorities_and_wrong_ports_are_denied(self):
+        cases = [["Host: attacker.invalid:8787"], ["Host: localhost.attacker.invalid:8787"],
+                 ["Host: localhost:8787", "Host: localhost:8787"], [], ["Host: localhost:9999"], ["Host: localhost:"],
+                 ["Host: localhost:8787", "Origin: https://attacker.invalid"],
+                 ["Host: localhost:8787", "Origin: null"],
+                 ["Host: localhost:8787", "Origin: http://127.0.0.1:8787"],
+                 ["Host: localhost:8787", "Origin: http://localhost:8787", "Origin: http://localhost:8787"],
+                 ["Host: localhost:8787", "Sec-Fetch-Site: cross-site"],
+                 ["Host: attacker.invalid:8787", "X-Forwarded-Host: localhost:8787"]]
+        for headers in cases:
+            with self.subTest(headers=headers):
+                raw, service = self.raw_request(headers, target="/v1/feed?symbols=NVDA&mode=live")
+                self.assertIn(b"403 Forbidden", raw)
+                self.assertEqual(service.calls, 0)
+                self.assertNotIn(b"attacker.invalid", raw)
+
+    def test_reader_rejects_ambiguous_body_framing_and_expectation_without_dispatch(self):
+        for extra in (["Content-Length: 1"], ["Content-Length: 0", "Content-Length: 0"], ["Content-Length: -1"],
+                      ["Transfer-Encoding: chunked"], ["Content-Length: 99999999999999999999"]):
+            raw, service = self.raw_request(["Host: localhost:8787", *extra], target="/v1/feed?symbols=NVDA&mode=live")
+            self.assertIn(b"400 Bad Request", raw)
+            self.assertEqual(service.calls, 0)
+        raw, service = self.raw_request(["Host: localhost:8787", "Expect: 100-continue", "Content-Length: 100"])
+        self.assertIn(b"417 Expectation Failed", raw)
+        self.assertNotIn(b"100 Continue", raw)
+        self.assertEqual(service.calls, 0)
+
+    def test_absolute_form_or_fragment_target_does_not_route_to_reader(self):
+        for target in ("http://attacker.invalid/v1/feed?symbols=NVDA&mode=live", "/v1/feed?symbols=NVDA&mode=live#ignored"):
+            raw, service = self.raw_request(["Host: localhost:8787"], target=target)
+            self.assertIn(b"400 Bad Request", raw)
+            self.assertEqual(service.calls, 0)
 
     def test_peer_burst_refill_and_retry_after_without_sleep(self):
         limiter = self.limiter()

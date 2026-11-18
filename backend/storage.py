@@ -10,6 +10,7 @@ from decimal import Decimal
 from datetime import datetime
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import sqlite3
 from urllib.parse import quote
@@ -23,6 +24,7 @@ from .research import (
 
 SCHEMA_VERSION = 1
 MAX_SNAPSHOT_BYTES = 2_000_000
+MAX_PUBLICATION_SCAN = 100
 
 
 class StorageError(ValueError):
@@ -56,6 +58,28 @@ def _hash(value):
 def _basis(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 1000:
         raise StorageError("An explicit reviewed storage basis is required.")
+    return value
+
+
+def _load_snapshot(snapshot, digest):
+    # SQL projections below withhold oversized values before Python retrieves
+    # them; retain a second check before any JSON parsing or hashing.
+    if not isinstance(snapshot, str) or len(snapshot.encode()) > MAX_SNAPSHOT_BYTES or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise StorageError("Stored snapshot size or checksum format is invalid.")
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("Duplicate stored JSON field.")
+            result[key] = value
+        return result
+    try:
+        value = json.loads(snapshot, object_pairs_hook=pairs,
+                           parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+    except (ValueError, TypeError, RecursionError):
+        raise StorageError("Stored snapshot JSON could not be verified.") from None
+    if _hash(value) != digest:
+        raise StorageError("Stored snapshot checksum mismatch.")
     return value
 
 
@@ -173,18 +197,16 @@ class PilotStore:
 
     def get_evidence(self, evidence_id: str, source_version: str) -> SourceEvidence | None:
         """Operator retrieval; display permission still belongs to publication checks."""
-        row = self.connection.execute("SELECT snapshot,digest FROM evidence WHERE id=? AND source_version=?", (evidence_id, source_version)).fetchone()
+        row = self.connection.execute("SELECT CASE WHEN typeof(snapshot)='text' AND length(CAST(snapshot AS BLOB))<=? THEN snapshot END, CASE WHEN typeof(digest)='text' AND length(digest)=64 THEN digest END FROM evidence WHERE id=? AND source_version=?", (MAX_SNAPSHOT_BYTES, evidence_id, source_version)).fetchone()
         if row is None:
             return None
         try:
-            value = json.loads(row[0])
-            if _hash(value) != row[1]:
-                raise StorageError("Stored evidence checksum mismatch.")
+            value = _load_snapshot(row[0], row[1])
             evidence = _evidence(value)
             if (evidence.id, evidence.source_version) != (evidence_id, source_version):
                 raise StorageError("Stored evidence lookup identity mismatch.")
             return evidence
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, RecursionError) as exc:
             raise StorageError("Stored evidence could not be verified.") from exc
 
     def save_version(self, version: ResearchVersion, *, storage_basis: str):
@@ -204,18 +226,16 @@ class PilotStore:
         return self._atomic(operation)
 
     def get_version(self, version_id: str) -> ResearchVersion | None:
-        row = self.connection.execute("SELECT snapshot,digest FROM research WHERE id=?", (version_id,)).fetchone()
+        row = self.connection.execute("SELECT CASE WHEN typeof(snapshot)='text' AND length(CAST(snapshot AS BLOB))<=? THEN snapshot END, CASE WHEN typeof(digest)='text' AND length(digest)=64 THEN digest END FROM research WHERE id=?", (MAX_SNAPSHOT_BYTES, version_id)).fetchone()
         if row is None:
             return None
         try:
-            value = json.loads(row[0])
-            if _hash(value) != row[1]:
-                raise StorageError("Stored research checksum mismatch.")
+            value = _load_snapshot(row[0], row[1])
             version = _version(value)
             if version.id != version_id:
                 raise StorageError("Stored research lookup identity mismatch.")
             return version
-        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        except (KeyError, TypeError, ValueError, ArithmeticError, RecursionError) as exc:
             raise StorageError("Stored research could not be verified.") from exc
 
     def _insert_review(self, review):
@@ -248,13 +268,11 @@ class PilotStore:
         return self._atomic(operation)
 
     def get_published(self, version_id: str, *, at: str) -> PublishedResearch | None:
-        row = self.connection.execute("SELECT r.snapshot,r.digest,p.published_at FROM publications p JOIN reviews r ON r.id=p.review_id WHERE p.version_id=?", (version_id,)).fetchone()
+        row = self.connection.execute("SELECT CASE WHEN typeof(r.snapshot)='text' AND length(CAST(r.snapshot AS BLOB))<=? THEN r.snapshot END, CASE WHEN typeof(r.digest)='text' AND length(r.digest)=64 THEN r.digest END,p.published_at FROM publications p JOIN reviews r ON r.id=p.review_id WHERE p.version_id=?", (MAX_SNAPSHOT_BYTES, version_id)).fetchone()
         if row is None:
             return None
         try:
-            review_value = json.loads(row[0])
-            if _hash(review_value) != row[1]:
-                raise StorageError("Stored review checksum mismatch.")
+            review_value = _load_snapshot(row[0], row[1])
             review = _construct(ReviewReceipt, review_value)
             version = self.get_version(version_id)
             published = publish_research(version, review, published_at=row[2])
@@ -263,15 +281,19 @@ class PilotStore:
             if datetime.fromisoformat(at.replace("Z", "+00:00")) < datetime.fromisoformat(row[2].replace("Z", "+00:00")):
                 raise StorageError("Publication cannot be served before its original publication time.")
             return published
-        except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
+        except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError) as exc:
             raise StorageError("Stored publication is not currently eligible for display.") from exc
 
     def list_published(self, company_id: str, *, at: str, limit: int = 100) -> tuple[PublishedResearch, ...]:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise StorageError("Publication read limit must be 1–100.")
-        ids = self.connection.execute("SELECT p.version_id FROM publications p JOIN research v ON v.id=p.version_id WHERE v.company_id=? ORDER BY p.published_at DESC,p.version_id", (company_id,)).fetchall()
+        ids = self.connection.execute("SELECT CASE WHEN typeof(p.version_id)='text' AND length(p.version_id)<=100 THEN p.version_id END FROM publications p JOIN research v ON v.id=p.version_id WHERE v.company_id=? ORDER BY p.published_at DESC,p.version_id LIMIT ?", (company_id, MAX_PUBLICATION_SCAN+1)).fetchall()
         results = []
-        for (version_id,) in ids:
+        for index, (version_id,) in enumerate(ids):
+            if index >= MAX_PUBLICATION_SCAN:
+                raise StorageError("Publication eligibility scan exceeded its bounded window; coverage is unavailable rather than silently complete.")
+            if not isinstance(version_id, str):
+                raise StorageError("Stored publication lookup identity is invalid.")
             version = self.get_version(version_id)
             if any(not e.permissions.permits(at) for e in version.packet.evidence):
                 continue

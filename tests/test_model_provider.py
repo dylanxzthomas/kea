@@ -1,7 +1,7 @@
 """Offline synthetic HTTP responses only. No API keys or paid requests used."""
 import copy
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, localcontext, ROUND_DOWN
 import json
 import unittest
 from unittest.mock import patch
@@ -71,6 +71,41 @@ class ModelProviderTests(unittest.TestCase):
     def provider(self, payload=None, **kwargs):
         transport = Transport(response(self.p) if payload is None else payload, **kwargs)
         return m.OpenAIResearchProvider(KEY, MODEL, self.rates, transport), transport
+
+    def test_late_injected_transport_cannot_return_accepted_result(self):
+        provider, transport = self.provider()
+        with patch.object(m.time, "monotonic", side_effect=[0, 2]):
+            with self.assertRaises(m.ModelProviderError):
+                provider.synthesize(self.p, replace(self.limits, deadline_seconds=1))
+        self.assertEqual(len(transport.calls), 1)
+
+    def test_transport_eof_after_deadline_is_rejected(self):
+        class Reply:
+            status = 200
+            headers = {"Content-Encoding": "identity"}
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def geturl(self): return m.ENDPOINT
+            def read1(self, count): return b""
+        with patch.object(m.request, "build_opener") as build, patch.object(m.time, "monotonic", side_effect=[0, 0, 3]):
+            build.return_value.open.return_value = Reply()
+            with self.assertRaises(m.ModelProviderError):
+                m._post(b"{}", KEY, 2, 100)
+
+    def test_preflight_cost_bound_is_not_rounded_down_by_ambient_context(self):
+        provider, transport = self.provider()
+        provider.synthesize(self.p, self.limits)
+        body = transport.calls[0][0]
+        with localcontext() as context:
+            context.prec = 100
+            exact = ((len(body)+8192)*Decimal(2)+self.limits.maximum_output_tokens*Decimal(8))/1_000_000
+            ceiling = exact-Decimal("0.000000001")
+        transport.calls.clear()
+        with localcontext() as context:
+            context.prec, context.rounding = 1, ROUND_DOWN
+            with self.assertRaises(m.ModelProviderError):
+                provider.synthesize(self.p, replace(self.limits, maximum_cost_usd=ceiling))
+        self.assertEqual(transport.calls, [])
 
     def test_explicit_configuration_no_model_default_and_no_secret_repr(self):
         provider, transport = self.provider()

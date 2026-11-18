@@ -6,6 +6,8 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
+from backend import storage as storage_module
 
 from backend.research import (
     CallbackProvider, ExecutionLimits, ProviderIdentity, ResearchPacket,
@@ -201,3 +203,43 @@ class StorageTests(unittest.TestCase):
         self.store.publish(version.id, review, published_at=PUBLISHED)
         with self.assertRaises(StorageError):
             self.store.get_published(version.id, at=REVIEWED)
+
+    def test_oversized_corrupt_snapshots_are_withheld_before_python_json_parse(self):
+        version, review = fixture()
+        self.store.save_version(version, storage_basis=BASIS)
+        self.store.publish(version.id, review, published_at=PUBLISHED)
+        evidence = version.packet.evidence[0]
+        cases = [("evidence", lambda: self.store.get_evidence(evidence.id, evidence.source_version)),
+                 ("research", lambda: self.store.get_version(version.id)),
+                 ("reviews", lambda: self.store.get_published(version.id, at=PUBLISHED))]
+        oversized = "x"*(storage_module.MAX_SNAPSHOT_BYTES+1)
+        for table, lookup in cases:
+            original = self.store.connection.execute("SELECT snapshot FROM "+table).fetchone()[0]
+            self.store.connection.execute("UPDATE "+table+" SET snapshot=?", (oversized,))
+            with patch.object(storage_module.json, "loads", side_effect=AssertionError("Oversized snapshot reached JSON parser")):
+                with self.assertRaises(StorageError):
+                    lookup()
+            self.store.connection.execute("UPDATE "+table+" SET snapshot=?", (original,))
+
+    def test_deep_or_duplicate_stored_json_fails_with_safe_storage_error(self):
+        version, _ = fixture()
+        self.store.save_version(version, storage_basis=BASIS)
+        for value in ('{"id":"first","id":"second"}', '['*2000+'0'+']'*2000):
+            self.store.connection.execute("UPDATE research SET snapshot=?", (value,))
+            with self.assertRaises(StorageError):
+                self.store.get_version(version.id)
+
+    def test_eligibility_scan_is_bounded_and_exhaustion_is_not_an_empty_success(self):
+        version, _ = fixture()
+        expired_evidence = replace(version.packet.evidence[0], permissions=replace(version.packet.evidence[0].permissions, expires_at=START))
+        expired = replace(version, packet=replace(version.packet, evidence=(expired_evidence,)))
+        ids = ["research:"+format(index, "064x") for index in range(storage_module.MAX_PUBLICATION_SCAN+1)]
+        for version_id in ids:
+            self.store.connection.execute("INSERT INTO research VALUES (?,?,?,?,?)", (version_id, "TEST", "{}", "0"*64, BASIS))
+        self.store.connection.execute("INSERT INTO reviews VALUES (?,?,?,?)", ("synthetic-review", ids[0], "{}", "0"*64))
+        for version_id in ids:
+            self.store.connection.execute("INSERT INTO publications VALUES (?,?,?)", (version_id, "synthetic-review", PUBLISHED))
+        with patch.object(self.store, "get_version", return_value=expired) as lookup:
+            with self.assertRaises(StorageError):
+                self.store.list_published("TEST", at=PUBLISHED, limit=1)
+            self.assertEqual(lookup.call_count, storage_module.MAX_PUBLICATION_SCAN)
