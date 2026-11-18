@@ -1,0 +1,23 @@
+{
+  "mode": "private_preview",
+  "product_name": "Research",
+  "operator_name": null,
+  "support_email": null,
+  "public_origin": null,
+  "data_map_reviewed_at": "2026-11-18",
+  "release_commit": null,
+  "hosting_data_review_complete": false,
+  "privacy": {
+    "approved": false,
+    "effective_date": null,
+    "reviewed_commit": null,
+    "path": "privacy.html"
+  },
+  "terms": {
+    "approved": false,
+    "effective_date": null,
+    "reviewed_commit": null,
+    "path": "terms.html"
+  },
+  "support_contact_verified": false
+}
