@@ -19,5 +19,13 @@
     "reviewed_commit": null,
     "path": "terms.html"
   },
-  "support_contact_verified": false
+  "support_contact_verified": false,
+  "cookies": {
+    "approved": false,
+    "effective_date": null,
+    "reviewed_commit": null,
+    "path": "cookies.html"
+  },
+  "cookie_inventory_review_complete": false,
+  "cookie_inventory_reviewed_commit": null
 }
