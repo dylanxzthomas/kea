@@ -69,6 +69,33 @@ struct ResearchFeedCache: Codable, Equatable {
     }
 }
 
+/// A user-requested, device-reading-state export. It contains no account record,
+/// server research database, downloaded feed cache or unreadable recovery bytes.
+struct ResearchReadingDataExport: Encodable {
+    let format = "research-reading-data-v1"
+    let exportedAt: Date
+    let reading: ResearchLocalState
+    let exclusions = [
+        "Downloaded feed cache and unreadable recovery copies are not included.",
+        "Theme and scene-navigation settings are not included.",
+        "No server-side research or account data is requested by this export."
+    ]
+}
+
+enum ResearchDataControlError: LocalizedError {
+    case unsafeDirectory
+    case incompleteRemoval
+    case emptyStateCouldNotBeSaved
+
+    var errorDescription: String? {
+        switch self {
+        case .unsafeDirectory: "The app's local reading-data folder could not be safely accessed. Reset is incomplete."
+        case .incompleteRemoval: "Some app-owned reading files could not be removed. Reset is incomplete; try again."
+        case .emptyStateCouldNotBeSaved: "The cleared reading state could not be saved. Reset is incomplete; try again."
+        }
+    }
+}
+
 enum ResearchLoadResult<T> {
     case missing
     case loaded(T)
@@ -130,5 +157,52 @@ struct ResearchFileStore {
 
     func remove(_ name: String) {
         try? FileManager.default.removeItem(at: url(name))
+    }
+
+    /// Restrict explicit reset to known top-level app-owned reading files.
+    /// Unknown files, directories and everything outside this folder are kept.
+    static func isManagedReadingName(_ name: String) -> Bool {
+        if ["reading-state.json", "feed-cache.json"].contains(name) { return true }
+        return ["reading-state.unreadable-", "feed-cache.unreadable-"].contains { prefix in
+            name.hasPrefix(prefix) && name.hasSuffix(".json") && !name.contains("/")
+        }
+    }
+
+    static var clearedReadingState: ResearchLocalState {
+        var state = ResearchLocalState()
+        state.symbols = []
+        return state
+    }
+
+    /// User-confirmed deletion only. Do not call during normal load/recovery.
+    /// A failure is reported instead of claiming an all-or-nothing filesystem
+    /// transaction; pending writes must be blocked by the owning store.
+    func resetLocalReadingData() throws {
+        let manager = FileManager.default
+        if manager.fileExists(atPath: directory.path) {
+            guard let attributes = try? manager.attributesOfItem(atPath: directory.path),
+                  attributes[.type] as? FileAttributeType == .typeDirectory else {
+                throw ResearchDataControlError.unsafeDirectory
+            }
+            let entries: [URL]
+            do { entries = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) }
+            catch { throw ResearchDataControlError.unsafeDirectory }
+            var failed = false
+            for entry in entries where Self.isManagedReadingName(entry.lastPathComponent) {
+                do {
+                    let attributes = try manager.attributesOfItem(atPath: entry.path)
+                    let type = attributes[.type] as? FileAttributeType
+                    guard type == .typeRegular || type == .typeSymbolicLink else {
+                        failed = true
+                        continue
+                    }
+                    // Removing the link itself never follows its destination.
+                    try manager.removeItem(at: entry)
+                } catch { failed = true }
+            }
+            guard !failed else { throw ResearchDataControlError.incompleteRemoval }
+        }
+        do { try save(Self.clearedReadingState, to: "reading-state.json") }
+        catch { throw ResearchDataControlError.emptyStateCouldNotBeSaved }
     }
 }

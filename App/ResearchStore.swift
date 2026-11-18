@@ -35,6 +35,7 @@ final class ResearchStore: ObservableObject {
     private var request: Task<Void, Never>?
     private var directoryRequest: Task<Void, Never>?
     private var requestID = UUID()
+    private var directoryRequestID = UUID()
     private var pendingSave: Task<Void, Never>?
     private var persistenceBlocked = false
     private let files: ResearchFileStore
@@ -106,6 +107,38 @@ final class ResearchStore: ObservableObject {
     func completeOnboarding() {
         onboardingComplete = true
         saveState()
+    }
+
+    // MARK: User-controlled local reading data
+
+    func exportLocalReadingData() throws -> Data {
+        try ResearchFileStore.encoder.encode(ResearchReadingDataExport(exportedAt: .now, reading: currentReadingState))
+    }
+
+    /// Call only after explicit user confirmation. Old content is cleared from
+    /// memory and every asynchronous writer is invalidated before deletion.
+    /// If any file operation fails, saving remains blocked until reset succeeds.
+    func resetLocalReadingData() throws {
+        request?.cancel(); request = nil
+        directoryRequest?.cancel(); directoryRequest = nil
+        pendingSave?.cancel(); pendingSave = nil
+        requestID = UUID()
+        directoryRequestID = UUID()
+        persistenceBlocked = true
+        apply(ResearchFileStore.clearedReadingState)
+        companies = ResearchCompany.initial
+        directoryState = .bundled
+        items = []; warnings = []; phase = .idle
+        generatedAt = nil; lastSuccessAt = nil; retained = nil
+        recentlyRemoved = nil
+        do {
+            try files.resetLocalReadingData()
+            persistenceBlocked = false
+            persistenceWarning = nil
+        } catch {
+            persistenceWarning = "Reset is incomplete. Old reading data will not be saved again in this session. Try resetting again to finish removing app-owned files."
+            throw error
+        }
     }
 
     // MARK: Following
@@ -270,18 +303,20 @@ final class ResearchStore: ObservableObject {
     func loadDirectory() {
         guard mode == .live else { return }
         directoryRequest?.cancel()
+        let currentID = UUID()
+        directoryRequestID = currentID
         let address = server
         directoryState = .loading
         directoryRequest = Task { [weak self] in
             do {
                 let available = try await ResearchAPI(address: address).companies()
                 try Task.checkCancellation()
-                guard let self, self.server == address, self.mode == .live else { return }
+                guard let self, self.directoryRequestID == currentID, self.server == address, self.mode == .live else { return }
                 if !available.isEmpty { self.companies = available }
                 self.directoryState = .loaded(.now)
             } catch is CancellationError {
             } catch {
-                guard let self, self.server == address else { return }
+                guard let self, self.directoryRequestID == currentID, self.server == address, self.mode == .live else { return }
                 self.directoryState = .failed(error.localizedDescription)
             }
         }
@@ -300,11 +335,11 @@ final class ResearchStore: ObservableObject {
 
     func flush() {
         pendingSave?.cancel()
+        pendingSave = nil
         saveState()
     }
 
-    private func saveState() {
-        guard !persistenceBlocked else { return }
+    private var currentReadingState: ResearchLocalState {
         var state = ResearchLocalState()
         state.symbols = symbols.sorted()
         state.saved = saved
@@ -313,8 +348,13 @@ final class ResearchStore: ObservableObject {
         state.reads = reads
         state.onboardingComplete = onboardingComplete
         state.todayAnchor = todayAnchor
+        return state
+    }
+
+    private func saveState() {
+        guard !persistenceBlocked else { return }
         do {
-            try files.save(state, to: Self.stateFile)
+            try files.save(currentReadingState, to: Self.stateFile)
             if persistenceWarning?.hasPrefix("Changes are available") == true { persistenceWarning = nil }
         } catch {
             persistenceWarning = "Changes are available in this session, but could not be saved on this device."

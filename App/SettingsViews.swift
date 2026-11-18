@@ -1,9 +1,17 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
+    @SceneStorage("research.navigation") private var navigationData: Data?
+    @State private var confirmReset = false
+    @State private var showExport = false
+    @State private var exportDocument: ReadingDataDocument?
+    @State private var dataControlError: String?
+    @State private var dataControlStatus: String?
 
     var body: some View {
         NavigationStack {
@@ -49,6 +57,30 @@ struct SettingsView: View {
                 Section("Privacy") {
                     Text("Following, saved snapshots and reading positions stay on this device. A connected server receives the symbols you follow. Sample mode works without a server.")
                         .font(.subheadline).foregroundStyle(.secondary)
+                    Text("No app account is created. Device backups and copies you previously exported are outside these local controls.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+
+                Section {
+                    NavigationLink { LocalReadingDataView() } label: {
+                        Label("Review local reading data", systemImage: "doc.text.magnifyingglass")
+                    }
+                    Button(action: prepareReadingDataExport) {
+                        Label("Export reading data", systemImage: "square.and.arrow.up")
+                    }
+                    Button(role: .destructive) { confirmReset = true } label: {
+                        Label("Reset local reading data", systemImage: "trash")
+                    }
+                    if let dataControlError {
+                        Text(dataControlError).font(.footnote).foregroundStyle(Palette.caution)
+                    }
+                    if let dataControlStatus {
+                        Text(dataControlStatus).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Your reading data")
+                } footer: {
+                    Text("Export includes follows, saved research, reading history and source settings. Reset removes those local records, the downloaded feed cache and app-owned recovery copies. It does not delete server research, earlier exports or device backups. Theme is kept.")
                 }
 
                 #if DEBUG
@@ -73,7 +105,121 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+            .confirmationDialog("Reset reading data on this device?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Reset local reading data", role: .destructive, action: resetReadingData)
+            } message: {
+                Text("This removes followed companies, saved snapshots, reading history, source settings, downloaded feed cache and preserved unreadable reading copies from this app. Earlier exports, server research and device backups are not removed. Theme is kept.")
+            }
+            .fileExporter(isPresented: $showExport, document: exportDocument, contentType: .json, defaultFilename: "Research-reading-data") { result in
+                exportDocument = nil
+                switch result {
+                case .success:
+                    dataControlStatus = "Reading data was exported to the destination you selected."
+                    dataControlError = nil
+                case .failure:
+                    dataControlError = "Reading data was not exported. You can try again."
+                    dataControlStatus = nil
+                }
+            }
         }
+    }
+
+    private func prepareReadingDataExport() {
+        dataControlError = nil
+        dataControlStatus = nil
+        do {
+            exportDocument = ReadingDataDocument(data: try store.exportLocalReadingData())
+            showExport = true
+        } catch {
+            dataControlError = "Reading data could not be prepared for export. Nothing was shared."
+        }
+    }
+
+    private func resetReadingData() {
+        exportDocument = nil
+        showExport = false
+        dataControlStatus = nil
+        dataControlError = nil
+        do {
+            try store.resetLocalReadingData()
+            navigationData = nil
+            router.today = []; router.companies = []; router.saved = []
+            router.show(.today)
+            router.showSettings = false
+            dismiss()
+        } catch {
+            dataControlError = error.localizedDescription
+        }
+    }
+}
+
+/// Export-only UI: writing occurs through the destination the user selects.
+/// No temporary copy or external destination is chosen automatically by the app.
+private struct ReadingDataDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = contents
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct LocalReadingDataView: View {
+    @EnvironmentObject private var store: ResearchStore
+
+    var body: some View {
+        Form {
+            Section("Followed companies (\(store.symbols.count))") {
+                if store.symbols.isEmpty { Text("No companies followed.").foregroundStyle(.secondary) }
+                ForEach(store.followedCompanies) { company in
+                    LabeledContent(company.name, value: company.symbol)
+                }
+            }
+            Section("Saved snapshots (\(store.saved.count))") {
+                if store.saved.isEmpty { Text("No saved research.").foregroundStyle(.secondary) }
+                ForEach(store.saved) { snapshot in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(snapshot.brief.title)
+                        Text(snapshot.brief.isDemo ? "Fictional sample snapshot" : "Connected research snapshot")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Reading history (\(store.reads.count))") {
+                if store.reads.isEmpty { Text("No reading history.").foregroundStyle(.secondary) }
+                ForEach(store.reads.keys.sorted(), id: \.self) { id in
+                    if let record = store.reads[id] {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(store.currentBrief(id)?.title ?? store.savedSnapshot(id)?.brief.title ?? "Research record")
+                            Text(id).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text("Last opened: \(record.lastOpenedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Evidence passages opened: \(record.viewedEvidence.count)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Section("Source settings") {
+                LabeledContent("Mode", value: store.mode?.label ?? "Not chosen")
+                Text(store.server).textSelection(.enabled)
+                Text("The export includes this server address. A connected server may separately retain requests; local reset does not delete its records.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                Text("Export covers the current readable state shown here. Downloaded feed cache, preserved unreadable recovery files, theme and scene-navigation settings are not exported. Reset also removes the app-owned cache and recovery files. Backups and prior exports are not controlled by this app.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .canvasBackground()
+        .navigationTitle("Local reading data")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
