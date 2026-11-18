@@ -1,6 +1,6 @@
 # App Store readiness
 
-Verified November 18, 2026. Baseline inspected: main `5973bb8`. This is a release plan for the new first-app repository, not an assertion that the active implementation branches have shipped. The native Claude branch must be reviewed separately before updating this baseline.
+Verified November 18, 2026. Updated after GPT backend and Claude native integration. This is a release plan for the new first-app repository, not a public-release claim. See BUILD-STATUS.md and tasks/CLAUDE-01-RESULT.md for actual build and simulator evidence.
 
 ## What we can release first
 
@@ -17,11 +17,11 @@ All rows remain open unless an explicit receipt is linked. “Owner” identifie
 | Developer enrollment | Dylan | Active Apple Developer Program membership and chosen seller identity | Not enrolled per project context |
 | App identity/signing | Dylan + integration | Final cleared name, bundle ID, team, distribution signing, validated archive and App Store Connect app record | No signing or app record configured |
 | Working service | GPT backend + integration | Hosted HTTPS reader works from physical iPhone over cellular; source configuration, bounded jobs, restart/restore and failure behavior recorded | Current service is local stdlib prototype; no hosted endpoint verified |
-| Credible content | Research owner + GPT | Initial supported corpus acquired through permitted paths, correct issuer/date/units/periods, review receipt for each published research version | Main currently serves SEC metadata; new pipeline work is not release evidence yet |
-| Complete reading journey | Claude + integration | Device/OS, build hash and recording of follow → company → brief → evidence → back → save → terminate → reopen | Generic unsigned builds documented; integrated native journey not yet verified |
-| Error and accessibility pass | Claude + integration | Offline/partial/source failure, large Dynamic Type, VoiceOver, contrast and small-screen/iPad review; source return preserves context | No completed integrated acceptance report |
+| Credible content | Research owner + GPT | Initial supported corpus acquired through permitted paths, correct issuer/date/units/periods, review receipt for each published research version | Pipeline, review storage and reader export are implemented/tested; no real reviewed corpus or live model run yet |
+| Complete reading journey | Claude + integration | Device/OS, build hash and recording of follow → company → brief → evidence → back → save → terminate → reopen | Claude simulator journey verified; physical-device and hosted-service path remain open |
+| Error and accessibility pass | Claude + integration | Offline/partial/source failure, large Dynamic Type, VoiceOver, contrast and small-screen/iPad review; source return preserves context | Native report includes failure/large-type tests; physical VoiceOver/iPad/source-return checks remain open |
 | Privacy and support | Dylan + integration | Deployed real privacy/support URLs, valid contact, final data map and verified deletion/retention behavior | Data map in PRIVACY-DATA-MAP.md; public policy/contact not configured |
-| Binary privacy audit | Integration + Claude | Final archive privacy report; justified required-reason API entries in bundled manifest where applicable; SDK inventory agrees with disclosure | Baseline has no third-party SDK dependency or manifest file; must reassess merged archive |
+| Binary privacy audit | Integration + Claude | Final archive privacy report; justified required-reason API entries in bundled manifest where applicable; SDK inventory agrees with disclosure | Required-reason manifest verified in unsigned Release bundle; signed archive/privacy report still open |
 | Store metadata | Dylan + product | Real screenshots from final build; precise description, category, age-rating questionnaire, content rights response and review notes | Working name Research; no final listing prepared |
 | TestFlight | Dylan + integration | Signed processed build, test instructions and feedback contact; internal install and external approval if used | Not uploaded |
 | Public review | Dylan + integration | Above gates closed, production service on, release notes and reviewer access checked, submit actual build | Not submitted; approval date unknown |
