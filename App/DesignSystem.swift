@@ -153,6 +153,40 @@ struct SampleBanner: View {
     }
 }
 
+/// Permanent, compact sample-mode label. The label itself always says "fictional"; the
+/// explanation expands on demand so it doesn't push research below the fold.
+struct SampleModeLabel: View {
+    var title = "Sample mode · fictional"
+    let detail: String
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "flask").accessibilityHidden(true)
+                    Text(title).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                }
+                .foregroundStyle(Palette.sample)
+                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
+                .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.sample.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Explains what is fictional")
+            if expanded {
+                Text(detail).font(.footnote).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
 struct NoticeView: View {
     enum Tone { case neutral, caution, sample }
     let text: String
@@ -354,26 +388,5 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
-    }
-}
-
-/// Always identifies fictional content; detail expands without dominating research.
-struct CompactSampleNotice: View {
-    var text = "Invented scenarios under real tickers. No actual company information, documents or prices."
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            Text(text).font(.footnote).foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-        } label: {
-            Label("Sample mode · Fictional content", systemImage: "flask")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.sample)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .tint(Palette.sample)
-        .padding(12)
-        .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityHint("Expand for information about fictional samples")
     }
 }

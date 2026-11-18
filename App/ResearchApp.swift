@@ -4,7 +4,7 @@ import SwiftUI
 struct ResearchApp: App {
     @StateObject private var store = ResearchStore()
     @StateObject private var router = AppRouter()
-    @AppStorage("appearance") private var appearance = AppAppearance.system.rawValue
+    @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -23,9 +23,10 @@ struct ResearchApp: App {
 }
 
 enum AppAppearance: String, CaseIterable, Identifiable {
-    case system, light, dark
+    // Dark is the brand's first impression; light and system remain a choice in Settings.
+    case dark, light, system
     var id: String { rawValue }
-    var label: String { switch self { case .system: "Match system"; case .light: "Light"; case .dark: "Dark" } }
+    var label: String { switch self { case .system: "Match system"; case .light: "Light"; case .dark: "Dark (default)" } }
     var colorScheme: ColorScheme? { switch self { case .system: nil; case .light: .light; case .dark: .dark } }
 }
 

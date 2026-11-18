@@ -147,12 +147,13 @@ struct EvidenceSheet: View {
 struct SafariLinkButton: View {
     let title: String
     let url: URL
+    var prominent = true
     @State private var presented = false
     var body: some View {
         Button { presented = true } label: {
             Label(title, systemImage: "safari")
         }
-        .buttonStyle(PrimaryButtonStyle())
+        .buttonStyle(LinkButtonStyle(prominent: prominent))
         .fullScreenCover(isPresented: $presented) {
             SafariView(url: url).ignoresSafeArea()
         }
@@ -168,4 +169,12 @@ struct SafariView: UIViewControllerRepresentable {
         return controller
     }
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+private struct LinkButtonStyle: ButtonStyle {
+    let prominent: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if prominent { PrimaryButtonStyle().makeBody(configuration: configuration) }
+        else { SecondaryButtonStyle().makeBody(configuration: configuration) }
+    }
 }
