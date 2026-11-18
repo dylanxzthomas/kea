@@ -45,6 +45,7 @@ struct BriefReader: View {
     @State private var evidence: EvidenceSelection?
     @State private var showAllFacts = false
     @State private var showAllSources = false
+    @State private var showSourceDetails = false
 
     private let factLimit = 4
     private let sourceLimit = 3
@@ -59,6 +60,7 @@ struct BriefReader: View {
                         NoticeView(text: "Synthetic contract fixture. \(description)", symbol: "testtube.2", tone: .sample).id("preview")
                     }
                     lead.id("lead")
+                    sourceDetails.id("coverage")
                     factsSection
                     readingsSection.id("readings")
                     if !brief.watchNext.isEmpty { questionsSection.id("questions") }
@@ -160,26 +162,35 @@ struct BriefReader: View {
             .disabled(context.isPreview)
             .accessibilityLabel("\(brief.companyName), open company")
 
-            Text(brief.title).font(.serif(.largeTitle)).foregroundStyle(Palette.ink)
+            Text(brief.title).font(.serif(.title)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
-                GridRow {
-                    Kicker(text: "Published")
-                    Text(ResearchDate.displayWithTime(brief.publishedAt)).font(.footnote).monospacedDigit()
-                }
-                GridRow {
-                    Kicker(text: "Retrieved")
-                    Text(ResearchDate.displayWithTime(brief.retrievedAt)).font(.footnote).monospacedDigit()
-                }
-            }
-            .foregroundStyle(Palette.ink)
-            .accessibilityElement(children: .combine)
+            Text("Published \(ResearchDate.displayWithTime(brief.publishedAt))")
+                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
 
-            if brief.isDemo { SampleBanner(text: "Fictional scenario about an imaginary company, not \(brief.companyName). It is not a report on actual performance, and no real document is cited.") }
-            if !brief.isDemo { NoticeView(text: brief.coverageExplanation, symbol: brief.coverageSymbol) }
+            if brief.isDemo {
+                SampleModeLabel(detail: "Invented company scenario and evidence. This does not describe \(brief.companyName) or its actual performance.")
+            } else if brief.isMetadataOnly {
+                Text("Filing notice only · Document not analyzed")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+            }
         }
+    }
+
+    private var sourceDetails: some View {
+        DisclosureGroup(isExpanded: $showSourceDetails) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
+                    .font(.caption).monospacedDigit()
+                Text(brief.coverageExplanation).font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Palette.muted).padding(.top, 8)
+        } label: {
+            Text("Source dates & coverage").font(.footnote).foregroundStyle(Palette.muted)
+                .frame(minHeight: 44, alignment: .leading)
+        }.tint(Palette.muted)
     }
 
     private func savedBanner(_ snapshot: SavedSnapshot) -> some View {
@@ -200,9 +211,17 @@ struct BriefReader: View {
 
     private var lead: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Kicker(text: "The lead", tint: Palette.accent)
-            Text(brief.summary).font(.serif(.title3)).foregroundStyle(Palette.ink).lineSpacing(4)
+            Kicker(text: "In brief", tint: Palette.muted)
+            Text(brief.summary).font(.body).foregroundStyle(Palette.ink).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
+            let sourceIDs = Array(Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))).sorted()
+            if !sourceIDs.isEmpty {
+                FlowLayout(spacing: 8) {
+                    ForEach(sourceIDs, id: \.self) { id in
+                        EvidenceToken(id: id, viewed: viewed.contains(id)) { evidence = .init(evidenceID: id) }
+                    }
+                }
+            }
         }
     }
 
@@ -214,7 +233,7 @@ struct BriefReader: View {
         }
         let shown = showAllFacts ? brief.facts : Array(brief.facts.prefix(factLimit))
         ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
-            ClaimRow(claim: claim, label: "Fact", tint: Palette.ink, viewed: viewed) { evidence = .init(evidenceID: $0) }
+            ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", tint: Palette.ink, viewed: viewed) { evidence = .init(evidenceID: $0) }
                 .id("fact-\(index)")
         }
         if brief.facts.count > factLimit && !showAllFacts {

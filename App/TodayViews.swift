@@ -278,10 +278,10 @@ struct FeedErrorCard: View {
             Label("Today couldn't be refreshed", systemImage: "exclamationmark.triangle")
                 .font(.headline).foregroundStyle(Palette.caution)
             Text(message).font(.subheadline).foregroundStyle(Palette.ink)
-            Text("No sample content was substituted. Saved research is still available offline.").font(.footnote).foregroundStyle(Palette.muted)
+            Text("You can still read saved research while the connection is unavailable.").font(.footnote).foregroundStyle(Palette.muted)
             HStack(spacing: 10) {
                 Button("Try again") { store.refresh() }.buttonStyle(PrimaryButtonStyle())
-                Button("Connection") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                Button("Saved research") { router.show(.saved) }.buttonStyle(SecondaryButtonStyle())
             }
         }
         .surface()
@@ -340,7 +340,7 @@ struct BriefCard: View {
                     Text(brief.summary)
                         .font(.subheadline)
                         .foregroundStyle(Palette.muted)
-                        .lineLimit(3)
+                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Divider().overlay(Palette.hairline)
                     ViewThatFits(in: .horizontal) {
@@ -389,7 +389,7 @@ struct BriefCard: View {
     }
 
     private var kindBadge: some View {
-        Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.accent).accessibilityHidden(true)
+        Badge(text: brief.kindLabel, symbol: brief.kindSymbol, tint: Palette.muted).accessibilityHidden(true)
     }
 
     private var ageText: some View {

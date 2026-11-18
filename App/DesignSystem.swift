@@ -2,10 +2,8 @@ import SwiftUI
 import UIKit
 
 // MARK: - Palette
-// "Field Notes on graphite": an editorial serif reading voice over quiet bento surfaces, with
-// one signal accent. Light: warm paper + forest. Dark: graphite + phosphor lime. Fictional
-// content always carries the violet "sample" treatment *and* a text label — never color alone.
-// Text pairings checked for WCAG AA (muted on canvas ≥ 5.9:1 light, ≥ 7:1 dark).
+// Cosmos-led neutral system: charcoal, cool whites and restrained source-link blue.
+// Color never carries source status or meaning alone. Typography and spacing lead.
 
 extension Color {
     init(light: UInt32, dark: UInt32) {
@@ -17,26 +15,27 @@ extension Color {
 }
 
 enum Palette {
-    static let canvas = Color(light: 0xF4F1EA, dark: 0x0C0F11)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x161A1D)
-    static let raised = Color(light: 0xEBE7DD, dark: 0x22282C)
-    static let ink = Color(light: 0x18252B, dark: 0xEDEBE6)
-    static let muted = Color(light: 0x56605F, dark: 0x9BA4A7)
-    static let hairline = Color(light: 0xDAD5C9, dark: 0x2A3034)
-    static let accent = Color(light: 0x285848, dark: 0xB5E86F)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0C0F11)
-    static let accentWash = Color(light: 0xE3ECE6, dark: 0x1F2A1C)
-    static let caution = Color(light: 0xA7583C, dark: 0xF0A27F)
-    static let cautionWash = Color(light: 0xF6E7E0, dark: 0x2E1F19)
-    static let sample = Color(light: 0x6A4FA3, dark: 0xC3B1F5)
-    static let sampleWash = Color(light: 0xEEE9F6, dark: 0x231E33)
+    static let canvas = Color(light: 0xF7F8FA, dark: 0x0C0D10)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x14161A)
+    static let raised = Color(light: 0xEBEEF2, dark: 0x202329)
+    static let ink = Color(light: 0x111418, dark: 0xF2F3F5)
+    static let muted = Color(light: 0x606773, dark: 0xA0A6B0)
+    static let hairline = Color(light: 0xE1E4EA, dark: 0x2B2E35)
+    static let accent = Color(light: 0x171A21, dark: 0xF0F2F5)
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x101216)
+    static let accentWash = Color(light: 0xECEFF4, dark: 0x23262D)
+    static let focus = Color(light: 0x395C9E, dark: 0xA1B5E2)
+    static let caution = Color(light: 0x805416, dark: 0xDAB77B)
+    static let cautionWash = Color(light: 0xF5F0E7, dark: 0x262219)
+    static let sample = Color(light: 0x555D69, dark: 0xB2B8C2)
+    static let sampleWash = Color(light: 0xF0F2F5, dark: 0x1B1E23)
 }
 
 // MARK: - Type
 
 extension Font {
-    /// Serif reading voice for headlines and brief titles. Scales with Dynamic Type.
-    static func serif(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font { .system(style, design: .serif).weight(weight) }
+    /// Legacy call-site name retained for compatibility; now clean system-sans headings.
+    static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { .system(style, design: .default).weight(weight) }
     /// Mono for tickers, IDs, accession numbers and labels.
     static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font { .system(style, design: .monospaced).weight(weight) }
 }
@@ -46,8 +45,8 @@ struct Kicker: View {
     var tint: Color = Palette.muted
     var body: some View {
         Text(text.uppercased())
-            .font(.mono(.caption2, weight: .semibold))
-            .tracking(1.2)
+            .font(.system(.caption2, design: .default).weight(.semibold))
+            .tracking(0.5)
             .foregroundStyle(tint)
     }
 }
@@ -76,8 +75,8 @@ struct Surface: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.6))
     }
 }
 
@@ -169,9 +168,9 @@ struct SampleModeLabel: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
                 }
                 .foregroundStyle(Palette.sample)
-                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
-                .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.sample.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 44)
+                .background(Palette.sampleWash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.6))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
@@ -268,15 +267,15 @@ struct FollowButton: View {
             if compact {
                 Image(systemName: isFollowing ? "checkmark" : "plus")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(isFollowing ? Palette.onAccent : Palette.accent)
+                    .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
                     .frame(width: 44, height: 44)
-                    .background(isFollowing ? Palette.accent : Palette.accentWash, in: Circle())
+                    .background(isFollowing ? Palette.raised : Palette.accent, in: Circle())
             } else {
                 Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isFollowing ? Palette.onAccent : Palette.accent)
+                    .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
                     .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(isFollowing ? Palette.accent : Palette.accentWash, in: Capsule())
+                    .background(isFollowing ? Palette.raised : Palette.accent, in: Capsule())
             }
         }
         .buttonStyle(.plain)
@@ -294,7 +293,7 @@ struct FilterChip: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14).frame(minHeight: 40)
+                .padding(.horizontal, 14).frame(minHeight: 44)
                 .foregroundStyle(isSelected ? Palette.onAccent : Palette.ink)
                 .background(isSelected ? Palette.accent : Palette.surface, in: Capsule())
                 .overlay(Capsule().strokeBorder(isSelected ? .clear : Palette.hairline, lineWidth: 1))
@@ -315,8 +314,8 @@ struct EvidenceToken: View {
                 Text(id).font(.mono(.caption, weight: .bold))
                 Image(systemName: viewed ? "checkmark" : "arrow.up.right").font(.caption2.weight(.bold))
             }
-            .foregroundStyle(Palette.accent)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 32)
+            .foregroundStyle(Palette.focus)
+            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
             .background(Palette.accentWash, in: Capsule())
             .contentShape(Rectangle().inset(by: -6))
         }

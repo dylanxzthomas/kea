@@ -7,9 +7,9 @@ import UniformTypeIdentifiers
 let destination = CommandLine.arguments[1]
 let colors = CGColorSpace(name: CGColorSpace.sRGB)!
 let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 4096, space: colors, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-context.setFillColor(CGColor(red: 0.97, green: 0.96, blue: 0.93, alpha: 1))
+context.setFillColor(CGColor(red: 0.047, green: 0.051, blue: 0.063, alpha: 1))
 context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-context.setFillColor(CGColor(red: 0.10, green: 0.29, blue: 0.23, alpha: 1))
+context.setFillColor(CGColor(red: 0.949, green: 0.953, blue: 0.961, alpha: 1))
 let glyph = CGMutablePath()
 glyph.move(to: CGPoint(x: 285, y: 220))
 glyph.addLine(to: CGPoint(x: 380, y: 220))
@@ -30,7 +30,7 @@ glyph.addLine(to: CGPoint(x: 380, y: 710))
 glyph.closeSubpath()
 context.addPath(glyph)
 context.drawPath(using: .eoFill)
-context.setFillColor(CGColor(red: 0.83, green: 0.68, blue: 0.32, alpha: 1))
+context.setFillColor(CGColor(red: 0.631, green: 0.710, blue: 0.886, alpha: 1))
 context.fillEllipse(in: CGRect(x: 185, y: 744, width: 42, height: 42))
 let image = context.makeImage()!
 let output = CGImageDestinationCreateWithURL(URL(fileURLWithPath: destination) as CFURL, UTType.png.identifier as CFString, 1, nil)!
