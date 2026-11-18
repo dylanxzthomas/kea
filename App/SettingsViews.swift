@@ -40,8 +40,14 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Help") {
+                    NavigationLink { SupportHelpView() } label: {
+                        Label("Help & support", systemImage: "questionmark.circle")
+                    }
+                }
+
                 Section("Coverage in this build") {
-                    Text("Connected coverage is SEC filing metadata: the app knows a filing exists, not what it says. Items say so when that's the case. Facts and interpretations are labeled separately, and each claim links to its source.")
+                    Text("Each item identifies whether it covers filing metadata or a source excerpt. Open the evidence to inspect the source, dates and coverage. Source statements and interpretations are labeled separately.")
                     Text("Company overviews and financial evidence appear only as clearly fictional examples until their sourced service exists.")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -55,7 +61,7 @@ struct SettingsView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
 
                 Section("Privacy") {
-                    Text("Following, saved snapshots and reading positions stay on this device. A connected server receives the symbols you follow. Sample mode works without a server.")
+                    Text("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Sample mode works without a server.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text("No app account is created. Device backups and copies you previously exported are outside these local controls.")
                         .font(.subheadline).foregroundStyle(.secondary)
