@@ -25,9 +25,16 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check native contracts and local persistence
+        run: |
+          xcrun swiftc -D DEBUG -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/ResearchSamples.swift App/ContractFixtures.swift tests/native/native_fixture_check.swift -o "$RUNNER_TEMP/native-fixture-check"
+          "$RUNNER_TEMP/native-fixture-check" "$GITHUB_WORKSPACE"
       - name: Build unsigned iOS app
         run: >-
           xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp
           -configuration Release -destination 'generic/platform=iOS'
           -derivedDataPath "$RUNNER_TEMP/research-build"
           CODE_SIGNING_ALLOWED=NO build
+      - name: Verify bundled privacy manifest
+        run: |
+          plutil -lint "$RUNNER_TEMP/research-build/Build/Products/Release-iphoneos/Research.app/PrivacyInfo.xcprivacy"
