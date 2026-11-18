@@ -14,6 +14,7 @@ from backend import research as r
 from backend.pilot_api import DatabaseReader, PublishedResearchService
 from backend.reader_export import export_brief, READER_EXPORT_LIMITATIONS
 from backend.storage import PilotStore
+from backend.budget import PilotBudgetLedger
 from scripts.check_contracts import validate_response
 
 
@@ -27,10 +28,9 @@ class PilotRoundtripTests(unittest.TestCase):
             'sec:0001045810:0001045810-26-999999', 'Fictional test disclosure', 'NVDA', url, '2026-11-17', False),
             permissions=r.SourcePermissions('Authored synthetic test material only; not real external permissions.', True, True, True))
         packet = r.ResearchPacket(binding.company_cik, binding.filing_id, (binding.evidence,), unknowns=binding.limitations)
-        class Budget:
-            def reserve(self, call_id, maximum_usd): return 'synthetic-reservation'
-            def settle(self, reservation_id, measured_usd): pass
-            def retain_unknown(self, reservation_id): pass
+        budget = PilotBudgetLedger(':memory:', period_start='2026-11-18T00:00:00Z',
+            period_end='2026-11-19T00:00:00Z', cap_usd=Decimal('0.01'), now=lambda: '2026-11-18T20:00:00Z')
+        self.addCleanup(budget.close)
         def synthesize(packet, limits):
             return {'draft': {'schema': r.SCHEMA_VERSION, 'packet_hash': packet.fingerprint,
                 'title': 'Fictional test disclosure', 'summary': quote,
@@ -41,9 +41,10 @@ class PilotRoundtripTests(unittest.TestCase):
                     'input_tokens': 100, 'output_tokens': 100, 'cost_usd': '0'}}
         generated = r.run_research(packet, provider=r.CallbackProvider(
             r.ProviderIdentity('offline-roundtrip-double', 'fixture', is_test=False), synthesize),
-            limits=r.ExecutionLimits(Decimal('0.01')), budget=Budget(), call_id='offline-roundtrip',
+            limits=r.ExecutionLimits(Decimal('0.01')), budget=budget, call_id='offline-roundtrip',
             now=lambda: '2026-11-18T20:00:00Z')
         self.assertEqual(generated.state, 'review_required')
+        self.assertEqual(budget.snapshot()['committed_usd'], Decimal('0'))
         version = generated.version
         at = '2026-11-18T20:03:00Z'
         with tempfile.TemporaryDirectory() as directory:
