@@ -1,0 +1,177 @@
+# Canonical native research workflows
+
+Updated November 18, 2026. **Implementation specification, not a claim of completed functionality.** Read with [ARCHITECTURE.md](ARCHITECTURE.md), [API-CONTRACT.md](API-CONTRACT.md), [PRODUCT.md](PRODUCT.md) and [BRAND-AND-UX.md](BRAND-AND-UX.md). This file owns journeys, transitions and UI acceptance behavior; executable shared contracts own payload details.
+
+## Product and navigation
+
+Build a full company-research experience using Seeking Alpha's product workflow as a reference, with original native interaction, branding, writing and permitted data. **Design and execution can be the primary differentiation; novel AI features are unnecessary.** Do not reduce the app to filings, a chat box, a thesis journal or a contract calculator. Preserve expert depth through progressive disclosure instead of removing financial evidence.
+
+Target primary tabs: **Today, Companies, Saved**. Settings is a secondary toolbar destination. Each tab keeps its own navigation/scroll state. Today opens events/research; Companies supports following and first-time investigation; Saved preserves research for return. The working product name remains **Research**; no brand name or trademark is approved.
+
+Current scaffold differs: `Read / Watchlist / Saved / Settings` are four tabs; company detail filters already-loaded feed items. Changing presentation to the target must preserve existing API v1 decoding. A visual rename is not an API migration.
+
+### Route identity and return behavior
+
+These are logical route names, **not registered URL schemes, shipped universal links or final API paths**:
+
+| Route | Required identity | Landing and return |
+|---|---|---|
+| `today` | Filters and prior scroll anchor | Restore the previous feed after reader dismissal. |
+| `company(symbol)` | Server-supported symbol/company identity | Company home, with origin retained if opened from Today. |
+| `brief(id, version?)` | Stable brief ID; optional immutable version | Reader. Resolve independently of the currently loaded feed. |
+| `evidence(id, locator?)` | Stable evidence ID; optional supported locator | Sheet over the current reader; dismissal restores paragraph position. |
+| `saved` | Local saved item/version | Open saved snapshot even if the latest service version is unavailable. |
+| `alertPreferences(company?)` | Company/event family if applicable | Preference sheet; save returns to the company or Settings. |
+
+The integration owner registers the eventual scheme/domain and validates external route input. Unknown IDs get a recoverable unavailable screen with Companies/Today navigation, not a blank view or unrelated fallback. A deep link must not require that a company is already followed. If a new window/session starts from a link, Back returns to its containing tab; if opened within an existing session, preserve that session's origin.
+
+## Global state contract
+
+- **Loading:** retain stable company identity and screen layout. Skeletons never display plausible generated facts. Loading one section must not block already-acquired sections.
+- **Empty:** distinguish no followed companies, no matching items, no supported source, unsupported research section and successfully checked/no new material. Each offers the relevant next action.
+- **Failure:** show the affected operation, retry and available retained material. Preserve local follow/save/question drafts. A source failure is not “no change.”
+- **Partial:** render completed sections with section-specific coverage. Do not collapse the entire company page because a transcript or metric is unavailable. Do not imply an empty bull/bear array means no investment risks.
+- **Read:** target state records last opened brief/version, approximate reading anchor and viewed evidence IDs locally. Current scaffold persists following and saved full briefs; persistent read position/version state is still a target. Opening is not evidence of comprehension.
+- **Freshness:** publication, retrieval, last successful source check and feed assembly are different times. Show the relevant dates at the point of use; no “live” badge merely because a request succeeded.
+- **Offline:** saved/cached content carries its timestamp and offline status. Never claim a successful refresh. Current scaffold clears connected-feed results before refreshing; stale-read caching requires an explicit separate cache policy, not silently relabeling old items as new.
+- **Fictional fixtures:** `mode=demo`, `is_demo=true`, `coverage=illustrative` stay visible on cards, company sections, reader, evidence, saved records and shares. Live failures never substitute samples. Switching modes cancels obsolete requests and does not mix datasets.
+
+## 1. Onboard and follow
+
+**Entry:** first launch → welcome; returning empty following → Today or Companies. Primary action **Choose companies** opens searchable supported directory. Select a company row to inspect its home; its separate Follow control changes following without navigating. Finish → Today. An explicit **Explore fictional samples** action enters demo mode; no simulated current performance is shown as an onboarding result.
+
+**Next state:** selected company remains followed across restart. Following is not ownership and needs no shares, brokerage connection, risk quiz or trading credentials. Removing a company removes feed targeting; it does not delete saved research.
+
+**States:** directory loading/error has retry; no search match says “not currently supported” rather than creating an invented company. Save failure retains the session choice and displays persistence status. Production onboarding must not ask ordinary users for a backend URL; current connection configuration remains a development-only flow until a hosted service is chosen.
+
+**Dependencies:** v1 `GET /v1/companies`, local follow store and current feed request. Directory is currently bounded; no global ticker-search claim. Acceptance: choose/follow/unfollow/restart without duplicates or lost saved items.
+
+## 2. Research a company for the first time
+
+**Entry:** Companies → search → company, or ticker on a brief → company. The landing is an authoritative company workspace, **not only matching items from Today**. Follow is optional.
+
+**Content order:** identity/coverage → business and revenue drivers → key operating questions → latest original research → relevant financials/earnings → constructive/cautious arguments → source history. Show a concise default and expand deeper metrics, statements and related documents in place. Do not show unsupported quotes, rating stars or buy/sell scores to imitate a complete platform.
+
+**Actions:** expand a section; tap a metric for period/unit/accounting definition and calculation; switch comparable supported periods; open an event/research item; inspect supporting evidence; save research; ask a contextual follow-up when available. Back restores the company section, not the top of Today. Returning later resumes the company context while clearly indicating newly available research.
+
+**States:** load overview and event list independently. “Business overview not acquired” is different from “business has no drivers.” Missing financials/earnings receive an honest section state and original-document route. No estimates or next earnings date unless verified. Show actual versus guidance versus consensus separately. No score is calculated from incomplete metadata.
+
+**Dependencies:** additive `/v2/companies/{symbol}/overview` and `/v2/companies/{symbol}/briefs`, supported financial facts and source-backed overview. Current v1 company record has only symbol/name/CIK; feed filtering cannot supply business, drivers, risk or financial statements. A metadata-only company page does not pass the first-time research milestone.
+
+**Acceptance:** a reader can explain the business, find a material numeric fact with its period and source, and locate a substantive open question. Unsupported sections remain clear without making the whole page unusable.
+
+## 3. Read daily updates
+
+**Entry:** Today, pull-to-refresh, company-follow change, or a later digest link. Cards show company, event/research headline, a short informative lead, type, publication time and coverage. Group repeated coverage of one underlying development once event identity is available; do not claim deduplication from identical titles alone.
+
+**Action:** open card → brief; tap company → company; filter → matching items without clearing reading position unnecessarily. Returning restores scroll/filter and marks the opened version, rather than making the card vanish. New-version indicators are separate from unread indicators.
+
+**States:** no companies → choose companies; no matches → clear filter; successful empty check → no new supported items; provider error → retry/partial actual items with warnings. A metadata filing card says **Filing notice** and opens source metadata, not fabricated performance analysis. Refresh should cancel outdated requests and prevent old results winning a race after changing follows/mode.
+
+**Dependencies:** current `/v1/feed?symbols=…&mode=…` projection remains valid. v1 embeds Brief content; target event grouping/read-version metadata needs an additive contract. No continuous monitoring is implied by manual refresh.
+
+## 4. Read original research or an event brief
+
+**Entry:** Today, Company or Saved → `brief(id, version?)`. An original research article means our own permitted, attributable authored/synthesized work; a linked issuer document remains an external source. Do not display republished Seeking Alpha articles.
+
+**Hierarchy:** title → company/date/coverage → central finding or overview → supporting facts and relevant metrics → competing assumptions/interpretations → known unknowns/what to watch → evidence. Original longer research can add headings/charts later; the current Brief schema is a short reader, not a rich-article schema.
+
+**Actions:** bookmark; inspect claim citation; expand a metric; open company; optionally save a question; share only a provenance-bearing summary when the rights policy allows. Do not force symmetrical bull/bear paragraphs when evidence only supports one view. Clearly distinguish app interpretation, management statement and externally authored opinion. No fake author byline or consensus.
+
+**States:** valid embedded v1/saved snapshot opens immediately. Independent deep-link loading uses target detail lookup. If updated, keep the viewed version and offer latest; never rewrite a saved conclusion silently. Unavailable detail offers original source if known. Reading/background/source visits preserve drafts and anchor.
+
+**Dependencies:** v1 `Brief` for current reader; additive `/v2/briefs/{brief_id}` with immutable version identity and supported content blocks. Claims still reference existing evidence IDs. Acceptance includes correct labels and an independently resolvable brief outside Today’s current results.
+
+## 5. Verify evidence
+
+**Entry:** tap a claim’s evidence token or Sources section → evidence sheet. Lead with the exact acquired passage where permitted, source title/owner, publication/retrieval dates and how it supports the claim. Include qualifiers, metric period and original-link action.
+
+**Action:** switch among supporting sources; open comparable baseline; open original externally; dismiss → same claim location. A locator may be a page, section or supported paragraph anchor; do not present a generic URL as an exact deep link. No unrestricted third-party website fetch is driven by an arbitrary pasted URL.
+
+**States:** metadata-only has no alleged document excerpt. If passage extraction failed, say so and offer the source document/locator. Expired permissions or missing source must not fabricate replacement quotations. Offline cached passage remains dated. Fictional evidence never opens a fake company document as though real.
+
+**Dependencies:** embedded v1 `Evidence` supports excerpt/source display today; additive `/v2/evidence/{id}` supports stable lookup, locator and rights/availability states. Returning from the browser is UI lifecycle behavior to test on device, not something an unsigned build proves.
+
+## 6. Ask a contextual question
+
+**Entry:** company, brief or selected metric → **Ask about this** sheet with visible scope and source cutoff. User types a question or chooses a clearly phrased suggested question. The prompt includes only selected context; it is not an empty chat-first home screen.
+
+**Next state:** bounded answer with claim-level evidence and missing-context disclosure; citations open the evidence sheet, then return to the answer. Broader data is requested explicitly, not implied to have been searched. Save an answer only with question, context/version and citations intact.
+
+**States:** generating indicator can be cancelled; retain draft on dismissal/background. Unsupported question returns an explanation and source route; budget/rate/source errors offer retry without duplicate job submission. No personalized trade instruction, invented current price or unstated full-market search. Absence of a model hides/disables the action honestly.
+
+**Dependencies:** **not in v1; future approved contextual-question contract required**. Server-side model/provider credentials, source selection, bounded execution and evaluation precede UI activation. An enrichment job for company research is not automatically a user chat-answer API. Initial release can omit Ask while preserving the full non-chat research journey.
+
+## 7. Save and return
+
+**Entry:** reader bookmark → full local snapshot; Saved → chosen item → original viewed version. Optional question entry sits beside the saved research; it is not required to use the product.
+
+**Actions:** remove bookmark, reopen evidence, visit company, inspect a newer version if available. Removing a bookmark is reversible within normal local behavior and does not unfollow the company. A newer brief appears as a separate update, not an overwritten historical record.
+
+**States:** empty Saved explains how to save; persistence error says session-only. Missing service/latest version does not destroy the saved original. Old snapshots retain their original timestamps, evidence and demo flags. Source access can still expire; disclose this without removing the stored context.
+
+**Dependencies:** existing local full-Brief persistence can support the first slice. Target read anchors, version ID and optional question state require additive local-store migration. Cross-device sync is future; no account/sync guarantee. Acceptance: restart, reopen and distinguish original from latest without network access.
+
+## 8. Select alerts and return from them
+
+**Entry:** Company → alert control or secondary Settings → Alerts. Choose company, supported event family and cadence; explain coverage before asking OS permission. No functioning alert control is presented until actual monitoring/delivery exists.
+
+**Action:** opt in → stored preference; later notification → independently resolved brief/version with **Why you received this**. Denied OS permission offers in-app preference state and system-settings route; it does not falsely report enabled push. Disable stops future delivery but preserves research.
+
+**States:** permission pending/denied, source-monitor outage, delayed delivery and no qualifying new event are distinct. Deduplicate per user/event/version. A removed brief resolves to source/context or an unavailable screen. Optional prediction context later requires exact permitted venue/contract identity and must not imply causal stock-return forecasts.
+
+**Dependencies:** future durable preferences, monitoring event log, relevance/deduplication, notification credentials, delivery receipts and route resolution. Current manual v1 refresh has **no active alerts**. Manual company enrichment jobs also do not establish continuous coverage. Ship after reliable research, not as a decorative bell.
+
+## 9. Discover and screen — future depth
+
+**Entry:** Companies → secondary Discover, once sufficient coverage exists. Start with transparent curated supported-company collections; a later screener exposes explicit filters, definitions and coverage universe.
+
+**Action:** choose collection/filter → results with inclusion reason → Company → research → Follow. Return preserves the query. Save a screen only if the backend can reproduce it. Ranking cannot be called quant outperformance without a validated methodology.
+
+**States:** no match is not provider failure; missing metrics are not zeros. Show universe/freshness and excluded unsupported data. Do not turn a four-company directory into a fake global market search. No fabricated trending count or personalized recommendation.
+
+**Dependencies:** directory works now; broad financial datasets, licensed display rights, comparable normalized metrics, filter evaluation and saved-query support are future. This is a substantial retained product direction, deferred because data breadth is not a UI-only task.
+
+## Seeking Alpha feature mapping
+
+Official documentation verified in the research package on November 18, 2026; no additional paid-app hands-on test is implied. The retained **function** does not authorize copying data, content, appearance or brand.
+
+| Reference capability | Retain / simplify / defer | Implementation direction and official source |
+|---|---|---|
+| Portfolios with optional share entry | Retain following; simplify setup | Separate following from holdings; [add symbols](https://help.seekingalpha.com/basic/how-to-edit-a-portfolio-add-or-delete-tickers). |
+| Portfolio headlines | Retain; elevate native return context | Today → reader/company → preserved Today; [mobile headlines](https://help.seekingalpha.com/how-to-view-portfolio-related-headlines-articles-on-mobile). |
+| Summary, factors, opposing views, peers | Retain company research; defer proprietary ranks/full peers | A real company hub with progressively disclosed evidence; [company summary workflow](https://help.seekingalpha.com/premium/how-to-assess-any-stock-using-premium-features-on-symbol-summary-pages). |
+| Financial statements and period controls | Retain bounded supported metrics; expand coverage later | Comparable units/period/basis before charts; [Financials](https://help.seekingalpha.com/premium/where-can-i-find-the-financial-data-of-a-company). |
+| Earnings/estimates/transcripts/AI insights | Retain event/evidence journey; estimates/transcripts gated by access | Do not fill unavailable sections with samples; [Earnings workflow](https://help.seekingalpha.com/basic/what-is-the-earnings-tab-and-how-do-i-use-it). |
+| Contributor research and author history | Retain attribution and inspectability; defer network | Original research and source labels, not invented analysts; [author history](https://help.seekingalpha.com/premium/how-do-i-know-that-the-analysts-on-the-seeking-alpha-sites-articles-are-credible). |
+| Ask SA | Retain contextual inquiry direction; defer activation | Current official docs already support Premium/PRO natural-language research; [Ask SA](https://help.seekingalpha.com/ask-sa-getting-started). AI is not the novelty claim. |
+| Saved articles and stock notes | Retain; unify reader-to-saved path | Snapshot plus optional question; [article saving](https://help.seekingalpha.com/basic/how-can-i-save-download-or-share-an-article), [mobile notes](https://help.seekingalpha.com/basic/how-do-i-add-notes-to-my-portfolio-on-the-app). |
+| Alerts and named screens | Retain as staged depth | Deliver genuine monitoring/screening before enabled controls; [iOS alerts](https://help.seekingalpha.com/iphone-app/how-do-i-enable-notifications-on-my-iphone-or-ipad), [screeners](https://help.seekingalpha.com/premium/what-are-screeners-and-how-can-i-discover-stocks-using-them). |
+
+## Contract and implementation handoff
+
+**Preserve `/v1/companies`, `/v1/feed`, their fields/enums and current Swift Codable validation.** Do not remove `coverage`, timestamps, evidence references or demo guards to make a new design easier. A new overview object must not be stuffed into `summary` and called a complete v2 migration.
+
+The integration-reviewed target adds the following separately; endpoint presence in this document is a plan, not implementation status:
+
+| Target dependency | UI requirement |
+|---|---|
+| `/v2/companies/{symbol}/overview` | Business/drivers/risks, known unknowns, supported financial evidence/arguments, per-section status and freshness. |
+| `/v2/companies/{symbol}/briefs` | Company research/events independent of following and Today’s loaded result set. |
+| `/v2/briefs/{brief_id}` | Independent detail resolution, immutable viewed version, richer content with existing claim-evidence semantics. |
+| `/v2/evidence/{id}` | Stable evidence resolution, acquired passage/locator and source/permission availability. |
+| `/v2/research-jobs` | Operator-only pilot enrichment request for an existing company, idempotency and pollable job state; no client-side worker/model keys. The account-free public app's Refresh reloads published research and coverage, not paid generation. Public submission requires a separately reviewed authentication/entitlement contract. |
+| Contextual questions, alerts and screens | Separate reviewed future contracts; do not guess payload shapes in the native lane. |
+
+Claude can build presentation/states against **labeled fixtures** while GPT implements service contracts. The branches must use identical reviewed fixture definitions, including unavailable/partial/demo variants. No native ad hoc JSON assumptions become production contracts without integration review. Canonical research-job states are `queued`, `running`, `succeeded`, `failed`, `blocked` and `cancelled`. Execution success is independent of publication: validated coverage and publication eligibility must be checked before the UI presents new research or removes warnings. Root engineering docs define exact statuses and schemas. Pilot operator controls must not appear as enabled public generation controls.
+
+## Release stages and acceptance walkthrough
+
+| Stage | Required flows | What may honestly be claimed |
+|---|---|---|
+| Current scaffold | v1 directory/following, demo/live feed reader, embedded sources and local saved Brief | Native reader scaffold; live coverage is SEC filing metadata. Generic builds and fixtures are not device UX or provider-quality tests. |
+| Native design proof | Three-tab target; full company/reader/evidence/Saved states using visibly fictional fixtures | Original design and interaction prototype, not acquired current company research. |
+| Minimal first research release target | 1–5 and 7 end to end for a small supported universe, including substantive source-backed company overview and at least one original supported research brief | A bounded company-research app. No automated alerts, broad screens, contributor network or contextual chat unless separately completed. |
+| Expanded release | 6, 8 and 9 after their service/data gates; richer financials and earnings coverage | Only actually operating and verified features, with coverage stated. |
+
+Implementation acceptance scenario: launch → choose a supported company → explain its business from acquired material → inspect a financial fact's period/source → open original research → inspect a deciding passage → return to the exact reading location → save → restart → reopen the same version → refresh → distinguish a genuine new update from a source failure. Repeat with partial source coverage, no network, missing detail ID, denied persistence, changed company selection during load and explicitly fictional mode. A successful first release must pass the non-chat research journey; a beautiful metadata feed alone does not satisfy it.
