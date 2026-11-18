@@ -1,0 +1,44 @@
+# GPT + Claude team
+
+This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
+
+## Ownership and independent worktrees
+
+| Lane | Branch | Absolute worktree | Responsibility |
+|---|---|---|---|
+| Integration / lead GPT | main | /Users/dylanszeto/Projects/investment-research-app | Canonical decisions, contract review, CI, integration tests and merges |
+| GPT architecture | gpt/architecture | /Users/dylanszeto/Projects/investment-research-architecture | Architecture, user workflows and staged implementation plan |
+| GPT contracts | gpt/contracts | /Users/dylanszeto/Projects/investment-research-contracts | Shared wire schema, clearly synthetic fixtures and semantic validation |
+| GPT ingestion | gpt/filing-documents | /Users/dylanszeto/Projects/investment-research-documents | Bounded SEC document acquisition and evidence extraction with offline tests |
+| Claude native experience | claude/native-experience | /Users/dylanszeto/Projects/investment-research-claude | Brand/design system, Today/Companies/Saved, company/brief/evidence reading, UI state and accessibility |
+
+Agents in different worktrees never edit the same checkout. Current GPT workers are actual GPT subagents; they are not labeled Claude. Claude Code CLI authentication was unavailable at setup. The desktop app was signed in, but its environment setup was interrupted before a coding task was submitted. Therefore Claude's implementation lane is **prepared, not running** until a real session starts. No native environment creation or Claude output is claimed complete.
+
+GitHub's CLI could not connect from the execution host; the browser new-repository flow was interrupted before creation. A remote URL is not asserted until returned by a successful creation or read. The local repository and worktrees are already usable independently.
+
+## Start each session
+
+1. Open only your worktree. Run `git branch --show-current` and `git status --short`.
+2. Read AGENTS.md, docs/PRODUCT.md, docs/ARCHITECTURE.md, docs/WORKFLOWS.md and your task in tasks/.
+3. Keep contract v1 stable. Ask the integration owner for a versioned/additive contract change; do not improvise mismatched Swift and Python fields.
+4. Implement one reviewable slice and its meaningful checks. Record actual unavailable network/device/model paths explicitly.
+5. Commit only owned files. Return the commit hash, paths, tests and unresolved limitations. Do not merge or force-push main.
+
+## Merge sequence
+
+The integration owner reviews architecture/workflows, then contracts/fixtures, then ingestion. Re-run the combined Python and contract checks. Update Claude's clean worktree to the reviewed main commit before its first implementation session. Claude then implements presentation against the shared fixtures while GPT develops backend source-to-research behavior behind the same contract. Review both branches and rerun iOS builds plus API-fixture compatibility before merging.
+
+Later shared-model changes are coordinated first: commit/review the contract and fixture update, bring both lanes to that base, then let each lane consume it. A successful merge is not proof of runtime or research quality.
+
+## First reviewable tasks
+
+| ID | Owner | Deliverable | Acceptance |
+|---|---|---|---|
+| ARCH-01 | GPT architecture | docs/ARCHITECTURE.md, WORKFLOWS.md, IMPLEMENTATION-PLAN.md | Concrete modules, state/data transitions, source boundaries, current versus target distinction |
+| CONTRACT-01 | GPT contracts | contracts/, scripts/check_contracts.py, tests/test_contracts.py | Existing v1 payloads accepted; malformed citations/modes/timestamps rejected; no fabricated live fixtures |
+| SOURCE-01 | GPT ingestion | backend/documents.py and tests | Strict source URLs, bounded fetch/extraction, provenance, hidden-content handling and honest truncation |
+| NATIVE-01 | Claude | tasks/CLAUDE-01-NATIVE-EXPERIENCE.md | Cohesive original reader; source sheets; state continuity; same API; actual build evidence |
+| RESEARCH-01 | GPT backend next | tasks/GPT-01-RESEARCH-PIPELINE.md | One supported primary-source event produces a source-checked research artifact; no full valuation dependency |
+| INTEGRATE-01 | Lead GPT | Integrated tree + validation report | Contract/backend tests and unsigned iOS builds pass; real-device and live-service gaps remain explicit |
+
+Both models can independently review the same product, but they must not independently invent incompatible APIs or rewrite each other's assigned files.
