@@ -58,12 +58,12 @@ We should not call two AI paragraphs an expert debate. At launch, externally aut
 
 **Illustrative NVDA-format brief. This example uses invented facts and invented figures for product design. It is not NVIDIA news, a current filing, actual guidance or investment research. No live price or real source citation is implied.**
 
-> **NVDA — fictional design example**  
-> **What changed:** In an invented update, a fictional company raises next-quarter revenue guidance from $10 billion to $11 billion. That is a 10% increase: `(11 − 10) / 10`. It also says a new product transition may temporarily reduce gross margin.  
-> **What the source says:** A placeholder would open the permitted original disclosure and its prior baseline. These documents do not exist in this example.  
-> **Constructive reading:** Higher guidance could indicate stronger demand than the fictional company previously expected. This is an interpretation, not a forecast.  
-> **Cautious reading:** Revenue growth would not by itself establish profit growth; product-transition costs and margins still matter.  
-> **What to watch:** The next verified update on gross margin and product-transition costs. No date has been supplied.  
+> **NVDA — fictional design example**
+> **What changed:** In an invented update, a fictional company raises next-quarter revenue guidance from $10 billion to $11 billion. That is a 10% increase: `(11 − 10) / 10`. It also says a new product transition may temporarily reduce gross margin.
+> **What the source says:** A placeholder would open the permitted original disclosure and its prior baseline. These documents do not exist in this example.
+> **Constructive reading:** Higher guidance could indicate stronger demand than the fictional company previously expected. This is an interpretation, not a forecast.
+> **Cautious reading:** Revenue growth would not by itself establish profit growth; product-transition costs and margins still matter.
+> **What to watch:** The next verified update on gross margin and product-transition costs. No date has been supplied.
 > **Your question:** “Would a lower margin offset the additional revenue?”
 
 Production never substitutes example facts when live retrieval fails. Demonstrations remain conspicuously labeled and separate from current research.
