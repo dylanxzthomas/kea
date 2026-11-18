@@ -1,8 +1,17 @@
 # Privacy and data map
 
-November 18, 2026; inspected main `5973bb8`, not the unmerged Claude/native or GPT/research branches. Re-run this inventory against the signed release archive and selected hosting configuration. This document is an engineering inventory, not the public privacy policy or completed App Store privacy label.
+November 18, 2026; updated after the GPT backend and Claude native branches merged. The original table below started at main `5973bb8`; current changes are recorded here. Re-run this inventory against the signed release archive and selected hosting configuration. This document is an engineering inventory, not the public privacy policy or completed App Store privacy label.
 
-## Observed flows
+## Integrated changes
+
+- Native state v2 also stores saved timestamps, reading anchors, viewed evidence and onboarding locally. A server-keyed connected-feed cache supports dated retained reading. No sync endpoint was added.
+- `@AppStorage("appearance")` uses app-private UserDefaults; SceneStorage restores tab/navigation state. The bundled manifest declares UserDefaults reason CA92.1 for the appearance preference. The unsigned Release app's manifest was inspected; a signed archive/privacy report is still outstanding.
+- Original-source visits now use SFSafariViewController. No private reading note is appended to source URLs.
+- The pilot research SQLite database stores primary-source excerpts, immutable research output, provenance and operator reviewer receipts. This is distinct from device reading preferences. A separate cost database stores call reservations/usage accounting. Both need explicit operator retention/access/backup policies before hosting.
+- An explicitly executed server-side generation can send the permitted primary-source excerpt packet to OpenAI. It does not include native follow/save/read state or private questions. `store:false` is requested; that is not a zero-retention promise. Actual provider settings/terms and source permissions must be reviewed before live use. No live model call has been performed here.
+- No analytics, advertising, accounts, payments, brokerage or push SDK was introduced. Hosting request-log collection and retention remain unresolved; no final Data Not Collected label is asserted.
+
+## Original baseline flows (read with changes above)
 
 | Data | Current code / destination | Storage and behavior observed | Release decision still needed |
 |---|---|---|---|
@@ -22,7 +31,7 @@ November 18, 2026; inspected main `5973bb8`, not the unmerged Claude/native or G
 
 Apple's [App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/) defines collection in terms of off-device transmission and access beyond servicing a request in real time; declarations cover relevant third-party practices too. Local-only data is treated differently from retained server data. Therefore this project cannot yet choose a final “Data Not Collected” answer: the production service, request logs and retention are unresolved. Record actual purpose, linkage and retention for each collected type; do not infer tracking merely from a routine network request, or infer no collection merely from account-free design.
 
-A [privacy manifest](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests) and Xcode privacy report help inventory data use; they do not replace the public policy or App Store Connect answers. [Required-reason API declarations](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) must match actual APIs and approved purposes. Baseline uses FileManager/JSON rather than direct UserDefaults or AppStorage calls; do not paste a generic UserDefaults reason code into the app without auditing the merged code and archive. Audit covered APIs, linked frameworks/SDKs and packaging with the final binary. No manifest has been added by this documentation task.
+A [privacy manifest](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests) and Xcode privacy report help inventory data use; they do not replace the public policy or App Store Connect answers. [Required-reason API declarations](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) must match actual APIs and approved purposes. The merged native code uses AppStorage for appearance, so a justified UserDefaults declaration is now present and verified in the unsigned Release bundle. No explicit timestamp, disk-space or uptime API was found in the native source audit. Audit covered APIs, linked frameworks/SDKs and packaging again with the final signed archive.
 
 Apple requires a readily accessible [privacy policy link](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage) in the app and listing. The operator must supply real identity/contact, purposes, retention/deletion rules and third-party handling. Current source links and a local-storage explanation are not a complete public policy. No invented legal name, email, policy URL or vendor arrangement should be inserted to make a checklist appear complete.
 
