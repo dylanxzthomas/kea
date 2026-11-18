@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appearance") private var appearance = AppAppearance.system.rawValue
+    @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
 
     var body: some View {
         NavigationStack {

@@ -4,15 +4,26 @@ Executed November 18, 2026 in `/Users/dylanszeto/Projects/investment-research-cl
 
 This is a **native design proof** (WORKFLOWS.md release stage 2): the original Today / Companies / Saved experience with full company, reader, evidence and Saved states. Company overview and financial evidence are shown **only as fictional demonstrations** in sample mode and as explicit "not available yet" sections in connected mode. No company research, prices, ratings or forecasts are implied.
 
+## Hierarchy refinement (second commit, after integration design review)
+
+Requested by the user after reviewing the first screenshots: research must start in the upper third, and the company page should lead with understanding the business, not pipeline coverage.
+
+- **Today:** the giant date numeral, separate masthead and large sample banner are replaced by a compact editorial header (wordmark + Settings, serif "Today", mono dateline with item/company counts). Root nav bar hidden. Sample mode is a **permanent compact label "Sample mode · fictional"** that expands to the full explanation; every fictional card still carries its own "Fictional sample" badge. Connected status is the same compact expandable pattern ("Connected · manual refresh" / "refresh failed"). On iPhone 17 the first card now starts at ~33% of screen height (was ~55%).
+- **Company hub:** identity is one row + name. Order is now business orientation → latest research (sample mode), or latest research → business (connected mode, where the overview isn't available yet so real loaded items lead). Latest research uses compact rows (kind, age, title, coverage) with "Show all". The six-tile coverage bento is now a **one-line expandable "Coverage" row** after those sections; expanded, it lists each section's status with jump targets. Unavailable states are shorter and contextual; the EDGAR route is a secondary button.
+- **Truthfulness fix found during this pass:** with the connected server down, Latest research said "the service returned nothing"; it now says the refresh failed and that this isn't the same as no new filings.
+- **Brand presentation:** **dark is the default first impression** (graphite + phosphor lime, from the Cosmos reference); Settings keeps Dark (default) / Light / Match system. Light remains fully supported and was captured.
+- **Companies:** the duplicate large title/paragraph was reduced to one line under the search field.
+- At accessibility-XL text, the sample label wraps instead of truncating "fictional", and the dateline stacks under the title.
+
 ## What was built (App/ only)
 
 | Area | Implemented |
 |---|---|
 | Navigation | Three tabs — Today, Companies, Saved — each with its own `NavigationStack`; Settings is a toolbar sheet. Codable logical routes `company(symbol)`, `brief(id)`, `savedBrief(id)` resolved against the store (independent of Today's filter). Unknown/missing routes get a recoverable screen with Today/Companies actions. |
 | Onboarding | Welcome → choose companies (follow toggles) → choose source (fictional samples, or development-only connected server). |
-| Today | Editorial masthead (large tabular date numeral, mono dateline), sample-mode banner or connected status (host, assembled time, "manual refresh"), filter chips (All/Unread/Filings/Earnings/Company updates), cards with separate company and brief tap targets, kind + coverage badges, age, read/saved marks (subdued, never hidden). States: no companies, loading skeletons (no fake text), failure with retry + "no sample substituted", empty-with-warnings ("No items returned" — not "no change"), clean empty check, filter-empty with clear action, retained/cached copy with its load time. Pull-to-refresh awaits the request. |
+| Today | Compact editorial header (see refinement above), compact expandable sample/connected label, filter chips (All/Unread/Filings/Earnings/Company updates), cards with separate company and brief tap targets, kind + coverage badges, age, read/saved marks (subdued, never hidden). States: no companies, loading skeletons (no fake text), failure with retry + "no sample substituted", empty-with-warnings ("No items returned" — not "no change"), clean empty check, filter-empty with clear action, retained/cached copy with its load time. Pull-to-refresh awaits the request. |
 | Companies | Bounded supported directory with search; "not currently supported" for no match; Following/Supported sections; 44 pt follow toggles; live directory load/failure/retry states. |
-| Company hub | Identity (ticker, CIK, follow), bento **coverage map** (items loaded, latest item, sources cited, business overview, financial evidence, transcripts & estimates — each tile jumps to its section with an honest status). Sections: business orientation, latest research (loaded + saved, labeled "not a complete history"), financials & earnings, where readings disagree, source history. **Connected:** business/financials are "not available yet" with an SEC EDGAR original-filings route. **Sample:** an imaginary "Segment A/B" company with fictional figures, quarter/year comparison (never mixed), metric rows → metric sheet with definition, period, unit, basis, formula, inputs; values computed in code with `Decimal`. |
+| Company hub | Identity (ticker, CIK, follow) → business orientation and latest research (order depends on mode, see above) → compact expandable **coverage** row (per-section status with jump targets) → financials & earnings → where readings disagree → source history. **Connected:** business/financials are "not available yet" with an SEC EDGAR original-filings route. **Sample:** an imaginary "Segment A/B" company with fictional figures, quarter/year comparison (never mixed), metric rows → metric sheet with definition, period, unit, basis, formula, inputs; values computed in code with `Decimal`. |
 | Reader | Kind/coverage, company link, serif title, published + retrieved, coverage explanation, "The lead", **facts** (each labeled Fact, with evidence tokens), **readings** (constructive and cautious blocks; asymmetric/empty sides stated explicitly rather than forced symmetry; metadata-only notice gets no interpretation), open questions, original filing card (filing_url, "not analyzed"), sources. Progressive disclosure for >4 facts / >3 sources. Saved snapshot banner + "feed has a different version" path. Reading anchor tracked with `scrollPosition(id:)`, persisted per brief, restored on reopen with a "Resumed where you left off · Top" control. |
 | Evidence sheet | Over the reader (dismissal returns to the exact claim). Source switcher, title, owner from URL host, published/retrieved, supplied excerpt (mono for metadata field values), coverage-specific scope note (no invented page/paragraph anchors), "Cited by" claims, original link via `SFSafariViewController` (disabled for fictional and synthetic-fixture evidence). Viewed evidence is recorded and marked. |
 | Saved | Full snapshots with save time and original publication; swipe/context/VoiceOver remove with 8 s Undo; open company; "different version is in Today" indicator; empty state. |
@@ -62,9 +73,29 @@ Device: **iPhone 17 simulator, iOS 27.0** (UDID 170270D6-…), Debug build, driv
 8. Dark mode → Debug **contract state gallery**: all 5 fixtures "Passes app validation"; `source_excerpt.json` feed with synthetic banner and warning → reader (two readings) → evidence sheet (supplied excerpt, no locator, Cited by, link disabled).
 9. Dynamic Type **accessibility-extra-large**: Today masthead/cards reflow without clipping.
 
-Bugs found by this walkthrough and fixed before commit: toolbar wordmark truncated in the iOS 27 glass bar (moved into masthead); ticker chip wrapping/truncating; **date-only `published_at` displayed one day early** west of UTC (now parsed as a local calendar day); duplicated fictional notice in the reader; card/saved footers wrapping; stacked metric rows centered; connect flow not closing Settings; stale previous-response warnings shown under a failure; empty-with-warnings shown as a success; card header squeezing the company name at XL text. Re-verified on the simulator after fixing: all of these except the stacked metric-row alignment and the connect-closes-Settings change, which compiled but were not re-walked.
+Bugs found by this walkthrough and fixed before commit: toolbar wordmark truncated in the iOS 27 glass bar (moved into masthead); ticker chip wrapping/truncating; **date-only `published_at` displayed one day early** west of UTC (now parsed as a local calendar day); duplicated fictional notice in the reader; card/saved footers wrapping; stacked metric rows centered; connect flow not closing Settings; stale previous-response warnings shown under a failure; empty-with-warnings shown as a success; card header squeezing the company name at XL text. Re-verified on the simulator after fixing: all of these except the connect-closes-Settings change, which compiled but was not re-walked.
 
-Screenshots (`tasks/CLAUDE-01-screenshots/`, 1206×2622): `01-today-sample-light`, `02-company-hub-coverage-map`, `03-company-financial-evidence-fictional` (taken just before the stacked-row alignment fix), `04-today-connected-local-server`, `05-today-connected-server-down`, `06-contract-state-gallery-dark`, `07-reader-two-readings-dark`, `08-evidence-sheet-source-excerpt-dark`, `09-today-accessibility-xl`, `10-card-accessibility-xl`.
+Refinement pass (same simulator): Today in dark (default) and light, the sample label expanded/collapsed, sample hub (business first, compact latest rows, coverage row collapsed and expanded, metric rows), connected-mode hub with the server down (latest-research failure copy, contextual business state, secondary EDGAR button), Companies, and Today at accessibility-XL.
+
+Screenshots (`tasks/CLAUDE-01-screenshots/`, 1206×2622, iPhone 17 simulator):
+
+| File | Shows |
+|---|---|
+| `01-today-sample-dark.png` | Default dark Today: compact header, compact sample label, first card in upper third |
+| `01-today-sample-light.png` | Same screen with the Light appearance choice |
+| `11-sample-label-expanded-dark.png` | Sample label expanded to its explanation |
+| `02-company-hub-dark.png` | Sample hub: identity, sample label, business orientation first |
+| `03-company-latest-and-coverage-dark.png` | Compact latest-research rows, collapsed coverage row |
+| `12-coverage-panel-expanded-dark.png` | Coverage row expanded |
+| `13-company-hub-connected-dark.png` | Connected hub, server down: failed-refresh copy, contextual unavailable overview, EDGAR route |
+| `14-companies-connected-dark.png` | Companies with directory-load failure notice |
+| `04-today-connected-local-server.png` | Connected Today against the real local server (light, before the header refinement) |
+| `05-today-connected-server-down.png` | Connected refresh failure (light, before the header refinement) |
+| `06-contract-state-gallery-dark.png` | Debug contract gallery, all fixtures pass app validation |
+| `07-reader-two-readings-dark.png` | Reader: cautious reading, open questions, sources |
+| `08-evidence-sheet-source-excerpt-dark.png` | Evidence sheet: supplied excerpt, scope note, cited-by, link disabled |
+| `09-today-accessibility-xl.png` | Today at accessibility-XL text after the refinement |
+| `10-card-accessibility-xl.png` | Card header/footer reflow at accessibility-XL |
 
 ## Known gaps / not verified
 
@@ -79,7 +110,7 @@ Screenshots (`tasks/CLAUDE-01-screenshots/`, 1206×2622): `01-today-sample-light
 
 **Shared-file changes:** `ResearchApp.xcodeproj/project.pbxproj` regenerated by the unchanged `scripts/generate_project.py` (new/removed App sources). `scripts/` untouched. New native-owned files under `tests/native/`.
 
-**Privacy manifest audit (before any release):** the app uses `@AppStorage` (appearance) → `UserDefaults`, a required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, likely reason `CA92.1`, app-only access). `@SceneStorage` (tab/navigation restoration) is system state restoration; confirm it needs no declaration. File I/O is limited to Application Support JSON (`fileExists`, `moveItem`, atomic writes with file protection) — no file-timestamp APIs are read, but please confirm in the audit. No `PrivacyInfo.xcprivacy` was added (root project config is integration-owned). No tracking, analytics, or third-party SDKs.
+**Privacy manifest audit (before any release; root owns the manifest/generator integration on gpt/pilot-integration, so none was added here):** the app uses `@AppStorage` (appearance) → `UserDefaults`, a required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, likely reason `CA92.1`, app-only access). `@SceneStorage` (tab/navigation restoration) is system state restoration; confirm it needs no declaration. File I/O is limited to Application Support JSON (`fileExists`, `moveItem`, atomic writes with file protection) — no file-timestamp APIs are read, but please confirm in the audit. No tracking, analytics, or third-party SDKs.
 
 **Requested additive contract fields/resources (no Swift was written against guessed shapes):**
 1. `/v2/companies/{symbol}/overview` with per-section status (business, drivers/risks, financial facts with period/unit/basis, open questions) — replaces the fictional demo sections.
