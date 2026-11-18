@@ -44,3 +44,9 @@ Later shared-model changes are coordinated first: commit/review the contract and
 | INTEGRATE-01 | Lead GPT | Integrated tree + validation report | Contract/backend tests and unsigned iOS builds pass; real-device and live-service gaps remain explicit |
 
 Both models can independently review the same product, but they must not independently invent incompatible APIs or rewrite each other's assigned files.
+
+## COSMOS-02 / launch-note refinement
+
+User rejected the old palette. GPT owns the neutral visual/reader/help integration on gpt/cosmos-visual-02; gpt/first-win-onboarding delivered d801479, gpt/local-data-controls-02 delivered658eb93, gpt/http-hardening-02 delivered0c019af, gpt/support-site-02 delivered73f1d98, gpt/launch-compliance-02 delivered76c0674. Integration is on gpt/ux-integration-02. Actual Claude's next branch is claude/cosmos-redesign-02 in the same dedicated worktree, but its restart is not confirmed because the Mac locked. Do not label it active. Root must update its base to reviewed main before resuming, then assign visual QA/refinement rather than duplicate the implemented neutral palette.
+
+Source review candidate b5a3b22 is only under research/drafts with a publication hold. It is not loaded by any live feed and contains no forged provider/cost/reviewer receipt.

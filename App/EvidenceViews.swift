@@ -81,7 +81,7 @@ struct EvidenceSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Kicker(text: excerptKicker)
             Text(source.excerpt)
-                .font(brief.isMetadataOnly ? .mono(.title3, weight: .semibold) : .serif(.body))
+                .font(brief.isMetadataOnly ? .mono(.title3, weight: .semibold) : .body)
                 .foregroundStyle(Palette.ink)
                 .lineSpacing(4)
                 .textSelection(.enabled)
@@ -91,7 +91,7 @@ struct EvidenceSheet: View {
         }
         .surface()
 
-        NoticeView(text: scopeNote, symbol: brief.isDemo ? "flask" : "ruler", tone: brief.isDemo ? .sample : .neutral)
+        Text(scopeNote).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
 
         let citing = brief.claims(citing: source.id)
         if !citing.isEmpty {
@@ -136,8 +136,8 @@ struct EvidenceSheet: View {
 
     private var scopeNote: String {
         switch brief.coverageValue {
-        case .metadataOnly: "This is a field from SEC filing metadata, not a passage from the filing. The document hasn't been read."
-        case .sourceExcerpt: "Excerpt supplied by the research service. Its location in the document wasn't provided, so no page or paragraph is shown. Read the surrounding text in the original before relying on it."
+        case .metadataOnly: "Filing metadata only. The document itself has not been analyzed."
+        case .sourceExcerpt: "Excerpt only. Open the original for the surrounding context. No page locator is available."
         case .illustrative, .none: "Invented for demonstration. It doesn't quote any real document or company."
         }
     }

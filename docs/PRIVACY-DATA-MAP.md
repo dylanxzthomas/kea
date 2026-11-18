@@ -2,6 +2,13 @@
 
 November 18, 2026; updated after the GPT backend and Claude native branches merged. The original table below started at main `5973bb8`; current changes are recorded here. Re-run this inventory against the signed release archive and selected hosting configuration. This document is an engineering inventory, not the public privacy policy or completed App Store privacy label.
 
+## Current refinement additions
+
+- The local reader's admission limiter holds actual socket-peer IP addresses and token/timing counters in process memory for abuse prevention, up to 256 peer entries. Entries become eligible for pruning after 300 idle seconds and are removed on a later request or process shutdown; this is not a promise of timer-driven deletion at exactly five minutes. No IP log or persistent analytics store was added. Production proxy/hosting/diagnostic collection still requires review.
+- Your reading data in Settings now supports explicit JSON export and confirmed reset. Export contains local follows, saved snapshots, reading history and source settings, including the configured server address. Reset removes app-owned reading records/cache/recovery copies, cancels pending operations and handles failures visibly. Theme, prior exports, server-side research and OS backups are outside that reset's stated scope.
+- The support site is a private static preview with no analytics/cookie SDK or transmission form. Its privacy, cookie and terms pages are deliberately incomplete and publication-gated. Clipboard copying occurs only when a user invokes the issue-report action.
+- Recheck OS/App Store diagnostic settings, chosen hosting and any later SDKs before final disclosures. Absence of an app-defined crash SDK is not a statement about all platform diagnostics.
+
 ## Integrated changes
 
 - Native state v2 also stores saved timestamps, reading anchors, viewed evidence and onboarding locally. A server-keyed connected-feed cache supports dated retained reading. No sync endpoint was added.

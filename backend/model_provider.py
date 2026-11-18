@@ -4,7 +4,7 @@ from decimal import Decimal, localcontext
 import json
 import re
 import time
-from urllib import request
+from urllib import error, request
 
 from .research import ExecutionLimits, ProviderIdentity, ResearchPacket, SCHEMA_VERSION
 
@@ -120,6 +120,9 @@ def _post(body, api_key, timeout, maximum_bytes):
                     break
                 content.extend(chunk)
             return HTTPResponse(response.status, bytes(content), response.geturl())
+    except error.HTTPError as exc:
+        exc.close()
+        raise ModelProviderError("Provider HTTP request failed; no retry was made.") from None
     except Exception:
         raise ModelProviderError("Provider HTTP request failed; no retry was made.") from None
 

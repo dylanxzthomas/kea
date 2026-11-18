@@ -506,7 +506,7 @@ struct MetricSheet: View {
                         Text(metric.currentPeriod).font(.mono(.footnote)).foregroundStyle(Palette.muted)
                     }
                     .accessibilityElement(children: .combine)
-                    Text(metric.definition).font(.serif(.body)).foregroundStyle(Palette.ink)
+                    Text(metric.definition).font(.body).foregroundStyle(Palette.ink)
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
                         row("Period", "\(metric.currentPeriod) vs \(metric.priorPeriod)")
                         row("Comparison", comparison.rawValue)

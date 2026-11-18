@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import math
 import os
@@ -12,6 +12,11 @@ import re
 import threading
 import time
 from urllib import error, parse, request
+
+try:
+    from backend.http_limits import BoundedHTTPServer, RequestLimiter
+except ModuleNotFoundError:  # also preserve `python3 backend/research_api.py`
+    from http_limits import BoundedHTTPServer, RequestLimiter
 
 
 COMPANIES = (
@@ -135,6 +140,7 @@ class SECClient:
                     raise ResearchError("SEC returned an unexpected HTTP status.")
                 body = response.read(MAX_RESPONSE_BYTES + 1)
         except error.HTTPError as exc:
+            exc.close()
             raise ResearchError(f"SEC access failed (HTTP {exc.code}); no sample content substituted.") from None
         except (error.URLError, TimeoutError, OSError):
             raise ResearchError("SEC is unavailable or the request timed out; no sample content substituted.") from None
@@ -289,22 +295,43 @@ class ResearchService:
         return {"mode": mode, "generated_at": utc_now(), "items": items, "warnings": list(dict.fromkeys(warnings))}
 
 
-def make_handler(service: ResearchService):
+def make_handler(service: ResearchService, *, limiter=None):
+    limiter = RequestLimiter() if limiter is None else limiter
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "ResearchPrototype/0.1"
+        sys_version = ""
 
         def setup(self):
             super().setup()
             self.connection.settimeout(10)
 
-        def send_json(self, status: int, payload: dict):
+        def parse_request(self):
+            # Called for every received request line, before routing or body
+            # parsing. The actual socket peer is the only rate-limit identity.
+            decision = limiter.check(self.client_address[0])
+            if not decision.allowed:
+                self.request_version = "HTTP/1.1"
+                self.command, self.requestline = None, ""
+                self.send_json(429, {"error": "Request rate limit reached; retry later."}, retry_after=decision.retry_after)
+                return False
+            return super().parse_request()
+
+        def send_error(self, code, message=None, explain=None):
+            # No reflected path/method, HTML, traceback or provider detail.
+            self.send_json(code, {"error": "The HTTP request was rejected."})
+
+        def send_json(self, status: int, payload: dict, *, retry_after=None):
             data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            self.close_connection = True
+            if retry_after is not None:
+                self.send_header("Retry-After", str(retry_after))
             self.end_headers()
             self.wfile.write(data)
 
@@ -312,8 +339,8 @@ def make_handler(service: ResearchService):
             if len(self.path) > 512:
                 self.send_json(400, {"error": "Request URL is too long."})
                 return
-            target = parse.urlsplit(self.path)
             try:
+                target = parse.urlsplit(self.path)
                 if target.path == "/health" and not target.query:
                     self.send_json(200, {"status": "ok"})
                 elif target.path == "/v1/companies" and not target.query:
@@ -345,8 +372,7 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("Port must be between 1 and 65535.")
     client = SECClient(user_agent=os.environ.get("SEC_USER_AGENT", ""), cache_dir=args.cache_dir)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(ResearchService(client)))
-    server.daemon_threads = True
+    server = BoundedHTTPServer((args.host, args.port), make_handler(ResearchService(client)))
     print(f"Research prototype listening at http://{args.host}:{args.port}; demo available, live requires your SEC_USER_AGENT.", flush=True)
     try:
         server.serve_forever()

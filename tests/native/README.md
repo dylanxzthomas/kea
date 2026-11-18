@@ -10,3 +10,12 @@ xcrun swiftc -swift-version 5 -parse-as-library -D DEBUG App/ResearchModels.swif
 The checker compiles actual Foundation-only app sources. It checks canonical fixture wrappers, wire validation, embedded fixture copies, sample labels and local-state migration/quarantine. It makes no network/model requests and is not a simulator UI test.
 
 After intentionally changing contract fixtures, regenerate embedded Debug copies with `python3 tests/native/embed_contract_fixtures.py` and review the diff before running this check. Generic builds and actual simulator evidence are recorded in docs/BUILD-STATUS.md and tasks/CLAUDE-01-RESULT.md.
+
+## Local data controls
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/ResearchSamples.swift App/ResearchStore.swift tests/native/data_controls_check.swift -o /tmp/data_controls_check
+/tmp/data_controls_check
+```
+
+This check uses injected temporary stores, including corrupt/recovery files and failure cases. It does not reset actual app data or test the system export picker UI.

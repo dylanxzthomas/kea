@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import argparse
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Protocol
+
+from .http_limits import BoundedHTTPServer
 
 from .research_api import (
     COMPANY_BY_SYMBOL, ResearchError, ResearchService, SECClient, make_handler, utc_now,
@@ -92,8 +93,7 @@ def main():
         parser.error('Open a previously initialized, compatible pilot database; no database was created.')
     service = PublishedResearchService(DatabaseReader(args.database), exporter=export_brief,
                                        export_limitations=READER_EXPORT_LIMITATIONS)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(service))
-    server.daemon_threads = True
+    server = BoundedHTTPServer((args.host, args.port), make_handler(service))
     print(f'Reviewed research reader at http://{args.host}:{args.port}; loopback only, no generation routes.', flush=True)
     try:
         server.serve_forever()
