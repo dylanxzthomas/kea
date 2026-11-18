@@ -1,0 +1,65 @@
+{
+  "fixture_description": "Synthetic wire-contract test; not actual SEC data. All accessions, dates and source-text claims in this fixture are invented. Never load this wrapper as live app content.",
+  "payload": {
+    "mode": "demo",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [
+      {
+        "id": "demo:fictional-margin-scenario-v1:NVDA",
+        "symbol": "NVDA",
+        "company_name": "NVIDIA",
+        "title": "DEMO \u00b7 NVDA reading-list sample: fictional growth and margins",
+        "published_at": "2026-01-01",
+        "retrieved_at": "2026-11-18T19:55:00Z",
+        "kind": "earnings",
+        "summary": "Illustrative only. This invented example demonstrates a research card; it is not research or financial information about NVIDIA.",
+        "facts": [
+          {
+            "text": "FICTIONAL scenario: an imaginary company has 12% revenue growth and operating margin falls from 20% to 17%.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "fact"
+          }
+        ],
+        "bull_case": [
+          {
+            "text": "ILLUSTRATIVE interpretation: revenue growth could support a constructive view if its economics prove durable.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "interpretation"
+          }
+        ],
+        "bear_case": [
+          {
+            "text": "ILLUSTRATIVE interpretation: lower operating margin could undermine the value of the reported growth.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "interpretation"
+          }
+        ],
+        "watch_next": [
+          "Fictional learning prompt: check what caused the margin change.",
+          "Switch to Live SEC to request actual filing metadata; no automatic fallback occurs."
+        ],
+        "sources": [
+          {
+            "id": "E1",
+            "title": "FICTIONAL scenario \u2014 no external source",
+            "url": "https://example.invalid/fictional/nvda",
+            "published_at": "2026-01-01",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "FICTIONAL SCENARIO: An imaginary company reports revenue growth of 12%, while its operating margin falls from 20% to 17%. This is invented learning material, not a statement about any listed company."
+          }
+        ],
+        "coverage": "illustrative",
+        "is_demo": true
+      }
+    ],
+    "warnings": [
+      "DEMO: original fictional learning material, not actual company research."
+    ]
+  }
+}
