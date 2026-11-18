@@ -3,6 +3,8 @@ import SwiftUI
 struct SavedView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -26,7 +28,7 @@ struct SavedView: View {
                         Text("Nothing saved yet").font(.display(.title3)).foregroundStyle(Palette.ink)
                         Text("Open any brief and tap the bookmark. You'll keep that exact version — its facts, readings and evidence — even if the feed changes or you're offline.")
                             .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        Button("Find something to read") { router.show(.today) }
+                        Button("Find something to read") { router.today = []; router.show(.today) }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 18).frame(minHeight: 44)
                             .background(Palette.accent, in: Capsule())
@@ -71,7 +73,7 @@ struct SavedView: View {
         .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
-        .overlay(alignment: .bottom) { undoBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { undoBar }
         .animation(.default, value: store.recentlyRemoved?.id)
     }
 
@@ -82,17 +84,24 @@ struct SavedView: View {
 
     @ViewBuilder private var undoBar: some View {
         if let removed = store.recentlyRemoved {
-            HStack(spacing: 12) {
-                Text("Removed “\(removed.brief.title)”").font(.footnote).lineLimit(1).foregroundStyle(Palette.ink)
-                Spacer(minLength: 8)
-                Button("Undo") { store.undoRemove() }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Text("Removed “\(removed.brief.title)”").font(.footnote).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Button("Undo") { store.undoRemove() }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
+                    Button { store.dismissUndo() } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }
+                        .accessibilityLabel("Dismiss removal notice")
+                }
             }
             .padding(.horizontal, 16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 16).padding(.bottom, 10)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: removed.id) {
+            .task(id: "\(removed.id)-\(voiceOverEnabled)") {
+                guard !voiceOverEnabled else { return }
                 try? await Task.sleep(for: .seconds(8))
+                guard !Task.isCancelled else { return }
                 if store.recentlyRemoved?.id == removed.id { store.dismissUndo() }
             }
             .accessibilityElement(children: .contain)
@@ -101,12 +110,14 @@ struct SavedView: View {
 }
 
 struct SavedRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let snapshot: SavedSnapshot
     let hasNewerVersion: Bool
 
     var body: some View {
         let brief = snapshot.brief
-        HStack(alignment: .top, spacing: 14) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
             CompanyMark(symbol: brief.symbol)
             VStack(alignment: .leading, spacing: 5) {
                 metaLine([brief.symbol, snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved · date not recorded"], emphasizeFirst: true)
@@ -122,12 +133,24 @@ struct SavedRow: View {
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 14).accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 14).accessibilityHidden(true)
+            }
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
         .accessibilityHint("Opens the saved version")
+    }
+
+    private var accessibilityText: String {
+        [snapshot.brief.isDemo ? "Fictional sample" : snapshot.brief.coverageLabel,
+         snapshot.brief.companyName, snapshot.brief.title,
+         snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved date not recorded",
+         "Published \(ResearchDate.display(snapshot.brief.publishedAt))",
+         hasNewerVersion ? "A different version is in Today" : nil]
+            .compactMap { $0 }.joined(separator: ". ")
     }
 }

@@ -24,6 +24,7 @@ struct EvidenceSheet: View {
                         content(source)
                     } else {
                         SectionStatusView(status: .unavailable, title: "Evidence \(selectedID) isn't in this brief", message: "The citation doesn't match a supplied source. No replacement was shown.")
+                        Button("Back to brief") { dismiss() }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
                 .padding(20)
@@ -41,7 +42,7 @@ struct EvidenceSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { if selectedID.isEmpty { selectedID = startID } }
-        .onChange(of: selectedID) { _, id in if !id.isEmpty { onViewed(id) } }
+        .onChange(of: selectedID) { _, id in if brief.evidence(id) != nil { onViewed(id) } }
     }
 
     private var picker: some View {
@@ -53,6 +54,8 @@ struct EvidenceSheet: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Evidence sources")
     }
 
     @ViewBuilder private func content(_ source: ResearchEvidence) -> some View {
@@ -65,18 +68,11 @@ struct EvidenceSheet: View {
                 .font(.footnote).foregroundStyle(brief.isDemo ? Palette.sample : Palette.muted)
         }
 
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            GridRow {
-                Kicker(text: "Published")
-                Text(ResearchDate.displayWithTime(source.publishedAt)).font(.footnote).monospacedDigit()
-            }
-            GridRow {
-                Kicker(text: "Retrieved")
-                Text(ResearchDate.displayWithTime(source.retrievedAt)).font(.footnote).monospacedDigit()
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            sourceDate("Published", value: source.publishedAt)
+            sourceDate("Retrieved", value: source.retrievedAt)
         }
         .foregroundStyle(Palette.ink)
-        .accessibilityElement(children: .combine)
 
         VStack(alignment: .leading, spacing: 10) {
             Kicker(text: excerptKicker)
@@ -117,6 +113,7 @@ struct EvidenceSheet: View {
                 Text("Links in synthetic fixtures are disabled.").font(.subheadline).foregroundStyle(Palette.muted)
             } else if let url = URL(string: source.url), url.scheme == "https" {
                 SafariLinkButton(title: "Open original", url: url)
+                    .accessibilityLabel("Open original: \(source.title)")
                 Text("Opens in an in-app browser. Close it to come back to this sheet and your place in the brief.")
                     .font(.caption).foregroundStyle(Palette.muted)
                 Text(source.url).font(.mono(.caption2)).foregroundStyle(Palette.muted).textSelection(.enabled)
@@ -124,6 +121,16 @@ struct EvidenceSheet: View {
                 Text("The source link isn't a secure web address, so it isn't opened.").font(.subheadline).foregroundStyle(Palette.muted)
             }
         }
+    }
+
+    private func sourceDate(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Kicker(text: title)
+            Text(ResearchDate.displayWithTime(value)).font(.footnote).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(ResearchDate.displayWithTime(value))")
     }
 
     private var excerptKicker: String {

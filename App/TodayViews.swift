@@ -96,7 +96,11 @@ struct TodayView: View {
         if store.symbols.isEmpty {
             TodayEmptyState(symbol: "building.columns", title: "Pick a few companies",
                             message: "Today collects research and filing notices for the companies you follow. No brokerage account needed.",
-                            primary: ("Choose companies", { router.show(.companies) }))
+                            primary: ("Choose companies", { router.companies = []; router.show(.companies) }))
+        } else if store.mode == nil {
+            TodayEmptyState(symbol: "doc.text.magnifyingglass", title: "Choose a research source",
+                            message: "Explore fictional sample research or connect a research server in Settings.",
+                            primary: ("Choose a research source", { router.showSettings = true }))
         } else if store.phase == .loading && store.items.isEmpty {
             Text("Checking \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
                 .font(.footnote).foregroundStyle(Palette.muted)
@@ -107,19 +111,19 @@ struct TodayView: View {
             TodayEmptyState(symbol: "wifi.exclamationmark", title: "Couldn't refresh Today",
                             message: "\(message) Nothing was replaced with sample content.",
                             primary: ("Try again", { store.refresh() }),
-                            secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.show(.saved) }))
+                            secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.saved = []; router.show(.saved) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
             TodayEmptyState(symbol: "exclamationmark.bubble", title: "No items came back",
                             message: "The server responded with the notes above. A source that couldn't be checked isn't the same as no new filings.",
                             primary: ("Refresh", { store.refresh() }),
-                            secondary: ("Browse companies", { router.show(.companies) }))
+                            secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
         } else if store.items.isEmpty && store.phase == .loaded {
             TodayEmptyState(symbol: "checkmark.circle", title: "You're up to date",
                             message: store.mode == .live
                                 ? "The last check\(store.lastSuccessAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? "") found nothing new for your companies. Refreshing is manual."
                                 : "Nothing to show for the companies you follow.",
                             primary: ("Refresh", { store.refresh() }),
-                            secondary: ("Browse companies", { router.show(.companies) }))
+                            secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
         } else if filtered.isEmpty && !store.items.isEmpty {
             TodayEmptyState(symbol: "line.3.horizontal.decrease", title: "Nothing in \(filter.rawValue)",
                             message: "\(store.items.count) \(store.items.count == 1 ? "item is" : "items are") in other tabs.",
@@ -311,6 +315,7 @@ struct RetainedNotice: View {
 
 /// Empty and failure states: plain text block with a useful next action, never a fake success.
 struct TodayEmptyState: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let symbol: String
     let title: String
     let message: String
@@ -323,9 +328,15 @@ struct TodayEmptyState: View {
                 .padding(.bottom, 2)
             Text(title).font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { buttons }
-                VStack(alignment: .leading, spacing: 10) { buttons }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 10) { buttons }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { buttons }
+                        VStack(alignment: .leading, spacing: 10) { buttons }
+                    }
+                }
             }
             .padding(.top, 6)
         }

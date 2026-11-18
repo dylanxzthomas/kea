@@ -85,6 +85,7 @@ struct CompaniesView: View {
 struct CompanyRow: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
 
     private var status: String {
@@ -96,14 +97,17 @@ struct CompanyRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Button { router.push(.company(company.symbol)) } label: {
-                HStack(spacing: 14) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
+                layout {
                     CompanyMark(symbol: company.symbol)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(company.name).font(.headline).foregroundStyle(Palette.ink)
                         Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                    if !typeSize.isAccessibilitySize {
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -138,6 +142,7 @@ enum HubTab: String, Hashable { case overview, research, financials, sources }
 struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
 
     @State private var tab = HubTab.overview
@@ -190,11 +195,12 @@ struct CompanyHub: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+            layout {
                 CompanyMark(symbol: company.symbol, size: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
-                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(company.cik.isEmpty ? company.symbol : "\(company.symbol) · CIK \(company.cik)")
                         .font(.mono(.caption)).foregroundStyle(Palette.muted)
@@ -236,7 +242,8 @@ struct CompanyHub: View {
             if isDemo {
                 let profile = SampleCompanyProfile.shared
                 Text(profile.businessSummary).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .top, spacing: 12) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                layout {
                     ForEach(profile.segments) { SegmentFigure(segment: $0) }
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -297,8 +304,10 @@ struct CompanyHub: View {
     @ViewBuilder private var researchEmpty: some View {
         if store.mode == nil {
             SectionStatusView(status: .empty, title: "No research source chosen", message: "Choose sample data or a server in Settings.")
+            Button("Choose a research source") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
         } else if !store.isFollowing(company.symbol) {
             SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to bring its research into Today and here.")
+            FollowButton(isFollowing: false, name: company.name) { store.toggleCompany(company) }
         } else if store.isLoading {
             SkeletonCard()
         } else if case .failed(let message) = store.phase {
@@ -309,6 +318,7 @@ struct CompanyHub: View {
             }
         } else {
             SectionStatusView(status: .empty, title: "Nothing new for \(company.symbol)", message: "The last refresh returned no items for this company.")
+            Button("Refresh research") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -413,10 +423,12 @@ struct CompanyHub: View {
     }
 
     private func coverageRow(_ label: String, _ status: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
             Text(label).font(.subheadline).foregroundStyle(Palette.ink)
-            Spacer(minLength: 8)
-            Text(status).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.trailing)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            Text(status).font(.footnote).foregroundStyle(Palette.muted)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
         }
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Hairline() }
@@ -456,10 +468,12 @@ struct SegmentFigure: View {
 struct HeadlineFigure: View {
     let metric: SampleCompanyProfile.Metric
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            layout {
                 Text(metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0))
                     .font(.system(size: size, weight: .thin)).monospacedDigit().foregroundStyle(Palette.ink)
                     .lineLimit(1).minimumScaleFactor(0.5)
@@ -473,7 +487,7 @@ struct HeadlineFigure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(ResearchNumber.format(metric.current))\(metric.isPercent ? " percent" : ""). Change \(changeText) versus \(metric.priorPeriod).")
+        .accessibilityLabel("\(metric.name), fictional. Unit: \(metric.unit). \(metric.currentPeriod): \(ResearchNumber.format(metric.current))\(metric.isPercent ? " percent" : ""). \(changeAccessibilityText) versus \(metric.priorPeriod).")
         .accessibilityHint("Opens definition and calculation")
         .accessibilityAddTraits(.isButton)
     }
@@ -481,6 +495,10 @@ struct HeadlineFigure: View {
     private var changeText: String {
         if metric.isPercent { return "\(ResearchNumber.signed(metric.pointChange)) pts" }
         return metric.change.map { "\(ResearchNumber.signed($0))%" } ?? "n/a"
+    }
+    private var changeAccessibilityText: String {
+        if metric.isPercent { return "Change: \(ResearchNumber.signed(metric.pointChange)) percentage points" }
+        return metric.change.map { "Change: \(ResearchNumber.signed($0)) percent" } ?? "Percentage change not available"
     }
 }
 
@@ -537,7 +555,7 @@ struct MetricRow: View {
         .padding(.vertical, 13)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.name), fictional. \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). Change \(changeText).")
+        .accessibilityLabel("\(metric.name), fictional. Unit: \(metric.unit). \(metric.currentPeriod): \(display(metric.current)). \(metric.priorPeriod): \(display(metric.prior)). \(changeAccessibilityText).")
         .accessibilityHint("Opens definition and calculation")
         .accessibilityAddTraits(.isButton)
     }
@@ -554,12 +572,18 @@ struct MetricRow: View {
         guard let change = metric.change else { return "n/a" }
         return "\(ResearchNumber.signed(change))%"
     }
+    private var changeAccessibilityText: String {
+        if metric.isPercent { return "Change: \(ResearchNumber.signed(metric.pointChange)) percentage points" }
+        guard let change = metric.change else { return "Percentage change not available" }
+        return "Change: \(ResearchNumber.signed(change)) percent"
+    }
 }
 
 struct MetricSheet: View {
     let metric: SampleCompanyProfile.Metric
     let comparison: SampleCompanyProfile.Comparison
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -591,10 +615,12 @@ struct MetricSheet: View {
 
     private func row(_ label: String, _ value: String) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(label).font(.subheadline).foregroundStyle(Palette.muted).frame(width: 110, alignment: .leading)
-                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    Text(label).font(.subheadline).foregroundStyle(Palette.muted).frame(width: 110, alignment: .leading)
+                    Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).font(.subheadline).foregroundStyle(Palette.muted)
@@ -635,6 +661,8 @@ struct AggregatedReadings: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(item.0.isDemo ? "Fictional sample. " : "")\(title) interpretation, not a forecast. \(item.1.text). From \(item.0.title). Evidence: \(item.1.evidenceIds.joined(separator: ", ")).")
                 .accessibilityHint("Opens the brief")
             }
         }
