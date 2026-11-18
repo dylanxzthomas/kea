@@ -1,0 +1,239 @@
+"""Explicit local operator source-to-draft generation. Default CLI is dry-run."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, fields, replace
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+from .budget import PilotBudgetLedger
+from .documents import DocumentClient
+from .evidence_adapter import VerifiedSourceMetadata, adapt_document
+from .model_provider import OpenAIResearchProvider, RateCard
+from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
+from .research_api import COMPANY_BY_SYMBOL, ResearchService, SECClient, validate_user_agent
+from .storage import PilotStore
+
+CONFIG_SCHEMA = "operator-generation-v1"
+MAX_CONFIG_BYTES = 16_000
+
+
+class GenerationError(ValueError):
+    pass
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _text(value, maximum):
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum or len(value.encode()) > maximum*4:
+        raise GenerationError("Configuration text is missing or oversized.")
+    return value
+
+
+def _money(value):
+    if not isinstance(value, str) or len(value) > 80:
+        raise GenerationError("Money/rates must be bounded exact decimal strings.")
+    try:
+        number = Decimal(value)
+        if not number.is_finite() or number < 0 or abs(number.adjusted()) > 100:
+            raise InvalidOperation()
+        return number
+    except InvalidOperation:
+        raise GenerationError("Money/rates must be bounded finite nonnegative decimals.") from None
+
+
+def _stamp(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value):
+        raise GenerationError("Budget dates require UTC timestamps with second precision.")
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise GenerationError("Budget date is invalid.") from None
+
+
+def _shape(value, expected):
+    if not isinstance(value, dict) or set(value) != set(expected):
+        raise GenerationError("Configuration has missing, duplicate or unknown fields.")
+    return value
+
+
+def _pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise GenerationError("Configuration contains duplicate fields.")
+        result[key] = value
+    return result
+
+
+@dataclass(frozen=True)
+class GenerationConfig:
+    company_symbol: str
+    filing_id: str
+    call_id: str
+    source_permissions: SourcePermissions
+    storage_basis: str
+    model: str
+    rates: RateCard
+    execution: ExecutionLimits
+    period_start: str
+    period_end: str
+    cap_usd: Decimal
+    maximum_excerpt_characters: int
+
+    def __post_init__(self):
+        if self.company_symbol not in COMPANY_BY_SYMBOL:
+            raise GenerationError("Company symbol is outside the supported universe.")
+        cik = COMPANY_BY_SYMBOL[self.company_symbol]["cik"]
+        if not isinstance(self.filing_id, str) or not re.fullmatch(r"sec:"+cik+r":[0-9]{10}-[0-9]{2}-[0-9]{6}", self.filing_id):
+            raise GenerationError("Supply an exact canonical filing ID matching the selected company.")
+        _text(self.call_id, 200)
+        _text(self.storage_basis, 1_000)
+        if not isinstance(self.model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}", self.model) or not isinstance(self.rates, RateCard) or self.rates.model != self.model:
+            raise GenerationError("An explicit matching model and rate card are required.")
+        if not isinstance(self.source_permissions, SourcePermissions) or not isinstance(self.execution, ExecutionLimits):
+            raise GenerationError("Explicit permissions and execution limits are required.")
+        if _stamp(self.period_start) >= _stamp(self.period_end) or not isinstance(self.cap_usd, Decimal) or not self.cap_usd.is_finite() or self.cap_usd <= 0 or self.execution.maximum_cost_usd > self.cap_usd:
+            raise GenerationError("An ordered budget period and adequate positive cap are required.")
+        if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6_000:
+            raise GenerationError("Choose a primary excerpt bound from 200 to 6,000 characters.")
+
+
+def parse_config(value) -> GenerationConfig:
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"})
+    if value["schema"] != CONFIG_SCHEMA:
+        raise GenerationError("Unsupported generation configuration version.")
+    permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
+    rates = dict(_shape(value["rates"], {"input_per_million", "cached_input_per_million", "output_per_million", "maximum_input_tokens", "cache_write_30m_per_million", "cache_write_12h_per_million"}))
+    for key in rates:
+        if key != "maximum_input_tokens":
+            rates[key] = None if rates[key] is None else _money(rates[key])
+    limits = dict(_shape(value["execution"], {f.name for f in fields(ExecutionLimits)}))
+    limits["maximum_cost_usd"] = _money(limits["maximum_cost_usd"])
+    budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd"})
+    return GenerationConfig(value["company_symbol"], value["filing_id"], value["call_id"], permissions, value["storage_basis"], value["model"],
+                            RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
+                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"])
+
+
+def load_config(path: Path) -> GenerationConfig:
+    if not path.is_file():
+        raise GenerationError("Configuration must be an explicitly supplied regular JSON file.")
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_CONFIG_BYTES + 1)
+    if len(raw) > MAX_CONFIG_BYTES:
+        raise GenerationError("Configuration exceeds 16 KB.")
+    try:
+        parsed = json.loads(raw, object_pairs_hook=_pairs, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+        return parse_config(parsed)
+    except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        raise GenerationError("Configuration is invalid; check its exact schema and bounded values.") from None
+
+
+@dataclass(frozen=True)
+class GenerationOutcome:
+    state: str
+    version_id: str | None = None
+    packet_hash: str | None = None
+    reservation_id: str | None = None
+    reasons: tuple[str, ...] = ()
+
+
+def generate(config: GenerationConfig, *, metadata_service, document_client, provider, budget, store, now=utc_now) -> GenerationOutcome:
+    """Compose explicitly injected dependencies; never infer rights or publish."""
+    if provider is None or budget is None or store is None:
+        return GenerationOutcome("blocked", reasons=("Explicit provider, durable budget and existing research store are required.",))
+    if not config.source_permissions.permits(now()):
+        return GenerationOutcome("blocked", reasons=("Source use/display permissions are missing or expired.",))
+    if getattr(getattr(provider, "identity", None), "model", None) != config.model:
+        return GenerationOutcome("blocked", reasons=("Injected provider does not match the explicitly configured model.",))
+    try:
+        feed = metadata_service.feed([config.company_symbol], "live")
+        if not isinstance(feed, dict) or feed.get("mode") != "live" or not isinstance(feed.get("items"), list):
+            raise GenerationError("Invalid metadata response.")
+        matches = [item for item in feed["items"] if isinstance(item, dict) and item.get("id") == config.filing_id]
+        if len(matches) != 1:
+            return GenerationOutcome("blocked", reasons=("The exact requested filing is not uniquely present in the current verified metadata window; no latest-filing guess or sample was used.",))
+        brief = matches[0]
+        if brief.get("symbol") != config.company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
+            raise GenerationError("The filing descriptor has incompatible company, mode or coverage.")
+        metadata = VerifiedSourceMetadata(config.filing_id, brief["title"], config.company_symbol, brief["filing_url"], brief["published_at"], False)
+        document = document_client.fetch_brief(brief)
+        if len(document.text) > config.maximum_excerpt_characters:
+            limitation = f"Generation uses only the first {config.maximum_excerpt_characters} characters of normalized primary-document text; remaining text was not reviewed by the model."
+            document = replace(document, text=document.text[:config.maximum_excerpt_characters], truncated=True,
+                               limitations=(*document.limitations, limitation))
+        adapted = adapt_document(document, metadata=metadata, permissions=config.source_permissions)
+        unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")
+        packet = ResearchPacket(adapted.company_cik, adapted.filing_id, (adapted.evidence,), unknowns=unknowns,
+                                scope="event_brief", is_demo=False)
+    except Exception:
+        return GenerationOutcome("failed", reasons=("Source acquisition, exact descriptor binding or excerpt preparation failed; no model call or sample substitution occurred.",))
+    result = run_research(packet, provider=provider, limits=config.execution, budget=budget, call_id=config.call_id, now=now)
+    if result.state != "review_required" or result.version is None:
+        return GenerationOutcome(result.state, packet_hash=packet.fingerprint, reservation_id=result.reservation_id, reasons=result.reasons)
+    try:
+        version_id = store.save_version(result.version, storage_basis=config.storage_basis)
+    except Exception:
+        return GenerationOutcome("failed", packet_hash=packet.fingerprint, reservation_id=result.reservation_id,
+                                 reasons=("Generation usage was accounted for, but saving the unpublished version failed. Do not retry a paid call with this call ID.",))
+    return GenerationOutcome("review_required", version_id, packet.fingerprint, result.reservation_id,
+                             ("Saved an unpublished primary-excerpt draft. Inspect its sources and limitations using the separate operator review command; no approval or publication occurred.",))
+
+
+def _paths(research_db: Path, cost_db: Path):
+    if not research_db.is_file():
+        raise GenerationError("Initialize the research database explicitly before generation.")
+    if research_db.resolve() == cost_db.resolve() or (cost_db.exists() and os.path.samefile(research_db, cost_db)):
+        raise GenerationError("Research and cost databases must be distinct files.")
+    if not cost_db.parent.is_dir() or (cost_db.exists() and not cost_db.is_file()):
+        raise GenerationError("The explicit cost database needs an existing parent directory and regular-file path.")
+    with PilotStore(research_db, read_only=True):
+        pass
+
+
+def main(argv=None, *, out=None, err=None, environment=None) -> int:
+    out, err = out or sys.stdout, err or sys.stderr
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--research-db", required=True, type=Path)
+    parser.add_argument("--cost-db", required=True, type=Path)
+    parser.add_argument("--execute", action="store_true", help="Explicitly perform source and potentially paid model requests; otherwise validate only")
+    args = parser.parse_args(argv)
+    try:
+        config = load_config(args.config)
+        _paths(args.research_db, args.cost_db)
+        if not args.execute:
+            print("Dry-run: configuration and existing research DB validated. No environment secrets read, network/model requests, cost DB creation, source storage, approval or publication.", file=out)
+            return 0
+        env = os.environ if environment is None else environment
+        key, contact = env.get("OPENAI_API_KEY", ""), env.get("SEC_USER_AGENT", "")
+        validate_user_agent(contact)
+        provider = OpenAIResearchProvider(key, config.model, config.rates)
+        sec = SECClient(user_agent=contact)
+        documents = DocumentClient(contact, throttle=sec.throttle)
+        with PilotStore(args.research_db) as store, PilotBudgetLedger(args.cost_db, period_start=config.period_start,
+                 period_end=config.period_end, cap_usd=config.cap_usd) as budget:
+            result = generate(config, metadata_service=ResearchService(sec), document_client=documents,
+                              provider=provider, budget=budget, store=store)
+        print("Generation state: " + result.state, file=out)
+        if result.version_id:
+            print("Unpublished version ID: " + result.version_id, file=out)
+            print("Source packet hash: " + result.packet_hash, file=out)
+        for reason in result.reasons:
+            print(reason, file=out)
+        return 0 if result.state == "review_required" else 1
+    except Exception:
+        print("Generation configuration, credentials or local database preflight failed; no secret, source body or raw provider error is displayed.", file=err)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

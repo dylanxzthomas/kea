@@ -1,7 +1,7 @@
 import Foundation
 
-enum ResearchAPIError: LocalizedError {
-    case invalidServer, insecureServer, serverStatus(Int), invalidResponse, mismatchedMode
+enum ResearchAPIError: LocalizedError, Equatable {
+    case invalidServer, insecureServer, serverStatus(Int), invalidResponse, mismatchedMode, offline, timedOut
 
     var errorDescription: String? {
         switch self {
@@ -10,6 +10,8 @@ enum ResearchAPIError: LocalizedError {
         case .serverStatus(let status): "The research server returned an error (\(status)). Try again after checking your connection."
         case .invalidResponse: "The server returned research that could not be verified against the app's data format. No replacement content was loaded."
         case .mismatchedMode: "The server returned sample content for a connected-feed request. It has not been displayed as live research."
+        case .offline: "You appear to be offline. Nothing was refreshed."
+        case .timedOut: "The research server took too long to respond. Nothing was refreshed."
         }
     }
 }
@@ -40,10 +42,7 @@ struct ResearchAPI {
             URLQueryItem(name: "symbols", value: symbols.sorted().joined(separator: ",")),
             URLQueryItem(name: "mode", value: mode.rawValue)
         ])
-        guard response.mode == mode else { throw ResearchAPIError.mismatchedMode }
-        guard response.items.allSatisfy({ $0.isDemo == (mode == .demo) }),
-              Set(response.items.map(\.id)).count == response.items.count,
-              response.items.allSatisfy(Self.validBrief) else { throw ResearchAPIError.invalidResponse }
+        try ResearchFeedValidator.validate(response, requestedMode: mode)
         return response
     }
 
@@ -54,21 +53,41 @@ struct ResearchAPI {
         guard let requestURL = components.url else { throw ResearchAPIError.invalidServer }
         var request = URLRequest(url: requestURL, timeoutInterval: 25)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: request) }
+        catch let error as URLError {
+            switch error.code {
+            case .cancelled: throw CancellationError()
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff: throw ResearchAPIError.offline
+            case .timedOut: throw ResearchAPIError.timedOut
+            default: throw error
+            }
+        }
         guard let http = response as? HTTPURLResponse else { throw ResearchAPIError.invalidResponse }
         guard (200...299).contains(http.statusCode) else { throw ResearchAPIError.serverStatus(http.statusCode) }
         guard data.count <= 5_000_000 else { throw ResearchAPIError.invalidResponse }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        do { return try decoder.decode(T.self, from: data) }
+        do { return try ResearchJSON.decoder.decode(T.self, from: data) }
         catch { throw ResearchAPIError.invalidResponse }
     }
+}
 
-    private static func validBrief(_ brief: ResearchBrief) -> Bool {
+/// v1 semantic checks shared by the network client and the native fixture check.
+enum ResearchFeedValidator {
+    static func validate(_ response: ResearchFeedResponse, requestedMode mode: FeedMode) throws {
+        guard response.mode == mode else { throw ResearchAPIError.mismatchedMode }
+        guard response.items.allSatisfy({ $0.isDemo == (mode == .demo) }),
+              Set(response.items.map(\.id)).count == response.items.count,
+              response.items.allSatisfy(validBrief) else { throw ResearchAPIError.invalidResponse }
+    }
+
+    static func validBrief(_ brief: ResearchBrief) -> Bool {
         guard !brief.id.isEmpty, !brief.symbol.isEmpty, !brief.title.isEmpty,
               ["metadata_only", "source_excerpt", "illustrative"].contains(brief.coverage),
+              ["filing", "earnings", "company_update"].contains(brief.kind),
               brief.coverage != "illustrative" || brief.isDemo,
               brief.isDemo || brief.coverage != "metadata_only" || (brief.bullCase.isEmpty && brief.bearCase.isEmpty) else { return false }
+        if brief.filingUrl != nil && brief.filingURL == nil { return false }
         let ids = Set(brief.sources.map(\.id))
         guard ids.count == brief.sources.count else { return false }
         let factsValid = brief.facts.allSatisfy { $0.type == "fact" }
