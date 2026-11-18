@@ -6,11 +6,11 @@ Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment tar
 
 The user rejected the earlier colors. COSMOS-02 replaces lime/violet/paper with neutral charcoal, cool whites and restrained source focus; headings use system sans-serif. One welcome opens a fictional brief immediately, optional setup follows; reader sources are reachable beside the lead. Settings now has local inspection/export/confirmed reset, and offline help offers recovery actions. The original icon was recolored consistently.
 
-- Integrated backend suite: **223 passing tests** (207 prior, 13 HTTP hardening checks and 3 rejected-response resource cleanup checks).
+- Integrated backend suite: **233 passing tests**, including HTTP authority/origin/framing, model deadline and bounded storage-read regressions. No live source/model calls occurred.
 - Native checks independently pass: 56 fixture/validation/state checks and **38 temporary-store export/reset checks**. Actual user data was not touched.
-- Generic unsigned Debug and integrated Release builds pass for the neutral visual/first-use/data-control slice. The built Release privacy manifest remains present and valid. New native screenshots/runtime interaction checks are still pending.
+- The combined Claude redesign, first-read/data-control and accessibility slice passes generic unsigned Debug and Release builds, both native checkers and built-Release-manifest validation. Do not infer the combined runtime journey from compilation.
 - The support/privacy/cookie/terms website is a **private, incomplete preview**, with offline structure checks passing and public publication deliberately blocked by unresolved operator/hosting/legal prerequisites. No legal policy or site was published.
-- New simulator rendering is blocked by the locked Mac. Do not use CLAUDE-01 screenshots to claim the new neutral design was rendered. The prepared Claude COSMOS-02 restart was not confirmed running.
+- Actual Claude completed `d3c9836` on the older `cc1af81` base: monochrome flat rows, pinned text tabs, financial columns and 13 simulator screenshots. Root verified the commit, report, screenshot and desktop response, then integrated it with the newer GPT lanes. See `tasks/COSMOS-02-RESULT.md`, including the evidence corrections. These images predate the integrated first-read/data-control changes. The combined QA task is `tasks/CLAUDE-03-INTEGRATED-QA.md`; its branch is prepared but execution is not yet confirmed because the Mac locked again.
 - No wake-up was confirmed: the desktop heartbeat request failed again. No unattended continuation is claimed.
 
 ## Previous integrated build — November 18, 2026
@@ -48,11 +48,11 @@ xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp -configuration Rel
 
 The compiler flag permits the Xcode 27 SwiftUI macro subprocess to run under this host's existing outer sandbox. Without it, even `@State` macro expansion fails with the nested `sandbox_apply` error. Normal developer machines may not need the flag.
 
-## Scope and unverified behavior
+## Original scaffold limitations (historical)
 
-This is a working native **reader scaffold**, not a completed investing research engine. It includes feed, watchlist, company research view, source-linked brief detail, local saved briefs, configuration, explicit fictional sample mode and honest connected-feed failures. It has no buy/sell ratings, prices, prediction-market connection, active alerts or implemented AI research generation. Live source coverage is currently SEC filing metadata as described by the backend contract.
+The initial scaffold contained feed, watchlist, source-linked brief detail, saved briefs and explicit fictional sample mode. The subsequent backend now has bounded operator-only generation, durable cost reservations, reviewer receipts and reviewed reader export. No real model call or reviewed live corpus has been published. Buy/sell ratings, prices, prediction-market connection and active alerts remain absent.
 
-No simulator runtime is available on this host, so the UI has not been run or screenshot-tested. Xcode emitted CoreSimulator service diagnostics but completed both generic-device builds. AppIntents metadata extraction was skipped because the target does not use AppIntents.
+The GPT shell cannot access CoreSimulator services. Actual Claude's desktop environment did run the earlier and COSMOS-02 simulator passes; that evidence is distinct from generic-device builds in this shell. AppIntents metadata extraction is skipped because the target does not use AppIntents.
 
 The sandbox refused binding a local test HTTP server (`PermissionError: Operation not permitted`), so the native network smoke test could not run here. The fixture variant passed. Real-device connection behavior, App Transport Security behavior for local addresses, accessibility, device layouts, local persistence under real lifecycle conditions, and backend deployment remain to be tested.
 
@@ -71,4 +71,4 @@ These are unsigned builds. No developer team, provisioning profile, App Store Co
 - `scripts/render_icon.swift`: original icon renderer; vector source is in the icon asset folder.
 - `scripts/native_api_smoke.swift`: optional native HTTP or offline fixture compatibility check.
 
-Implementation has resumed after the workflow teardown. GPT source/research/storage branches and actual Claude native work are running. Claude reports simulator access in its desktop execution environment; the earlier unavailable-runtime result above describes the GPT execution environment. New implementation and simulator results must be recorded after verification.
+Current worker/branch status is recorded in TEAM.md. Do not infer an active worker, timer or successful runtime test from a prepared task file.

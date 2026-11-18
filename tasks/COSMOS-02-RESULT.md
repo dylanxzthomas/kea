@@ -1,5 +1,9 @@
 # COSMOS-02 result — monochrome redesign
 
+## Evidence corrections after Claude's own review
+
+Claude rechecked its command history after returning this report. The contrast-computation claim below had no supporting command in that session and must be treated as unverified. Amber also colors some error text, so it is not icon-only. Accessibility-extra-large is the third of five accessibility sizes, not the largest. The native checker printed PASS without a count; a later independent integration run verified its individual checks. Saved undo and several other recovery states were supported by source review but were not shown in these screenshots. The final Companies tweak was built but not recaptured. Preserve those limits when using the report; combined runtime checks are assigned separately in CLAUDE-03.
+
 Executed November 18, 2026 in `/Users/dylanszeto/Projects/investment-research-claude` on branch `claude/cosmos-redesign-02` (base `cc1af81`). Not merged, not published. No account, paywall, SDK, analytics or permission prompt added. `backend/`, `contracts/`, `scripts/`, persistence/network schema and `App/OnboardingViews.swift` (GPT lane) are unchanged.
 
 ## Board reinspection (done directly this session)

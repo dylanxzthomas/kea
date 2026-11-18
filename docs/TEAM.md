@@ -47,6 +47,8 @@ Both models can independently review the same product, but they must not indepen
 
 ## COSMOS-02 / launch-note refinement
 
-User rejected the old palette. GPT owns the neutral visual/reader/help integration on gpt/cosmos-visual-02; gpt/first-win-onboarding delivered d801479, gpt/local-data-controls-02 delivered658eb93, gpt/http-hardening-02 delivered0c019af, gpt/support-site-02 delivered73f1d98, gpt/launch-compliance-02 delivered76c0674. Integration is on gpt/ux-integration-02. Actual Claude's next branch is claude/cosmos-redesign-02 in the same dedicated worktree, but its restart is not confirmed because the Mac locked. Do not label it active. Root must update its base to reviewed main before resuming, then assign visual QA/refinement rather than duplicate the implemented neutral palette.
+User rejected the old palette. GPT's first-read (`d801479`), local-data (`658eb93`), HTTP (`0c019af`), support-site (`73f1d98`) and compliance (`76c0674`) work merged in `3050859`. Actual Claude completed `d3c9836` with a substantial monochrome redesign and simulator screenshots, verified through its desktop session. Integration on `gpt/integration-03` preserves that presentation alongside source-adjacent lead access and the newer GPT data controls. Security follow-up `6757c5c` and manually reconciled accessibility work `42c7c3d` are integrated there.
+
+Actual Claude's dedicated worktree is now on `claude/integrated-qa-03`, based on reviewed combined commit `cbf58e7`. Its task is `tasks/CLAUDE-03-INTEGRATED-QA.md`. The first QA-start attempt was blocked by another Mac lock, so execution is not yet confirmed. No GPT agent is labeled Claude. Previous screenshots do not prove the combined onboarding/reset/export journey works.
 
 Source review candidate b5a3b22 is only under research/drafts with a publication hold. It is not loaded by any live feed and contains no forged provider/cost/reviewer receipt.
