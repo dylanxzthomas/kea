@@ -1,0 +1,33 @@
+name: Offline checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  contracts-and-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Check shared wire fixtures
+        run: python3 scripts/check_contracts.py
+      - name: Run offline regression tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+  native-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build unsigned iOS app
+        run: >-
+          xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp
+          -configuration Release -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/research-build"
+          CODE_SIGNING_ALLOWED=NO build
