@@ -1,0 +1,360 @@
+"""Local, read-only research prototype. No model calls, prices or trade execution."""
+from __future__ import annotations
+
+import argparse
+from datetime import date, datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from urllib import error, parse, request
+
+
+COMPANIES = (
+    {"symbol": "NVDA", "name": "NVIDIA", "cik": "0001045810"},
+    {"symbol": "MSFT", "name": "Microsoft", "cik": "0000789019"},
+    {"symbol": "AAPL", "name": "Apple", "cik": "0000320193"},
+    {"symbol": "AMZN", "name": "Amazon", "cik": "0001018724"},
+    {"symbol": "GOOGL", "name": "Alphabet", "cik": "0001652044"},
+    {"symbol": "META", "name": "Meta Platforms", "cik": "0001326801"},
+    {"symbol": "TSLA", "name": "Tesla", "cik": "0001318605"},
+    {"symbol": "COST", "name": "Costco", "cik": "0000909832"},
+)
+COMPANY_BY_SYMBOL = {company["symbol"]: company for company in COMPANIES}
+FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A"}
+MAX_RESPONSE_BYTES = 3_000_000
+MAX_ITEMS_PER_COMPANY = 3
+CACHE_TTL_SECONDS = 300
+FETCH_TIMEOUT_SECONDS = 5
+MAX_QUERY_LENGTH = 256
+
+
+class ResearchError(Exception):
+    """A user-displayable, bounded error with no credentials or raw response."""
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def valid_iso_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or len(value) > 40:
+        return False
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return stamp.tzinfo is not None
+    except ValueError:
+        return False
+
+
+def valid_filing_date(value: object) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        date.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
+
+
+def validate_user_agent(value: str) -> str:
+    value = value.strip()
+    if not 10 <= len(value) <= 300 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ResearchError("Live SEC access requires SEC_USER_AGENT with an operator name and real contact.")
+    email = re.search(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", value)
+    if not email or any(word in email.group(0).lower() for word in ("example.com", "example.org", "example.net", "your-email", "your_email", "test@")):
+        raise ResearchError("Set SEC_USER_AGENT to a descriptive operator name and your real email contact.")
+    if not value[:email.start()].strip():
+        raise ResearchError("SEC_USER_AGENT needs an operator name before the contact address.")
+    return value
+
+
+def parse_feed_query(query: str) -> tuple[list[str], str]:
+    if len(query) > MAX_QUERY_LENGTH:
+        raise ResearchError("The feed query is too long.")
+    values = parse.parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+    if set(values) - {"symbols", "mode"} or any(len(value) != 1 for value in values.values()):
+        raise ResearchError("Use one symbols parameter and one mode parameter.")
+    mode = values.get("mode", ["demo"])[0]
+    if mode not in ("demo", "live"):
+        raise ResearchError("Mode must be demo or live.")
+    raw = values.get("symbols", ["NVDA,MSFT"])[0]
+    parts = raw.split(",")
+    if not 1 <= len(parts) <= 8 or any(part not in COMPANY_BY_SYMBOL for part in parts):
+        raise ResearchError("Choose 1–8 supported, uppercase company symbols.")
+    return list(dict.fromkeys(parts)), mode
+
+
+def filing_url(cik: str, accession: str, primary_document: str) -> str:
+    if not re.fullmatch(r"\d{10}", cik) or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
+        raise ResearchError("SEC returned an invalid filing identifier.")
+    # Primary document is a filename, never an arbitrary remote URL/path.
+    if not isinstance(primary_document, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", primary_document) or primary_document in {".", ".."}:
+        raise ResearchError("SEC returned an invalid primary document name.")
+    return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{primary_document}"
+
+
+class RequestThrottle:
+    """At most one request start each second, across all handler threads."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.last_start = float("-inf")
+
+    def wait(self):
+        with self.lock:
+            delay = max(0.0, 1.0 - (time.monotonic() - self.last_start))
+            if delay:
+                time.sleep(delay)
+            self.last_start = time.monotonic()
+
+
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class SECClient:
+    def __init__(self, user_agent: str = "", cache_dir: Path | None = None, *, fetcher=None):
+        # Configuration is checked only on a live call; demo needs no identity.
+        self.user_agent = user_agent
+        self.cache_dir = cache_dir or Path(__file__).parent / ".cache" / "sec"
+        self.throttle = RequestThrottle()
+        self.fetcher = fetcher or self._network_fetch
+        self.cache_lock = threading.Lock()
+
+    def _network_fetch(self, url: str) -> bytes:
+        self.throttle.wait()
+        req = request.Request(url, headers={"User-Agent": self.user_agent, "Accept": "application/json", "Accept-Encoding": "identity"})
+        try:
+            with request.build_opener(NoRedirect()).open(req, timeout=FETCH_TIMEOUT_SECONDS) as response:
+                if response.status != 200:
+                    raise ResearchError("SEC returned an unexpected HTTP status.")
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+        except error.HTTPError as exc:
+            raise ResearchError(f"SEC access failed (HTTP {exc.code}); no sample content substituted.") from None
+        except (error.URLError, TimeoutError, OSError):
+            raise ResearchError("SEC is unavailable or the request timed out; no sample content substituted.") from None
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ResearchError("SEC response exceeded the supported size.")
+        return body
+
+    def submissions(self, company: dict) -> tuple[dict, str]:
+        self.user_agent = validate_user_agent(self.user_agent)
+        path = self.cache_dir / f"{company['cik']}.json"
+        # One cache lock also prevents simultaneous duplicate refreshes.
+        with self.cache_lock:
+            try:
+                if path.stat().st_size <= MAX_RESPONSE_BYTES + 1_000:
+                    cached = json.loads(path.read_text(encoding="utf-8"))
+                    age = time.time() - cached["cached_at_epoch"]
+                    if math.isfinite(age) and 0 <= age < CACHE_TTL_SECONDS and valid_iso_timestamp(cached.get("retrieved_at")) and isinstance(cached.get("payload"), dict):
+                        return cached["payload"], cached["retrieved_at"]
+            except (OSError, ValueError, TypeError, KeyError, OverflowError):
+                pass
+            url = f"https://data.sec.gov/submissions/CIK{company['cik']}.json"
+            body = self.fetcher(url)
+            if not isinstance(body, bytes) or len(body) > MAX_RESPONSE_BYTES:
+                raise ResearchError("SEC response exceeded the supported size or format.")
+            try:
+                payload = json.loads(body)
+            except (ValueError, UnicodeDecodeError):
+                raise ResearchError("SEC returned unreadable JSON.") from None
+            if not isinstance(payload, dict):
+                raise ResearchError("SEC returned an unexpected submissions format.")
+            retrieved = utc_now()
+            envelope = {"cached_at_epoch": time.time(), "retrieved_at": retrieved, "payload": payload}
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                temporary = path.with_suffix(".tmp")
+                temporary.write_text(json.dumps(envelope, separators=(",", ":")), encoding="utf-8")
+                temporary.replace(path)
+            except OSError:
+                # Cache failure does not turn actual retrieved data into fiction.
+                pass
+            return payload, retrieved
+
+
+def normalize_submissions(company: dict, payload: dict, retrieved_at: str) -> tuple[list[dict], list[str]]:
+    if not valid_iso_timestamp(retrieved_at):
+        raise ResearchError("SEC retrieval timestamp is missing or invalid.")
+    try:
+        recent = payload["filings"]["recent"]
+    except (KeyError, TypeError):
+        raise ResearchError("SEC submissions did not contain recent filing metadata.") from None
+    keys = ("accessionNumber", "form", "filingDate", "primaryDocument")
+    if not isinstance(recent, dict) or any(not isinstance(recent.get(key), list) for key in keys):
+        raise ResearchError("SEC filing metadata arrays were missing or malformed.")
+    length = len(recent["accessionNumber"])
+    if length > 5_000 or any(len(recent[key]) != length for key in keys):
+        raise ResearchError("SEC filing metadata arrays did not align.")
+    acceptance = recent.get("acceptanceDateTime")
+    if acceptance is not None and (not isinstance(acceptance, list) or len(acceptance) != length):
+        raise ResearchError("SEC acceptance timestamps did not align with filings.")
+    items, warnings, seen = [], [], set()
+    source_url = f"https://data.sec.gov/submissions/CIK{company['cik']}.json"
+    for index in range(length):
+        form = recent["form"][index]
+        if not isinstance(form, str) or form not in FORMS:
+            continue
+        accession = recent["accessionNumber"][index]
+        filed = recent["filingDate"][index]
+        primary = recent["primaryDocument"][index]
+        try:
+            doc_url = filing_url(company["cik"], accession, primary)
+            if not valid_filing_date(filed):
+                raise ResearchError("Invalid filing date.")
+        except (ResearchError, TypeError):
+            warnings.append(f"{company['symbol']}: skipped malformed filing metadata.")
+            continue
+        if accession in seen:
+            continue
+        seen.add(accession)
+        published = acceptance[index] if acceptance and valid_iso_timestamp(acceptance[index]) else filed
+        evidence = [
+            {"id": "E1", "title": "SEC submissions: form field", "url": source_url, "published_at": published, "retrieved_at": retrieved_at, "excerpt": form},
+            {"id": "E2", "title": "SEC submissions: filingDate field", "url": source_url, "published_at": published, "retrieved_at": retrieved_at, "excerpt": filed},
+            {"id": "E3", "title": "SEC submissions: accessionNumber field", "url": source_url, "published_at": published, "retrieved_at": retrieved_at, "excerpt": accession},
+        ]
+        items.append({
+            "id": f"sec:{company['cik']}:{accession}", "symbol": company["symbol"], "company_name": company["name"],
+            "title": f"{company['symbol']}: Form {form} filed {filed}", "published_at": published, "retrieved_at": retrieved_at,
+            "kind": "filing", "filing_url": doc_url,
+            "summary": "A filing is listed in SEC submissions. Only filing metadata was retrieved; the document contents, business performance and investment implications have not been analyzed.",
+            "facts": [
+                {"text": f"SEC submissions lists form {form}.", "evidence_ids": ["E1"], "type": "fact"},
+                {"text": f"The listed filing date is {filed}.", "evidence_ids": ["E2"], "type": "fact"},
+                {"text": f"The accession number is {accession}.", "evidence_ids": ["E3"], "type": "fact"},
+            ], "bull_case": [], "bear_case": [],
+            "watch_next": [f"Original filing link (contents not fetched): {doc_url}",
+                           "Read the original filing and any exhibits before drawing a company-performance conclusion.",
+                           "This is a manually refreshed filing feed; no continuous monitoring or alerts are running."],
+            "sources": evidence, "coverage": "metadata_only", "is_demo": False,
+        })
+        if len(items) >= MAX_ITEMS_PER_COMPANY:
+            break
+    return items, list(dict.fromkeys(warnings))
+
+
+def demo_brief(company: dict) -> dict:
+    source = {"id": "E1", "title": "FICTIONAL scenario — no external source", "url": f"https://example.invalid/fictional/{company['symbol'].lower()}",
+              "published_at": "2026-01-01", "retrieved_at": utc_now(),
+              "excerpt": "FICTIONAL SCENARIO: An imaginary company reports revenue growth of 12%, while its operating margin falls from 20% to 17%. This is invented learning material, not a statement about any listed company."}
+    claim = lambda text, kind: {"text": text, "evidence_ids": ["E1"], "type": kind}
+    return {
+        "id": f"demo:fictional-margin-scenario-v1:{company['symbol']}", "symbol": company["symbol"], "company_name": company["name"],
+        "title": f"DEMO · {company['symbol']} reading-list sample: fictional growth and margins",
+        "published_at": source["published_at"], "retrieved_at": source["retrieved_at"], "kind": "earnings",
+        "summary": f"Illustrative only. This invented example demonstrates a research card; it is not research or financial information about {company['name']}.",
+        "facts": [claim("FICTIONAL scenario: an imaginary company has 12% revenue growth and operating margin falls from 20% to 17%.", "fact")],
+        "bull_case": [claim("ILLUSTRATIVE interpretation: revenue growth could support a constructive view if its economics prove durable.", "interpretation")],
+        "bear_case": [claim("ILLUSTRATIVE interpretation: lower operating margin could undermine the value of the reported growth.", "interpretation")],
+        "watch_next": ["Fictional learning prompt: check what caused the margin change.", "Switch to Live SEC to request actual filing metadata; no automatic fallback occurs."],
+        "sources": [source], "coverage": "illustrative", "is_demo": True,
+    }
+
+
+class ResearchService:
+    def __init__(self, sec_client: SECClient):
+        self.sec_client = sec_client
+
+    def feed(self, symbols: list[str], mode: str) -> dict:
+        if mode not in {"demo", "live"} or not symbols or len(symbols) > 8 or any(symbol not in COMPANY_BY_SYMBOL for symbol in symbols):
+            raise ResearchError("Unsupported feed request.")
+        items, warnings = [], []
+        if mode == "demo":
+            items = [demo_brief(COMPANY_BY_SYMBOL[symbol]) for symbol in dict.fromkeys(symbols)]
+            warnings.append("DEMO: all cards contain original fictional scenarios. No actual company research or live data is shown.")
+        else:
+            warnings.append("Live coverage is SEC filing metadata only, limited to the latest three supported filings per selected company. Filing contents, exhibits, historical archives and investment implications are not analyzed. No alerts are running.")
+            # Check once so eight missing-contact errors do not drown the UI.
+            try:
+                validate_user_agent(self.sec_client.user_agent)
+            except ResearchError as exc:
+                warnings.append(str(exc))
+                return {"mode": mode, "generated_at": utc_now(), "items": [], "warnings": warnings}
+            for symbol in dict.fromkeys(symbols):
+                company = COMPANY_BY_SYMBOL[symbol]
+                try:
+                    payload, retrieved = self.sec_client.submissions(company)
+                    briefs, notes = normalize_submissions(company, payload, retrieved)
+                    items.extend(briefs)
+                    warnings.extend(notes)
+                except ResearchError as exc:
+                    warnings.append(f"{symbol}: {exc}")
+            items.sort(key=lambda item: (item["published_at"], item["id"]), reverse=True)
+        return {"mode": mode, "generated_at": utc_now(), "items": items, "warnings": list(dict.fromkeys(warnings))}
+
+
+def make_handler(service: ResearchService):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "ResearchPrototype/0.1"
+
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
+        def send_json(self, status: int, payload: dict):
+            data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if len(self.path) > 512:
+                self.send_json(400, {"error": "Request URL is too long."})
+                return
+            target = parse.urlsplit(self.path)
+            try:
+                if target.path == "/health" and not target.query:
+                    self.send_json(200, {"status": "ok"})
+                elif target.path == "/v1/companies" and not target.query:
+                    self.send_json(200, {"companies": list(COMPANIES)})
+                elif target.path == "/v1/feed":
+                    symbols, mode = parse_feed_query(target.query)
+                    self.send_json(200, service.feed(symbols, mode))
+                else:
+                    self.send_json(404, {"error": "Endpoint not found."})
+            except (ResearchError, ValueError):
+                self.send_json(400, {"error": "Use supported symbols and mode=demo or mode=live; duplicate or unknown parameters are not accepted."})
+            except Exception:
+                # Never send tracebacks, source bodies, contact details or paths.
+                self.send_json(500, {"error": "The research request could not be completed."})
+
+        def log_message(self, format, *args):
+            # No raw URL, query, headers or operator contact in local logs.
+            pass
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Local read-only research prototype")
+    parser.add_argument("--host", choices=["127.0.0.1", "localhost"], default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--cache-dir", type=Path, default=None)
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("Port must be between 1 and 65535.")
+    client = SECClient(user_agent=os.environ.get("SEC_USER_AGENT", ""), cache_dir=args.cache_dir)
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(ResearchService(client)))
+    server.daemon_threads = True
+    print(f"Research prototype listening at http://{args.host}:{args.port}; demo available, live requires your SEC_USER_AGENT.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

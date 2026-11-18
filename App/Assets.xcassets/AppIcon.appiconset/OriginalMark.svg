@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#F7F5ED"/>
+  <g transform="translate(0 1024) scale(1 -1)">
+    <path fill="#1A4A3B" fill-rule="evenodd" d="M285 220H380V460H480L650 220H770L570 485C730 540 745 700 650 765C600 795 545 800 450 800H285ZM380 550H475C570 550 620 585 620 655C620 720 570 710 475 710H380Z"/>
+    <circle cx="206" cy="765" r="21" fill="#D4AD52"/>
+  </g>
+</svg>
