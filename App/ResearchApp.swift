@@ -154,20 +154,30 @@ struct SettingsToolbarButton: View {
 /// Recoverable screen for an unknown or no-longer-available route.
 struct RouteUnavailableView: View {
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let message: String
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "questionmark.folder").font(.system(size: 44, weight: .light)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-            Text(title).font(.serif(.title2)).multilineTextAlignment(.center).foregroundStyle(Palette.ink)
+            Text(title).font(.display(.title2)).multilineTextAlignment(.center).foregroundStyle(Palette.ink)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-            HStack(spacing: 12) {
-                Button("Go to Today") { router.today = []; router.show(.today) }.buttonStyle(SecondaryButtonStyle())
-                Button("Companies") { router.companies = []; router.show(.companies) }.buttonStyle(SecondaryButtonStyle())
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 12) { recoveryActions }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { recoveryActions }
+                    VStack(spacing: 12) { recoveryActions }
+                }
             }
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .canvasBackground()
+    }
+
+    @ViewBuilder private var recoveryActions: some View {
+        Button("Go to Today") { router.today = []; router.show(.today) }.buttonStyle(SecondaryButtonStyle())
+        Button("Companies") { router.companies = []; router.show(.companies) }.buttonStyle(SecondaryButtonStyle())
     }
 }

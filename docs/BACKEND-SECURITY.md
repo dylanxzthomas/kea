@@ -36,6 +36,19 @@ There is **no claim of a distributed requests-per-minute limiter for the LLM**. 
 
 SEC acquisition retains the existing conservative request-start throttle and bounded response/time behavior. The operator composes metadata/document clients with the same throttle; this is per process, not a distributed SEC scheduler. The OpenAI transport uses its fixed official HTTPS endpoint, no redirects/proxies/retries, bounded bodies and explicit prices; it does not use a third-party SDK. Source permissions and manual substantive review remain separate from security admission.
 
+## Residual review and fixes
+
+A second review against canonical main `3050859` found and fixed these concrete gaps:
+
+| Gap observed | Implemented behavior | Boundary |
+|---|---|---|
+| Binding to loopback did not restrict an attacker-controlled Host or foreign browser Origin. | Require one loopback Host authority matching the actual bound port, reject duplicate/malformed/foreign authorities, and accept Origin only when absent or the exact same HTTP authority. Reject browser cross-site metadata as well. Forwarded host headers cannot override this. | Helps constrain DNS-rebinding/cross-origin access; does not authenticate local applications or defend an already compromised machine. Native clients normally omit Origin and remain supported. |
+| Read-only GET endpoints accepted body framing and absolute-form targets despite having no body/proxy API. | Reject Transfer-Encoding, duplicate/nonzero/invalid Content-Length, `Expect: 100-continue`, absolute-URL targets and URL fragments before service dispatch. No interim 100 response is sent. | The API still has no upload, proxy or write endpoint; no new auth system was added. |
+| A model transport could return EOF after its elapsed deadline, and preflight arithmetic inherited ambient Decimal precision/rounding. | Check elapsed time immediately after reads and after an injected transport returns; reject late results. Compute the cost bound in a dedicated high-precision context rounded upward. | Remote inference may still finish and require billing reconciliation; these checks do not cancel it or promise exact provider invoices. |
+| Stored snapshots were parsed before their existing 2 MB cap was applied, and publication listing fetched every matching ID before applying its result limit. | SQL projections withhold oversized/non-text snapshots and malformed digest sizes before Python retrieves/parses them. Strict JSON rejects duplicates/nonfinite constants/deep nesting with a storage error. Eligibility listing retrieves at most 101 bounded IDs and checks at most 100 versions. | If that window is exhausted, the reader reports unavailable coverage instead of an apparently complete empty result. SQL remains parameterized. This bounds deserialized records; it is not a claim of constant-time SQL over an arbitrarily large or malicious database. |
+
+The residual regression run passed **233 tests**: the 223-test canonical baseline plus ten new tests covering the cases above. HTTP checks use memory transports; model checks use mocks/injected fixture responses; database checks use temporary synthetic SQLite records. No external SEC/model request, paid call, environment secret access, package installation, public listener or live penetration test occurred. The previous dependency inventory is unchanged; this adds only standard-library code. Production security and deployment requirements below remain open.
+
 ## SQL review
 
 Inspected `backend/storage.py`, `backend/budget.py`, and `backend/operator_cli.py`:
@@ -54,6 +67,6 @@ That is an inventory, **not proof that the runtime or binaries have no vulnerabi
 
 ## Validation and production boundary
 
-The implementation was checked with the complete offline Python suite: **220 tests passed** (207 existing plus 13 new HTTP/security regressions). New tests include deterministic refill/global-cap/expiry behavior, simultaneous admission, all reader/error-path limits, forwarded-header spoofing, bounded local socket-pair saturation with thread creation forbidden, worker cleanup and SQL-value binding. They do not open a public listener or invoke SEC/model services. Python compilation and diff whitespace checks also pass.
+The original HTTP-hardening change passed its complete 220-test suite (207 existing plus 13 new HTTP/security regressions); the later residual review's 233-test result is recorded above. Admission tests include deterministic refill/global-cap/expiry behavior, simultaneous admission, all reader/error-path limits, forwarded-header spoofing, bounded local socket-pair saturation with thread creation forbidden, worker cleanup and SQL-value binding. They do not open a public listener or invoke SEC/model services. Python compilation and diff whitespace checks also pass.
 
 This remains a **local pilot**. Python's official [`http.server` documentation](https://docs.python.org/3/library/http.server.html) expressly describes it as unsuitable for production use. Public release still requires the reviewed hosted architecture: HTTPS termination and hardened server deployment, explicit ingress/rate policy across processes, authenticated privileged operations, secret/storage isolation and observable recovery. No authentication, encrypted hosting, account authorization or external security assessment is asserted by this commit. No secret values, private databases, packet captures or audit credentials were read or committed.
