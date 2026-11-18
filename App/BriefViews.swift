@@ -221,6 +221,14 @@ struct BriefReader: View {
                         EvidenceToken(id: id, viewed: viewed.contains(id)) { evidence = .init(evidenceID: id) }
                     }
                 }
+            } else if let firstSource = brief.sources.first {
+                Button { evidence = .init(evidenceID: firstSource.id) } label: {
+                    Label("Sources in this brief", systemImage: "doc.text.magnifyingglass")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the supplied sources without claiming an exact summary quotation")
             }
         }
     }
