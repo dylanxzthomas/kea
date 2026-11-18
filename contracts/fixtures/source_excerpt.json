@@ -1,0 +1,64 @@
+{
+  "fixture_description": "Synthetic wire-contract test; not actual SEC data. All accessions, dates and source-text claims in this fixture are invented. Never load this wrapper as live app content. Exercises a future source_excerpt payload permitted by v1; does not represent implemented source ingestion or completed model analysis.",
+  "payload": {
+    "mode": "live",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [
+      {
+        "id": "test:synthetic-source-excerpt:NVDA:1",
+        "symbol": "NVDA",
+        "company_name": "NVIDIA",
+        "title": "Synthetic source-excerpt wire-state test",
+        "published_at": "2026-11-01T20:30:00Z",
+        "retrieved_at": "2026-11-18T19:55:00Z",
+        "kind": "earnings",
+        "summary": "The synthetic source excerpt reports revenue of $12 million for a fictional three-month period.",
+        "facts": [
+          {
+            "text": "The synthetic source excerpt states revenue was $12 million for the fictional three-month period.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "fact"
+          }
+        ],
+        "bull_case": [
+          {
+            "text": "Illustrative wire-state interpretation: additional capacity could support future sales if demand persists; that outcome is not established.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "interpretation"
+          }
+        ],
+        "bear_case": [
+          {
+            "text": "Illustrative wire-state interpretation: more spending could pressure cash generation before any capacity benefit appears.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "interpretation"
+          }
+        ],
+        "watch_next": [
+          "Check the complete original source and period definitions before interpreting a real result."
+        ],
+        "sources": [
+          {
+            "id": "E1",
+            "title": "Synthetic source excerpt used only for contract tests",
+            "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-quarter.htm",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "SYNTHETIC TEST TEXT: Revenue was $12 million for the fictional three-month period. Management said capacity spending may increase. This is not an actual company disclosure."
+          }
+        ],
+        "coverage": "source_excerpt",
+        "is_demo": false
+      }
+    ],
+    "warnings": [
+      "CONTRACT TEST ONLY: source_excerpt is an allowed wire state, not a claim that source-text ingestion or AI research is implemented."
+    ]
+  }
+}

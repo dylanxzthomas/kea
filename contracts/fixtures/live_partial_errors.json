@@ -1,0 +1,82 @@
+{
+  "fixture_description": "Synthetic wire-contract test; not actual SEC data. All accessions, dates and source-text claims in this fixture are invented. Never load this wrapper as live app content.",
+  "payload": {
+    "mode": "live",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [
+      {
+        "id": "sec:0001045810:0001045810-26-999991",
+        "symbol": "NVDA",
+        "company_name": "NVIDIA",
+        "title": "NVDA: Form 10-Q filed 2026-11-01",
+        "published_at": "2026-11-01T20:30:00Z",
+        "retrieved_at": "2026-11-18T19:55:00Z",
+        "kind": "filing",
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-quarter.htm",
+        "summary": "A filing is listed in SEC submissions. Only filing metadata was retrieved; the document contents, business performance and investment implications have not been analyzed.",
+        "facts": [
+          {
+            "text": "SEC submissions lists form 10-Q.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "fact"
+          },
+          {
+            "text": "The listed filing date is 2026-11-01.",
+            "evidence_ids": [
+              "E2"
+            ],
+            "type": "fact"
+          },
+          {
+            "text": "The accession number is 0001045810-26-999991.",
+            "evidence_ids": [
+              "E3"
+            ],
+            "type": "fact"
+          }
+        ],
+        "bull_case": [],
+        "bear_case": [],
+        "watch_next": [
+          "Original filing link (contents not fetched): https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-quarter.htm",
+          "Read the original filing and any exhibits before drawing a company-performance conclusion.",
+          "This is a manually refreshed filing feed; no continuous monitoring or alerts are running."
+        ],
+        "sources": [
+          {
+            "id": "E1",
+            "title": "SEC submissions: form field",
+            "url": "https://data.sec.gov/submissions/CIK0001045810.json",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "10-Q"
+          },
+          {
+            "id": "E2",
+            "title": "SEC submissions: filingDate field",
+            "url": "https://data.sec.gov/submissions/CIK0001045810.json",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "2026-11-01"
+          },
+          {
+            "id": "E3",
+            "title": "SEC submissions: accessionNumber field",
+            "url": "https://data.sec.gov/submissions/CIK0001045810.json",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "0001045810-26-999991"
+          }
+        ],
+        "coverage": "metadata_only",
+        "is_demo": false
+      }
+    ],
+    "warnings": [
+      "Only filing metadata was retrieved. Filing contents and investment implications have not been analyzed.",
+      "MSFT: SEC submissions unavailable; no sample content was substituted."
+    ]
+  }
+}

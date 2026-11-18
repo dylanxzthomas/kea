@@ -1,0 +1,11 @@
+{
+  "fixture_description": "Synthetic wire-contract test; not actual SEC data. All accessions, dates and source-text claims in this fixture are invented. Never load this wrapper as live app content.",
+  "payload": {
+    "mode": "live",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [],
+    "warnings": [
+      "SEC access unavailable. No live items could be retrieved; no sample content was substituted."
+    ]
+  }
+}
