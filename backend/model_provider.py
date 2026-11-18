@@ -1,6 +1,6 @@
 """Explicit, server-only OpenAI Responses adapter. Importing never sends a request."""
 from dataclasses import dataclass, field
-from decimal import Decimal, localcontext
+from decimal import Decimal, localcontext, ROUND_CEILING
 import json
 import re
 import time
@@ -116,6 +116,8 @@ def _post(body, api_key, timeout, maximum_bytes):
                 if time.monotonic()-started >= timeout:
                     raise ModelProviderError("Provider request exceeded its deadline.")
                 chunk = response.read1(min(8_192, maximum_bytes + 1-len(content)))
+                if time.monotonic()-started >= timeout:
+                    raise ModelProviderError("Provider request exceeded its deadline.")
                 if not chunk:
                     break
                 content.extend(chunk)
@@ -173,11 +175,17 @@ class OpenAIResearchProvider:
         token_bound = len(body) + 8_192  # conservative text/framing allowance; no cached discount assumed
         rate_bound = max(rate for rate in (self.rates.input_per_million, self.rates.cached_input_per_million,
                          self.rates.cache_write_30m_per_million, self.rates.cache_write_12h_per_million) if rate is not None)
-        cost_bound = (token_bound*rate_bound + limits.maximum_output_tokens*self.rates.output_per_million)/1_000_000
+        with localcontext() as context:
+            context.prec = 100
+            context.rounding = ROUND_CEILING
+            cost_bound = (token_bound*rate_bound + limits.maximum_output_tokens*self.rates.output_per_million)/1_000_000
         if token_bound > self.rates.maximum_input_tokens or cost_bound > limits.maximum_cost_usd:
             raise ModelProviderError("Configured price/input bound exceeds this call's authorization.")
         try:
+            started = time.monotonic()
             response = (self.transport or _post)(body, self.api_key, limits.deadline_seconds, MAX_RESPONSE_BYTES)
+            if time.monotonic()-started >= limits.deadline_seconds:
+                raise ModelProviderError("Provider transport exceeded its deadline.")
         except Exception:
             raise ModelProviderError("Provider transport failed; cost may require reconciliation.") from None
         if not isinstance(response, HTTPResponse) or response.status != 200 or response.final_url != ENDPOINT or not isinstance(response.body, bytes) or len(response.body) > MAX_RESPONSE_BYTES:

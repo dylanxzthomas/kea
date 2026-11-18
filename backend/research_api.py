@@ -14,9 +14,9 @@ import time
 from urllib import error, parse, request
 
 try:
-    from backend.http_limits import BoundedHTTPServer, RequestLimiter
+    from backend.http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
 except ModuleNotFoundError:  # also preserve `python3 backend/research_api.py`
-    from http_limits import BoundedHTTPServer, RequestLimiter
+    from http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
 
 
 COMPANIES = (
@@ -315,7 +315,20 @@ def make_handler(service: ResearchService, *, limiter=None):
                 self.command, self.requestline = None, ""
                 self.send_json(429, {"error": "Request rate limit reached; retry later."}, retry_after=decision.retry_after)
                 return False
-            return super().parse_request()
+            if not super().parse_request():
+                return False
+            if not local_request_allowed(self.headers, server_port=getattr(self.server, "server_port", None)):
+                self.send_json(403, {"error": "This local reader does not permit that request origin."})
+                return False
+            lengths = self.headers.get_all("Content-Length", [])
+            if self.headers.get_all("Transfer-Encoding", []) or len(lengths) > 1 or (lengths and (len(lengths[0]) > 10 or not lengths[0].isdigit() or int(lengths[0]) != 0)):
+                self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
+                return False
+            return True
+
+        def handle_expect_100(self):
+            self.send_json(417, {"error": "Request bodies are not supported by this reader."})
+            return False
 
         def send_error(self, code, message=None, explain=None):
             # No reflected path/method, HTML, traceback or provider detail.
@@ -341,6 +354,8 @@ def make_handler(service: ResearchService, *, limiter=None):
                 return
             try:
                 target = parse.urlsplit(self.path)
+                if target.scheme or target.netloc or target.fragment:
+                    raise ResearchError("Only origin-form reader paths are supported.")
                 if target.path == "/health" and not target.query:
                     self.send_json(200, {"status": "ok"})
                 elif target.path == "/v1/companies" and not target.query:
