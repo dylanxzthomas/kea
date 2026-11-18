@@ -27,8 +27,8 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                TodayMasthead(itemCount: store.items.count, companyCount: Set(store.items.map(\.symbol)).count)
+            LazyVStack(alignment: .leading, spacing: 14) {
+                TodayHeader(itemCount: store.items.count, companyCount: Set(store.items.map(\.symbol)).count)
                     .id("top")
                 statusArea
                 if !store.items.isEmpty { filterBar }
@@ -43,13 +43,9 @@ struct TodayView: View {
         .scrollPosition(id: $scrollAnchor, anchor: .top)
         .canvasBackground()
         .refreshable { await store.refreshAndWait() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() }
-        }
         .navigationTitle("Today")
-        .toolbar(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleDisplayMode(.inline)
+        // The editorial header carries branding and Settings; the root needs no bar.
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }
             store.setTodayAnchor(anchor == "top" ? nil : anchor)
@@ -71,7 +67,9 @@ struct TodayView: View {
     // MARK: Sections
 
     @ViewBuilder private var statusArea: some View {
-        if store.mode == .demo { CompactSampleNotice() }
+        if store.mode == .demo {
+            SampleModeLabel(detail: "Invented scenarios placed under real tickers so the reading flow can be explored. No actual company information, documents or prices. Every fictional card, brief and saved item keeps this label.")
+        }
         if store.mode == .live { ConnectedStatusView() }
         if let warning = store.persistenceWarning {
             NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
@@ -144,62 +142,107 @@ struct TodayView: View {
 
 // MARK: - Masthead
 
-struct TodayMasthead: View {
+/// Compact editorial header: brand, dateline and count in ~110 pt so research starts in the
+/// upper third of the first screen.
+struct TodayHeader: View {
     let itemCount: Int
     let companyCount: Int
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    Wordmark()
-                    Spacer(minLength: 12)
-                    Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Wordmark()
-                    Text(Date.now.formatted(date: .abbreviated, time: .omitted))
-                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
-                }
-            }
-            Text("Today's reading").font(.serif(.title)).foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+
+    private var title: some View {
+        Text("Today").font(.serif(.largeTitle, weight: .medium)).foregroundStyle(Palette.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func dateline(_ now: Date, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Kicker(text: now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)), tint: Palette.accent)
+                .fixedSize()
             if itemCount > 0 {
-                Text("\(itemCount) \(itemCount == 1 ? "item" : "items") across \(companyCount) \(companyCount == 1 ? "company" : "companies")")
-                    .font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+                Kicker(text: "\(itemCount) items · \(companyCount) \(companyCount == 1 ? "co." : "cos.")")
+                    .monospacedDigit()
+                    .fixedSize()
             }
         }
-        .padding(.top, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(now.formatted(date: .complete, time: .omitted) + (itemCount > 0 ? ", \(itemCount) items across \(companyCount) companies" : ""))
+    }
+
+    var body: some View {
+        let now = Date.now
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                Wordmark()
+                Spacer(minLength: 8)
+                SettingsToolbarButton()
+                    .foregroundStyle(Palette.ink)
+                    .background(Palette.surface, in: Circle())
+                    .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 1))
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    title
+                    Spacer(minLength: 8)
+                    dateline(now, alignment: .trailing)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    dateline(now, alignment: .leading)
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 }
 
 struct ConnectedStatusView: View {
     @EnvironmentObject private var store: ResearchStore
+    @State private var expanded = false
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Palette.accent).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Kicker(text: "Connected · manual refresh", tint: Palette.accent)
-                Text(detail).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                Text(URL(string: store.server)?.host ?? store.server).font(.mono(.caption2)).foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: failed ? "exclamationmark.triangle" : "point.3.connected.trianglepath.dotted").accessibilityHidden(true)
+                    Text(summary).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                }
+                .foregroundStyle(failed ? Palette.caution : Palette.accent)
+                .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
+                .background(failed ? Palette.cautionWash : Palette.accentWash, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(summary)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Shows connection details")
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(detail).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(URL(string: store.server)?.host ?? store.server).font(.mono(.caption2)).foregroundStyle(Palette.muted)
+                }
+                .padding(.horizontal, 4)
+                .transition(.opacity)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
+    }
+
+    private var failed: Bool { if case .failed = store.phase { true } else { false } }
+
+    private var summary: String {
+        if store.phase == .loading { return "Connected · checking…" }
+        if failed { return "Connected · refresh failed" }
+        return "Connected · manual refresh"
     }
 
     private var detail: String {
         if store.phase == .loading { return "Checking for published items…" }
-        if case .failed = store.phase {
+        if failed {
             let last = store.lastSuccessAt.map { " Last successful check: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
             return "The latest refresh failed.\(last)"
         }
         if let generated = store.generatedAt, store.retained == nil {
-            return "Feed assembled \(ResearchDate.displayWithTime(generated)). Live coverage is SEC filing metadata unless an item says otherwise."
+            return "Feed assembled \(ResearchDate.displayWithTime(generated)). Live coverage is SEC filing metadata unless an item says otherwise. Nothing runs in the background."
         }
-        return "Live coverage is SEC filing metadata unless an item says otherwise."
+        return "Live coverage is SEC filing metadata unless an item says otherwise. Nothing runs in the background."
     }
 }
 
