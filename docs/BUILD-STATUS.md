@@ -4,7 +4,7 @@ Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment tar
 
 ## Current integrated work — research and motion pass
 
-November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d00c` motion/accessibility pass are integrated with GPT reader-state/API validation, transport-policy checks and the additive neutral-analysis contract. The lead GPT completed the pending analysis presentation after desktop input stopped accepting Claude's follow-up task. `claude/analysis-reader-05` and `tasks/CLAUDE-05-ANALYSIS.md` are prepared; execution of that follow-up is **not confirmed**. No GPT work is called Claude work.
+November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d00c` motion/accessibility pass are integrated with GPT reader-state/API validation, transport-policy checks and the additive neutral-analysis contract. The lead GPT completed the pending analysis presentation after desktop input stopped accepting Claude's follow-up task. The failed analysis-reader-05 follow-up was superseded: actual Claude is now executing `CLAUDE-06-RESEARCH-QA.md` on `claude/research-qa-06`, observed Running with the correct prompt and new analysis body at runtime. Its final report/build remains pending. No GPT work is called Claude work.
 
 - Backend: **237 offline tests** pass on the coordinated analysis branch; all **6** synthetic contract fixtures pass. No real SEC/model call or published real research corpus is established.
 - Native: combined fixture/state, **43** data-control, **15** asynchronous lifecycle, **96** response-boundary and **10** shipping-policy/in-memory transport checks pass. The transport stub does not prove normal HTTP cookie/cache behavior.
@@ -13,7 +13,7 @@ November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d
 - Claude verified narrow-phone AX5 onboarding, Undo removal/restoration (with simulator disk trace), missing-route recovery, light AX5 wordmark/date wrapping and selected-tab visibility. See `tasks/CLAUDE-04-RESULT.md`. Static screenshots do not verify motion curves or haptics; VoiceOver/Reduce Motion runtime and physical devices remain unverified.
 - Root corrected a review finding: a short animation curve still animates scroll/rotation; generic Reduce Motion transactions now disable interpolation. Opacity-only state changes may become immediate. The earlier Claude report describes its pre-correction behavior.
 - Real source evidence selection remains a product gap: current operator generation only takes the first bounded primary-document excerpt, with no acquired prior-period/exhibit comparison. A key alone will not make it a useful earnings brief. No document, price, holdings, prediction feed or news license is fabricated to fill the gap.
-- GitHub creation/push remains incomplete. The connector cannot create repositories, terminal network access failed and the controllable browser requires sign-in. Local Git history is separate from the analyst repository. No background wake-up is confirmed.
+- GitHub creation and push subsequently succeeded: the independent private repository is https://github.com/dylanxzthomas/investment-research-app; main `46188d4` and separate GPT/Claude branches are present. GitHub Offline checks passed on that main commit (run 44473430209). The analyst repository remains untouched. Another desktop heartbeat request failed, so no background wake-up is confirmed.
 
 ## Previous refinement — neutral Cosmos system
 

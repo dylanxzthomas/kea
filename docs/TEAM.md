@@ -2,7 +2,17 @@
 
 This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
-## Current integrated lanes — November 18, 2026
+## Current source-control and work status
+
+The separate **private** GitHub repository now exists at https://github.com/dylanxzthomas/investment-research-app. `main` commit `46188d4` and the GPT/Claude working branches were pushed and verified with remote refs. GitHub Offline checks passed: https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209 . The old analyst repository remains separate and untouched.
+
+- Lead GPT is on `gpt/research-value-06` in the product-05 worktree: current review evidence, feature priorities and integration.
+- Actual Claude is on `claude/research-qa-06` in its dedicated worktree, task `CLAUDE-06-RESEARCH-QA.md`. Its desktop session was observed Running with the correct prompt, source-statement label, analysis body and evidence-navigation QA. Do not mistake the earlier failed follow-up attempt for its current status; check again before claiming it is still active.
+- GPT source-selection work is assigned separately to advance explicit relevant excerpt selection; it does not authorize live source/model requests or fabricate a corpus.
+- The research lanes completed 150 unique Apple written reviews with reproducible coding and targeted self-described subscription examples. Evidence is in research/reviews and SEEKING-ALPHA-VALUE-RESEARCH.md. No need to keep crawling indefinitely instead of building the supported research loop.
+- Another desktop heartbeat registration failed; no recurring automation is confirmed. Do not claim unattended continuation.
+
+## Prior integrated lanes — November 18, 2026
 
 - Lead GPT integration: `gpt/product-integration-05`, `/Users/dylanszeto/Projects/investment-research-product-05`; reader state, company/feed validation, transport policy, neutral-analysis native model/presentation and integration review.
 - GPT backend: `gpt/reader-analysis-05`, `/Users/dylanszeto/Projects/investment-research-analysis-05`; `cda3f10`, reviewed qualified neutral analysis projection + shared schema/fixture, 237 offline tests. Integrated and cross-reviewed.

@@ -1,0 +1,379 @@
+{
+  "retrieved_on": "2026-11-19",
+  "source": "Apple US public customerreviews RSS pages1-3 sortBy=mostRecent",
+  "sample_count": 150,
+  "duplicates_between_pages": 0,
+  "stop_reason": "Reached authorized150unique cap; did not fetch page4. No included review olderthan2025.",
+  "timestamp_basis": "Apple updated field, not necessarily original submission date.",
+  "method": "One-agent manual nonexclusive feature coding. All reviews retained in denominator; generic praise/nonfeature/irrelevant reviews get no substantive feature label. No intercoder reliability test. Counts are sample incidence, not population demand. Unverified claims remain attributed.",
+  "slice_sizes": {
+    "latest_50_2026_06_to_11": 50,
+    "earlier_2026": 49,
+    "older_2025": 51
+  },
+  "stars": {
+    "1": 57,
+    "2": 13,
+    "3": 11,
+    "4": 12,
+    "5": 57
+  },
+  "stars_by_year": {
+    "2026": {
+      "1": 37,
+      "2": 10,
+      "3": 6,
+      "4": 7,
+      "5": 39
+    },
+    "2025": {
+      "1": 20,
+      "2": 3,
+      "3": 5,
+      "4": 5,
+      "5": 18
+    }
+  },
+  "coding": {
+    "research_appreciation": {
+      "definition": "Explicit favorable reference to articles, research, analysis, expert/author insights or substantive perspectives (including titles); generic app praise excluded. Can coexist with complaints.",
+      "all_150": 33,
+      "latest_50_2026_06_to_11": 13,
+      "earlier_2026": 8,
+      "older_2025": 12,
+      "review_ids": [
+        "14710142543",
+        "14692456751",
+        "14661523596",
+        "14582653756",
+        "14581630343",
+        "14457957894",
+        "14368622660",
+        "14355135403",
+        "14350463912",
+        "14311068956",
+        "14307269466",
+        "14244914417",
+        "14199607671",
+        "14099150030",
+        "14014635413",
+        "13948101636",
+        "13850519227",
+        "13847000993",
+        "13798191020",
+        "13687998479",
+        "13641560084",
+        "13553573931",
+        "13440477002",
+        "13424584322",
+        "13420925428",
+        "13389078148",
+        "13388865706",
+        "13376733112",
+        "13293768711",
+        "13210028557",
+        "13174138094",
+        "12911671500",
+        "12742215217"
+      ]
+    },
+    "quant_ranking_praise": {
+      "definition": "Explicit favorable reference to Quant, ratings or investment ranking as a shortcut; no inference from generic stock-pick praise.",
+      "all_150": 9,
+      "latest_50_2026_06_to_11": 3,
+      "earlier_2026": 4,
+      "older_2025": 2,
+      "review_ids": [
+        "14457957894",
+        "14311068956",
+        "14287507695",
+        "14048622458",
+        "13968404085",
+        "13855461810",
+        "13742595833",
+        "13420925428",
+        "12890520870"
+      ]
+    },
+    "fresh_info_alert_praise": {
+      "definition": "Explicit favorable reference to timely/current information, news, emails or alerts. Does not include mere availability or desired future feature.",
+      "all_150": 7,
+      "latest_50_2026_06_to_11": 5,
+      "earlier_2026": 1,
+      "older_2025": 1,
+      "review_ids": [
+        "14725314680",
+        "14710142543",
+        "14582653756",
+        "14350463912",
+        "14199607671",
+        "14014635413",
+        "13339264499"
+      ]
+    },
+    "portfolio_watchlist_value": {
+      "definition": "Explicit usefulness, recurring use or formerly valued portfolio/watchlist function, including a lost capability. Does not treat every portfolio bug as praise.",
+      "all_150": 5,
+      "latest_50_2026_06_to_11": 1,
+      "earlier_2026": 0,
+      "older_2025": 4,
+      "review_ids": [
+        "14213038761",
+        "13388865706",
+        "12987113712",
+        "12851612917",
+        "12790934317"
+      ]
+    },
+    "charts_visual_praise": {
+      "definition": "Explicit favorable chart, chart/image explanation or visual foundation reference.",
+      "all_150": 3,
+      "latest_50_2026_06_to_11": 1,
+      "earlier_2026": 0,
+      "older_2025": 2,
+      "review_ids": [
+        "14581630343",
+        "13303468158",
+        "12800082003"
+      ]
+    },
+    "transcripts_praise": {
+      "definition": "Explicit favorable mention of transcripts.",
+      "all_150": 1,
+      "latest_50_2026_06_to_11": 0,
+      "earlier_2026": 1,
+      "older_2025": 0,
+      "review_ids": [
+        "14014635413"
+      ]
+    },
+    "audio_praise": {
+      "definition": "Explicit favorable mention of read-out-loud.",
+      "all_150": 1,
+      "latest_50_2026_06_to_11": 0,
+      "earlier_2026": 0,
+      "older_2025": 1,
+      "review_ids": [
+        "12983118230"
+      ]
+    },
+    "seminar_praise": {
+      "definition": "Explicit favorable mention of seminars; generic new features excluded.",
+      "all_150": 1,
+      "latest_50_2026_06_to_11": 1,
+      "earlier_2026": 0,
+      "older_2025": 0,
+      "review_ids": [
+        "14382365894"
+      ]
+    },
+    "explicit_paid_value_positive": {
+      "definition": "Expressly worth price/subscription, favorable purchase rationale, subscriber endorsement or purported subscription returns; includes Alpha Picks where tagged. Does not validate returns.",
+      "all_150": 9,
+      "latest_50_2026_06_to_11": 1,
+      "earlier_2026": 5,
+      "older_2025": 3,
+      "review_ids": [
+        "14287507695",
+        "14099150030",
+        "14048622458",
+        "13892863918",
+        "13798191020",
+        "13676072817",
+        "13528090616",
+        "13350943421",
+        "12742215217"
+      ]
+    },
+    "price_paywall_value_negative": {
+      "definition": "Expressly too expensive, poor paid value, charge/value objection or paywall reason to leave; includes mixed favorable reviews. Does not infer current prices from complaints.",
+      "all_150": 16,
+      "latest_50_2026_06_to_11": 6,
+      "earlier_2026": 5,
+      "older_2025": 5,
+      "review_ids": [
+        "14671444794",
+        "14585353614",
+        "14457957894",
+        "14443663019",
+        "14388865293",
+        "14213038761",
+        "14089454988",
+        "14055033308",
+        "13972653288",
+        "13670637136",
+        "13660644484",
+        "13378543344",
+        "13376969543",
+        "13003081499",
+        "12946002256",
+        "12742215217"
+      ]
+    },
+    "upsell_ad_pay_interruptions": {
+      "definition": "Expressly intrusive ads, upgrade/payment prompts or promotional app-icon changes; ordinary complaint about price alone excluded.",
+      "all_150": 11,
+      "latest_50_2026_06_to_11": 3,
+      "earlier_2026": 1,
+      "older_2025": 7,
+      "review_ids": [
+        "14755404939",
+        "14671444794",
+        "14443663019",
+        "13595673912",
+        "13389078148",
+        "13384615257",
+        "13300018886",
+        "13003081499",
+        "12987113712",
+        "12881098883",
+        "12790934317"
+      ]
+    },
+    "function_performance_failure": {
+      "definition": "Reported nonworking, slow, crashing or state/connection behavior involving UI, portfolio, accounts, alerts, links or access; excludes purely aesthetic/findability opinions and unverified content accuracy.",
+      "all_150": 40,
+      "latest_50_2026_06_to_11": 8,
+      "earlier_2026": 16,
+      "older_2025": 16,
+      "review_ids": [
+        "14774907478",
+        "14560659331",
+        "14464340655",
+        "14395945903",
+        "14351271805",
+        "14339539138",
+        "14276625839",
+        "14173563316",
+        "14089454988",
+        "14023812148",
+        "13966241977",
+        "13889041186",
+        "13855048392",
+        "13850519227",
+        "13847000993",
+        "13842116267",
+        "13821825536",
+        "13755159956",
+        "13722391332",
+        "13689563370",
+        "13675149295",
+        "13660644484",
+        "13641054254",
+        "13606263161",
+        "13480265850",
+        "13443448373",
+        "13440477002",
+        "13424584322",
+        "13420925428",
+        "13390854910",
+        "13388865706",
+        "13208972606",
+        "13196592636",
+        "13186605028",
+        "13016544172",
+        "13011407720",
+        "12987113712",
+        "12983118230",
+        "12792659025",
+        "12754448385"
+      ]
+    },
+    "content_data_quality_negative": {
+      "definition": "Explicit thin/recycled/inaccurate/AI content or inconsistent/incomplete financial data complaint; does not validate allegation or count all political complaints.",
+      "all_150": 13,
+      "latest_50_2026_06_to_11": 5,
+      "earlier_2026": 3,
+      "older_2025": 5,
+      "review_ids": [
+        "14774907478",
+        "14508916766",
+        "14367143999",
+        "14219373738",
+        "14213038761",
+        "13861685489",
+        "13681854897",
+        "13670637136",
+        "13378543344",
+        "13376969543",
+        "13174151630",
+        "12983118230",
+        "12946002256"
+      ]
+    },
+    "ai_seeking_alpha_negative": {
+      "definition": "Explicit negative SA AI mode, AI promotion or allegedly AI-produced content. Not an inference from generic bad content.",
+      "all_150": 4,
+      "latest_50_2026_06_to_11": 2,
+      "earlier_2026": 1,
+      "older_2025": 1,
+      "review_ids": [
+        "14774907478",
+        "14755404939",
+        "13681854897",
+        "13378543344"
+      ]
+    },
+    "ai_alternative_positive": {
+      "definition": "Recommends another AI service; not praise for SA AI.",
+      "all_150": 1,
+      "latest_50_2026_06_to_11": 0,
+      "earlier_2026": 1,
+      "older_2025": 0,
+      "review_ids": [
+        "14055033308"
+      ]
+    },
+    "politics_moderation_complaint": {
+      "definition": "Explicit unwanted political discussion or viewpoint/comment-moderation complaint. Allegations not established facts.",
+      "all_150": 12,
+      "latest_50_2026_06_to_11": 4,
+      "earlier_2026": 6,
+      "older_2025": 2,
+      "review_ids": [
+        "14750960106",
+        "14732315181",
+        "14221242295",
+        "14160560239",
+        "14089454988",
+        "13921409072",
+        "13855048392",
+        "13712049624",
+        "13706035570",
+        "13681854897",
+        "13378543344",
+        "13202474709"
+      ]
+    },
+    "billing_cancel_restore_friction": {
+      "definition": "Expressly difficult/refused renewal refund, cancellation/continued charge or paid access/restore issue. Cancellation intent for other reasons excluded.",
+      "all_150": 6,
+      "latest_50_2026_06_to_11": 2,
+      "earlier_2026": 1,
+      "older_2025": 3,
+      "review_ids": [
+        "14748511873",
+        "14702807896",
+        "14026479483",
+        "13450415241",
+        "13014650262",
+        "12792659025"
+      ]
+    },
+    "alpha_picks_explicit": {
+      "definition": "Explicit Alpha Picks/Alpha Pick$ service mention in general-SA app review; must stay separate from distinct Alpha Picks app.",
+      "all_150": 6,
+      "latest_50_2026_06_to_11": 0,
+      "earlier_2026": 4,
+      "older_2025": 2,
+      "review_ids": [
+        "14055033308",
+        "13855461810",
+        "13676072817",
+        "13660644484",
+        "13350943421",
+        "13300018886"
+      ]
+    }
+  }
+}
