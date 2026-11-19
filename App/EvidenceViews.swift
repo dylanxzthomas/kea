@@ -97,7 +97,12 @@ struct EvidenceSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Kicker(text: item.section == "Our analysis" ? "Our analysis · AI-assisted interpretation" : item.section,
                                tint: item.claim.isFact ? Palette.ink : Palette.accent)
-                        Text(item.claim.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        if item.claim.type == "calculation",
+                           let comparison = brief.comparisons.first(where: { $0.explanation == item.claim.text }) {
+                            calculationBacklink(comparison, citing: source.id)
+                        } else {
+                            Text(item.claim.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
@@ -121,6 +126,26 @@ struct EvidenceSheet: View {
             } else {
                 Text("The source link isn't a secure web address, so it isn't opened.").font(.subheadline).foregroundStyle(Palette.muted)
             }
+        }
+    }
+
+    /// A comparison backlink states which of its figures this source supports. It is a calculation
+    /// from cited figures, not a quotation and not AI analysis; exact supplied strings only.
+    private func calculationBacklink(_ comparison: ResearchComparison, citing evidenceID: String) -> some View {
+        let roles = [("previous", comparison.previous), ("current", comparison.current)]
+            .filter { $0.1.citations.contains { $0.evidenceId == evidenceID } }.map(\.0)
+        let supports = roles.count == 2 ? "Supports both the previous and current figures." : "Supports the \(roles.first ?? "cited") figure."
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(comparison.current.metric): \(comparison.signedResult)% year over year")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach([("Previous", comparison.previous), ("Current", comparison.current)], id: \.0) { role, figure in
+                Text("\(role): \(figure.value) \(figure.scaleLabel), \(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
+                    .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("\(supports) Calculated from the figures, not quoted.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 

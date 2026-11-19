@@ -64,6 +64,8 @@ struct BriefReader: View {
                     }
                     lead.id("lead")
                     factsSection
+                    // Only reviewed, typed comparisons; legacy and metadata briefs carry none, so no empty section.
+                    if !brief.comparisons.isEmpty && !brief.isMetadataOnly { comparisonSection.id("comparisons") }
                     if !brief.analysis.isEmpty { analysisSection.id("analysis") }
                     if brief.analysis.isEmpty || !brief.bullCase.isEmpty || !brief.bearCase.isEmpty {
                         readingsSection.id("readings")
@@ -293,6 +295,21 @@ struct BriefReader: View {
         }
     }
 
+    /// Exact supplied strings only: the result, values and scale are never recomputed, rounded,
+    /// regrouped or colored as good/bad. Labeled as a calculation, distinct from source quotes and AI analysis.
+    private var comparisonSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(kicker: "Calculated from source figures", title: "Financial comparison",
+                          detail: brief.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
+                                                                 : "Selected year-over-year comparisons, not complete financial coverage.")
+            ForEach(Array(brief.comparisons.enumerated()), id: \.element.id) { index, comparison in
+                ComparisonRow(comparison: comparison, viewed: viewed) { evidence = .init(evidenceID: $0) }
+                    .id("comparison-\(index)")
+                if index < brief.comparisons.count - 1 { Hairline() }
+            }
+        }
+    }
+
     private var analysisSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(kicker: "AI-assisted interpretation", title: "Our analysis",
@@ -420,6 +437,121 @@ struct ClaimRow: View {
             }
         }
         .padding(.vertical, 8)
+    }
+}
+
+/// One calculated year-over-year comparison: metric and signed result first, then both source
+/// figures with their own period, scale and citations, and the method one disclosure away.
+struct ComparisonRow: View {
+    let comparison: ResearchComparison
+    let viewed: Set<String>
+    let open: (String) -> Void
+    @State private var showMethod = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(comparison.current.metric).font(.headline).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                (Text("\(comparison.signedResult)%").font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+                 + Text("  year over year").font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Calculated").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(comparison.current.metric): \(spokenResult) year over year. Calculated from the source figures below.")
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: 0) {
+                figure("Previous", comparison.previous)
+                Hairline()
+                figure("Current", comparison.current)
+            }
+
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showMethod.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text("Definition and method").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(showMethod ? 180 : 0)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showMethod ? "Expanded" : "Collapsed")
+            if showMethod {
+                VStack(alignment: .leading, spacing: 10) {
+                    detail("Definition", comparison.current.definition)
+                    detail("Accounting basis", basisLabel(comparison.current.accountingBasis))
+                    detail("Scope", comparison.current.scope)
+                    detail("Unit and scale", "\(comparison.current.scaleLabel), as reported in both periods")
+                    detail("Formula", comparison.formula, mono: true)
+                    detail("Rounding", comparison.rounding == "half_even_2dp" ? "Two decimal places, half-even" : comparison.rounding)
+                    Text("Calculated from the cited figures, not quoted from the source and not AI-written. The sources are the record; check their definitions before comparing elsewhere.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func figure(_ role: String, _ figure: ResearchComparisonFigure) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(role) · Fiscal \(figure.fiscalPeriod) · \(period(figure))")
+                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                // Scale sits beside every value: 112 at scale 1,000,000 is not 112 dollars.
+                (Text(figure.value).font(.mono(.title3, weight: .semibold)).foregroundStyle(Palette.ink)
+                 + Text("  \(figure.scaleLabel)").font(.subheadline).foregroundStyle(Palette.muted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(role): \(figure.value) \(figure.scaleLabel), fiscal \(figure.fiscalPeriod), \(period(figure)). \(basisLabel(figure.accountingBasis)).")
+            FlowLayout(spacing: 6) {
+                Text("Source figure").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44).accessibilityHidden(true)
+                ForEach(uniqueIDs(figure), id: \.self) { id in
+                    EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id) }
+                }
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func detail(_ title: String, _ value: String, mono: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(value).font(mono ? .mono(.footnote) : .footnote).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func period(_ figure: ResearchComparisonFigure) -> String {
+        "\(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))"
+    }
+
+    private func uniqueIDs(_ figure: ResearchComparisonFigure) -> [String] {
+        var seen = Set<String>()
+        return figure.citations.map(\.evidenceId).filter { seen.insert($0).inserted }
+    }
+
+    private func basisLabel(_ basis: String) -> String {
+        ["GAAP": "GAAP", "non-GAAP": "Non-GAAP", "IFRS": "IFRS", "not_applicable": "Accounting basis not applicable"][basis] ?? basis
+    }
+
+    /// "+12.00" is read as "plus 12.00 percent", not "12.00".
+    private var spokenResult: String {
+        let r = comparison.signedResult
+        if r.hasPrefix("+") { return "plus \(r.dropFirst()) percent" }
+        if r.hasPrefix("-") { return "minus \(r.dropFirst()) percent" }
+        return "\(r) percent"
     }
 }
 
