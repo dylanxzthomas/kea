@@ -90,6 +90,8 @@ struct BriefReader: View {
                         withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
                     } label: {
                         Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
+                            // A transient pill: capped so it never covers the text it sits over.
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)

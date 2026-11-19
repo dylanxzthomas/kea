@@ -227,9 +227,12 @@ struct OwnerDraftTag: View {
 /// Shown on every workspace screen inside the Debug synthetic gallery.
 struct OwnerSyntheticBanner: View {
     @Environment(\.ownerSyntheticFixture) private var fixture
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         if let fixture {
-            NoticeView(text: "SYNTHETIC FIXTURE. \(fixture)", symbol: "testtube.2", tone: .sample)
+            // The full description would fill an accessibility-size screen; the marking itself stays.
+            NoticeView(text: typeSize.isAccessibilitySize ? "SYNTHETIC FIXTURE. Invented, not company information." : "SYNTHETIC FIXTURE. \(fixture)",
+                       symbol: "testtube.2", tone: .sample)
         }
     }
 }
@@ -274,7 +277,8 @@ struct OwnerDeskEntry: View {
     private func row(symbol: String, kicker: String?, title: String, detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(Palette.caution)
+                // Decorative mark at a fixed size, so it never outgrows its circle at accessibility sizes.
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.caution)
                     .frame(width: 28, height: 28).background(Palette.cautionWash, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if let kicker { Text(kicker).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted) }
