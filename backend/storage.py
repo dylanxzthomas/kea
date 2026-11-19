@@ -83,10 +83,10 @@ def _load_snapshot(snapshot, digest):
     return value
 
 
-def _construct(cls, value, **changes):
-    if not isinstance(value, dict) or set(value) != {f.name for f in fields(cls)}:
+def _construct(cls, snapshot, **changes):
+    if not isinstance(snapshot, dict) or set(snapshot) != {f.name for f in fields(cls)}:
         raise StorageError("Stored snapshot has an unknown or missing field.")
-    return cls(**(value | changes))
+    return cls(**(snapshot | changes))
 
 
 def _evidence(value):

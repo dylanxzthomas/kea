@@ -14,6 +14,7 @@ import sys
 from .budget import PilotBudgetLedger
 from .documents import DocumentClient, MAX_DOCUMENT_BYTES
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
+from .financial_context import FinancialContext, bind_financial_context, parse_financial_context
 from .model_provider import OpenAIResearchProvider, RateCard
 from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
 from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
@@ -106,6 +107,7 @@ class GenerationConfig:
     maximum_excerpt_characters: int
     start_character: int = 0
     baseline_source: BaselineSource | None = None
+    financial_context: FinancialContext | None = None
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -130,10 +132,15 @@ class GenerationConfig:
                 raise GenerationError("The baseline source must belong to the selected company.")
             if self.baseline_source.filing_id == self.filing_id:
                 raise GenerationError("Current and baseline sources must be distinct filings.")
+        if self.financial_context is not None:
+            if not isinstance(self.financial_context, FinancialContext) or any(f.entity != cik for f in self.financial_context.facts):
+                raise GenerationError("Financial context must be explicitly normalized for the selected company.")
+            if self.baseline_source is None and any(c.source_role == "baseline" for f in self.financial_context.facts for c in f.citations):
+                raise GenerationError("Financial context cites a baseline role without an explicit baseline source.")
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
     permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
@@ -147,9 +154,15 @@ def parse_config(value) -> GenerationConfig:
     baseline = None
     if "baseline_source" in value:
         baseline = BaselineSource(**_shape(value["baseline_source"], {f.name for f in fields(BaselineSource)}))
+    context = None
+    if "financial_context" in value:
+        company = COMPANY_BY_SYMBOL.get(value["company_symbol"])
+        if company is None:
+            raise GenerationError("Financial context requires a supported company.")
+        context = parse_financial_context(value["financial_context"], company_id=company["cik"])
     return GenerationConfig(value["company_symbol"], value["filing_id"], value["call_id"], permissions, value["storage_basis"], value["model"],
                             RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
-                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline)
+                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline, context)
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -228,7 +241,16 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
                 "The baseline is an explicitly selected earlier filing, not a verified comparable financial period. No normalized facts or deterministic comparison were supplied; do not claim a verified numerical change.",
                 "Two filings may originate from the same event; their inclusion is not independent corroboration. Exhibits, transcripts and complete company research were not acquired.",
             )
-        packet = ResearchPacket(adapted.company_cik, adapted.filing_id, tuple(item.evidence for item in acquired), unknowns=unknowns,
+        facts, calculations = (), ()
+        if config.financial_context is not None:
+            roles = {"current": acquired[0].evidence}
+            if len(acquired) == 2:
+                roles["baseline"] = acquired[1].evidence
+            facts, calculations = bind_financial_context(config.financial_context, company_id=adapted.company_cik, evidence_by_role=roles)
+            unknowns = tuple(item for item in unknowns if not item.startswith("No prior-period source or exhibit") and not item.startswith("The baseline is an explicitly selected earlier filing")) + (
+                "Selected actual figures and year-over-year calculations were explicitly normalized by the operator, not extracted by the model. Citation/value/arithmetic checks do not prove table headers, metric definitions, period or accounting meaning; substantive source review is still required.",
+            )
+        packet = ResearchPacket(adapted.company_cik, adapted.filing_id, tuple(item.evidence for item in acquired), facts=facts, calculations=calculations, unknowns=unknowns,
                                 scope="event_brief", is_demo=False)
     except Exception:
         return GenerationOutcome("failed", reasons=("Source acquisition, exact descriptor binding or excerpt preparation failed; no model call or sample substitution occurred.",))
