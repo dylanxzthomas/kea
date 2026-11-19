@@ -280,6 +280,50 @@ class CLITests(unittest.TestCase):
         self.assertNotIn("UNSEEN_PREFIX", out.getvalue()); self.assertNotIn(CONTACT, out.getvalue())
         fetcher.assert_called_once()
 
+    def test_module_fetch_entry_uses_shared_types_with_real_offline_document_transport(self):
+        # Separate interpreter starts with no canonical CLI import: this exercises
+        # the advertised -m/run_name=__main__ path, not main() on an imported CLI.
+        code = r'''import contextlib, io, json, os, runpy, sys
+from unittest.mock import patch
+from backend import documents, research_api
+body = "<p>é東京e\u0301 Fictional Results of Operations.</p>".encode("utf-8")
+accession = "0001045810-26-999991"
+payload = {"filings":{"recent":{"accessionNumber":[accession],"form":["8-K"],"filingDate":["2026-11-17"],"primaryDocument":["fictional-cover.htm"],"acceptanceDateTime":["2026-11-17T18:00:00Z"]}}}
+args = ["backend.source_discovery", "--symbol", "NVDA", "--filing-id", "sec:0001045810:"+accession,
+        "--source-basis", "Authored fictional test only", "--query", "Results of Operations", "--fetch"]
+calls = []
+def transport(self, req, *, timeout, max_bytes):
+    calls.append((req.full_url, timeout, max_bytes))
+    return documents.FetchResponse(200, body, req.full_url)
+out, err = io.StringIO(), io.StringIO()
+with patch.object(research_api.SECClient, "submissions", return_value=(payload, "2026-11-18T20:00:00Z")), \
+     patch.object(documents.DocumentClient, "_network_fetch", transport), \
+     patch.object(research_api.RequestThrottle, "wait") as wait, \
+     patch.dict(os.environ, {"SEC_USER_AGENT":"Offline Fixture discovery@unit.invalid"}, clear=True), \
+     patch.object(sys, "argv", args), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    try:
+        runpy.run_module("backend.source_discovery", run_name="__main__")
+    except SystemExit as result:
+        status = result.code
+assert status == 0, (status, out.getvalue(), err.getvalue())
+assert not err.getvalue(), err.getvalue()
+value = json.loads(out.getvalue())
+assert value["schema"] == "source-discovery-v1" and value["status"] == "source_only_discovery"
+assert len(calls) == 1 and calls[0][1:] == (5.0, 16000000), calls
+assert calls[0][0].endswith("/1045810/000104581026999991/fictional-cover.htm")
+assert wait.call_count == 1
+assert len(value["matches"]) == 1 and value["has_more"] is False
+assert value["matches"][0]["start_character"] == len("é東京e\u0301 Fictional ")
+assert len(value["source"]["raw_sha256"]) == 64 and len(value["source"]["normalized_sha256"]) == 64
+assert not any(value["permissions"][f] for f in ("model_use", "excerpt_display", "derivative_display"))
+assert not any(name in sys.modules for name in ("backend.research", "backend.model_provider", "backend.budget", "backend.storage", "backend.operator_cli", "backend.generate_research"))
+assert "backend.source_discovery" not in sys.modules, "Document client imported executable CLI"
+print("PASS offline module --fetch: one real bounded document path; no canonical CLI import/model/network")
+'''
+        result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS offline module --fetch", result.stdout)
+
     def test_duplicate_extra_or_malformed_exhibit_fields_fail_before_env(self):
         for raw in ['{"filename":"a.htm","filename":"b.htm","sequence":2,"document_type":"EX-99.1"}',
                     '{"filename":"a.htm","sequence":true,"document_type":"EX-99.1"}',

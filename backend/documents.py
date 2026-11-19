@@ -330,7 +330,7 @@ class DocumentClient:
         The operator discovery wrapper binds the canonical URL to exact company
         and filing metadata. Existing fetch/window APIs and limits are unchanged.
         """
-        from .source_discovery import DiscoveredDocument, locate_passages, validate_discovery
+        from .source_passages import DiscoveredDocument, locate_passages, validate_discovery
         validate_discovery(query, maximum_matches, snippet_characters)
         url = validate_filing_url(filing_url)
         response, retrieved_at = self._acquire(url, published_at=published_at)
