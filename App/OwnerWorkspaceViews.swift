@@ -44,6 +44,7 @@ struct OwnerDeskView: View {
                 }
                 // Not connected means nothing below has been checked: say so before the rows.
                 if !owner.isConnected { connectionLine }
+                refreshFailureNotice
                 if let resumable = owner.resumable { OwnerResumeRow(snapshot: resumable) }
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -132,6 +133,23 @@ struct OwnerDeskView: View {
                 // A failed read is not retried; the row simply shows no figure.
                 figures.unavailable.insert(id)
             }
+        }
+    }
+
+    /// A refresh that failed is stated once, above the rows it affects. What is shown is what
+    /// was read earlier, with that time; nothing is retried or substituted.
+    @ViewBuilder private var refreshFailureNotice: some View {
+        let failed = prioritySymbols.filter { owner.listErrors[$0] != nil }
+        if owner.isConnected, !failed.isEmpty {
+            let messages: [String] = {
+                var seen = Set<String>()
+                return failed.compactMap { owner.listErrors[$0] }.filter { seen.insert($0).inserted }
+            }()
+            let retained = failed.compactMap { owner.listings[$0]?.inspectedAt }.min()
+            let scope = failed.count == prioritySymbols.count ? "your companies" : failed.joined(separator: ", ")
+            let kept = retained.map { " Showing what was read \(ownerClock($0))." } ?? " Nothing had been read for \(failed.count == 1 ? "it" : "them") yet."
+            NoticeView(text: "Couldn't refresh \(scope).\(kept) \(messages.joined(separator: " ")) Pull down to try again.",
+                       symbol: "exclamationmark.triangle", tone: .caution)
         }
     }
 
@@ -369,13 +387,13 @@ struct OwnerDeskRow: View {
         case .stored(let summary, let more, let inspectedAt, let refreshError):
             let saved = owner.isSaved(summary.versionId) ? " · saved privately" : ""
             let extra = more > 0 ? " · \(more) more stored" : ""
-            let stale = refreshError == nil ? "" : " · list from \(ownerClock(inspectedAt)), couldn't recheck"
+            let stale = refreshError == nil ? "" : " · not rechecked since \(ownerClock(inspectedAt))"
             return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)\(stale)"
         case .savedOnly(let snapshot, let serverHasNone):
             guard item.savedReadable else { return "Saved copy unavailable · original filings" }
             return "Saved privately \(ResearchDate.age(snapshot.savedAt))" + (serverHasNone ? " · none stored on the server now" : "")
         case .none(let inspectedAt, let refreshError):
-            return "No stored draft · original filings" + (refreshError == nil ? "" : " · checked \(ownerClock(inspectedAt)), couldn't recheck")
+            return "No stored draft · original filings" + (refreshError == nil ? "" : " · not rechecked since \(ownerClock(inspectedAt))")
         case .checking: return "Checking stored drafts…"
         case .notChecked: return "Not checked yet · original filings"
         case .notConnected: return "Not checked · original filings"
