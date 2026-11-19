@@ -1,0 +1,173 @@
+{
+  "code_snapshot_sha256": {
+    "research.py": "b228852d0ef27408fe50f8379e30e7b833f8f302a6a0c441b169486abada1173",
+    "source_segments.py": "ccead98a595214fd701fa7167f37898d1ce305282333a2348b05d9a77e637f64"
+  },
+  "status": "offline_actual_source_catalog_feasibility_no_model_no_production_edit",
+  "fixed_comparison_instructions_characters": 2719,
+  "results": [
+    {
+      "symbol": "ANT",
+      "original_packet_path": "/tmp/investment-ant-source15/business-financial-packet.json",
+      "original_packet_hash": "8d68b1d4dbc5fa3d233b92d46fd11843dbb73b51084441dc83afaaef01bddb22",
+      "unknown_count_unchanged": 16,
+      "catalogs": [
+        {
+          "evidence_id": "evidence:5d776d8b4e495457219bcdda45f6ad1507063dacceb0d533ed4d1c463705d355",
+          "segment_count": 13,
+          "lengths": [
+            337,
+            277,
+            324,
+            339,
+            315,
+            305,
+            319,
+            341,
+            279,
+            330,
+            346,
+            286,
+            202
+          ],
+          "utf8_concat_exact": true,
+          "utf8_each_segment_valid": true,
+          "combining_or_joiner_boundary": false
+        },
+        {
+          "evidence_id": "evidence:010d9cb7edb7bd039d32885a75c8ffeb074c09be1d2f4c1122bb843fee7b320c",
+          "segment_count": 7,
+          "lengths": [
+            267,
+            327,
+            320,
+            319,
+            326,
+            320,
+            121
+          ],
+          "utf8_concat_exact": true,
+          "utf8_each_segment_valid": true,
+          "combining_or_joiner_boundary": false
+        }
+      ],
+      "representative_offline_hand_selected_ranges_not_model_output": {
+        "business_delivery": {
+          "segments": [
+            4,
+            5
+          ],
+          "resolved_characters": 654,
+          "original_start": 938,
+          "original_end": 1592,
+          "boundaries_add_characters": 545
+        },
+        "financial_headers_revenue_operating_loss_fair_value_net_loss": {
+          "segments": [
+            3,
+            7
+          ],
+          "resolved_characters": 1406,
+          "original_start": 594,
+          "original_end": 2000,
+          "boundaries_add_characters": 204
+        }
+      },
+      "representative_validation": {
+        "status": "passes_local_structural_numeric_validation",
+        "fact_lengths": [
+          654,
+          1406
+        ],
+        "interpretation_count": 1,
+        "resolved_v2_compact_json_characters": 5135
+      },
+      "baseline_full_size_2719_instructions": 13176,
+      "indexed_full_size_fixed_2719_instructions": 13608,
+      "indexed_full_size_current_core_instructions": 13226,
+      "current_core_instructions_characters": 2337,
+      "current_core_instructions_sha256": "ac52cc70e4b7286518a2b29a6fc13e1115843dc5378f5cc512fa447ca26a9d70",
+      "fits_fixed_2719_16000": true,
+      "fits_current_core_16000": true,
+      "all_original_data_reconstructable_and_unchanged": true,
+      "original_files_unchanged": true
+    },
+    {
+      "symbol": "TSM",
+      "original_packet_path": "/tmp/investment-tsm-source16/operating-income-packet.json",
+      "original_packet_hash": "e0c2f9decfe5db5223c1fad82b92d559966b63a12d8f8462b1c3ea6a53f9e150",
+      "unknown_count_unchanged": 19,
+      "catalogs": [
+        {
+          "evidence_id": "evidence:af6f4f2eb7d3c29a463e8b9cfe4e13a79f5ce9489565e6c23074480de49599be",
+          "segment_count": 5,
+          "lengths": [
+            312,
+            324,
+            322,
+            320,
+            143
+          ],
+          "utf8_concat_exact": true,
+          "utf8_each_segment_valid": true,
+          "combining_or_joiner_boundary": false
+        },
+        {
+          "evidence_id": "evidence:b4c9fe19d3c20fe0650dec9b9ec811a8c510e33695760a64260be147181fb304",
+          "segment_count": 4,
+          "lengths": [
+            309,
+            294,
+            296,
+            262
+          ],
+          "utf8_concat_exact": true,
+          "utf8_each_segment_valid": true,
+          "combining_or_joiner_boundary": false
+        }
+      ],
+      "representative_offline_hand_selected_ranges_not_model_output": {
+        "complete_table_headers_and_operating_income": {
+          "segments": [
+            1,
+            5
+          ],
+          "resolved_characters": 1421,
+          "original_start": 0,
+          "original_end": 1421,
+          "boundaries_add_characters": 0
+        },
+        "complete_roc_basis_and_review_disclaimer": {
+          "segments": [
+            1,
+            4
+          ],
+          "resolved_characters": 1161,
+          "original_start": 0,
+          "original_end": 1161,
+          "boundaries_add_characters": 0
+        }
+      },
+      "representative_validation": {
+        "status": "passes_local_structural_numeric_validation",
+        "fact_lengths": [
+          1421,
+          1161
+        ],
+        "interpretation_count": 1,
+        "resolved_v2_compact_json_characters": 6033
+      },
+      "baseline_full_size_2719_instructions": 15094,
+      "indexed_full_size_fixed_2719_instructions": 15313,
+      "indexed_full_size_current_core_instructions": 14931,
+      "current_core_instructions_characters": 2337,
+      "current_core_instructions_sha256": "ac52cc70e4b7286518a2b29a6fc13e1115843dc5378f5cc512fa447ca26a9d70",
+      "fits_fixed_2719_16000": true,
+      "fits_current_core_16000": true,
+      "all_original_data_reconstructable_and_unchanged": true,
+      "original_files_unchanged": true
+    }
+  ],
+  "synthetic_combining_mark_split_observed": true,
+  "synthetic_utf8_concat_exact": true
+}
