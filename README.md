@@ -8,14 +8,14 @@ The product helps someone understand a company, identify what changed, inspect t
 
 - iOS 17+ Today, Companies and Saved; source-linked briefs, neutral AI-assisted analysis, selected deterministic year-over-year comparisons, resumable reading and exact local saved versions.
 - Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
-- Bounded SEC document extraction, source/financial evidence types, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
+- Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Original monochrome design with native press/follow/save/disclosure feedback, Dynamic Type improvements and Reduce Motion handling. No third-party app SDK.
 
 The AI pipeline is implemented and tested offline; a useful real reviewed corpus and public hosted service are not yet established. A real Microsoft source acquisition and typed financial-input inspection are recorded in [source QA](research/drafts/MSFT-2026-11-19-source-QA.md). They are unpublished and involved no model call. Actual model-quality evaluation and broader useful passage/exhibit selection remain open. No live prices, active alerts, brokerage linking, paid entitlements, prediction feed, signed distribution or App Store submission is claimed.
 
 ## Run and verify
 
-Open `ResearchApp.xcodeproj` and the shared ResearchApp scheme. Fictional samples run without a backend. For actual reviewed research, follow [the local pilot instructions](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md); an existing research database, explicit source/operator configuration and bounded model settings are required. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis.
+Open `ResearchApp.xcodeproj` and the shared ResearchApp scheme. Fictional samples run without a backend. For actual reviewed research, follow [the local pilot instructions](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md); an existing research database, explicit source/operator configuration and bounded model settings are required. The [exact Microsoft operator-readiness runbook](tasks/GPT-08-OPERATOR-READINESS.md) distinguishes verified source-only dry-run steps from the still-required genuine model/rates/budget/review configuration. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis.
 
 ```sh
 python3 scripts/check_contracts.py

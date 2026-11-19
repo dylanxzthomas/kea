@@ -23,7 +23,7 @@ Live requests fetch official SEC submissions JSON for the eight curated companie
 
 This metadata-service entry point makes no model/LLM calls. Neither reader service supplies market prices, brokerage access, user accounts, server-side watchlist persistence, prediction-market connections, background polling or delivered alerts. `watch_next` is a reading prompt, not a running notification. This is a filing-feed foundation, **not a finished investment research engine**.
 
-SEC request starts are throttled to at most one per second across this server's threads. Each fetch has a five-second socket timeout and a 3 MB body limit. The 5-minute cache preserves the original retrieval time; cache errors do not fabricate data. Invalid cache entries are discarded. Only the optional cache directory is written. Query values are bounded and restricted to supported symbols; no arbitrary URL is accepted. The server binds only to loopback. Production requires HTTPS, proper hosting, request limits and operational controls; do not expose this local server directly.
+SEC request starts are throttled to at most one per second across this server's threads. Each metadata fetch has a five-second socket timeout and a 3,000,000-byte body limit. The separate operator primary-HTML adapter permits 8,000,000 raw bytes while still limiting normalized text to 3,000,000 Unicode code points; it does not widen this metadata endpoint or model/excerpt windows. The 5-minute cache preserves the original retrieval time; cache errors do not fabricate data. Invalid cache entries are discarded. Only the optional cache directory is written. Query values are bounded and restricted to supported symbols; no arbitrary URL is accepted. The server binds only to loopback. Production requires HTTPS, proper hosting, request limits and operational controls; do not expose this local server directly.
 
 Run offline tests:
 
@@ -32,3 +32,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Tests use synthetic SEC-shaped fixtures and injected fetchers. They do not contact SEC or establish that live requests work on the current network. Cache throttle is per process; multiple production processes would need a shared upstream limiter.
+
+## Separate operator research path
+
+[Recent-filing selection](../docs/RECENT-FILING-SELECTION.md) resolves one or two exact filing IDs across one supported issuer’s recent-submissions arrays (at most 5,000 rows); it does not change the public feed’s three-item limit or load historical archives. [Source preview](../docs/SOURCE-PREVIEW.md) inspects one selected primary window without a model. [Generation](../docs/GENERATE-RESEARCH.md) can add an explicit earlier source and/or operator-normalized `financial_context`; both comparative periods can cite one current filing. Typed figures and YoY arithmetic are validated before the existing single model attempt, then saved unpublished for separate substantive review. The [exact Microsoft readiness runbook](../tasks/GPT-08-OPERATOR-READINESS.md) identifies the real source window and genuine configuration still needed. A private source-only inspection is not a generated/published research version or permission to display it.

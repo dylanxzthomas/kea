@@ -1,6 +1,6 @@
 # Source-only filing selection preview
 
-`backend/source_preview.py` provides a bounded local operator preview before AI spending. It resolves an explicitly selected supported company's canonical filing ID against the existing live SEC metadata service, acquires that primary HTML document once through `DocumentClient`, and prints the chosen normalized text plus separately labeled surrounding context. No model, API key, budget, research database, review receipt or publication is involved.
+`backend/source_preview.py` provides a bounded local operator preview before AI spending. It resolves an explicitly selected supported company's canonical filing ID using the bounded operator recent-submissions resolver, acquires that primary HTML document once through `DocumentClient`, and prints the chosen normalized text plus separately labeled surrounding context. No model, API key, budget, research database, review receipt or publication is involved.
 
 ## Dry-run first
 
@@ -38,7 +38,7 @@ The acquisition window starts at `max(0, chosen_start - context)` and requests t
 
 The CLI reuses the existing SEC metadata service and its **bounded metadata cache**, which can read/write metadata on `--fetch`. Both source paths share the same process-local throttle. The primary document is fetched only once per preview; surrounding context does not trigger additional requests. Existing literal SEC URL allowlist, no-redirect policy, 8,000,000-byte primary HTML body limit, separate unchanged 3,000,000-normalized-character cap, supported encodings, 5-second socket timeout, 10-second streaming budget and bounded normalizer apply. No HTML, primary excerpt, preview receipt, research version or cost database is persisted by this command. Explicit source output goes to stdout only: shell redirection, terminal capture or operator logs are separate copies under the operator's control and source-use basis.
 
-The existing live metadata service limits discovery to its current latest-three-supported-filings window. No arbitrary URL parameter, exhibit discovery, prior-period acquisition, issuer-IR scraping, PDF/OCR support or broader archive search was added.
+The CLI uses [the exact operator recent-submissions resolver](RECENT-FILING-SELECTION.md), which scans at most 5,000 aligned rows for one supported issuer and refuses absent/duplicate requested IDs. It can resolve a selected filing outside the public metadata feed’s unchanged latest-three window. Each preview still selects exactly one filing: no automatic prior-period/baseline discovery, arbitrary URL parameter, exhibit discovery, issuer-IR scraping, PDF/OCR or historical-archive request is provided. Programmatic preview callers retain their explicitly injected metadata service and its own scope.
 
 ## Output and receipts
 
@@ -63,4 +63,4 @@ python3 -m unittest discover -s tests -v
 python3 scripts/check_contracts.py
 ```
 
-Tests use synthetic HTML, injected transports and offline CLI doubles. They verify one primary acquisition, source hashes and original clocks, later text, Unicode offsets, context caps, no full-text echo, no fallback, invalid config/receipts, denied downstream rights, default no-environment/no-client behavior, named SEC identity only and shared throttling. Tests do not establish live access, production reliability, actual source-use rights, useful company research or a completed content-review operation. No SEC or paid-model request was performed during this implementation.
+Tests use synthetic HTML, injected transports and offline CLI doubles. They verify one primary acquisition, source hashes and original clocks, later text, Unicode offsets, context caps, no full-text echo, no fallback, invalid config/receipts, denied downstream rights, default no-environment/no-client behavior, named SEC identity only and shared throttling. Tests do not establish live access, production reliability, actual source-use rights, useful company research or a completed content-review operation. The original implementation tests made no SEC or paid-model request. A later real source-only Microsoft inspection is documented in the [operator-readiness runbook](../tasks/GPT-08-OPERATOR-READINESS.md); it remains separate from model generation, substantive review and publication.
