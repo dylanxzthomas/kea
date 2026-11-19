@@ -100,6 +100,28 @@ struct DataControlsCheck {
         try recoveryStore.resetLocalReadingData()
         check(!manager.fileExists(atPath: recoveryFiles.url(preservedName).path), "Confirmed reset removes the actual quarantined copy")
 
+        // A decodable cache can still be the wrong mode. Restoring it must not
+        // bypass connected-feed checks or silently display fictional content.
+        let cacheFiles = storeAt("invalid-connected-cache")
+        var connectedState = ResearchLocalState()
+        connectedState.mode = .live
+        connectedState.onboardingComplete = true
+        connectedState.server = "https://research.example.com"
+        try cacheFiles.save(connectedState, to: "reading-state.json")
+        let sampleResponse = ResearchFeedResponse(mode: .demo, generatedAt: "2026-11-18T12:00:00Z", items: [sample], warnings: [])
+        let invalidCache = ResearchFeedCache(server: connectedState.server, symbols: [sample.symbol], response: sampleResponse, fetchedAt: .now)
+        let cacheBytes = try ResearchFileStore.encoder.encode(invalidCache)
+        try cacheBytes.write(to: cacheFiles.url("feed-cache.json"))
+        let restoredStore = ResearchStore(files: cacheFiles)
+        check(restoredStore.mode == .live && restoredStore.items.isEmpty, "Invalid cached samples never appear as connected research")
+        check(restoredStore.persistenceWarning?.contains("couldn't be verified") == true, "Rejected cached content is explained rather than silently trusted")
+        let cacheRecoveryName = try manager.contentsOfDirectory(atPath: cacheFiles.directory.path).first { $0.hasPrefix("feed-cache.unreadable-") }!
+        check(try Data(contentsOf: cacheFiles.url(cacheRecoveryName)) == cacheBytes, "Rejected connected cache is preserved byte-for-byte")
+        restoredStore.exploreSamples()
+        check(manager.fileExists(atPath: cacheFiles.url(cacheRecoveryName).path), "Changing source does not erase a quarantined recovery copy")
+        try restoredStore.resetLocalReadingData()
+        check(!manager.fileExists(atPath: cacheFiles.url(cacheRecoveryName).path), "Explicit reset covers quarantined semantic-cache failures")
+
         // A known-name directory is not recursively deleted. Failure remains
         // visible and old pending content must not be written back afterward.
         let failingFiles = storeAt("partial-failure")

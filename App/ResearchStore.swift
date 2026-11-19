@@ -1,6 +1,21 @@
 import Foundation
 import Combine
 
+/// Network operations are replaceable by controlled, offline loaders for
+/// lifecycle checks. The shipping defaults use the same validated API client.
+struct ResearchLoaders {
+    var feed: (String, [String]) async throws -> ResearchFeedResponse
+    var companies: (String) async throws -> [ResearchCompany]
+
+    static var network: Self {
+        .init(feed: { address, symbols in
+            try await ResearchAPI(address: address).feed(symbols: symbols, mode: .live)
+        }, companies: { address in
+            try await ResearchAPI(address: address).companies()
+        })
+    }
+}
+
 @MainActor
 final class ResearchStore: ObservableObject {
     enum FeedPhase: Equatable { case idle, loading, loaded, failed(String) }
@@ -38,12 +53,15 @@ final class ResearchStore: ObservableObject {
     private var directoryRequestID = UUID()
     private var pendingSave: Task<Void, Never>?
     private var persistenceBlocked = false
+    private var cachePersistenceBlocked = false
     private let files: ResearchFileStore
+    private let loaders: ResearchLoaders
     private static let stateFile = "reading-state.json"
     private static let cacheFile = "feed-cache.json"
 
-    init(files: ResearchFileStore = .standard) {
+    init(files: ResearchFileStore = .standard, loaders: ResearchLoaders = .network) {
         self.files = files
+        self.loaders = loaders
         switch files.load(ResearchLocalState.self, from: Self.stateFile) {
         case .missing: break
         case .loaded(let state): apply(state)
@@ -55,13 +73,24 @@ final class ResearchStore: ObservableObject {
                 persistenceWarning = "Your previous reading state couldn't be opened. To protect it, changes in this session won't be saved."
             }
         }
-        if mode == .live, case .loaded(let cache) = files.load(ResearchFeedCache.self, from: Self.cacheFile), cache.server == server {
-            items = cache.response.items.filter { symbols.contains($0.symbol) }
-            warnings = cache.response.warnings
-            generatedAt = cache.response.generatedAt
-            lastSuccessAt = cache.fetchedAt
-            retained = RetainedFeed(fetchedAt: cache.fetchedAt, reason: .savedCopy)
-            phase = .loaded
+        if mode == .live {
+            switch files.load(ResearchFeedCache.self, from: Self.cacheFile) {
+            case .loaded(let cache) where cache.server == server:
+                items = cache.response.items.filter { symbols.contains($0.symbol) }
+                warnings = cache.response.warnings
+                generatedAt = cache.response.generatedAt
+                lastSuccessAt = cache.fetchedAt
+                retained = RetainedFeed(fetchedAt: cache.fetchedAt, reason: .savedCopy)
+                phase = .loaded
+            case .unreadable(let preserved):
+                cachePersistenceBlocked = preserved == nil
+                if persistenceWarning == nil {
+                    persistenceWarning = preserved != nil
+                        ? "The previous downloaded feed couldn't be verified. A recovery copy was kept on this device. Refresh to load research again."
+                        : "The previous downloaded feed couldn't be verified or moved aside. It will not be overwritten; downloaded feeds won't be saved until local reset succeeds."
+                }
+            default: break
+            }
         }
     }
 
@@ -95,7 +124,7 @@ final class ResearchStore: ObservableObject {
             // Never mix datasets across modes/servers.
             items = []; warnings = []; generatedAt = nil; retained = nil; lastSuccessAt = nil
             phase = .idle
-            files.remove(Self.cacheFile)
+            if !cachePersistenceBlocked { files.remove(Self.cacheFile) }
             if newMode == .demo { companies = ResearchCompany.initial; directoryState = .bundled }
         }
         saveState()
@@ -134,6 +163,7 @@ final class ResearchStore: ObservableObject {
         do {
             try files.resetLocalReadingData()
             persistenceBlocked = false
+            cachePersistenceBlocked = false
             persistenceWarning = nil
         } catch {
             persistenceWarning = "Reset is incomplete. Old reading data will not be saved again in this session. Try resetting again to finish removing app-owned files."
@@ -263,11 +293,12 @@ final class ResearchStore: ObservableObject {
         items = items.filter { symbols.contains($0.symbol) && !$0.isDemo }
         phase = .loading
         loadDirectory()
+        let loadFeed = loaders.feed
         request = Task { [weak self] in
             do {
-                let api = try ResearchAPI(address: address)
-                let response = try await api.feed(symbols: requestedSymbols, mode: .live)
+                let response = try await loadFeed(address, requestedSymbols)
                 try Task.checkCancellation()
+                try ResearchFeedValidator.validate(response, requestedMode: .live)
                 guard let self, self.requestID == currentID else { return }
                 self.items = response.items
                 self.warnings = response.warnings
@@ -275,7 +306,9 @@ final class ResearchStore: ObservableObject {
                 self.lastSuccessAt = .now
                 self.retained = nil
                 self.phase = .loaded
-                try? self.files.save(ResearchFeedCache(server: address, symbols: requestedSymbols.sorted(), response: response, fetchedAt: .now), to: Self.cacheFile)
+                if !self.cachePersistenceBlocked {
+                    try? self.files.save(ResearchFeedCache(server: address, symbols: requestedSymbols.sorted(), response: response, fetchedAt: .now), to: Self.cacheFile)
+                }
             } catch is CancellationError {
                 guard let self, self.requestID == currentID else { return }
                 self.phase = self.items.isEmpty ? .idle : .loaded
@@ -307,9 +340,10 @@ final class ResearchStore: ObservableObject {
         directoryRequestID = currentID
         let address = server
         directoryState = .loading
+        let loadCompanies = loaders.companies
         directoryRequest = Task { [weak self] in
             do {
-                let available = try await ResearchAPI(address: address).companies()
+                let available = try await loadCompanies(address)
                 try Task.checkCancellation()
                 guard let self, self.directoryRequestID == currentID, self.server == address, self.mode == .live else { return }
                 if !available.isEmpty { self.companies = available }

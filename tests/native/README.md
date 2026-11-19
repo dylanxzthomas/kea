@@ -19,3 +19,12 @@ xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/Res
 ```
 
 This check uses injected temporary stores, including corrupt/recovery files and failure cases. It does not reset actual app data or test the system export picker UI.
+
+## Asynchronous reader lifecycle
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/ResearchSamples.swift App/ResearchStore.swift tests/native/async_store_check.swift -o /tmp/async_store_check
+/tmp/async_store_check "$PWD"
+```
+
+This checker releases controlled, deliberately late responses through the actual store tasks. It verifies source-switch isolation, dated retained content on refresh failure, reset/relaunch without stale response resurrection and sample/live separation. It uses temporary files and synthetic contract data, with no HTTP server, actual app container or provider requests. Persistence checks also reject future state versions, malformed saved claims and invalid connected caches while preserving original bytes.
