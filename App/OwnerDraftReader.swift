@@ -491,7 +491,7 @@ struct OwnerDraftReader: View {
                     restsOn(claim)
                 }
                 FlowLayout(spacing: 6) {
-                    Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table row" : kind)
+                    Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table excerpt" : kind)
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44).accessibilityHidden(true)
                     ForEach(claim.evidenceIDs, id: \.self) { id in

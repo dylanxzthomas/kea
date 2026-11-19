@@ -123,7 +123,7 @@ private struct OwnerHeroSource: ViewModifier {
     @Environment(\.ownerHeroNamespace) private var namespace
     let id: String
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), let namespace {
+        if #available(iOS 18.0, *), let namespace, !id.isEmpty {
             content.matchedTransitionSource(id: id, in: namespace)
         } else {
             content

@@ -295,6 +295,8 @@ struct OwnerDeskRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
+        // The row's figure is the same exact amount the reader leads with; the row opens into it.
+        .ownerHeroSource(draftID ?? "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private draft, not reviewed: \($0)" },
                              figure.map { "Calculated, not reviewed. \($0.comparison.explanation)" }, status].compactMap { $0 }.joined(separator: ". "))
@@ -319,6 +321,11 @@ struct OwnerDeskRow: View {
         }
         .frame(maxWidth: alignment == .trailing ? 132 : .infinity, alignment: alignment == .trailing ? .trailing : .leading)
         .padding(.top, 2)
+    }
+
+    /// The version this row opens, when it opens a draft.
+    private var draftID: String? {
+        if case .draft(_, let versionID, _) = destination { versionID } else { nil }
     }
 
     private var destination: OwnerRoute {
@@ -701,7 +708,7 @@ struct OwnerDraftHero: View {
                         OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
                         if OwnerQuotedText.isTableRow(draft.draft.summary) {
                             // A bare row has no periods or units of its own; say where they are.
-                            Text("A table row as quoted. Its column headings and units are in the source excerpt.")
+                            Text("A quoted table excerpt. Check its column headings and units in the source.")
                                 .font(.caption).foregroundStyle(Palette.muted)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
