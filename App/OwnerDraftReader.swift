@@ -141,7 +141,8 @@ struct OwnerDraftReader: View {
                 LazyVStack(alignment: .leading, spacing: 30) {
                     header.id("top")
                     if !draft.comparisons.isEmpty { comparisonSection.id("comparisons") }
-                    factsSection
+                    // Reading position is tracked per top-level section.
+                    factsSection.id("facts")
                     interpretationSection.id("interpretation")
                     if !draft.draft.questions.isEmpty { questionsSection.id("questions") }
                     sourcesSection.id("sources")
@@ -162,6 +163,8 @@ struct OwnerDraftReader: View {
                         withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
                     } label: {
                         Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
+                            // A transient pill: capped so it never covers the text it sits over.
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                             .font(.footnote.weight(.semibold)).foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(Palette.accent, in: Capsule())
@@ -247,7 +250,6 @@ struct OwnerDraftReader: View {
     private func appear() {
         guard !restored else { return }
         if let saved = snapshot?.anchor, saved != "top" {
-            if saved.hasPrefix("fact-") { showAllFacts = true }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
                 anchor = saved
@@ -345,7 +347,6 @@ struct OwnerDraftReader: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(kicker: "Exact quotes from the acquired excerpt", title: "What the source says",
                           detail: "Quoted as written, including table rows. A quote is the source's statement, not a checked fact.")
-                .id("facts")
             let facts = draft.draft.facts
             let shown = showAllFacts ? facts : Array(facts.prefix(factLimit))
             VStack(alignment: .leading, spacing: 0) {

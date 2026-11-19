@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 struct OwnerDeskView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var showConnection: Bool
     @State private var showRegistry = false
 
@@ -30,13 +31,18 @@ struct OwnerDeskView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     OwnerDraftTag(text: "Private AI drafts · review not verified · unpublished")
-                    Text("Your own companies. Each row shows what is actually stored or saved for it, or where its original filings are.")
-                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    // At accessibility sizes the first company row matters more than the preamble.
+                    if !typeSize.isAccessibilitySize {
+                        Text("Your own companies. Each row shows what is actually stored or saved for it, or where its original filings are.")
+                            .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 OwnerSyntheticBanner()
                 if let warning = owner.persistenceWarning {
                     NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
                 }
+                // Not connected means nothing below has been checked: say so before the rows.
+                if !owner.isConnected { connectionLine }
                 if let resumable = owner.resumable { OwnerResumeRow(snapshot: resumable) }
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -50,7 +56,7 @@ struct OwnerDeskView: View {
                     }
                 }
 
-                connectionLine
+                if owner.isConnected { connectionLine }
                 if !others.isEmpty { registry }
                 Text("Private drafts frame questions; they don't tell you what to buy or sell. Nothing here is monitored, refreshed or published.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -134,7 +140,7 @@ struct OwnerResumeRow: View {
     var body: some View {
         NavigationLink(value: OwnerRoute.draft(symbol: snapshot.draft.company.symbol, versionID: snapshot.id, preferSaved: true)) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "arrow.uturn.forward").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                Image(systemName: "arrow.uturn.forward").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Continue reading").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
@@ -334,7 +340,7 @@ struct OwnerCompanyPage: View {
                 if let refreshError {
                     NoticeView(text: "A later check failed, so this answer is from \(ownerClock(inspectedAt)). \(refreshError)", symbol: "exclamationmark.triangle", tone: .caution)
                 }
-                actions { OwnerOriginalLink(title: "Original filings on SEC EDGAR", company: company, prominent: true); checkAgain }
+                actions { checkAgain }
                 if let notes = list?.warnings, !notes.isEmpty { OwnerLimitsDisclosure(title: "What a private draft is", notes: notes) }
             case .notConnected:
                 SectionStatusView(status: .unavailable, title: "Private workspace not connected",
@@ -346,7 +352,6 @@ struct OwnerCompanyPage: View {
                 // A saved copy exists but can no longer be shown (for example, source access expired).
                 SectionStatusView(status: .unavailable, title: "Your saved version is unavailable",
                                   message: "A private version for \(symbol) is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted. The original filings are below.")
-                actions { OwnerOriginalLink(title: "Original filings on SEC EDGAR", company: company, prominent: true) }
                 savedUnavailableRows
             case .checking, .notChecked, .stored:
                 loading("Checking stored drafts for \(symbol)…")
@@ -445,7 +450,8 @@ struct OwnerCompanyPage: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Original sources", detail: "The issuer's own filings. Opening them here does not fetch or analyze anything.")
             if company.edgarURL != nil, !company.cik.isEmpty {
-                OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: false)
+                // With no readable draft, the originals are the main thing this page offers.
+                OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: lead == nil)
                 Text("SEC issuer (CIK) \(company.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
                 Text("No SEC issuer identifier is listed for \(company.symbol).").font(.footnote).foregroundStyle(Palette.muted)
