@@ -58,3 +58,19 @@ xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/Res
 ```
 
 The independent review compiled read-only copies of the two root-owned files in `/tmp`; it did not edit or commit them. The runner uses only temporary reading directories and controlled continuations that deliberately ignore cancellation until released. It checks private save/restart/status/rights/unknowns/provenance/anchor preservation, no persisted token or reviewed feed files, retained list clocks after failure, exact version transitions, late catalog/list/detail responses after disconnect/session changes, expired-source unavailability without erasure, corrupt/future-envelope byte preservation and write failures without saved-memory mutation. It does not exercise SwiftUI, simulator presentation, Keychain or actual HTTP transport. Regenerate the expiring fixtures before a run rather than reuse them after their five-minute expiry.
+
+The expanded runner also covers `connect(bootstrapData:)`: exact keys/schema/value types, malformed/empty data, a valid padded 4,097-byte JSON refusal before factory access, exact 4,096-byte acceptance, and invalid-token refusal through the production client constructor without HTTP. It now passes **52** lifecycle/bootstrap checks.
+
+## Actual loopback HTTP acceptance
+
+The Foundation URLProtocol check alone does not prove networking. Run the separate bounded acceptance from an integrated checkout that contains the root-owned Store/persistence:
+
+```sh
+python3 -m tests.native.check_owner_http
+```
+
+From a separate test branch, `--native-root /absolute/path/to/integration-checkout` supplies only those two Swift review inputs. The script copies them into a temporary directory, compiles the actual client/Store runner (240-second compile bound), seeds one authored fictional version into temporary SQLite, then binds a temporary server to an OS-selected `127.0.0.1` port. A cryptographically random **test-only** owner session token goes to Swift on stdin and Authorization headers; it is never a CLI argument, URL parameter, credential file or model key. The Swift run has a 60-second bound. Python supplemental requests bypass proxies, use five-second timeouts and check unauthenticated/query-token refusals, absent public/generation/publication routes and POST refusal. A test-only bounded peer burst of 24 prevents unrelated rate exhaustion during the short acceptance sequence; production defaults are unchanged.
+
+The shipping Swift client performs real URLSession HTTP for catalog/list/detail and a wrong-token 401, then the production Store imports the bootstrap, connects, loads, saves, disconnects and restores its independent owner snapshot. It preserves original false public flags/status/calculation/provenance/anchor, writes no reviewed v1 state/cache and persists no token. The script checks SQLite bytes unchanged and stops/closes/joins the temporary server before deleting all test state. It never contacts a source/model provider or reads operator credentials/private databases. If the environment prohibits a loopback listener it reports **BLOCKED**, with no URLProtocol substitute or success claim.
+
+Observed acceptance: **14 actual Swift HTTP/Store checks and 9 actual Python HTTP checks passed**. The initial sandbox blocked loopback binding; the same authorized local-only test passed with local-network permission. This is actual terminal Foundation networking, not a native UI/simulator, physical-device, hosted or paid-model test.

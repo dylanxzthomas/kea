@@ -161,6 +161,50 @@ import Foundation
         rejects("Failed anchor write reports failure") { try failing.setAnchor("new",for:first.versionId) }
         check(failing.saved == before, "Failed anchor write preserves original anchor")
 
+        // Test the newly added bootstrap parser before any loader/network work.
+        let bootstrapReader = ControlledOwner()
+        var factoryCalls = 0
+        let bootstrapStore = OwnerResearchStore(files:files("bootstrap"),now:{clock},factory:{ address, credential in
+            factoryCalls += 1
+            precondition(address == "http://127.0.0.1:8788" && credential == token)
+            return bootstrapReader.loaders
+        })
+        let bootstrapObject: [String:Any] = ["schema":"private-owner-session-v1", "address":"http://127.0.0.1:8788", "session_token":token]
+        let bootstrap = try JSONSerialization.data(withJSONObject:bootstrapObject)
+        for bad in [Data(),Data("{bad".utf8),Data("[]".utf8),Data("null".utf8),Data(repeating:32,count:4097)] {
+            rejects("Malformed/oversized bootstrap refuses") { try bootstrapStore.connect(bootstrapData:bad) }
+        }
+        var oversizedBootstrap = bootstrap
+        oversizedBootstrap.append(Data(repeating:32,count:4097-oversizedBootstrap.count))
+        rejects("Valid JSON at 4097 bytes refuses before constructing client") { try bootstrapStore.connect(bootstrapData:oversizedBootstrap) }
+        for change in ["schema", "address", "session_token", "extra"] {
+            var object = bootstrapObject
+            if change == "extra" { object["extra"] = true } else { object.removeValue(forKey:change) }
+            let bad = try JSONSerialization.data(withJSONObject:object)
+            rejects("Bootstrap requires exact closed keys") { try bootstrapStore.connect(bootstrapData:bad) }
+        }
+        for (key, value) in [("schema",false as Any),("address",42 as Any),("session_token",NSNull())] {
+            var object = bootstrapObject; object[key] = value
+            let bad = try JSONSerialization.data(withJSONObject:object)
+            rejects("Bootstrap values require exact types") { try bootstrapStore.connect(bootstrapData:bad) }
+        }
+        check(factoryCalls == 0 && bootstrapStore.connection == .disconnected, "Invalid bootstrap never constructs a client or changes connection")
+        var padded = bootstrap
+        padded.append(Data(repeating:32,count:4096-padded.count))
+        try bootstrapStore.connect(bootstrapData:padded)
+        try await waitFor { bootstrapReader.catalogs.count == 1 }
+        bootstrapReader.catalogs[0].resume(returning:companies)
+        try await waitFor { bootstrapStore.isConnected }
+        check(factoryCalls == 1, "Exact 4KB bootstrap accepts without a file or token persistence")
+        bootstrapStore.disconnect()
+        let production = OwnerResearchStore(files:files("bootstrap-production"),now:{clock})
+        for invalidToken in ["", "short",String(repeating:"x",count:64),String(repeating:"a",count:63),String(repeating:"a",count:65)] {
+            var object = bootstrapObject; object["session_token"] = invalidToken
+            let bad = try JSONSerialization.data(withJSONObject:object)
+            rejects("Production client rejects invalid bootstrap tokens before HTTP") { try production.connect(bootstrapData:bad) }
+        }
+        check(production.connection == .disconnected, "Invalid production token never starts authentication")
+
         print("PASS: \(checks) private owner Store/persistence lifecycle checks; temporary files and controlled continuations only.")
     }
 }
