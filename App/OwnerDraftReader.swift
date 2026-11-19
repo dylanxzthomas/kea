@@ -972,12 +972,17 @@ struct OwnerExcerptLayout {
                 // A run shares one highlight state and never crosses a tab.
                 while run < end, strong[run] == strong[index], light[run] == light[index],
                       (characters[run] == "\t") == (characters[index] == "\t") { run += 1 }
-                var piece = AttributedString(String(characters[index..<run]))
+                let raw = String(characters[index..<run])
+                var piece = AttributedString(raw)
+                // Whitespace inside a quote is part of it, but an empty highlighted bar says nothing.
+                let visible = !raw.allSatisfy(\.isWhitespace)
                 if strong[index] {
-                    piece.backgroundColor = Palette.focus.opacity(0.24)
-                    piece.inlinePresentationIntent = .stronglyEmphasized
-                    quoted = true
-                } else if light[index] {
+                    if visible {
+                        piece.backgroundColor = Palette.focus.opacity(0.24)
+                        piece.inlinePresentationIntent = .stronglyEmphasized
+                        quoted = true
+                    }
+                } else if light[index], visible {
                     piece.backgroundColor = Palette.raised
                 }
                 text.append(piece)
