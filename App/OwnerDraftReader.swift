@@ -33,15 +33,22 @@ struct OwnerDraftRouteView: View {
         return owner.availableDraft(draft)
     }
 
+    /// The saved copy when one is readable, otherwise this session's loaded draft.
+    private var resolved: (draft: OwnerDraft, snapshot: OwnerSavedSnapshot?)? {
+        if let draft = owner.availableSavedDraft(versionID) { return (draft, owner.savedSnapshot(versionID)) }
+        if owner.isSaved(versionID) { return nil }
+        return (loadedHere ?? pinnedHere).map { ($0, nil) }
+    }
+
     var body: some View {
         Group {
-            if let draft = owner.availableSavedDraft(versionID) {
-                OwnerDraftReader(draft: draft, snapshot: owner.savedSnapshot(versionID))
+            // One reader for both cases: saving must not rebuild it and lose the reading
+            // position, the viewed-source marks or an open sheet.
+            if let resolved {
+                OwnerDraftReader(draft: resolved.draft, snapshot: resolved.snapshot)
             } else if owner.isSaved(versionID) {
                 unavailable(title: "Your saved version is unavailable",
                             message: "This private version is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted.")
-            } else if let draft = loadedHere ?? pinnedHere {
-                OwnerDraftReader(draft: draft, snapshot: nil)
             } else if !owner.isConnected {
                 unavailable(title: "Private workspace not connected",
                             message: "This version isn't saved on this device, so it can only be read while connected.",
@@ -107,6 +114,7 @@ struct OwnerDraftReader: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     let draft: OwnerDraft
     /// Non-nil when this is the copy saved on this device.
     let snapshot: OwnerSavedSnapshot?
@@ -208,6 +216,8 @@ struct OwnerDraftReader: View {
             scheduleAnchorSave(value == "top" ? nil : value)
         }
         .onDisappear { flushAnchor() }
+        // Leaving the app does not run onDisappear; keep the position before a possible termination.
+        .onChange(of: scenePhase) { _, phase in if phase != .active { flushAnchor() } }
     }
 
     // MARK: Status
@@ -241,7 +251,11 @@ struct OwnerDraftReader: View {
     private func toggleSave() {
         let saving = !isSaved
         do {
-            if saving { try owner.save(draft) } else {
+            if saving {
+                try owner.save(draft)
+                // Keep the place the save was made at, without waiting for the next scroll.
+                if restored, let anchor, anchor != "top" { try? owner.setAnchor(anchor, for: draft.versionId) }
+            } else {
                 flushAnchor(cancelOnly: true)
                 try owner.removeSaved(draft.versionId)
             }
