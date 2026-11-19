@@ -152,6 +152,8 @@ struct CompanyHub: View {
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
     @State private var evidenceShown = false
+    /// Off until the owner opens the private desk from Settings.
+    @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
@@ -232,6 +234,9 @@ struct CompanyHub: View {
             latestPreview
             readings
         } else {
+            // Entry only: the private draft is read in the owner workspace, never on this page,
+            // and never beside the fictional sample profile.
+            if showOwnerEntry { OwnerCompanyEntry(company: company) }
             latestPreview
             business
             // With no research loaded there can be no interpretations; a third empty block only pushed

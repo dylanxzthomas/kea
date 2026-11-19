@@ -1,0 +1,363 @@
+import SwiftUI
+
+// Private owner workspace — entry, routes and presentation helpers.
+//
+// Binds to the integration owner's `OwnerResearchStore` (docs/OWNER-NATIVE-STORE.md). Nothing
+// here performs requests, holds a credential or writes a file itself. Private drafts keep
+// their independent `OwnerDraft` wrapper end to end and are never converted to a reviewed
+// `ResearchBrief`, placed in Today or Saved, or sent through the reviewed share/export path.
+
+/// Routes inside the workspace's own navigation stack. Deliberately not part of the app's
+/// shared `Route`: a private draft cannot be reached from a reviewed-research route.
+enum OwnerRoute: Hashable, Codable, Identifiable {
+    case company(String)
+    /// `preferSaved` opens the copy saved on this device without a request.
+    case draft(symbol: String, versionID: String, preferSaved: Bool)
+
+    var id: String {
+        switch self {
+        case .company(let symbol): "company-\(symbol)"
+        case .draft(_, let versionID, _): "draft-\(versionID)"
+        }
+    }
+}
+
+/// Where the workspace opens. `nil` route opens the desk.
+struct OwnerWorkspaceStart: Identifiable, Hashable {
+    var route: OwnerRoute?
+    var id: String { route?.id ?? "desk" }
+    static let desk = OwnerWorkspaceStart(route: nil)
+}
+
+private struct OwnerSyntheticKey: EnvironmentKey { static let defaultValue: String? = nil }
+
+extension EnvironmentValues {
+    /// Non-nil only inside the Debug synthetic gallery: the fixture description. Shown on
+    /// every workspace screen, and original-source links are disabled.
+    var ownerSyntheticFixture: String? {
+        get { self[OwnerSyntheticKey.self] }
+        set { self[OwnerSyntheticKey.self] = newValue }
+    }
+}
+
+/// The private workspace. Presented over the reviewed reader with its own navigation stack,
+/// so private drafts never share a back stack, tab or route with reviewed research.
+struct OwnerWorkspaceView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [OwnerRoute]
+    @State private var showConnection = false
+
+    init(start: OwnerWorkspaceStart = .desk) {
+        // Opening at a draft keeps its company underneath, so Back always leads somewhere real.
+        switch start.route {
+        case .draft(let symbol, _, _)?: _path = State(initialValue: [.company(symbol), start.route!])
+        case let route?: _path = State(initialValue: [route])
+        case nil: _path = State(initialValue: [])
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            OwnerDeskView(showConnection: $showConnection)
+                .navigationDestination(for: OwnerRoute.self) { route in
+                    switch route {
+                    case .company(let symbol): OwnerCompanyPage(symbol: symbol, showConnection: $showConnection)
+                    case .draft(let symbol, let versionID, let preferSaved):
+                        OwnerDraftRouteView(symbol: symbol, versionID: versionID, preferSaved: preferSaved, showConnection: $showConnection)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close") { dismiss() }
+                    }
+                }
+        }
+        .tint(Palette.accent)
+        .sheet(isPresented: $showConnection) {
+            NavigationStack { OwnerConnectionView() }
+        }
+    }
+}
+
+// MARK: - What can honestly be said about one company
+
+enum OwnerCoverage: Equatable {
+    /// Newest draft stored on the owner server ("stored", not "latest for the company").
+    case stored(OwnerDraftSummary, more: Int, inspectedAt: String, refreshError: String?)
+    /// Only a version saved on this device is available right now.
+    case savedOnly(OwnerSavedSnapshot, serverHasNone: Bool)
+    /// The server answered and holds no unpublished draft for this company.
+    case none(inspectedAt: String, refreshError: String?)
+    case checking
+    case notChecked
+    case notConnected
+    case failed(String)
+}
+
+extension OwnerResearchStore {
+    func savedSnapshots(symbol: String) -> [OwnerSavedSnapshot] { saved.filter { $0.draft.company.symbol == symbol } }
+
+    func coverage(_ symbol: String) -> OwnerCoverage {
+        let savedHere = savedSnapshots(symbol: symbol).first
+        if let response = listings[symbol] {
+            if let newest = response.items.first {
+                return .stored(newest, more: response.items.count - 1, inspectedAt: response.inspectedAt, refreshError: listErrors[symbol])
+            }
+            if let savedHere { return .savedOnly(savedHere, serverHasNone: true) }
+            return .none(inspectedAt: response.inspectedAt, refreshError: listErrors[symbol])
+        }
+        if let savedHere { return .savedOnly(savedHere, serverHasNone: false) }
+        if loadingSymbols.contains(symbol) { return .checking }
+        if let error = listErrors[symbol] { return .failed(error) }
+        return isConnected ? .notChecked : .notConnected
+    }
+
+    /// Requests lists not yet asked for in this session. Reads stored drafts only.
+    func loadMissingLists(_ symbols: [String]) {
+        guard isConnected else { return }
+        for symbol in symbols where listings[symbol] == nil && !loadingSymbols.contains(symbol) && listErrors[symbol] == nil {
+            loadDrafts(symbol: symbol)
+        }
+    }
+
+    /// The saved version with a reading position, newest save first: one-tap resume after relaunch.
+    var resumable: OwnerSavedSnapshot? {
+        saved.first { $0.anchor != nil && availableSavedDraft($0.id) != nil }
+    }
+
+    /// Registry name when known; the symbol otherwise. Never invents a company.
+    func ownerCompany(_ symbol: String) -> ResearchCompany? {
+        companies.first { $0.symbol == symbol } ?? saved.first { $0.draft.company.symbol == symbol }?.draft.company.researchCompany
+    }
+}
+
+// MARK: - Presentation helpers on the private wrapper
+
+extension OwnerDraft {
+    /// Local E1/E2 labels, like references in a paper. Durable IDs stay in citations.
+    var evidenceLabels: [String: String] {
+        Dictionary(sources.enumerated().map { ($0.element.id, "E\($0.offset + 1)") }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func evidenceLabel(_ id: String) -> String { evidenceLabels[id] ?? "Source" }
+    func source(_ id: String) -> OwnerDraftSource? { sources.first { $0.id == id } }
+
+    /// Changing company, version or stored copy is a context replacement, never a number tick.
+    func numberContext(_ viewing: String) -> String {
+        "owner|\(company.symbol)|\(versionId)|\(inspectedAt)|\(viewing)"
+    }
+
+    struct Backlink: Identifiable {
+        enum Kind { case sourceStatement, interpretation, calculation(ResearchComparison) }
+        let id: String
+        let kind: Kind
+        let text: String
+    }
+
+    /// Everything in this draft that cites one source, in reading order.
+    func backlinks(citing evidenceID: String) -> [Backlink] {
+        var result: [Backlink] = []
+        for (index, claim) in draft.facts.enumerated() where claim.citations.contains(where: { $0.evidenceId == evidenceID }) {
+            result.append(.init(id: "fact-\(index)", kind: .sourceStatement, text: claim.text))
+        }
+        for (index, claim) in draft.interpretations.enumerated() where claim.citations.contains(where: { $0.evidenceId == evidenceID }) {
+            result.append(.init(id: "interpretation-\(index)", kind: .interpretation, text: claim.text))
+        }
+        for comparison in comparisons where comparison.evidenceIds.contains(evidenceID) {
+            result.append(.init(id: "comparison-\(comparison.id)", kind: .calculation(comparison), text: comparison.explanation))
+        }
+        return result
+    }
+
+    /// Every exact quote this draft takes from one source, in reading order, without repeats.
+    func quotes(from evidenceID: String) -> [String] {
+        var seen = Set<String>()
+        let claimQuotes = (draft.facts + draft.interpretations).flatMap(\.citations).filter { $0.evidenceId == evidenceID }.map(\.quote)
+        let figureQuotes = comparisons.flatMap { $0.previous.citations + $0.current.citations }.filter { $0.evidenceId == evidenceID }.map(\.quote)
+        return (claimQuotes + figureQuotes).filter { seen.insert($0).inserted }
+    }
+}
+
+extension OwnerDraftSource {
+    var originalURL: URL? {
+        guard let value = URL(string: url), value.scheme == "https", value.host != nil else { return nil }
+        return value
+    }
+
+    var ownerLabel: String {
+        guard let host = originalURL?.host?.lowercased() else { return "Unknown source" }
+        return host == "sec.gov" || host.hasSuffix(".sec.gov") ? "U.S. SEC · \(host)" : host
+    }
+}
+
+extension OwnerDraftClaim {
+    var evidenceIDs: [String] {
+        var seen = Set<String>()
+        return citations.map(\.evidenceId).filter { seen.insert($0).inserted }
+    }
+
+    func quotes(for evidenceID: String) -> [String] {
+        citations.filter { $0.evidenceId == evidenceID }.map(\.quote)
+    }
+}
+
+func ownerClock(_ value: String) -> String { ResearchDate.displayWithTime(value) }
+
+// MARK: - Status marking
+
+/// Quiet, persistent marking for anything that came from a private draft. The words carry
+/// the meaning; the caution tint only colors the icon.
+struct OwnerDraftTag: View {
+    var text = "Private AI draft · not reviewed"
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "lock.doc").imageScale(.small).foregroundStyle(Palette.caution).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Palette.cautionWash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(text). Review not verified. Unpublished.")
+    }
+}
+
+/// Shown on every workspace screen inside the Debug synthetic gallery.
+struct OwnerSyntheticBanner: View {
+    @Environment(\.ownerSyntheticFixture) private var fixture
+    var body: some View {
+        if let fixture {
+            NoticeView(text: "SYNTHETIC FIXTURE. \(fixture)", symbol: "testtube.2", tone: .sample)
+        }
+    }
+}
+
+// MARK: - Entry points in the reviewed reader
+
+/// Today's one-tap entry: the private desk, or straight back into the saved version being read.
+/// Summarizes only what is on this device or already loaded; it makes no request itself.
+struct OwnerDeskEntry: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var start: OwnerWorkspaceStart?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let resumable = owner.resumable {
+                row(symbol: "arrow.uturn.forward", kicker: "Continue · private draft, not reviewed",
+                    title: resumable.draft.draft.title,
+                    detail: "\(resumable.draft.company.symbol) · saved privately \(ResearchDate.age(resumable.savedAt))") {
+                    start = .init(route: .draft(symbol: resumable.draft.company.symbol, versionID: resumable.id, preferSaved: true))
+                }
+                Hairline(inset: 40)
+            }
+            row(symbol: "lock.doc", kicker: nil, title: "Private desk", detail: summary) { start = .desk }
+        }
+        .padding(.horizontal, 12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
+    }
+
+    private var summary: String {
+        let names = owner.priorityCompanies.map(\.symbol).joined(separator: " · ")
+        let savedCount = owner.saved.isEmpty ? nil : "\(owner.saved.count) saved privately"
+        let state: String = switch owner.connection {
+        case .connected: "connected"
+        case .connecting: "connecting"
+        case .failed: "connection needs attention"
+        case .disconnected: "not connected"
+        }
+        return [names.isEmpty ? nil : names, savedCount, state].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func row(symbol: String, kicker: String?, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(Palette.caution)
+                    .frame(width: 28, height: 28).background(Palette.cautionWash, in: Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let kicker { Text(kicker).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted) }
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([kicker, title, detail].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityHint("Opens your private workspace. Private drafts are not reviewed research.")
+    }
+}
+
+/// Company-page entry. States only what is known for this company and opens the workspace
+/// there; the private draft itself is read inside the workspace, never on the reviewed page.
+struct OwnerCompanyEntry: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var start: OwnerWorkspaceStart?
+    let company: ResearchCompany
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    OwnerDraftTag()
+                    if let title {
+                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 6).accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Private AI draft, not reviewed", title, status].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityHint("Opens \(company.symbol) in your private workspace")
+        .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
+        .task(id: owner.isConnected) { owner.loadMissingLists([company.symbol]) }
+    }
+
+    private func open() {
+        switch owner.coverage(company.symbol) {
+        case .stored(let summary, _, _, _):
+            start = .init(route: .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: owner.isSaved(summary.versionId)))
+        case .savedOnly(let snapshot, _) where owner.availableSavedDraft(snapshot.id) != nil:
+            start = .init(route: .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true))
+        default:
+            start = .init(route: .company(company.symbol))
+        }
+    }
+
+    private var title: String? {
+        switch owner.coverage(company.symbol) {
+        case .stored(let summary, _, _, _): summary.title
+        case .savedOnly(let snapshot, _): owner.availableSavedDraft(snapshot.id)?.draft.title
+        default: nil
+        }
+    }
+
+    private var status: String {
+        switch owner.coverage(company.symbol) {
+        case .stored(let summary, _, _, _): "Stored for \(company.symbol) · generated \(ResearchDate.age(summary.generatedAt)) · open in your private workspace"
+        case .savedOnly(let snapshot, _): "Saved privately \(ResearchDate.age(snapshot.savedAt)) · open in your private workspace"
+        case .none: "No stored private draft for \(company.symbol) · open your private workspace"
+        case .checking: "Checking stored private drafts for \(company.symbol)…"
+        case .notChecked, .notConnected, .failed: "Private drafts for \(company.symbol) · open your private workspace"
+        }
+    }
+}
