@@ -16,10 +16,28 @@ enum ResearchAPIError: LocalizedError, Equatable {
     }
 }
 
+/// The account-free research API has no cookie or shared-credential purpose.
+/// Keep HTTP response caching separate from the explicitly controlled JSON feed cache.
+enum ResearchTransport {
+    static let session = makeSession()
+
+    static func makeSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
+        return URLSession(configuration: configuration)
+    }
+}
+
 struct ResearchAPI {
     let baseURL: URL
+    private let session: URLSession
 
-    init(address: String) throws {
+    init(address: String, session: URLSession = ResearchTransport.session) throws {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }),
               let url = URL(string: trimmed),
@@ -34,6 +52,7 @@ struct ResearchAPI {
             throw ResearchAPIError.insecureServer
         }
         baseURL = url
+        self.session = session
     }
 
     func companies() async throws -> [ResearchCompany] {
@@ -60,7 +79,7 @@ struct ResearchAPI {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data
         let response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: request) }
+        do { (data, response) = try await session.data(for: request) }
         catch let error as URLError {
             switch error.code {
             case .cancelled: throw CancellationError()

@@ -39,3 +39,12 @@ xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/Res
 This separate Foundation check validates the actual directory/feed validators against all v1 fixtures, malformed/duplicate company IDs, citations and source fields, credential-bearing URLs, filing authorities and real date/time ordering. It makes no network call and does not edit local persistence or SwiftUI files. General HTTPS evidence links remain supported, including issuer IR links and valid nonstandard HTTPS ports; only live `filing_url` is restricted to the documented official SEC authorities/port. Mode safety relies on `is_demo` and illustrative coverage, without a wording regex for custom demo text. `validBrief(_:)` retains its existing call signature for saved-state validation; feed validation additionally checks the response's generation time and, when supplied, requested symbols.
 
 The native client still checks its transport byte cap after URLSession has allocated the response. This change does not introduce a streaming transport or claim live HTTP/device testing.
+
+## Account-free HTTP transport
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/transport_privacy_check.swift -o /tmp/transport_privacy_check
+/tmp/transport_privacy_check "$PWD"
+```
+
+An in-memory URLProtocol emits cacheable JSON and a Set-Cookie header through the actual API client. Repeated explicit refreshes must each reach the transport and send neither Cookie nor Authorization headers. The shipping session factory uses ephemeral configuration with cookie, credential and URL-cache storage disabled. This does not test Safari, hosting logs, all OS diagnostics or the existing post-allocation response-size limit. No actual cookie jar, keychain, app data or network is used by this check.

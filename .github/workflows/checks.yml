@@ -47,6 +47,10 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/reader_api_check.swift -o "$RUNNER_TEMP/reader-api-check"
           "$RUNNER_TEMP/reader-api-check" "$GITHUB_WORKSPACE"
+      - name: Check account-free research transport
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/transport_privacy_check.swift -o "$RUNNER_TEMP/transport-privacy-check"
+          "$RUNNER_TEMP/transport-privacy-check" "$GITHUB_WORKSPACE"
       - name: Build unsigned iOS app
         run: >-
           xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp
