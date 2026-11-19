@@ -11,7 +11,7 @@ November 19, 2026. Independent AI inspection of root's actual acquired MSFT sour
 - The cover identifies Microsoft, Form 10-Q and quarter ended September 30, 2026.
 - Income-statement header identifies three months ended September 30, current 2026 then prior 2025, in millions except per-share amounts, unaudited.
 - Wider selected window [3711,9711) contains Note 1's complete first accounting-principles sentence at offset 9431, explicitly supporting U.S. GAAP and consolidated interim statements. The later sentence is cut by the chosen end; separately labeled surrounding context contains the interim/full-year caveat.
-- Revenue 92,279/77,673, operating income 45,915/37,961 and net income 36,629/27,747 match the acquired rows, starting at offsets 3891, 4159 and 4310. Dollar signs are present; the literal abbreviation USD is not spelled out in the inspected window, so USD is described as operator normalization rather than a quoted header.
+- Revenue 92,279/77,673, operating income 45,915/37,961 and net income 36,629/27,747 match the acquired rows, starting at offsets 3891, 4159 and 4310. Visible dollar signs/millions header were subsequently supplemented by matching-snapshot inline markup: `U_USD` maps to `iso4217:USD`, and all six target figure groups use that unit with scale 6. The original absence of a literal visible USD abbreviation no longer leaves the normalization unsupported.
 
 ## Checks actually run
 
@@ -24,3 +24,9 @@ Programmatically checked all three chosen text lengths against their half-open r
 Compared the older unpublished MSFT ledger: the three GAAP inputs/growth rates agree. Its adjusted/OpenAI reconciliation remains outside this acquisition's inspected scope and was not promoted into the new source proof. No old analyst dependency or dataset was touched.
 
 Documentation-only slice. `git diff --check` passed. No reversible-documentation tests were added. No public release, native runtime, real model quality, human source review, investment result or broader company coverage is established.
+
+## Follow-up: explicit inline USD and scale verification
+
+Independently inspected `/tmp/investment-source08/msft-unit-inspection.json`, retrieved `2026-11-19T17:56:08Z`, reporting 5,482,965 accepted raw bytes. Programmatically checked that its source URL/raw hash match the normalized previews. For each of the three target `us-gaap` concepts and its current/prior context reference, every matching occurrence has the expected visible number, `unitref=U_USD`, `unit_measure=iso4217:USD`, `scale=6` and no negative sign attribute. Six target identity groups are supported; the receipt contains 22 occurrences including repeats/other net-income contexts, not six unique rows or a complete XBRL context decode.
+
+This resolves USD/1,000,000 normalization using source markup rather than assuming that a visible dollar sign alone names a currency. The original exact normalized source text is unchanged. Full context dates/entity/dimensions are not parsed by this small receipt, so period ordering still relies on the acquired visible header; no general XBRL extraction/completeness capability is claimed. No raw body was committed, fetched by this worker or independently authenticated; no provider, research version, human receipt or publication was created.
