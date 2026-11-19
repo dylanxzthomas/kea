@@ -76,7 +76,9 @@ struct OwnerDeskView: View {
                 .accessibilityLabel(owner.isConnected ? "Private workspace connected" : "Connect private workspace")
             }
         }
-        .refreshable { prioritySymbols.forEach(owner.loadDrafts) }
+        // The spinner stays until the reads this pull started or joined have finished or failed.
+        // A failed refresh keeps the earlier list with its original read time; nothing is retried.
+        .refreshable { await owner.refreshDrafts(symbols: prioritySymbols) }
         .task(id: "\(owner.isConnected)|\(prioritySymbols.joined(separator: ","))") { owner.loadMissingLists(prioritySymbols) }
         .task(id: figureKey) { await loadFigures() }
         .onChange(of: owner.sessionID) { _, session in figures.reset(session) }
