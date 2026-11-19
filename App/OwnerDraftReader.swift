@@ -424,12 +424,13 @@ struct OwnerDraftReader: View {
             Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 .frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                OwnerQuotedText(text: claim.text, spokenPrefix: spoken)
+                // Only quoted source text can be a table row; AI-written prose is always prose.
+                OwnerQuotedText(text: claim.text, spokenPrefix: spoken, tableAware: claim.qualifier.isEmpty)
                 if !claim.qualifier.isEmpty {
                     Text(claim.qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 FlowLayout(spacing: 6) {
-                    Text(OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table row" : kind)
+                    Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table row" : kind)
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44).accessibilityHidden(true)
                     ForEach(claim.evidenceIDs, id: \.self) { id in
@@ -1015,6 +1016,7 @@ struct OwnerQuotedText: View {
     let text: String
     var font: Font = .body
     var spokenPrefix: String?
+    var tableAware = true
 
     static func cells(_ text: String) -> [String] {
         text.split(whereSeparator: { $0 == "\t" || $0.isNewline })
@@ -1026,9 +1028,9 @@ struct OwnerQuotedText: View {
     }
 
     var body: some View {
-        let cells = Self.cells(text)
+        let cells = tableAware ? Self.cells(text) : [text]
         Group {
-            if Self.isTableRow(text) {
+            if tableAware && Self.isTableRow(text) {
                 FlowLayout(spacing: 14) {
                     ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
                         Text(cell).font(index == 0 ? font : font.monospacedDigit()).foregroundStyle(Palette.ink)
