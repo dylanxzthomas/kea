@@ -1,0 +1,166 @@
+import Foundation
+
+// Root-owned Store/persistence are compiled as review inputs. All state below
+// lives in explicit temporary directories; no real app/operator data is read.
+@MainActor private final class ControlledOwner {
+    var catalogs: [CheckedContinuation<[ResearchCompany], Error>] = []
+    var lists: [(String, CheckedContinuation<OwnerDraftListResponse, Error>)] = []
+    var details: [(String, String, CheckedContinuation<OwnerDraft, Error>)] = []
+    var loaders: OwnerResearchLoaders {
+        OwnerResearchLoaders(companies: {
+            try await withCheckedThrowingContinuation { self.catalogs.append($0) }
+        }, drafts: { symbol in
+            try await withCheckedThrowingContinuation { self.lists.append((symbol, $0)) }
+        }, draft: { symbol, id in
+            try await withCheckedThrowingContinuation { self.details.append((symbol, id, $0)) }
+        })
+    }
+}
+
+@main struct OwnerStoreCheck {
+    @MainActor static func main() async throws {
+        let input = URL(fileURLWithPath: CommandLine.arguments[1])
+        func fixture(_ name: String) throws -> OwnerDraft {
+            try ResearchJSON.decoder.decode(OwnerDraft.self, from: Data(contentsOf: input.appendingPathComponent(name+".json")))
+        }
+        let first = try fixture("draft"), second = try fixture("second-draft"), expiring = try fixture("expiring-draft")
+        let listData = try Data(contentsOf: input.appendingPathComponent("drafts.json"))
+        let listing = try ResearchJSON.decoder.decode(OwnerDraftListResponse.self, from: listData)
+        let catalog = try ResearchJSON.decoder.decode(OwnerCompaniesResponse.self, from: Data(contentsOf:input.appendingPathComponent("companies.json")))
+        let companies = catalog.companies.map(\.researchCompany)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("owner-store-check-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        var clock = Date().addingTimeInterval(5)
+        var checks = 0
+        func check(_ value: Bool, _ label: String) { precondition(value,label); checks += 1 }
+        func rejects(_ label: String, _ action: () throws -> Void) {
+            do { try action(); preconditionFailure(label) } catch { checks += 1 }
+        }
+        func waitFor(_ predicate: () -> Bool) async throws {
+            for _ in 0..<1000 { if predicate() { return }; try await Task.sleep(for:.milliseconds(1)) }
+            preconditionFailure("Owner lifecycle transition did not complete")
+        }
+        func files(_ name: String) -> ResearchFileStore { ResearchFileStore(directory:root.appendingPathComponent(name)) }
+        func store(_ files: ResearchFileStore, _ reader: ControlledOwner) -> OwnerResearchStore {
+            OwnerResearchStore(files:files, now:{clock}, factory:{_,_ in reader.loaders})
+        }
+        let token = String(repeating:"c",count:64) // Test token only.
+        let disk = files("normal"), reader = ControlledOwner(), owner = store(disk,reader)
+        check(owner.connection == .disconnected && owner.saved.isEmpty, "New workspace is disconnected and unsaved")
+        try owner.connect(address:"http://127.0.0.1:8788",sessionToken:token)
+        try await waitFor { reader.catalogs.count == 1 }
+        reader.catalogs[0].resume(returning:companies)
+        try await waitFor { owner.isConnected }
+        check(owner.companies == companies, "Authenticated catalog replaces initial directory")
+        owner.loadDrafts(symbol:"NVDA")
+        try await waitFor { reader.lists.count == 1 }
+        reader.lists[0].1.resume(returning:listing)
+        try await waitFor { owner.listings["NVDA"] != nil }
+        check(owner.listings["NVDA"]?.inspectedAt == listing.inspectedAt && owner.loadingSymbols.isEmpty, "List retains exact inspection time")
+        owner.loadDrafts(symbol:"NVDA")
+        try await waitFor { reader.lists.count == 2 }
+        reader.lists[1].1.resume(throwing:OwnerResearchError.offline)
+        try await waitFor { owner.listErrors["NVDA"] != nil }
+        check(owner.listings["NVDA"]?.inspectedAt == listing.inspectedAt && owner.listings["NVDA"]?.items == listing.items, "Failed refresh retains earlier list and clock")
+        owner.loadDraft(symbol:"NVDA",versionID:first.versionId)
+        try await waitFor { reader.details.count == 1 }
+        reader.details[0].2.resume(returning:first)
+        try await waitFor { owner.detailPhase == .loaded }
+        check(owner.selectedDraft == first, "Selected detail loads exact independent draft")
+        try owner.save(first)
+        try owner.setAnchor("source:"+first.sources[0].id,for:first.versionId)
+        try owner.save(first)
+        check(owner.saved.count == 1 && owner.isSaved(first.versionId), "Duplicate save is idempotent")
+        let stateBytes = try Data(contentsOf:disk.url("owner-saved.json"))
+        let stateText = String(decoding:stateBytes,as:UTF8.self)
+        check(!stateText.contains(token) && !stateText.contains("sessionToken") && !stateText.contains("http://127.0.0.1:8788"), "Saved bytes contain no token or connection configuration")
+        check(!FileManager.default.fileExists(atPath:disk.url("reading-state.json").path) && !FileManager.default.fileExists(atPath:disk.url("feed-cache.json").path), "Private save never creates ordinary reviewed state/cache")
+        let reopened = store(disk,ControlledOwner())
+        check(reopened.saved.count == 1 && reopened.availableSavedDraft(first.versionId) == first, "Restart restores exact owner wrapper without a connection")
+        check(reopened.saved[0].anchor == "source:"+first.sources[0].id && reopened.saved[0].draft.reviewStatus == "not_verified" && reopened.saved[0].draft.publicationStatus == "unpublished", "Anchor and unreviewed/unpublished status survive restart")
+        check(!reopened.saved[0].draft.sources[0].permissions.excerptDisplay && !reopened.saved[0].draft.sources[0].permissions.derivativeDisplay && !reopened.saved[0].draft.unknowns.isEmpty, "False rights flags, unknowns and comparison evidence survive save")
+        check(reopened.saved[0].draft.comparisons == first.comparisons && reopened.saved[0].draft.provenance == first.provenance, "Exact calculations and provenance survive restart")
+
+        owner.loadDraft(symbol:"NVDA",versionID:second.versionId)
+        check(owner.selectedDraft == nil && owner.requestedDraftID == second.versionId && owner.detailPhase == .loading, "New version clears old detail synchronously")
+        try await waitFor { reader.details.count == 2 }
+        owner.loadDraft(symbol:"NVDA",versionID:first.versionId)
+        try await waitFor { reader.details.count == 3 }
+        reader.details[1].2.resume(returning:second)
+        try await Task.sleep(for:.milliseconds(15))
+        check(owner.selectedDraft == nil && owner.requestedDraftID == first.versionId, "Late other-version response cannot flash selected detail")
+        reader.details[2].2.resume(returning:first)
+        try await waitFor { owner.detailPhase == .loaded }
+        owner.loadDraft(symbol:"NVDA",versionID:second.versionId)
+        try await waitFor { reader.details.count == 4 }
+        reader.details[3].2.resume(throwing:OwnerResearchError.draftUnavailable)
+        try await waitFor { if case .failed = owner.detailPhase { return true }; return false }
+        check(owner.selectedDraft == nil && owner.saved[0].draft == first, "Detail failure does not replace saved original with stale selected content")
+
+        owner.loadDrafts(symbol:"NVDA")
+        owner.loadDraft(symbol:"NVDA",versionID:second.versionId)
+        try await waitFor { reader.lists.count == 3 && reader.details.count == 5 }
+        owner.disconnect()
+        reader.lists[2].1.resume(returning:listing)
+        reader.details[4].2.resume(returning:second)
+        try await Task.sleep(for:.milliseconds(15))
+        check(owner.connection == .disconnected && owner.listings.isEmpty && owner.selectedDraft == nil && owner.loadingSymbols.isEmpty, "Disconnect rejects late lists/details and clears connected content")
+        let afterDisconnect = try Data(contentsOf:disk.url("owner-saved.json"))
+        check(owner.saved[0].draft == first && afterDisconnect == stateBytes, "Disconnect preserves independent saved bytes")
+
+        // Catalog/session races deliberately ignore Task cancellation.
+        let raceReader = ControlledOwner(), racing = store(files("race"),raceReader)
+        try racing.connect(address:"http://127.0.0.1:8788",sessionToken:token)
+        try await waitFor { raceReader.catalogs.count == 1 }
+        try racing.connect(address:"http://127.0.0.1:8789",sessionToken:token)
+        try await waitFor { raceReader.catalogs.count == 2 }
+        raceReader.catalogs[1].resume(returning:companies)
+        try await waitFor { racing.isConnected }
+        raceReader.catalogs[0].resume(returning:[ResearchCompany(symbol:"OLD",name:"Fictional obsolete directory",cik:"0000000001")])
+        try await Task.sleep(for:.milliseconds(15))
+        check(racing.server == "http://127.0.0.1:8789" && !racing.companies.contains { $0.symbol == "OLD" }, "Old-session directory cannot replace current identity")
+        racing.disconnect()
+        try racing.connect(address:"http://127.0.0.1:8788",sessionToken:token)
+        try await waitFor { raceReader.catalogs.count == 3 }
+        racing.disconnect()
+        raceReader.catalogs[2].resume(returning:companies)
+        try await Task.sleep(for:.milliseconds(15))
+        check(racing.connection == .disconnected && racing.companies == ResearchCompany.initial, "Late catalog after disconnect cannot reconnect workspace")
+
+        let expiryDisk = files("expiry"), expiryStore = store(expiryDisk,ControlledOwner())
+        try expiryStore.save(expiring)
+        let expiryBytes = try Data(contentsOf:expiryDisk.url("owner-saved.json"))
+        check(expiryStore.availableSavedDraft(expiring.versionId) == expiring, "Unexpired saved owner draft is available")
+        let originalClock = clock
+        clock = ISO8601DateFormatter().date(from:expiring.sources[0].permissions.expiresAt!)!.addingTimeInterval(1)
+        check(expiryStore.availableSavedDraft(expiring.versionId) == nil && expiryStore.saved.count == 1, "Expiry withholds full text without deleting saved metadata")
+        let expiredRestart = store(expiryDisk,ControlledOwner())
+        check(expiredRestart.saved.count == 1 && expiredRestart.availableSavedDraft(expiring.versionId) == nil, "Expired snapshot survives restart but stays unavailable")
+        check(try Data(contentsOf:expiryDisk.url("owner-saved.json")) == expiryBytes, "Expiry never rewrites/deletes saved bytes")
+        clock = originalClock
+
+        for (name, original) in [("corrupt",Data("{broken private original".utf8)),("future",Data("{\"version\":999,\"saved\":[]}".utf8))] {
+            let recovery = files(name)
+            try FileManager.default.createDirectory(at:recovery.directory,withIntermediateDirectories:true)
+            try original.write(to:recovery.url("owner-saved.json"))
+            let recovered = store(recovery,ControlledOwner())
+            let copies = try FileManager.default.contentsOfDirectory(at:recovery.directory,includingPropertiesForKeys:nil)
+            check(recovered.saved.isEmpty && recovered.persistenceWarning != nil, "Corrupt/future envelope surfaces recovery status")
+            let preserved = try Data(contentsOf:copies[0])
+            check(copies.count == 1 && copies[0].lastPathComponent.hasPrefix("owner-saved.unreadable-") && preserved == original, "Corrupt/future original bytes are preserved exactly")
+        }
+
+        let failDisk = files("write-failure"), failing = store(failDisk,ControlledOwner())
+        try failing.save(first)
+        let before = failing.saved
+        try FileManager.default.moveItem(at:failDisk.url("owner-saved.json"),to:failDisk.url("owner-saved.test-backup.json"))
+        try FileManager.default.createDirectory(at:failDisk.url("owner-saved.json"),withIntermediateDirectories:false)
+        rejects("Failed save reports failure") { try failing.save(second) }
+        check(failing.saved == before && failing.persistenceWarning != nil, "Failed write does not mutate saved memory")
+        rejects("Failed anchor write reports failure") { try failing.setAnchor("new",for:first.versionId) }
+        check(failing.saved == before, "Failed anchor write preserves original anchor")
+
+        print("PASS: \(checks) private owner Store/persistence lifecycle checks; temporary files and controlled continuations only.")
+    }
+}

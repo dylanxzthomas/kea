@@ -4,6 +4,7 @@ Uses the actual generation-shaped fixture, SQLite reopen and owner projection.
 No real source/provider/token/credential/network call is involved.
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import tempfile
@@ -30,6 +31,13 @@ def main():
             ("companies", service.companies()),
         ):
             (output / (name + ".json")).write_text(json.dumps(payload, ensure_ascii=False))
+        for name, version in (
+            ("second-draft", fixture(event="second-native-lifecycle")),
+            ("expiring-draft", fixture(event="expiring-native-lifecycle", expiry=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(timespec="seconds").replace("+00:00", "Z"))),
+        ):
+            with PilotStore(database) as store:
+                store.save_version(version, storage_basis=BASIS)
+            (output / (name + ".json")).write_text(json.dumps(service.draft("NVDA", version.id), ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -46,3 +46,15 @@ xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/Res
 ```
 
 The Python helper creates a temporary fixture SQLite database, saves/reopens a generation-shaped fictional version and uses the actual owner service projections. It never reads the operator database or calls a provider/source. The native runner uses URLProtocol in memory for actual client paths. This verifies the Foundation data/client boundary; it is not a native UI, simulator, physical-device, hosted service, real-source or paid model test.
+
+## Independent Store and persistence lifecycle runner
+
+Once root's `OwnerResearchStore.swift` / `OwnerResearchPersistence.swift` are present, the same helper additionally supplies genuine second-version and expiring-source fixtures. Run from the integrated checkout:
+
+```sh
+python3 -m tests.native.write_owner_fixtures /tmp/owner-native13-store-fixtures
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/OwnerResearchModels.swift App/OwnerResearchAPIClient.swift App/OwnerResearchPersistence.swift App/OwnerResearchStore.swift tests/native/owner_store_check.swift -o /tmp/owner-native13-store-check
+/tmp/owner-native13-store-check /tmp/owner-native13-store-fixtures
+```
+
+The independent review compiled read-only copies of the two root-owned files in `/tmp`; it did not edit or commit them. The runner uses only temporary reading directories and controlled continuations that deliberately ignore cancellation until released. It checks private save/restart/status/rights/unknowns/provenance/anchor preservation, no persisted token or reviewed feed files, retained list clocks after failure, exact version transitions, late catalog/list/detail responses after disconnect/session changes, expired-source unavailability without erasure, corrupt/future-envelope byte preservation and write failures without saved-memory mutation. It does not exercise SwiftUI, simulator presentation, Keychain or actual HTTP transport. Regenerate the expiring fixtures before a run rather than reuse them after their five-minute expiry.
