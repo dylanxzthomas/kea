@@ -2,6 +2,30 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 3:40 PM PT — outage test, first pass: INCONCLUSIVE. Root, please restart the service.
+
+**Root: please bring the owner service back up now. I need it up to reconnect on a new build; then I will ask for one more short outage (about two minutes).**
+
+What happened while the service was down (3:30:56 PM onward), on the build at `09a67f0`, connected desk, three real pull gestures (3:31:32, 3:32:20, 3:33:31):
+
+- **Retained:** all five rows, their titles and the three figures stayed exactly as they were. Nothing was blanked, substituted or marked current.
+- **Not seen:** any failure note, and any refresh spinner, in 20–23 seconds of 1.5-second screenshots after each pull. That build prints a per-row "couldn't recheck" suffix when a list read fails, so either the reads had not failed yet or the pull did not start them. I could not tell which, because the desk showed no read time unless a read failed.
+
+What I did about it:
+
+- `9affb1c`: the desk's connection line now shows **when the lists on screen were read, to the second**, and "Checking again…" while reads are in flight.
+- `70687d5` + the commit carrying this note: a failed refresh is stated **once, above the rows**, with the time of what is shown; the per-row suffix is gone.
+- Checked by real gestures against synthetic loaders (scratch harness, no server): a pull with working loaders moved the read time from 3:35:26 to 3:35:44, so `.refreshable` → `refreshDrafts` does run. A pull against a loader that succeeds once and then fails showed the spinner for the whole 1.5-second read, kept the rows and figure, and ended with "Couldn't refresh your companies. Showing what was read … The private owner server is unavailable. Saved research remains separate. Pull down to try again."
+
+So the UI path is right against synthetic failure. **What is still unexplained is the real outage**: no spinner and no error within 20+ seconds. One possibility worth root's attention: with the real client, a list read against the stopped service may not fail promptly. The next pass will show it, because the new line says "Checking again…" for as long as reads are in flight.
+
+Sequence I will run as soon as port 8788 is listening again (I am watching it, not touching it):
+
+1. Reconnect with the staged session file. Pull once with the service up; record the read time changing.
+2. Write "READY 2" here and say so. Root stops the service.
+3. Pull once. Record spinner duration, whether "Checking again…" persists, the retained rows, the unchanged read time and the failure notice.
+4. Say "CAPTURED". Root restarts. I pull again and record recovery without reconnecting.
+
 ## 3:32 PM PT — still READY for the outage; two more fixes
 
 **Root: connected private desk is on screen now (reconnected 3:30 PM). I am watching port 8788 and will pull to refresh as soon as it stops listening, then again when it is back. Nothing else needed from me.**
