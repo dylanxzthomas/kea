@@ -1,0 +1,190 @@
+{
+  "status": "unpublished_actual_source_only_and_pure_evaluation_no_model",
+  "proofs": [
+    {
+      "company_symbol": "AAPL",
+      "filing_id": "sec:0000320193:0000320193-26-000026",
+      "local_preview_path": "/tmp/investment-aapl-source14/preview.json",
+      "local_operator_fragment_path": "/tmp/investment-aapl-source14/operating-income-operator-fragment.json",
+      "local_packet_path": "/tmp/investment-aapl-source14/operating-income-packet.json",
+      "transport_receipts": [
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+          "status": 200,
+          "accepted_raw_bytes": 1650108,
+          "maximum_raw_bytes": 16000000,
+          "content_type": "text/html"
+        }
+      ],
+      "windows": [
+        {
+          "role": "current",
+          "evidence_id": "evidence:51c0dd3598f0f49f835b167eafbef859c62803a2bc1d21b1e6a6b6b7ded80c6e",
+          "source_version": "sec-extraction:51c0dd3598f0f49f835b167eafbef859c62803a2bc1d21b1e6a6b6b7ded80c6e",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+            "published_at": "2026-11-03T13:05:15.000Z",
+            "retrieved_at": "2026-11-19T20:06:37Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 149920,
+            "end_character": 151920,
+            "normalized_characters": 236898,
+            "normalized_sha256": "dbc49d2897dfc7306d98c2844aba71c7415290e86a2194116ffa8a43b39bc6d2",
+            "raw_sha256": "459b63b059e4036714e3be84db04d343bef03c42d95659004f2e2e743717115c"
+          },
+          "index_binding": null
+        },
+        {
+          "role": "current_context",
+          "evidence_id": "evidence:c8ec5edba2d60879ca0e2d032ca3480fb9206b3b1ffcc91ff5669d164bf341ad",
+          "source_version": "sec-extraction:c8ec5edba2d60879ca0e2d032ca3480fb9206b3b1ffcc91ff5669d164bf341ad",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+            "published_at": "2026-11-03T13:05:15.000Z",
+            "retrieved_at": "2026-11-19T20:06:37Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 205800,
+            "end_character": 207800,
+            "normalized_characters": 236898,
+            "normalized_sha256": "dbc49d2897dfc7306d98c2844aba71c7415290e86a2194116ffa8a43b39bc6d2",
+            "raw_sha256": "459b63b059e4036714e3be84db04d343bef03c42d95659004f2e2e743717115c"
+          },
+          "index_binding": null
+        }
+      ],
+      "source_evaluation": {
+        "status": "source_only_actual_binding_and_projector_size_check_no_model",
+        "packet_hash": "f5799be4c37dfc6cdc49f45d38f8bcb2cf653c3b4fe14e89bdd857fd8f1b9089",
+        "full_generator_equivalent_payload_characters": 13228,
+        "full_payload_utf8_bytes": 13262,
+        "fits_default_12000": false,
+        "fits_explicit_16000": true,
+        "unknown_count": 17,
+        "projected_yoy_percent": "18.80",
+        "selected_total_characters": 4000,
+        "prior_value": "133050",
+        "current_value": "158063",
+        "currency": "USD",
+        "scale": "1000000",
+        "periods": [
+          [
+            "2024-09-29",
+            "2025-09-27"
+          ],
+          [
+            "2025-09-28",
+            "2026-09-26"
+          ]
+        ],
+        "both_periods_inclusive_days": 364,
+        "permissions": {
+          "basis": "Official public EDGAR route for internal source inspection; no model or downstream display rights inferred.",
+          "model_use": false,
+          "excerpt_display": false,
+          "derivative_display": false,
+          "expires_at": null
+        },
+        "unit_context_receipt": "/tmp/investment-aapl-source11/position-unit-inspection.json",
+        "matching_inline_receipt_raw_sha256": "459b63b059e4036714e3be84db04d343bef03c42d95659004f2e2e743717115c",
+        "limitations": [
+          "USD and exact fiscal start dates are independently retained same-raw-snapshot inline-unit/context observations, not literal prose in the selected visible excerpts.",
+          "Annual 52-week fiscal periods, not September quarters/calendar years. Current filing comparative columns are not a separately acquired prior filing.",
+          "Complete generator-equivalent unknowns retained; no full paid execution config, model/rates/budget/call ID or permission invented.",
+          "No model, generated draft, human approval, publication or app activation."
+        ]
+      }
+    },
+    {
+      "company_symbol": "ANT",
+      "filing_id": "sec:0002130357:0001628280-26-074944",
+      "local_preview_path": "/tmp/investment-ant-source15/preview.json",
+      "local_operator_fragment_path": "/tmp/investment-ant-source15/business-financial-operator-fragment.json",
+      "local_packet_path": "/tmp/investment-ant-source15/business-financial-packet.json",
+      "transport_receipts": [
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+          "status": 200,
+          "accepted_raw_bytes": 14400530,
+          "maximum_raw_bytes": 16000000,
+          "content_type": "text/html"
+        }
+      ],
+      "windows": [
+        {
+          "role": "current",
+          "evidence_id": "evidence:5d776d8b4e495457219bcdda45f6ad1507063dacceb0d533ed4d1c463705d355",
+          "source_version": "sec-extraction:5d776d8b4e495457219bcdda45f6ad1507063dacceb0d533ed4d1c463705d355",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+            "published_at": "2026-11-19T11:05:50.000Z",
+            "retrieved_at": "2026-11-19T20:18:10Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 26626,
+            "end_character": 30626,
+            "normalized_characters": 1619254,
+            "normalized_sha256": "5217212201015b1d7f90757943087d55477574d2f4f2007b7c5ec892ae34248c",
+            "raw_sha256": "207ffea192e8b2198ea65b22b3163c96205e6d563e1a5825298fcf52e5de63c0"
+          },
+          "index_binding": null
+        },
+        {
+          "role": "current_context",
+          "evidence_id": "evidence:010d9cb7edb7bd039d32885a75c8ffeb074c09be1d2f4c1122bb843fee7b320c",
+          "source_version": "sec-extraction:010d9cb7edb7bd039d32885a75c8ffeb074c09be1d2f4c1122bb843fee7b320c",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+            "published_at": "2026-11-19T11:05:50.000Z",
+            "retrieved_at": "2026-11-19T20:18:10Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 101200,
+            "end_character": 103200,
+            "normalized_characters": 1619254,
+            "normalized_sha256": "5217212201015b1d7f90757943087d55477574d2f4f2007b7c5ec892ae34248c",
+            "raw_sha256": "207ffea192e8b2198ea65b22b3163c96205e6d563e1a5825298fcf52e5de63c0"
+          },
+          "index_binding": null
+        }
+      ],
+      "source_evaluation": {
+        "status": "actual_source_only_no_model_no_normalized_facts_or_comparisons",
+        "packet_hash": "8d68b1d4dbc5fa3d233b92d46fd11843dbb73b51084441dc83afaaef01bddb22",
+        "full_generator_equivalent_payload_characters": 11091,
+        "full_payload_utf8_bytes": 11119,
+        "fits_default_12000": true,
+        "fits_explicit_16000": true,
+        "unknown_count": 16,
+        "selected_total_characters": 6000,
+        "permissions": {
+          "basis": "Official public EDGAR route for internal source inspection; no model or downstream display rights inferred.",
+          "model_use": false,
+          "excerpt_display": false,
+          "derivative_display": false,
+          "expires_at": null
+        },
+        "filing_form": "424B4",
+        "published_at": "2026-11-19T11:05:50.000Z",
+        "retrieved_at": "2026-11-19T20:18:10Z",
+        "source": {
+          "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+          "published_at": "2026-11-19T11:05:50.000Z",
+          "retrieved_at": "2026-11-19T20:18:10Z",
+          "parser_version": "sec-visible-html/1.0.0",
+          "start_character": 26626,
+          "end_character": 30626,
+          "normalized_characters": 1619254,
+          "normalized_sha256": "5217212201015b1d7f90757943087d55477574d2f4f2007b7c5ec892ae34248c",
+          "raw_sha256": "207ffea192e8b2198ea65b22b3163c96205e6d563e1a5825298fcf52e5de63c0"
+        },
+        "candidate_limitations": [
+          "IPO prospectus snapshot published November 19, 2026; not ongoing quarterly research, a 10-Q or an independently corroborated company history.",
+          "Issuer overview includes promotional adoption/advantage assertions; present as issuer claims, not established independent rankings.",
+          "Selected financial table mixes full-year 2023/2024/2025 and nine-month September 2025/2026 columns; do not compare unlike periods or annualize.",
+          "Net loss is not operating loss or cash burn: large convertible-note/derivative/SAFE fair-value changes and other expenses are separately shown. No cash-flow conclusion from this excerpt.",
+          "Customer/channel concentration locator observations are outside this selected packet. Do not claim concentration analysis from these two windows.",
+          "No normalized facts, YoY calculator, model call, generated draft, paid execution config, approval or app activation."
+        ]
+      }
+    }
+  ],
+  "artifact_policy": "Receipts, ranges, hashes and evaluation only; selected source text and quote-bearing operator fragments remain in /tmp. Permissions remain false."
+}

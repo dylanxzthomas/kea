@@ -1,0 +1,8 @@
+# AAPL and ANT source candidate handoff
+
+Completed source-only preparation in `gpt/explicit-source-documents-14`. Scope: new source QA and safe receipt files only; all quote-bearing preview/config fragments remain under `/tmp`.
+
+- AAPL: two annual operating-income facts, one operator-normalized comparison, actual binder/projector **18.80%**. Full generator-equivalent packet **13228 characters**, all 17 unknowns retained: default 12K fails, existing explicit 16K fits. Same-raw-snapshot inline markup confirms USD millions and both exact 52-week fiscal periods; selected visible excerpts alone do not establish those start dates/currency. No quarter or independent-baseline claim.
+- ANT: actual bounded **424B4** primary acquisition, one body/clock for business `[26626,30626)` and financial context `[101200,103200)`, total6000. Full equivalent packet **11091 characters**, all 16 unknowns, default12K fits. No normalized facts or invented quarterly history/YoY. Retain IPO-prospectus date, issuer-claim qualification, annual/nine-month distinction, missing explicit currency qualification, and net-loss/operating-loss/cash-burn distinction. Concentration observations are locator-only outside this packet.
+
+Both pure checks pass. All permissions false; no model/paid call, credential/private-key access, generated draft, app activation or publication. Complete review paths, exact receipts/hashes, period details and explicit limits: [source QA](../research/drafts/AAPL-ANT-2026-11-19-candidate-QA.md) and [receipt index](../research/drafts/AAPL-ANT-2026-11-19-candidate-receipts.json). Existing source bounds, backend and App remain unchanged. Root owns execution/permission review.
