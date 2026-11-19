@@ -18,7 +18,7 @@ struct ReaderAPICheck {
             let data = try Data(contentsOf: root.appendingPathComponent("contracts/fixtures/\(name).json"))
             return try ResearchJSON.decoder.decode(ResearchFixtureEnvelope.self, from: data).payload
         }
-        let names = ["demo_illustrative", "live_metadata", "live_partial_errors", "live_empty_error", "source_excerpt"]
+        let names = ["demo_illustrative", "live_metadata", "live_partial_errors", "live_empty_error", "source_excerpt", "reviewed_analysis"]
         for name in names { check(accepted(try fixture(name)), "Canonical v1 fixture \(name)") }
 
         let company = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
