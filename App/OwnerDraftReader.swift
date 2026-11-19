@@ -330,9 +330,16 @@ struct OwnerDraftReader: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Generated \(ownerClock(draft.provenance.completedAt)) · Read from the owner server \(ownerClock(draft.inspectedAt))")
-                .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
+            // What this is about and how old it is, before anything else. The read time is in the status sheet.
+            VStack(alignment: .leading, spacing: 3) {
+                Text("From \(draft.sourceLine)")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("AI draft generated \(ownerClock(draft.provenance.completedAt))")
+                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
 
             OwnerSyntheticBanner()
 
@@ -428,6 +435,7 @@ struct OwnerDraftReader: View {
                 OwnerQuotedText(text: claim.text, spokenPrefix: spoken, tableAware: claim.qualifier.isEmpty)
                 if !claim.qualifier.isEmpty {
                     Text(claim.qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    restsOn(claim)
                 }
                 FlowLayout(spacing: 6) {
                     Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table row" : kind)
@@ -440,6 +448,29 @@ struct OwnerDraftReader: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// An interpretation is only as good as the lines it cites. They are shown with it, exactly
+    /// as quoted, so the reasoning can be checked without leaving the paragraph.
+    @ViewBuilder private func restsOn(_ claim: OwnerDraftClaim) -> some View {
+        let quotes: [String] = {
+            var seen = Set<String>()
+            return claim.citations.map(\.quote).filter { seen.insert($0).inserted }
+        }()
+        if !quotes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(quotes.count == 1 ? "Rests on this quoted line" : "Rests on these \(quotes.count) quoted lines")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
+                    OwnerQuotedText(text: quote, font: .footnote, spokenPrefix: "Quoted source line")
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+                }
+                Text("If these lines don't support it, the interpretation doesn't hold.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 2)
+        }
     }
 
     private var questionsSection: some View {

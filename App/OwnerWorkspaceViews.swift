@@ -294,6 +294,11 @@ struct OwnerDeskRow: View {
             Text("\(figure.comparison.current.metricLabel) · YoY").font(.caption).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
+            // The named period is part of the number.
+            Text("\(figure.comparison.current.periodType == "year" ? "Year" : "Quarter") to \(ResearchDate.display(figure.comparison.current.periodEnd))")
+                .font(.caption2).foregroundStyle(Palette.muted).monospacedDigit()
+                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: alignment == .trailing ? 132 : .infinity, alignment: alignment == .trailing ? .trailing : .leading)
         .padding(.top, 2)
@@ -393,6 +398,8 @@ struct OwnerCompanyPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
         .task(id: stored.first?.versionId) { loadNewestIfNeeded() }
+        // Coming back from another version leaves the store's single detail slot on that version.
+        .onAppear { loadNewestIfNeeded() }
     }
 
     private func loadNewestIfNeeded() {
@@ -680,10 +687,10 @@ struct OwnerDraftHero: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// The disclosure it covers first; when the draft was written second.
     private var meta: [String] {
-        ["Generated \(ownerClock(draft.provenance.completedAt))",
-         "\(draft.sources.count) \(draft.sources.count == 1 ? "source" : "sources")"]
-        + (saved.map { ["Saved privately \(ResearchDate.age($0.savedAt))"] } ?? [])
+        ["From \(draft.sourceLine)", "drafted \(ResearchDate.age(draft.provenance.completedAt))"]
+        + (saved.map { ["saved privately \(ResearchDate.age($0.savedAt))"] } ?? [])
     }
 
     private var spoken: String {
