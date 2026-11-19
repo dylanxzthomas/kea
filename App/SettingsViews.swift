@@ -33,7 +33,7 @@ struct SettingsView: View {
                     .disabled(store.mode == .demo)
                     .accessibilityValue(store.mode == .demo ? "Current source" : "")
                     NavigationLink { ConnectionView(onConnected: { dismiss() }) } label: {
-                        Label("Connected server (development)", systemImage: "point.3.connected.trianglepath.dotted")
+                        Label("Connect research", systemImage: "point.3.connected.trianglepath.dotted")
                     }
                 } header: {
                     Text("Research source")
@@ -54,8 +54,8 @@ struct SettingsView: View {
                 }
 
                 Section("Coverage in this build") {
-                    Text("Each item identifies whether it covers filing metadata or a source excerpt. Open the evidence to inspect the source, dates and coverage. Source statements and interpretations are labeled separately.")
-                    Text("Company overviews and financial evidence appear only as clearly fictional examples until their sourced service exists.")
+                    Text("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
+                    Text("Connected briefs can include selected year-over-year comparisons. Full company financial tables and overviews remain fictional examples.")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
 
@@ -242,6 +242,7 @@ struct ConnectionView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var error: String?
+    var showCancel = false
     var onConnected: (() -> Void)?
 
     var body: some View {
@@ -274,6 +275,13 @@ struct ConnectionView: View {
         }
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
         .onAppear { if address.isEmpty { address = store.server } }
     }
 }

@@ -54,7 +54,7 @@ struct OnboardingView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCompanies) { companyChoices }
             .sheet(isPresented: $showConnection) {
-                NavigationStack { ConnectionView() }
+                NavigationStack { ConnectionView(showCancel: true) }
             }
         }
     }
