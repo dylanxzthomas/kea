@@ -1,7 +1,7 @@
 """Manual figure normalization uses authored synthetic sources, never network."""
 from copy import deepcopy
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, getcontext
 import io
 import json
 from pathlib import Path
@@ -195,6 +195,30 @@ class FinancialContextTests(unittest.TestCase):
         data["facts"][1]["citations"][0]["quote"] = "Fictional revenue was 99999999999999 million."
         with self.assertRaises(f.FinancialContextError):
             self.bind(data, {"current": source(text=" ".join(item["citations"][0]["quote"] for item in data["facts"]))})
+
+    def test_result_range_check_is_independent_of_ambient_decimal_precision(self):
+        data = value()
+        data["facts"][0]["value"] = "1"
+        data["facts"][1]["value"] = "999999999999.9999"
+        for item in data["facts"]:
+            item["citations"][0]["quote"] = f"Fictional revenue figure was {item['value']} million."
+        evidence = {"current": source(text=" ".join(item["citations"][0]["quote"] for item in data["facts"]))}
+        precision = getcontext().prec
+        try:
+            getcontext().prec = 3
+            _, calculations = self.bind(data, evidence)
+            self.assertEqual(calculations[0].result, Decimal("99999999999899.99"))
+        finally:
+            getcontext().prec = precision
+
+    def test_financial_source_uses_same_canonical_archive_shape_as_acquisition_and_reader(self):
+        original = source().url
+        for url in (original.replace("www.sec.gov", "sec.gov"),
+                    original.replace("www.sec.gov", "www.sec.gov:443"),
+                    original.replace("000104581026999991", "104581026999"),
+                    original + "?download=true"):
+            with self.subTest(url=url), self.assertRaises(f.FinancialContextError):
+                self.bind(evidence={"current": source(url=url)})
 
     def test_count_figures_can_have_fractional_values_with_null_currency(self):
         data = value()

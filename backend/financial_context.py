@@ -11,6 +11,7 @@ from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 import re
 from urllib.parse import urlsplit
 
+from .documents import DocumentError, validate_filing_url
 from .research import Citation, NormalizedFact, ResearchPacket, SourceEvidence, comparable_change
 
 
@@ -200,6 +201,10 @@ def bind_financial_context(context: FinancialContext, *, company_id: str, eviden
             source = evidence_by_role.get(ref.source_role)
             if not isinstance(source, SourceEvidence) or source.acquisition != "source_excerpt":
                 raise FinancialContextError("A declared source role was not actually acquired as an excerpt.")
+            try:
+                validate_filing_url(source.url)
+            except DocumentError:
+                raise FinancialContextError("Financial source must use the supported canonical SEC archive URL.") from None
             url = urlsplit(source.url)
             path = re.fullmatch(r"/Archives/edgar/data/([0-9]+)/[0-9]+/[^/]+", url.path, re.ASCII)
             if url.hostname not in {"sec.gov", "www.sec.gov"} or url.port not in (None, 443) or url.query or path is None or int(path[1]) != int(company_id):
@@ -224,7 +229,7 @@ def bind_financial_context(context: FinancialContext, *, company_id: str, eviden
         with localcontext() as precision:
             precision.prec = 50
             rounded = calculation.result.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
-        if abs(rounded) >= Decimal("100000000000000"):
+        if rounded.copy_abs() >= Decimal("100000000000000"):
             raise FinancialContextError("The calculated comparison exceeds the approved reader result range.")
     evidence = tuple(used_sources.values())
     # Reuse the core's exact citation/value and immutable-calculation checks.
