@@ -96,3 +96,20 @@ Use the connected reviewed-research reader, not the separate SEC metadata servic
 Have a source reviewer prepare a short answer key before testing a reader. Record factual correctness with time, not speed alone. A target of roughly one minute to a correct useful finding remains unmeasured until an actual participant completes it. A fictional first read does not count. This single run cannot establish company-overview completeness, forecasting skill, retention or willingness to pay. Use MVP-EVALUATION.md for the later counterbalanced participant and repeat-use experiment.
 
 The run report should identify the exact app/backend commits, source/window receipts, model/usage and review IDs, the served artifact, observed reader outcome, errors and unavailable paths. Keep private source/participant records outside source control. The next implementation should fix the failure this run actually exposes; do not expand features merely because offline checks pass.
+
+## Proposed numeric continuation — not implemented by this audit
+
+A small comparison inside the existing brief would advance the same important-change job without inventing a complete company financials service. It is justified if bounded to real reviewed packet calculations, while the actual configured content run continues to be the acceptance gate. Root must approve the shared contract before Python and Swift implementations diverge.
+
+The smallest lower-risk first case is relative percentage change in one positive-baseline, same-scale actual amount over verified year-over-year periods. Prior/current **fact** roles are independent of source-document roles: a current 10-Q may contain both current and prior-year comparative columns, including restated comparisons. Both facts may therefore cite the same acquired source; a second filing should not be mandatory for this case.
+
+For an optional `financial_comparisons` projection, retain the reviewed calculation ID, kind, comparison basis, exact decimal result, result unit and formula. Previous/current facts need their immutable IDs and all comparison identity fields: entity, metric, definition, value, unit, currency, scale, period start/end/type, fiscal period, accounting basis, scope and actual/guidance/estimate kind. Include the exact bounded supporting quote and existing evidence references. Derive only from the reviewed packet's facts/calculations, and recompute with `comparable_change` before export. Never extract a comparison from model prose.
+
+Keep a small bound such as three comparisons; legacy omission means empty, explicit null is invalid, metadata-only nonempty comparisons are invalid, and unknown/duplicate source references fail. A saved snapshot must preserve the complete nested object and its source links. One coordinated schema, validator, fixture, decoder, snapshot and presentation slice is needed; this is not only an extra Swift label.
+
+Risks to resolve before display:
+
+- Existing `comparable_change(..., comparison_basis='period_over_period')` checks order, nonoverlap and compatible duration but not adjacency. A synthetic annual 2020→2025 input is accepted. Do not label this generic basis “previous quarter” or “quarter-over-quarter” without an additional adjacency rule. The current year-over-year branch also checks matching fiscal labels and a 350–380-day separation.
+- A number occurring in a quote does not establish its metric, unit, accounting basis or table-column meaning. Manual normalization and substantive context review remain necessary.
+- A difference of inputs expressed in USD millions must retain that scale. Percentage change and percentage points require different labels/formulas. Never silently convert through binary floating point or accept native decimal precision loss.
+- Calculated arithmetic is separate from the investment interpretation. Label the result as calculated from source figures, make its input periods/definitions and evidence reachable, and leave the broader live Company Overview/Financials coverage honest.

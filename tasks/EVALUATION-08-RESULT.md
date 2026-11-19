@@ -23,3 +23,9 @@ No actionable newly introduced defect was identified in the bounded baseline cha
 - Documentation-only files; `git diff --check` passed before commit. No new tests were added for this reversible documentation change.
 
 The frozen tests use fictional fixtures and injected providers/transports. No network, paid provider, source-use audit, real model quality, UI runtime, physical device or participant outcome is claimed. Core agent is separately implementing broader bounded exact recent-submissions resolution; that later change is outside the frozen test result above.
+
+## Requested numeric continuation assessment
+
+After the initial recipe commit, root asked for a design assessment only. The document now includes the minimum comparison projection and validation risks. Recommended first case: one positive-baseline, same-scale actual year-over-year amount; do not require a separate older filing if the current acquired filing contains both comparative periods. No shared schema or implementation was changed.
+
+Independently ran a synthetic program using the actual current `comparable_change`: annual 2020→2025 periods pass the generic `period_over_period` basis. This is a concrete labeling caveat, not a defect introduced by `4ec3001`. A display calling that result quarter-over-quarter would be incorrect. The suggested narrow year-over-year case uses the existing stricter period checks.
