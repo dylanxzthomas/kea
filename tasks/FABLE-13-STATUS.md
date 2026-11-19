@@ -34,13 +34,13 @@ Also exercised by tap for the first time in these runs: Settings › Private own
 
 - **Fixed, `16207bf`:** my row-preserving change from `7e365dd` showed the real TSM table one cell per line, because extraction had put many cells on their own lines. Lines with several tab-separated cells stay rows; runs of single-cell lines flow together. Seen correct on device afterwards.
 - **Fixed, `81dea6a`:** leaving a draft opened from Today's Continue row took three taps (back, back, Close). Company and draft screens now have Close. One tap confirmed on device.
-- **Fixed, `81dea6a`, not yet seen on device:** in sample mode Today showed the private card directly under "Sample data · fictional". The private entry now comes before the status lines.
+- **Fixed, `81dea6a`:** in sample mode Today showed the private card directly under "Sample data · fictional". The private entry now comes before the status lines. Seen correct on device at 2:44 PM (Settings → Use fictional samples → Today).
 - **For root to decide:** Settings › Reset leaves private saves in place (as root specified), so after a reset a returning owner with saves sees Welcome once and is back on Today as soon as they open and close the desk. That is consistent, but worth knowing.
 - The Mac was under heavy load throughout (load average 11–35). Taps registered 2–15 seconds late. One early double-tap landed on the wrong screen; after that I confirmed each screen before the next tap.
 
 ### Device state now
 
-My scratch build (`81dea6a` over root's tree, test plist flags, inert harness code) is installed. Onboarding complete, no reviewed source chosen, not connected, **one real private save (NVDA)**. The staged session file is still in the app's Documents. Reviewed reading state was reset during the tests. Real-content screenshots are in my scratch directory (`J-*`, `K-*`), not committed.
+My scratch build (`81dea6a` over root's tree, test plist flags, inert harness code) is installed. Onboarding complete, **fictional samples selected** (set at 2:44 PM for the check above), no companies followed, not connected, **one real private save (NVDA)**. The staged session file is still in the app's Documents. Reviewed reading state was reset during the tests. Real-content screenshots are in my scratch directory (`J-*`, `K-*`), not committed.
 
 ## 2:10 PM PT — real authenticated flow verified by real taps; one defect fixed
 
