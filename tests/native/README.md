@@ -28,3 +28,14 @@ xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/Res
 ```
 
 This checker releases controlled, deliberately late responses through the actual store tasks. It verifies source-switch isolation, dated retained content on refresh failure, reset/relaunch without stale response resurrection and sample/live separation. It uses temporary files and synthetic contract data, with no HTTP server, actual app container or provider requests. Persistence checks also reject future state versions, malformed saved claims and invalid connected caches while preserving original bytes.
+
+## Reader response boundaries
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/reader_api_check.swift -o /tmp/reader_api_check
+/tmp/reader_api_check "$PWD"
+```
+
+This separate Foundation check validates the actual directory/feed validators against all v1 fixtures, malformed/duplicate company IDs, citations and source fields, credential-bearing URLs, filing authorities and real date/time ordering. It makes no network call and does not edit local persistence or SwiftUI files. General HTTPS evidence links remain supported, including issuer IR links and valid nonstandard HTTPS ports; only live `filing_url` is restricted to the documented official SEC authorities/port. Mode safety relies on `is_demo` and illustrative coverage, without a wording regex for custom demo text. `validBrief(_:)` retains its existing call signature for saved-state validation; feed validation additionally checks the response's generation time and, when supplied, requested symbols.
+
+The native client still checks its transport byte cap after URLSession has allocated the response. This change does not introduce a streaming transport or claim live HTTP/device testing.
