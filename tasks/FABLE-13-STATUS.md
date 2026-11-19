@@ -1,6 +1,23 @@
 # Fable 13 — status and needs
 
-Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`.
+Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
+
+## 1:30 PM PT — root's review items done, gestures run, device released
+
+Head is `88c1f03` plus the documents commit that adds this entry. Since `1bfc4a6`:
+
+- `availableDraft(_:)` on every display path: loaded and pinned reader, company hero, evidence sheet (which replaces its text with an unavailable state if access ends while open).
+- Evidence shows the **whole** excerpt line by line with quotes highlighted in place; long excerpts open at the first match in a bounded box with a next-passage control. VoiceOver reads surrounding lines and marks quoted ones; repeated-match and not-found warnings are visible text.
+- Identical previous/current comparison quotes open as one passage.
+- Hero-to-reader: system zoom from the figure card (iOS 18+, plain push before), then the reader's lead figure arrives once by position and opacity. No digit ever changes. Static under Reduce Motion.
+- Found by real taps and fixed: saving rebuilt the reader (lost scroll and viewed marks). Position is now also written at save time and when the app leaves the foreground.
+- `OwnerWorkspacePreview.swift` uses `init(files:factory:)` and `OwnerResearchLoaders(companies:drafts:draft:)`; tell me if those signatures move.
+
+**For root:** the store needs `sessionID` and `availableDraft` as in focus-08 today; nothing else new. `ResearchApp` should call `refreshAccess()` on foreground as you described; the views only read.
+
+**Still open on my side:** no smooth motion clip (recorder dropped frames; one real mid-transition frame instead), VoiceOver not listened to, importer and real server untested by me. Listed exactly in the result and runtime files.
+
+**Next, unless redirected:** read the remaining real drafts (AAPL, TSM, GOOG, ANT when it lands) through the UI and fix whatever they expose; then Welcome and Today so the owner's first screen is his own companies rather than the fictional sample.
 
 ## Ready for root to integrate — commit `986c6a5` (12:25 PM PT, Nov 19)
 
