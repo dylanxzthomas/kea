@@ -61,6 +61,8 @@ The independent review compiled read-only copies of the two root-owned files in 
 
 The expanded runner also covers `connect(bootstrapData:)`: exact keys/schema/value types, malformed/empty data, a valid padded 4,097-byte JSON refusal before factory access, exact 4,096-byte acceptance, and invalid-token refusal through the production client constructor without HTTP. It now passes **52** lifecycle/bootstrap checks.
 
+With root's owner persistence version 2, the runner adds a fractional-clock regression: `inspectedAt` ends in `.250`, actual Store save time in the same second ends in `.500`, and a file/restart roundtrip must retain the exact save Date without falsely quarantining it. It checks numeric version-2 save encoding independently of the shared second-precision ISO encoder. A valid version-1 ISO snapshot still loads and migrates to numeric version 2 on the next real save, retaining the original recorded timestamp; the future-version-999 recovery check still preserves exact bytes. The combined Store/bootstrap/persistence runner now passes **61** checks. Root owns the persistence implementation; this lane adds regression coverage only.
+
 ## Actual loopback HTTP acceptance
 
 The Foundation URLProtocol check alone does not prove networking. Run the separate bounded acceptance from an integrated checkout that contains the root-owned Store/persistence:

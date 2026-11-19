@@ -205,6 +205,51 @@ import Foundation
         }
         check(production.connection == .disconnected, "Invalid production token never starts authentication")
 
+        // Regression: the shared ISO date strategy loses the .500 save time.
+        // With an inspectedAt .250 in the same second, a coarse restore would
+        // make the save appear older than inspection and quarantine valid data.
+        let clockBeforeFractionalCheck = clock
+        let wholeSecond = floor(clock.timeIntervalSince1970) - 2
+        let fractionalSavedAt = Date(timeIntervalSince1970:wholeSecond + 0.500)
+        let fractionalInspectedAt = Date(timeIntervalSince1970:wholeSecond + 0.250)
+        let preciseFormatter = ISO8601DateFormatter()
+        preciseFormatter.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        var fractionalJSON = try JSONSerialization.jsonObject(with:JSONEncoder().encode(first)) as! [String:Any]
+        fractionalJSON["inspectedAt"] = preciseFormatter.string(from:fractionalInspectedAt)
+        let fractionalDraft = try JSONDecoder().decode(OwnerDraft.self,from:JSONSerialization.data(withJSONObject:fractionalJSON))
+        clock = fractionalSavedAt
+        let fractionalFiles = files("fractional-save"), fractionalStore = store(fractionalFiles,ControlledOwner())
+        try fractionalStore.save(fractionalDraft)
+        check(fractionalStore.saved[0].savedAt == fractionalSavedAt, "Same-second .250 inspection and .500 save is accepted without rounding")
+        let fractionalRestart = store(fractionalFiles,ControlledOwner())
+        check(fractionalRestart.saved.count == 1 && fractionalRestart.persistenceWarning == nil, "Fractional save restarts without false unreadable quarantine")
+        check(fractionalRestart.saved[0].savedAt == fractionalSavedAt && fractionalRestart.availableSavedDraft(first.versionId) == fractionalDraft, "Exact .500 timestamp and .250 inspection survive save/restart")
+        let fractionalBytes = try Data(contentsOf:fractionalFiles.url("owner-saved.json"))
+        let fractionalState = try JSONSerialization.jsonObject(with:fractionalBytes) as! [String:Any]
+        let fractionalSnapshots = fractionalState["saved"] as! [[String:Any]]
+        check(fractionalState["version"] as? Int == 2 && fractionalSnapshots[0]["savedAt"] as? Double == fractionalSavedAt.timeIntervalSince1970, "Version2 stores precise numeric save time independent of shared ISO encoder")
+        check(try FileManager.default.contentsOfDirectory(atPath:fractionalFiles.directory.path).count == 1, "Successful fractional restore creates no recovery copy")
+        clock = clockBeforeFractionalCheck
+
+        // An actually valid legacy v1 file uses its old ISO date representation.
+        // Keep its time as recorded, then migrate to v2 on the next real write.
+        let legacyFiles = files("legacy-v1")
+        try FileManager.default.createDirectory(at:legacyFiles.directory,withIntermediateDirectories:true)
+        let legacyTime = Date(timeIntervalSince1970:floor(clock.timeIntervalSince1970))
+        let legacyFormatter = ISO8601DateFormatter()
+        let firstJSON = try JSONSerialization.jsonObject(with:JSONEncoder().encode(first))
+        let legacyState: [String:Any] = ["version":1,"saved":[["draft":firstJSON,"savedAt":legacyFormatter.string(from:legacyTime),"anchor":"legacy-source"]]]
+        try JSONSerialization.data(withJSONObject:legacyState).write(to:legacyFiles.url("owner-saved.json"))
+        let legacyStore = store(legacyFiles,ControlledOwner())
+        check(legacyStore.saved.count == 1 && legacyStore.saved[0].savedAt == legacyTime && legacyStore.saved[0].anchor == "legacy-source", "Version1 ISO saved state loads without inventing lost fractional precision")
+        check(legacyStore.availableSavedDraft(first.versionId) == first && legacyStore.persistenceWarning == nil, "Legacy draft preserves private wrapper and remains available")
+        try legacyStore.save(second)
+        let migratedState = try JSONSerialization.jsonObject(with:Data(contentsOf:legacyFiles.url("owner-saved.json"))) as! [String:Any]
+        let migratedSnapshots = migratedState["saved"] as! [[String:Any]]
+        check(migratedState["version"] as? Int == 2 && migratedSnapshots.count == 2 && migratedSnapshots.allSatisfy { $0["savedAt"] is NSNumber }, "Next private write migrates valid legacy state to numeric version2")
+        let migratedRestart = store(legacyFiles,ControlledOwner())
+        check(migratedRestart.saved.count == 2 && migratedRestart.savedSnapshot(first.versionId)?.savedAt == legacyTime && migratedRestart.availableSavedDraft(second.versionId) == second, "Migrated legacy and new snapshots both survive restart exactly")
+
         print("PASS: \(checks) private owner Store/persistence lifecycle checks; temporary files and controlled continuations only.")
     }
 }
