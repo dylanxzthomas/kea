@@ -286,11 +286,11 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
     func evidenceLabel(_ id: String) -> String { evidenceLabels[id] ?? "Source" }
 
     /// Claims that cite a given evidence ID, in reading order.
-    func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim)] {
+    func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim, comparisonID: String?)] {
         let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Our analysis", analysis), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
-        let citedClaims = groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0) } }
+        let citedClaims = groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0, nil as String?) } }
         let citedCalculations = comparisons.filter { $0.evidenceIds.contains(evidenceID) }.map {
-            ("Financial comparison · Calculated", ResearchClaim(text: $0.explanation, evidenceIds: $0.evidenceIds, type: "calculation"))
+            ("Financial comparison · Calculated", ResearchClaim(text: $0.explanation, evidenceIds: $0.evidenceIds, type: "calculation"), Optional($0.id))
         }
         return citedClaims + citedCalculations
     }
