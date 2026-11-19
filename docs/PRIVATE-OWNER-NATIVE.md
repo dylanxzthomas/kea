@@ -63,6 +63,17 @@ The expanded runner also covers `connect(bootstrapData:)`: exact keys/schema/val
 
 With root's owner persistence version 2, the runner adds a fractional-clock regression: `inspectedAt` ends in `.250`, actual Store save time in the same second ends in `.500`, and a file/restart roundtrip must retain the exact save Date without falsely quarantining it. It checks numeric version-2 save encoding independently of the shared second-precision ISO encoder. A valid version-1 ISO snapshot still loads and migrates to numeric version 2 on the next real save, retaining the original recorded timestamp; the future-version-999 recovery check still preserves exact bytes. The combined Store/bootstrap/persistence runner now passes **61** checks. Root owns the persistence implementation; this lane adds regression coverage only.
 
+## Current read-access and expiry checks
+
+After root's `availableDraft` / `refreshAccess` Store implementation is integrated, run the focused access check with the same authored fixtures:
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/OwnerResearchModels.swift App/OwnerResearchAPIClient.swift App/OwnerResearchPersistence.swift App/OwnerResearchStore.swift tests/native/owner_access_check.swift -o /tmp/owner-access-check
+/tmp/owner-access-check /tmp/owner-native13-store-fixtures
+```
+
+**16 checks pass** using controlled-clock and short real-clock expiry variants of the fictional DTO. They prove that an old loaded predicate may remain true while `availableDraft` refuses its expired text, saved metadata/bytes remain intact, explicit `refreshAccess` changes the published revision without loaders, a real local deadline notifies a Combine observer and withdraws eligibility, disconnect cancels the former unsaved deadline, and saved sources still expire while disconnected without network requests or file rewrites. Each controlled wait is bounded to eight seconds; short real deadlines are constructed at runtime. Existing **61** lifecycle/bootstrap/persistence checks pass against the same Store inputs. The tests do not render SwiftUI; reader/hero/evidence views must actually consume the shared helper and revision updates. Root/Fable own that integration and runtime verification.
+
 ## Actual loopback HTTP acceptance
 
 The Foundation URLProtocol check alone does not prove networking. Run the separate bounded acceptance from an integrated checkout that contains the root-owned Store/persistence:
