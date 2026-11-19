@@ -109,7 +109,8 @@ struct CompanyRow: View {
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                     }
                 }
-                .frame(minHeight: 44)
+                // Leading, full width: at accessibility sizes a short name ("NVIDIA") was centered and looked indented.
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
@@ -231,7 +232,9 @@ struct CompanyHub: View {
         } else {
             latestPreview
             business
-            readings
+            // With no research loaded there can be no interpretations; a third empty block only pushed
+            // the coverage line and actions further down. The coverage line still states 0 loaded.
+            if !briefs.isEmpty { readings }
         }
         coverageLine
     }
@@ -260,15 +263,24 @@ struct CompanyHub: View {
             } else {
                 SectionStatusView(status: .unavailable, title: "No sourced overview yet",
                                   message: "Segments, drivers and risks for \(company.name) appear here once they're sourced. Missing coverage isn't a statement that there are none.")
-                edgarButton
+                // On Overview, Latest already offers the filings route when nothing is loaded; don't repeat it.
+                if !researchEmptyOffersFilings { edgarButton }
             }
         }
     }
 
-    @ViewBuilder private var edgarButton: some View {
+    @ViewBuilder private var edgarButton: some View { edgarLink(prominent: false) }
+
+    @ViewBuilder private func edgarLink(prominent: Bool) -> some View {
         if let url = company.edgarURL, !company.cik.isEmpty {
-            SafariLinkButton(title: "Read original filings on SEC EDGAR", url: url, prominent: false)
+            SafariLinkButton(title: "Read original filings on SEC EDGAR", url: url, prominent: prominent)
         }
+    }
+
+    /// Connected mode with nothing loaded for this company: the research empty state itself
+    /// offers the original filings, so a refresh is never the only way forward.
+    private var researchEmptyOffersFilings: Bool {
+        briefs.isEmpty && store.mode == .live && !store.isLoading && !company.cik.isEmpty && company.edgarURL != nil
     }
 
     @ViewBuilder private var latestPreview: some View {
@@ -308,6 +320,7 @@ struct CompanyHub: View {
         } else if !store.isFollowing(company.symbol) {
             // The header already carries Follow; a second identical button here was redundant.
             SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
+            if store.mode == .live { edgarButton }
         } else if store.isLoading {
             SkeletonCard()
         } else if case .failed(let message) = store.phase {
@@ -316,10 +329,23 @@ struct CompanyHub: View {
                 HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
                 VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
             }
+        } else if store.mode == .live {
+            // Connected and reachable, but no published research for this company. Refreshing re-reads
+            // the same publications, so the original filings come first; the claim stays about coverage only.
+            SectionStatusView(status: .empty, title: "No research for \(company.symbol) yet",
+                              message: "The research server has no published items for \(company.name). That says nothing about the company itself. Its original filings are available now.")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { edgarLink(prominent: true).fixedSize(); checkAgainButton }
+                VStack(alignment: .leading, spacing: 10) { edgarLink(prominent: true); checkAgainButton }
+            }
         } else {
-            SectionStatusView(status: .empty, title: "Nothing new for \(company.symbol)", message: "The last refresh returned no items for this company.")
+            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "The last refresh returned no items for this company.")
             Button("Refresh research") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
         }
+    }
+
+    private var checkAgainButton: some View {
+        Button("Check again") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
     }
 
     @ViewBuilder private var readings: some View {

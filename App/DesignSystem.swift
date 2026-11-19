@@ -291,12 +291,15 @@ struct NoticeView: View {
 /// Section-level availability, stated in place. One quiet row, no dashed box.
 struct SectionStatusView: View {
     enum Status { case unavailable, fictional, empty }
+    @Environment(\.dynamicTypeSize) private var typeSize
     let status: Status
     let title: String
     let message: String
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.body).foregroundStyle(Palette.muted).frame(width: 22).accessibilityHidden(true)
+        // The icon sat in a fixed 22 pt column and ran into the title at accessibility sizes; stack it there.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
+            Image(systemName: icon).font(.body).foregroundStyle(Palette.muted).frame(minWidth: 22, alignment: .leading).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 Text(message).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -332,15 +335,20 @@ struct PrimaryButtonStyle: ButtonStyle {
 
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     func makeBody(configuration: Configuration) -> some View {
+        // Same rule as the primary style: a capsule clips labels that wrap at accessibility sizes.
+        let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous)
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.leading)
             .padding(.horizontal, 16)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
             .frame(minHeight: 44)
-            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-            .contentShape(Capsule())
-            .background(Capsule().fill(Palette.surface).opacity(configuration.isPressed ? 1 : 0))
+            .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
+            .contentShape(shape)
+            .background(shape.fill(Palette.surface).opacity(configuration.isPressed ? 1 : 0))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }

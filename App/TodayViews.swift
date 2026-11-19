@@ -106,7 +106,9 @@ struct TodayView: View {
         if let retained = store.retained, !store.items.isEmpty {
             RetainedNotice(retained: retained)
         }
-        if !store.warnings.isEmpty { SourceNotes(notes: store.warnings) }
+        // When the server answered with nothing, the notes are the explanation: they move below the
+        // empty state's actions (unfolded) so the way forward stays on the first screen at large sizes.
+        if !store.warnings.isEmpty && !notesExplainEmptyFeed { SourceNotes(notes: store.warnings) }
     }
 
     @ViewBuilder private var content: some View {
@@ -130,10 +132,13 @@ struct TodayView: View {
                             primary: ("Try again", { store.refresh() }),
                             secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.saved = []; router.show(.saved) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
+            // Refreshing re-reads the same publications; the useful next step is a company page,
+            // which links to that company's original filings.
             TodayEmptyState(symbol: "exclamationmark.bubble", title: "Nothing to read yet",
-                            message: "The server answered without items. Its notes above say why. An empty result says nothing about the companies themselves.",
-                            primary: ("Refresh", { store.refresh() }),
-                            secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
+                            message: "The server's notes below say why. It isn't news about the companies, and each company page links to its original filings.",
+                            primary: followedCompanyAction ?? ("Your companies", { router.companies = []; router.show(.companies) }),
+                            secondary: ("Refresh", { store.refresh() }))
+            SourceNotes(notes: store.warnings, showAll: true)
         } else if store.items.isEmpty && store.phase == .loaded {
             TodayEmptyState(symbol: "checkmark.circle", title: "You're up to date",
                             message: store.mode == .live
@@ -161,6 +166,16 @@ struct TodayView: View {
                 .id(brief.id)
             }
         }
+    }
+
+    private var notesExplainEmptyFeed: Bool {
+        store.symbols.isEmpty == false && store.mode != nil && store.items.isEmpty && store.phase == .loaded
+    }
+
+    /// One followed company opens directly; several go to the list, where they're grouped first.
+    private var followedCompanyAction: (title: String, action: () -> Void)? {
+        guard store.symbols.count == 1, let symbol = store.symbols.first, let company = store.company(symbol) else { return nil }
+        return ("Open \(company.name)", { router.push(.company(symbol)) })
     }
 
     @ViewBuilder private var footer: some View {
@@ -239,12 +254,15 @@ struct TodaySummary: View {
 /// Server notes collapsed to the first one, with the rest on demand.
 struct SourceNotes: View {
     let notes: [String]
+    var showAll = false
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             NoticeView(text: notes[0], symbol: "exclamationmark.triangle", tone: .caution)
-            if notes.count > 1 {
+            if showAll {
+                ForEach(notes.dropFirst(), id: \.self) { NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution) }
+            } else if notes.count > 1 {
                 if expanded {
                     ForEach(notes.dropFirst(), id: \.self) {
                         NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution)
@@ -368,11 +386,15 @@ struct TodayEmptyState: View {
     }
 
     @ViewBuilder private var buttons: some View {
+        // A capsule clipped the wrapped label at accessibility sizes ("Your companies" at AX5 on a 390 pt phone).
         Button(primary.title, action: primary.action)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.onAccent)
-            .padding(.horizontal, 18).frame(minHeight: 44)
-            .background(Palette.accent, in: Capsule())
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 18)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+            .frame(minHeight: 44)
+            .background(Palette.accent, in: RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous))
             .buttonStyle(.plain)
         if let secondary {
             Button(secondary.title, action: secondary.action).buttonStyle(SecondaryButtonStyle())
