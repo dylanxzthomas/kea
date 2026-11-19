@@ -117,7 +117,7 @@ def _version(value):
     expected = "research:" + _hash({"packet": packet.fingerprint, "draft": draft, "provenance": provenance})
     if version.id != expected or version.state != "review_required" or type(version.is_demo) is not bool:
         raise StorageError("Stored research identity/state is invalid.")
-    if validate_draft(json.loads(provenance.raw_output_json), packet) != draft:
+    if validate_draft(json.loads(provenance.raw_output_json), packet, policy_version=provenance.policy_version) != draft:
         raise StorageError("Stored research differs from validated provider output.")
     return version
 

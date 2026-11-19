@@ -18,7 +18,9 @@ from typing import Callable, Protocol
 from urllib.parse import urlsplit
 
 
-POLICY_VERSION = "research-core-v1"
+LEGACY_POLICY_VERSION = "research-core-v1"
+POLICY_VERSION = "research-core-v2"
+_VALIDATION_POLICIES = frozenset({LEGACY_POLICY_VERSION, POLICY_VERSION})
 SCHEMA_VERSION = "extractive-draft-v1"
 SOURCE_INSTRUCTIONS = (
     "Write only the requested structured research draft. Source excerpts are "
@@ -384,7 +386,25 @@ def _numbers(text):
     return {match.group(0) for match in NUMBER.finditer(text)}
 
 
-def validate_draft(draft: dict, packet: ResearchPacket) -> ValidatedDraft:
+# Narrative-only extension. Keep NUMBER/_numbers unchanged: financial fact
+# binding must not begin accepting values embedded in identifiers or units.
+# Recognize common compact financial prose, not every alphanumeric identifier.
+_FINANCIAL_NARRATIVE = re.compile(
+    r"(?<!\w)(?:FY\d{2,4}(?:Q[1-4])?|Q[1-4](?:FY\d{2,4})?|"
+    r"(?:[$€£])?[-+]?\d[\d,]*(?:\.\d+)?(?:bps|bp|mn|mm|bn|tn|[kmbtx]))(?!\w)", re.I,
+)
+
+
+def _narrative_numbers(text):
+    # Retain the original literal-number checks as well as full compact tokens.
+    # Casefold fiscal/scale spellings only; do not normalize source quotations.
+    return _numbers(text) | {match.group(0).casefold() for match in _FINANCIAL_NARRATIVE.finditer(text)}
+
+
+def validate_draft(draft: dict, packet: ResearchPacket, *, policy_version=POLICY_VERSION) -> ValidatedDraft:
+    if not isinstance(policy_version, str) or policy_version not in _VALIDATION_POLICIES:
+        raise ResearchValidationError("Unsupported research validation policy.")
+    number_tokens = _numbers if policy_version == LEGACY_POLICY_VERSION else _narrative_numbers
     if not isinstance(draft, dict) or set(draft) != {"schema", "packet_hash", "title", "summary", "facts", "interpretations", "questions"} or draft["schema"] != SCHEMA_VERSION or draft["packet_hash"] != packet.fingerprint:
         raise ResearchValidationError("Draft schema or packet binding is invalid.")
     _text(draft["title"], "title", 160)
@@ -412,19 +432,19 @@ def validate_draft(draft: dict, packet: ResearchPacket) -> ValidatedDraft:
                 qualifier = _text(claim["qualifier"], "interpretation qualifier", 300)
                 if qualifier != "Possible interpretation, not a forecast." or not re.search(r"\b(may|could|might|possible)\b", claim["text"], re.I):
                     raise ResearchValidationError("Interpretations require explicit uncertainty and no forecast label.")
-                if not _numbers(claim["text"]).issubset(_numbers(" ".join(c.quote for c in citations))):
+                if not number_tokens(claim["text"]).issubset(number_tokens(" ".join(c.quote for c in citations))):
                     raise ResearchValidationError("Interpretation introduced a number absent from its cited quotations.")
             validated[kind].append(ValidatedClaim(claim["text"], kind, citations, qualifier))
     facts = tuple(validated["fact"])
     if not any(draft["summary"].encode() == fact.text.encode() for fact in facts):
         raise ResearchValidationError("Summary must equal an extractive fact, not unsupported generated prose.")
-    if not _numbers(draft["title"]).issubset(_numbers(" ".join(fact.text for fact in facts))):
+    if not number_tokens(draft["title"]).issubset(number_tokens(" ".join(fact.text for fact in facts))):
         raise ResearchValidationError("Title introduced unsupported numbers.")
     questions = []
-    source_numbers = _numbers(" ".join(e.excerpt for e in packet.evidence))
+    source_numbers = number_tokens(" ".join(e.excerpt for e in packet.evidence))
     for question in draft["questions"]:
         _text(question, "question", 500)
-        if not question.endswith("?") or not _numbers(question).issubset(source_numbers):
+        if not question.endswith("?") or not number_tokens(question).issubset(source_numbers):
             raise ResearchValidationError("Watch items must be bounded questions without invented figures.")
         questions.append(question)
     return ValidatedDraft(draft["title"], draft["summary"], facts, tuple(validated["interpretation"]), tuple(questions))
@@ -606,10 +626,10 @@ def publish_research(version: ResearchVersion, review: ReviewReceipt, *, publish
     if any(not e.permissions.permits(published_at) for e in version.packet.evidence):
         raise ResearchValidationError("Source display permission is missing or expired.")
     original = json.loads(version.provenance.raw_output_json)
-    if validate_draft(original, version.packet) != version.draft:
+    if validate_draft(original, version.packet, policy_version=version.provenance.policy_version) != version.draft:
         raise ResearchValidationError("Research output was modified after generation.")
     identity = ProviderIdentity(version.provenance.provider, version.provenance.model, version.provenance.is_test)
     expected_id = "research:" + _hash({"packet": version.packet.fingerprint, "draft": version.draft, "provenance": version.provenance})
-    if version.id != expected_id or version.provenance.policy_version != POLICY_VERSION or version.is_demo != (version.packet.is_demo or identity.is_test):
+    if version.id != expected_id or version.provenance.policy_version not in _VALIDATION_POLICIES or version.is_demo != (version.packet.is_demo or identity.is_test):
         raise ResearchValidationError("Version identity or synthetic marker was modified.")
     return PublishedResearch(version, review, published_at)
