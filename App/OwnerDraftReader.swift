@@ -1117,11 +1117,25 @@ struct OwnerQuotedText: View {
         return cells.allSatisfy { $0.count <= 48 } && figures * 2 >= cells.count - 1
     }
 
-    /// Table rows for display. With tabs, each line is a row of tab-separated cells, so a quoted
-    /// multi-row table keeps its rows. Without tabs, the line-separated pieces are one row.
+    /// Table rows for display. Without tabs, the line-separated pieces are one row. With tabs,
+    /// a line holding several tab-separated cells is its own row, and runs of single-cell lines
+    /// (headings, or cells that extraction put one per line) flow together as one row, so a
+    /// quoted table neither loses its rows nor becomes one figure per line.
     static func rows(_ text: String) -> [[String]] {
         guard text.contains("\t") else { return [cells(text)] }
-        return text.split(whereSeparator: \.isNewline).map { cells(String($0)) }.filter { !$0.isEmpty }
+        var result: [[String]] = []
+        var run: [String] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let lineCells = cells(String(line))
+            if lineCells.count >= 2 {
+                if !run.isEmpty { result.append(run); run = [] }
+                result.append(lineCells)
+            } else {
+                run.append(contentsOf: lineCells)
+            }
+        }
+        if !run.isEmpty { result.append(run) }
+        return result
     }
 
     /// Prose as written, except that a single line break inside a paragraph (an artifact of
