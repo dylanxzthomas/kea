@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from .http_limits import BoundedHTTPServer
+from .http_limits import BoundedHTTPServer, RateLimits, RequestLimiter
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -24,6 +24,9 @@ from .storage import PilotStore, StorageError
 _VERSION = re.compile(r"research:[0-9a-f]{64}\Z", re.ASCII)
 _TOKEN = re.compile(r"[0-9a-fA-F]{64}\Z", re.ASCII)
 TOKEN_ENV = "OWNER_RESEARCH_TOKEN"
+# Cold catalog/lists/desk reads plus one bounded refresh and navigation can
+# exceed the reader's twelve-token burst. Sustained/global limits stay shared.
+OWNER_RATE_LIMITS = RateLimits(peer_burst=32)
 
 
 def _version_id(value):
@@ -105,7 +108,7 @@ class OwnerResearchService:
 def make_handler(service, *, token, limiter=None):
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         raise ValueError("Configure a dedicated bounded owner session token.")
-    Base = reader_handler(service, limiter=limiter)
+    Base = reader_handler(service, limiter=RequestLimiter(OWNER_RATE_LIMITS) if limiter is None else limiter)
     class Handler(Base):
         def parse_request(self):
             if not super().parse_request():
@@ -162,6 +165,15 @@ def make_handler(service, *, token, limiter=None):
     return Handler
 
 
+def make_server(server_address, service, *, token, limiter=None):
+    """Shared loopback owner-server construction; no generation/write capability.
+
+    A custom limiter remains injectable for deterministic tests/operator bounds.
+    Handler authentication, framing and bounded worker defaults are unchanged.
+    """
+    return BoundedHTTPServer(server_address, make_handler(service, token=token, limiter=limiter))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
@@ -180,7 +192,7 @@ def main(argv=None):
     except Exception:
         parser.error("Open an existing compatible local database; no database was created or migrated.")
     service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True)
-    server = BoundedHTTPServer((args.host, args.port), make_handler(service, token=token))
+    server = make_server((args.host, args.port), service, token=token)
     print(f"Private owner inspection listening on http://{args.host}:{args.port}; authenticated read-only drafts, no generation or publication.", flush=True)
     try:
         server.serve_forever()
