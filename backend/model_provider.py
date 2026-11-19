@@ -10,6 +10,7 @@ from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, Resear
 
 ENDPOINT = "https://api.openai.com/v1/responses"
 MAX_RESPONSE_BYTES = 128_000
+REASONING_EFFORTS = frozenset({"none", "low", "medium"})
 
 
 class ModelProviderError(ValueError):
@@ -177,6 +178,7 @@ class OpenAIResearchProvider:
     model: str
     rates: RateCard
     transport: object = field(default=None, repr=False)
+    reasoning_effort: str | None = None
     identity: ProviderIdentity = field(init=False)
 
     def __post_init__(self):
@@ -186,6 +188,8 @@ class OpenAIResearchProvider:
             raise ModelProviderError("Explicit matching model and rate card are required.")
         if self.transport is not None and not callable(self.transport):
             raise ModelProviderError("Injected transport must be callable.")
+        if self.reasoning_effort is not None and (not isinstance(self.reasoning_effort, str) or self.reasoning_effort not in REASONING_EFFORTS):
+            raise ModelProviderError("Reasoning effort must be none, low or medium when explicitly configured.")
         object.__setattr__(self, "identity", ProviderIdentity("openai", self.model, is_test=self.transport is not None))
 
     def synthesize(self, packet: ResearchPacket, limits: ExecutionLimits) -> dict:
@@ -195,11 +199,13 @@ class OpenAIResearchProvider:
         if len(text) + len(payload["system_instructions"]) > limits.maximum_input_characters:
             failure = ProviderFailure("preflight_refused")
             raise ModelProviderError(failure.message, failure=failure)
-        body = json.dumps({"model": self.model, "instructions": payload["system_instructions"], "input": text,
+        request_body = {"model": self.model, "instructions": payload["system_instructions"], "input": text,
                            "text": {"format": {"type": "json_schema", "name": "research_draft", "strict": True, "schema": _schema(packet)}},
                            "max_output_tokens": limits.maximum_output_tokens, "store": False, "stream": False,
-                           "background": False, "tools": [], "tool_choice": "none", "truncation": "disabled", "service_tier": "default"},
-                          ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+                           "background": False, "tools": [], "tool_choice": "none", "truncation": "disabled", "service_tier": "default"}
+        if self.reasoning_effort is not None:
+            request_body["reasoning"] = {"effort": self.reasoning_effort}
+        body = json.dumps(request_body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         token_bound = len(body) + 8_192  # conservative text/framing allowance; no cached discount assumed
         rate_bound = max(rate for rate in (self.rates.input_per_million, self.rates.cached_input_per_million,
                          self.rates.cache_write_30m_per_million, self.rates.cache_write_12h_per_million) if rate is not None)

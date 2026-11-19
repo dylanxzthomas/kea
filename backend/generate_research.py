@@ -15,7 +15,7 @@ from .budget import PilotBudgetLedger
 from .documents import DocumentClient, MAX_NORMALIZED_CHARACTERS
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .financial_context import FinancialContext, bind_financial_context, parse_financial_context
-from .model_provider import OpenAIResearchProvider, RateCard
+from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
 from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
 from .source_selection import RecentFilingService
@@ -112,6 +112,7 @@ class GenerationConfig:
     financial_context: FinancialContext | None = None
     source_document: ExhibitSelection | None = None
     current_context: DocumentWindow | None = None
+    reasoning_effort: str | None = None
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -125,6 +126,8 @@ class GenerationConfig:
             raise GenerationError("An explicit matching model and rate card are required.")
         if not isinstance(self.source_permissions, SourcePermissions) or not isinstance(self.execution, ExecutionLimits):
             raise GenerationError("Explicit permissions and execution limits are required.")
+        if self.reasoning_effort is not None and (not isinstance(self.reasoning_effort, str) or self.reasoning_effort not in REASONING_EFFORTS):
+            raise GenerationError("Reasoning effort must be none, low or medium when explicitly configured.")
         if _stamp(self.period_start) >= _stamp(self.period_end) or not isinstance(self.cap_usd, Decimal) or not self.cap_usd.is_finite() or self.cap_usd <= 0 or self.execution.maximum_cost_usd > self.cap_usd:
             raise GenerationError("An ordered budget period and adequate positive cap are required.")
         if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6_000:
@@ -152,9 +155,11 @@ class GenerationConfig:
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context", "reasoning_effort"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
+    if "reasoning_effort" in value and (not isinstance(value["reasoning_effort"], str) or value["reasoning_effort"] not in REASONING_EFFORTS):
+        raise GenerationError("Reasoning effort must be none, low or medium when explicitly configured.")
     permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
     rates = dict(_shape(value["rates"], {"input_per_million", "cached_input_per_million", "output_per_million", "maximum_input_tokens", "cache_write_30m_per_million", "cache_write_12h_per_million"}))
     for key in rates:
@@ -176,7 +181,8 @@ def parse_config(value) -> GenerationConfig:
                             RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
                             _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline, context,
                             parse_exhibit_selection(value["source_document"]) if "source_document" in value else None,
-                            parse_context_window(value["current_context"]) if "current_context" in value else None)
+                            parse_context_window(value["current_context"]) if "current_context" in value else None,
+                            value.get("reasoning_effort"))
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -210,6 +216,8 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
         return GenerationOutcome("blocked", reasons=("Source model-use permission is missing or expired.",))
     if getattr(getattr(provider, "identity", None), "model", None) != config.model:
         return GenerationOutcome("blocked", reasons=("Injected provider does not match the explicitly configured model.",))
+    if getattr(provider, "reasoning_effort", None) != config.reasoning_effort:
+        return GenerationOutcome("blocked", reasons=("Injected provider does not match the explicitly configured reasoning effort.",))
     try:
         feed = metadata_service.feed([config.company_symbol], "live")
         if not isinstance(feed, dict) or feed.get("mode") != "live" or not isinstance(feed.get("items"), list):
@@ -325,7 +333,7 @@ def main(argv=None, *, out=None, err=None, environment=None) -> int:
         env = os.environ if environment is None else environment
         key, contact = env.get("OPENAI_API_KEY", ""), env.get("SEC_USER_AGENT", "")
         validate_user_agent(contact)
-        provider = OpenAIResearchProvider(key, config.model, config.rates)
+        provider = OpenAIResearchProvider(key, config.model, config.rates, reasoning_effort=config.reasoning_effort)
         sec = SECClient(user_agent=contact)
         documents = DocumentClient(contact, throttle=sec.throttle)
         with PilotStore(args.research_db) as store, PilotBudgetLedger(args.cost_db, period_start=config.period_start,

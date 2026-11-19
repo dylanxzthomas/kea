@@ -37,7 +37,7 @@ def enriched_packet():
                                  period_start="2026-07-01", period_end="2026-09-30", **common)
         facts.extend((prior, actual))
         calculations.append(r.comparable_change(prior, actual, comparison_basis="year_over_year"))
-    unknowns = tuple(f"Authored synthetic coverage limitation {index}: " + "Original source scope and qualifiers must be retained. " * 4 for index in range(9))
+    unknowns = tuple(f"Authored synthetic coverage limitation {index}: " + "Original source scope and qualifiers must be retained. " * 3 for index in range(9))
     return r.ResearchPacket("0001045810", "synthetic:capacity-event", (evidence,), tuple(facts), tuple(calculations), unknowns, is_demo=True)
 
 
