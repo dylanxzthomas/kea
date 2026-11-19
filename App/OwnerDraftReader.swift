@@ -416,14 +416,13 @@ struct OwnerDraftReader: View {
             Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 .frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("\(spoken): \(claim.text)")
+                OwnerQuotedText(text: claim.text, spokenPrefix: spoken)
                 if !claim.qualifier.isEmpty {
                     Text(claim.qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 FlowLayout(spacing: 6) {
-                    Text(kind).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table row" : kind)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44).accessibilityHidden(true)
                     ForEach(claim.evidenceIDs, id: \.self) { id in
                         EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id, quotes: claim.quotes(for: id)) }
@@ -718,7 +717,7 @@ struct OwnerEvidenceSheet: View {
                         switch item.kind {
                         case .sourceStatement:
                             Kicker(text: "What the source says · exact quote", tint: Palette.ink)
-                            Text(item.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            OwnerQuotedText(text: item.text, font: .subheadline)
                         case .interpretation:
                             Kicker(text: "Possible interpretation · AI-written, not reviewed", tint: Palette.ink)
                             Text(item.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
@@ -842,16 +841,25 @@ struct OwnerExcerptView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id(line.id)
                     // Surrounding lines stay readable in order; quoted lines say that they are quoted.
-                    .accessibilityLabel(line.quoted ? "Quoted in the draft: \(line.plain)" : line.plain)
+                    .accessibilityLabel((line.quoted ? "Quoted in the draft: " : "") + OwnerQuotedText.cells(line.plain).joined(separator: ", "))
             }
         }
     }
 
     @ViewBuilder private func lineText(_ line: OwnerExcerptLayout.Line) -> some View {
-        // Table rows keep their tab-separated columns in a fixed-width face.
-        let text = Text(line.text).font(line.plain.contains("\t") ? .mono(.footnote, weight: .regular) : .body)
-            .foregroundStyle(Palette.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-        if selectable { text.textSelection(.enabled) } else { text }
+        if line.cells.count > 1 {
+            // A table row: each cell wraps as a unit, so no figure is clipped at the edge.
+            FlowLayout(spacing: 12) {
+                ForEach(Array(line.cells.enumerated()), id: \.offset) { _, cell in
+                    Text(cell).font(.mono(.footnote, weight: .regular)).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+        } else {
+            let text = Text(line.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            if selectable { text.textSelection(.enabled) } else { text }
+        }
     }
 
     private func summary(_ layout: OwnerExcerptLayout) -> String {
@@ -868,6 +876,8 @@ struct OwnerExcerptLayout {
     struct Line: Identifiable {
         let id: Int
         let text: AttributedString
+        /// Tab-separated table cells, when the line has any. Empty cells are dropped.
+        let cells: [AttributedString]
         let plain: String
         let quoted: Bool
     }
@@ -918,10 +928,14 @@ struct OwnerExcerptLayout {
             var end = cursor
             while end < characters.count, !characters[end].isNewline { end += 1 }
             var text = AttributedString()
+            var cells: [AttributedString] = []
+            var cell = AttributedString()
             var index = cursor, quoted = false
             while index < end {
                 var run = index
-                while run < end, strong[run] == strong[index], light[run] == light[index] { run += 1 }
+                // A run shares one highlight state and never crosses a tab.
+                while run < end, strong[run] == strong[index], light[run] == light[index],
+                      (characters[run] == "\t") == (characters[index] == "\t") { run += 1 }
                 var piece = AttributedString(String(characters[index..<run]))
                 if strong[index] {
                     piece.backgroundColor = Palette.focus.opacity(0.24)
@@ -931,10 +945,18 @@ struct OwnerExcerptLayout {
                     piece.backgroundColor = Palette.raised
                 }
                 text.append(piece)
+                if characters[index] == "\t" {
+                    if !String(cell.characters).trimmingCharacters(in: .whitespaces).isEmpty { cells.append(cell) }
+                    cell = AttributedString()
+                } else {
+                    cell.append(piece)
+                }
                 index = run
             }
+            if !String(cell.characters).trimmingCharacters(in: .whitespaces).isEmpty { cells.append(cell) }
             lineStartOffsets.append(cursor)
-            built.append(Line(id: built.count, text: text, plain: String(characters[cursor..<end]), quoted: quoted))
+            let plain = String(characters[cursor..<end])
+            built.append(Line(id: built.count, text: text, cells: plain.contains("\t") ? cells : [], plain: plain, quoted: quoted))
             if end >= characters.count { break }
             cursor = end + 1
         }
@@ -942,5 +964,42 @@ struct OwnerExcerptLayout {
         warnings = notes
         // Map each quote's first character to its line.
         focusStarts = Array(Set(starts.map { offset in (lineStartOffsets.lastIndex { $0 <= offset }) ?? 0 })).sorted()
+    }
+}
+
+/// Quoted source text. Prose is shown as written. A quoted table row keeps its cells: tabs and
+/// line breaks are cell boundaries, each cell wraps as a unit, and nothing is clipped, regrouped
+/// or reformatted. Column headers are not part of a quoted row; they are in the excerpt.
+struct OwnerQuotedText: View {
+    let text: String
+    var font: Font = .body
+    var spokenPrefix: String?
+
+    static func cells(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0 == "\t" || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func isTableRow(_ text: String) -> Bool {
+        text.contains(where: { $0 == "\t" || $0.isNewline }) && cells(text).count > 1
+    }
+
+    var body: some View {
+        let cells = Self.cells(text)
+        Group {
+            if Self.isTableRow(text) {
+                FlowLayout(spacing: 14) {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
+                        Text(cell).font(index == 0 ? font : font.monospacedDigit()).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                Text(text).font(font).foregroundStyle(Palette.ink).lineSpacing(2)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((spokenPrefix.map { "\($0): " } ?? "") + cells.joined(separator: ", "))
     }
 }
