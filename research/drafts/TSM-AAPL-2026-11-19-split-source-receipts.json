@@ -1,0 +1,211 @@
+{
+  "status": "unpublished_actual_source_only_and_pure_evaluation_no_model",
+  "proofs": [
+    {
+      "company_symbol": "TSM",
+      "filing_id": "sec:0001046179:0001046179-26-000801",
+      "schema": "source-preview-windows-v1",
+      "permissions": {
+        "model_use": false,
+        "excerpt_display": false,
+        "derivative_display": false
+      },
+      "transport_receipts": [
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/0001046179-26-000801-index.htm",
+          "status": 200,
+          "accepted_raw_bytes": 7700,
+          "maximum_raw_bytes": 512000,
+          "content_type": "text/html"
+        },
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+          "status": 200,
+          "accepted_raw_bytes": 4899111,
+          "maximum_raw_bytes": 16000000,
+          "content_type": "text/html"
+        }
+      ],
+      "local_preview_path": "/tmp/investment-tsm-source14/preview.json",
+      "windows": [
+        {
+          "role": "current",
+          "evidence_id": "evidence:70ad0e421d450afdf193a38028c491f80f8e4595ce8ee62b95f8af9359221c91",
+          "source_version": "sec-extraction:70ad0e421d450afdf193a38028c491f80f8e4595ce8ee62b95f8af9359221c91",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+            "published_at": "2026-11-13T11:02:30.000Z",
+            "retrieved_at": "2026-11-19T20:05:29Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 10300,
+            "end_character": 13300,
+            "normalized_characters": 156074,
+            "normalized_sha256": "0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97",
+            "raw_sha256": "9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64"
+          },
+          "index_binding": {
+            "filing": {
+              "cik": "0001046179",
+              "accession": "0001046179-26-000801",
+              "form": "6-K",
+              "primary_filename": "tsm-fsx20261113x6k.htm",
+              "published_at": "2026-11-13T11:02:30.000Z"
+            },
+            "selection": {
+              "filename": "a2026q3consolidatedreport-.htm",
+              "sequence": 2,
+              "document_type": "EX-99.1"
+            },
+            "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+            "index_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/0001046179-26-000801-index.htm",
+            "index_raw_sha256": "fa5552bb19ebb995fb40d5c308c014056d60248244428f2d5e4ed0aece92e27f",
+            "index_retrieved_at": "2026-11-19T20:05:26Z",
+            "index_listed_bytes": 4899006,
+            "document_scope": "index_bound_sec_exhibit"
+          }
+        },
+        {
+          "role": "current_context",
+          "evidence_id": "evidence:bacc31e5edaeef95bc4718306c84b042c2c56d8140c6b397b40d71f08e46a753",
+          "source_version": "sec-extraction:bacc31e5edaeef95bc4718306c84b042c2c56d8140c6b397b40d71f08e46a753",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+            "published_at": "2026-11-13T11:02:30.000Z",
+            "retrieved_at": "2026-11-19T20:05:29Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 1200,
+            "end_character": 2400,
+            "normalized_characters": 156074,
+            "normalized_sha256": "0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97",
+            "raw_sha256": "9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64"
+          },
+          "index_binding": {
+            "filing": {
+              "cik": "0001046179",
+              "accession": "0001046179-26-000801",
+              "form": "6-K",
+              "primary_filename": "tsm-fsx20261113x6k.htm",
+              "published_at": "2026-11-13T11:02:30.000Z"
+            },
+            "selection": {
+              "filename": "a2026q3consolidatedreport-.htm",
+              "sequence": 2,
+              "document_type": "EX-99.1"
+            },
+            "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+            "index_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/0001046179-26-000801-index.htm",
+            "index_raw_sha256": "fa5552bb19ebb995fb40d5c308c014056d60248244428f2d5e4ed0aece92e27f",
+            "index_retrieved_at": "2026-11-19T20:05:26Z",
+            "index_listed_bytes": 4899006,
+            "document_scope": "index_bound_sec_exhibit"
+          }
+        }
+      ]
+    },
+    {
+      "company_symbol": "AAPL",
+      "filing_id": "sec:0000320193:0000320193-26-000026",
+      "schema": "source-preview-windows-v1",
+      "permissions": {
+        "model_use": false,
+        "excerpt_display": false,
+        "derivative_display": false
+      },
+      "transport_receipts": [
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+          "status": 200,
+          "accepted_raw_bytes": 1650108,
+          "maximum_raw_bytes": 16000000,
+          "content_type": "text/html"
+        }
+      ],
+      "local_preview_path": "/tmp/investment-aapl-source14/preview.json",
+      "windows": [
+        {
+          "role": "current",
+          "evidence_id": "evidence:51c0dd3598f0f49f835b167eafbef859c62803a2bc1d21b1e6a6b6b7ded80c6e",
+          "source_version": "sec-extraction:51c0dd3598f0f49f835b167eafbef859c62803a2bc1d21b1e6a6b6b7ded80c6e",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+            "published_at": "2026-11-03T13:05:15.000Z",
+            "retrieved_at": "2026-11-19T20:06:37Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 149920,
+            "end_character": 151920,
+            "normalized_characters": 236898,
+            "normalized_sha256": "dbc49d2897dfc7306d98c2844aba71c7415290e86a2194116ffa8a43b39bc6d2",
+            "raw_sha256": "459b63b059e4036714e3be84db04d343bef03c42d95659004f2e2e743717115c"
+          },
+          "index_binding": null
+        },
+        {
+          "role": "current_context",
+          "evidence_id": "evidence:c8ec5edba2d60879ca0e2d032ca3480fb9206b3b1ffcc91ff5669d164bf341ad",
+          "source_version": "sec-extraction:c8ec5edba2d60879ca0e2d032ca3480fb9206b3b1ffcc91ff5669d164bf341ad",
+          "source": {
+            "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+            "published_at": "2026-11-03T13:05:15.000Z",
+            "retrieved_at": "2026-11-19T20:06:37Z",
+            "parser_version": "sec-visible-html/1.0.0",
+            "start_character": 205800,
+            "end_character": 207800,
+            "normalized_characters": 236898,
+            "normalized_sha256": "dbc49d2897dfc7306d98c2844aba71c7415290e86a2194116ffa8a43b39bc6d2",
+            "raw_sha256": "459b63b059e4036714e3be84db04d343bef03c42d95659004f2e2e743717115c"
+          },
+          "index_binding": null
+        }
+      ]
+    }
+  ],
+  "tsm_operating_income_candidate": {
+    "status": "source_only_binding_projector_and_size_check_no_model",
+    "packet_hash": "515189f6c950e0e0a05208044558c1822977a10077a1a21abe1ee0da6bc95960",
+    "full_model_payload_characters": 15083,
+    "full_model_payload_utf8_bytes": 15103,
+    "fits_default_12000": false,
+    "fits_explicit_16000": true,
+    "unknown_count": 19,
+    "selected_total_characters": 4200,
+    "permissions": {
+      "basis": "Official public EDGAR route for internal source inspection; no model or downstream display rights inferred.",
+      "model_use": false,
+      "excerpt_display": false,
+      "derivative_display": false,
+      "expires_at": null
+    },
+    "basis_quote_qualified_roc_ias34": true,
+    "schema_and_use_limitations": [
+      "Operator fragment only, not a complete execution configuration. Root supplies approved model/rates/budget/call ID if later authorized.",
+      "IFRS enum is qualified by the exact ROC endorsement source and definition, not a claim of U.S. GAAP or unqualified IFRS equivalence.",
+      "Both source passages are same-filing snapshots, not independent corroboration. No generated draft, review approval, publication or reader item."
+    ],
+    "prior": {
+      "value": "500684818",
+      "currency": "TWD",
+      "scale": "1000",
+      "period_start": "2025-07-01",
+      "period_end": "2025-09-30",
+      "period_type": "quarter",
+      "fiscal_period": "Q3"
+    },
+    "current": {
+      "value": "876445164",
+      "currency": "TWD",
+      "scale": "1000",
+      "period_start": "2026-07-01",
+      "period_end": "2026-09-30",
+      "period_type": "quarter",
+      "fiscal_period": "Q3"
+    },
+    "result_percent_yoy_half_even_2dp": "75.05",
+    "definition": "Consolidated quarterly income from operations; ROC-endorsed IAS34/Taiwan-IFRS qualification retained."
+  },
+  "acquisition_history_note": "Two initial TSM index-only attempts failed closed on inline whitespace in the CIK label. No exhibit body fetched by those attempts. Synthetic regression + full396tests passed before the successful explicit rerun; there is no automatic fetch retry loop.",
+  "limits": [
+    "No full acquired HTML, source excerpt or financial quotation committed.",
+    "No credential/key/contact, model request, approved generation config, provider execution, human review approval, publication or App behavior claim.",
+    "Full false-permission financial operator fragment and pure packet remain in temporary root-review paths listed in the report."
+  ]
+}
