@@ -21,6 +21,8 @@ from backend.storage import PilotStore
 NOW = "2026-11-18T20:00:00Z"
 FILING = "sec:0001045810:0001045810-26-999991"
 QUOTE = "Fictional revenue was $12 million."
+BASELINE_FILING = "sec:0001045810:0001045810-26-999990"
+BASELINE_QUOTE = "Fictional earlier revenue was $10 million."
 
 
 def config_value():
@@ -104,6 +106,127 @@ class GenerationTests(unittest.TestCase):
                 "budget": self.budget, "store": self.store, "now": lambda: NOW}
         config = changes.pop("config", self.config)
         return g.generate(config, **(args | changes))
+
+    def baseline_setup(self, *, earlier_changes=None, source_text=None):
+        """Two synthetic filings, not real NVIDIA documents or financials."""
+        earlier = brief() | {"id": BASELINE_FILING, "title": "Fictional earlier filing",
+                    "published_at": "2026-08-17T18:00:00Z",
+                    "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999990/synthetic-earlier.htm"}
+        earlier.update(earlier_changes or {})
+        items = [brief(), earlier]
+        class PairMetadata:
+            def feed(self, symbols, mode):
+                return {"mode": "live", "items": items, "warnings": []}
+        self.metadata = PairMetadata()
+        def fetch(req, **bounds):
+            self.doc_calls.append((req.full_url, bounds))
+            text = source_text if source_text is not None else (BASELINE_QUOTE if "999990/" in req.full_url else QUOTE)
+            return FetchResponse(200, ("<p>" + text + "</p>").encode(), req.full_url)
+        self.documents = DocumentClient("Offline fixture fixture@unit.invalid", throttle=self.throttle,
+                                       fetcher=fetch, now=lambda: "2026-11-18T19:00:00Z")
+        return replace(self.config, maximum_excerpt_characters=2000,
+                       baseline_source=g.BaselineSource(BASELINE_FILING, 0, 2000)), items
+
+    def test_two_explicit_sources_retain_roles_receipts_and_one_unpublished_call(self):
+        config, items = self.baseline_setup()
+        outcome = self.generate(config=config)
+        self.assertEqual(outcome.state, "review_required", outcome)
+        packet = self.store.get_version(outcome.version_id).packet
+        self.assertEqual([e.excerpt for e in packet.evidence], [QUOTE, BASELINE_QUOTE])
+        self.assertEqual([e.url for e in packet.evidence], [item["filing_url"] for item in items])
+        self.assertEqual([e.published_at for e in packet.evidence], [item["published_at"] for item in items])
+        self.assertEqual(len({e.id for e in packet.evidence}), 2)
+        self.assertEqual(packet.event_id, FILING)
+        self.assertEqual(packet.facts, ())
+        self.assertEqual(packet.calculations, ())
+        self.assertTrue(any(item.startswith("Current source: Selected normalized") for item in packet.unknowns))
+        self.assertTrue(any(item.startswith("Baseline source: Selected normalized") for item in packet.unknowns))
+        self.assertTrue(any("not independent corroboration" in item for item in packet.unknowns))
+        self.assertTrue(any("not a verified comparable financial period" in item for item in packet.unknowns))
+        self.assertEqual(self.provider.calls, 1)
+        self.assertEqual(len(self.doc_calls), 2)
+        self.assertEqual(self.throttle.count, 2)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], Decimal("0.005"))
+        self.assertIsNone(self.store.get_published(outcome.version_id, at=NOW))
+        self.assertIn("two-source", outcome.reasons[0])
+
+    def test_baseline_missing_or_duplicate_never_falls_back_or_fetches(self):
+        config, items = self.baseline_setup()
+        items.pop()
+        self.assertEqual(self.generate(config=config).state, "blocked")
+        config, items = self.baseline_setup()
+        items.append(items[-1])
+        self.assertEqual(self.generate(config=config).state, "blocked")
+        self.assertEqual(self.doc_calls, [])
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+
+    def test_baseline_mismatch_or_nonprior_date_refused_before_any_document_fetch(self):
+        for changes in ({"symbol": "MSFT"}, {"is_demo": True}, {"coverage": "illustrative"},
+                        {"kind": "earnings"}, {"published_at": "2026-11-17T18:00:00Z"},
+                        {"published_at": "2026-11-18T18:00:00Z"}):
+            with self.subTest(changes=changes):
+                config, _ = self.baseline_setup(earlier_changes=changes)
+                self.assertEqual(self.generate(config=config).state, "failed")
+        self.assertEqual(self.doc_calls, [])
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+
+    def test_baseline_archive_issuer_or_accession_conflict_never_reaches_model(self):
+        for url in ("https://www.sec.gov/Archives/edgar/data/789019/000104581026999990/earlier.htm",
+                    "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999989/earlier.htm"):
+            with self.subTest(url=url):
+                config, _ = self.baseline_setup(earlier_changes={"filing_url": url})
+                self.assertEqual(self.generate(config=config).state, "failed")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+
+    def test_baseline_identical_selected_text_refused_without_model_spend(self):
+        config, _ = self.baseline_setup(source_text=QUOTE)
+        self.assertEqual(self.generate(config=config).state, "failed")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+        self.assertEqual(self.store.connection.execute("SELECT COUNT(*) FROM research").fetchone()[0], 0)
+
+    def test_baseline_invalid_window_has_no_single_source_fallback(self):
+        config, _ = self.baseline_setup()
+        config = replace(config, baseline_source=replace(config.baseline_source, start_character=10000))
+        self.assertEqual(self.generate(config=config).state, "failed")
+        self.assertEqual(len(self.doc_calls), 2)
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+
+    def test_two_source_total_input_bound_blocks_before_budget_reservation(self):
+        config, _ = self.baseline_setup()
+        config = replace(config, execution=replace(config.execution, maximum_input_characters=1000))
+        result = self.generate(config=config)
+        self.assertEqual(result.state, "blocked")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+        self.assertIsNone(result.reservation_id)
+
+    def test_two_source_duplicate_call_and_unknown_cost_use_one_attempt_allowance(self):
+        config, _ = self.baseline_setup()
+        result = self.generate(config=config, provider=Provider(fail=True))
+        self.assertEqual(result.state, "failed")
+        self.assertEqual(self.budget.snapshot()["committed_usd"], Decimal("1"))
+        result = self.generate(config=config)
+        self.assertEqual(result.state, "blocked")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], Decimal("1"))
+
+    def test_optional_baseline_strict_config_and_same_issuer_distinct_identity(self):
+        baseline = {"filing_id": BASELINE_FILING, "start_character": 12000, "maximum_excerpt_characters": 2000}
+        config = g.parse_config(config_value() | {"baseline_source": baseline})
+        self.assertEqual(config.baseline_source, g.BaselineSource(BASELINE_FILING, 12000, 2000))
+        self.assertIsNone(g.parse_config(config_value()).baseline_source)
+        for value in (None, {}, baseline | {"extra": 1}, baseline | {"filing_id": FILING},
+                      baseline | {"filing_id": "sec:0000789019:0000789019-26-999990"},
+                      baseline | {"start_character": True}, baseline | {"start_character": -1},
+                      baseline | {"start_character": 3000000}, baseline | {"maximum_excerpt_characters": "2000"},
+                      baseline | {"maximum_excerpt_characters": 199}, baseline | {"maximum_excerpt_characters": 6001}):
+            with self.subTest(value=value), self.assertRaises((g.GenerationError, TypeError, ValueError)):
+                g.parse_config(config_value() | {"baseline_source": value})
 
     def test_full_injected_path_saves_only_unpublished_review_required_version(self):
         outcome = self.generate()

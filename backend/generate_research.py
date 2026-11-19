@@ -74,6 +74,22 @@ def _pairs(pairs):
 
 
 @dataclass(frozen=True)
+class BaselineSource:
+    """An explicitly selected earlier filing, not an assumed comparable metric."""
+    filing_id: str
+    start_character: int = 0
+    maximum_excerpt_characters: int = 3000
+
+    def __post_init__(self):
+        if not isinstance(self.filing_id, str) or not re.fullmatch(r"sec:[0-9]{10}:[0-9]{10}-[0-9]{2}-[0-9]{6}", self.filing_id, re.ASCII):
+            raise GenerationError("Supply an exact canonical baseline filing ID.")
+        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_DOCUMENT_BYTES:
+            raise GenerationError("Choose an integer baseline excerpt start from 0 to 2,999,999.")
+        if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6000:
+            raise GenerationError("Choose a baseline excerpt bound from 200 to 6,000 characters.")
+
+
+@dataclass(frozen=True)
 class GenerationConfig:
     company_symbol: str
     filing_id: str
@@ -88,6 +104,7 @@ class GenerationConfig:
     cap_usd: Decimal
     maximum_excerpt_characters: int
     start_character: int = 0
+    baseline_source: BaselineSource | None = None
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -107,10 +124,15 @@ class GenerationConfig:
             raise GenerationError("Choose a primary excerpt bound from 200 to 6,000 characters.")
         if type(self.start_character) is not int or not 0 <= self.start_character < MAX_DOCUMENT_BYTES:
             raise GenerationError("Choose an integer primary excerpt start from 0 to 2,999,999.")
+        if self.baseline_source is not None:
+            if not isinstance(self.baseline_source, BaselineSource) or not self.baseline_source.filing_id.startswith("sec:" + cik + ":"):
+                raise GenerationError("The baseline source must belong to the selected company.")
+            if self.baseline_source.filing_id == self.filing_id:
+                raise GenerationError("Current and baseline sources must be distinct filings.")
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
     permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
@@ -121,9 +143,12 @@ def parse_config(value) -> GenerationConfig:
     limits = dict(_shape(value["execution"], {f.name for f in fields(ExecutionLimits)}))
     limits["maximum_cost_usd"] = _money(limits["maximum_cost_usd"])
     budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd"})
+    baseline = None
+    if "baseline_source" in value:
+        baseline = BaselineSource(**_shape(value["baseline_source"], {f.name for f in fields(BaselineSource)}))
     return GenerationConfig(value["company_symbol"], value["filing_id"], value["call_id"], permissions, value["storage_basis"], value["model"],
                             RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
-                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0))
+                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline)
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -161,20 +186,48 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
         feed = metadata_service.feed([config.company_symbol], "live")
         if not isinstance(feed, dict) or feed.get("mode") != "live" or not isinstance(feed.get("items"), list):
             raise GenerationError("Invalid metadata response.")
-        matches = [item for item in feed["items"] if isinstance(item, dict) and item.get("id") == config.filing_id]
-        if len(matches) != 1:
-            return GenerationOutcome("blocked", reasons=("The exact requested filing is not uniquely present in the current verified metadata window; no latest-filing guess or sample was used.",))
-        brief = matches[0]
-        if brief.get("symbol") != config.company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
-            raise GenerationError("The filing descriptor has incompatible company, mode or coverage.")
-        metadata = VerifiedSourceMetadata(config.filing_id, brief["title"], config.company_symbol, brief["filing_url"], brief["published_at"], False)
-        document = document_client.fetch_brief(brief, start_character=config.start_character,
-                                               max_characters=config.maximum_excerpt_characters)
-        if len(document.text) > config.maximum_excerpt_characters:
-            raise GenerationError("The source client exceeded the explicitly selected excerpt bound.")
-        adapted = adapt_document(document, metadata=metadata, permissions=config.source_permissions)
-        unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")
-        packet = ResearchPacket(adapted.company_cik, adapted.filing_id, (adapted.evidence,), unknowns=unknowns,
+        selections = [(config.filing_id, config.start_character, config.maximum_excerpt_characters)]
+        if config.baseline_source is not None:
+            baseline = config.baseline_source
+            selections.append((baseline.filing_id, baseline.start_character, baseline.maximum_excerpt_characters))
+        descriptors = []
+        # Resolve and validate both descriptors before acquiring either text.
+        for filing_id, start, maximum in selections:
+            matches = [item for item in feed["items"] if isinstance(item, dict) and item.get("id") == filing_id]
+            if len(matches) != 1:
+                return GenerationOutcome("blocked", reasons=("An exact requested filing is not uniquely present in the current verified metadata window; no latest-filing guess, single-source fallback or sample was used.",))
+            brief = matches[0]
+            if brief.get("symbol") != config.company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
+                raise GenerationError("The filing descriptor has incompatible company, mode or coverage.")
+            descriptors.append(brief)
+        if len(descriptors) == 2:
+            def published(item):
+                stamp = datetime.fromisoformat(item["published_at"].replace("Z", "+00:00"))
+                return stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)
+            if published(descriptors[1]) >= published(descriptors[0]):
+                raise GenerationError("The baseline filing must have an earlier publication timestamp than the current filing.")
+        acquired = []
+        for (filing_id, start, maximum), brief in zip(selections, descriptors):
+            metadata = VerifiedSourceMetadata(filing_id, brief["title"], config.company_symbol, brief["filing_url"], brief["published_at"], False)
+            document = document_client.fetch_brief(brief, start_character=start, max_characters=maximum)
+            if len(document.text) > maximum:
+                raise GenerationError("The source client exceeded an explicitly selected excerpt bound.")
+            acquired.append(adapt_document(document, metadata=metadata, permissions=config.source_permissions))
+        adapted = acquired[0]
+        if len(acquired) == 1:
+            unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")
+        else:
+            if acquired[0].evidence.excerpt == acquired[1].evidence.excerpt:
+                raise GenerationError("Identical selected excerpts do not add a changed disclosure; choose useful distinct context before spending.")
+            # Label every receipt so each window/hash retains its filing role.
+            unknowns = tuple(f"{role}: {limitation}" for role, item in zip(("Current source", "Baseline source"), acquired)
+                             for limitation in item.limitations) + (
+                f"Current source evidence ID: {acquired[0].evidence.id}.",
+                f"Baseline source evidence ID: {acquired[1].evidence.id}.",
+                "The baseline is an explicitly selected earlier filing, not a verified comparable financial period. No normalized facts or deterministic comparison were supplied; do not claim a verified numerical change.",
+                "Two filings may originate from the same event; their inclusion is not independent corroboration. Exhibits, transcripts and complete company research were not acquired.",
+            )
+        packet = ResearchPacket(adapted.company_cik, adapted.filing_id, tuple(item.evidence for item in acquired), unknowns=unknowns,
                                 scope="event_brief", is_demo=False)
     except Exception:
         return GenerationOutcome("failed", reasons=("Source acquisition, exact descriptor binding or excerpt preparation failed; no model call or sample substitution occurred.",))
@@ -186,8 +239,9 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
     except Exception:
         return GenerationOutcome("failed", packet_hash=packet.fingerprint, reservation_id=result.reservation_id,
                                  reasons=("Generation usage was accounted for, but saving the unpublished version failed. Do not retry a paid call with this call ID.",))
+    scope = "two-source primary-excerpt" if config.baseline_source is not None else "primary-excerpt"
     return GenerationOutcome("review_required", version_id, packet.fingerprint, result.reservation_id,
-                             ("Saved an unpublished primary-excerpt draft. Inspect its sources and limitations using the separate operator review command; no approval or publication occurred.",))
+                             (f"Saved an unpublished {scope} draft. Inspect its sources and limitations using the separate operator review command; no approval or publication occurred.",))
 
 
 def _paths(research_db: Path, cost_db: Path):
