@@ -6,12 +6,12 @@ The product helps someone understand a company, identify what changed, inspect t
 
 ## Implemented
 
-- iOS 17+ Today, Companies and Saved; source-linked briefs, neutral AI-assisted analysis, resumable reading and exact local saved versions.
+- iOS 17+ Today, Companies and Saved; source-linked briefs, neutral AI-assisted analysis, selected deterministic year-over-year comparisons, resumable reading and exact local saved versions.
 - Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
 - Bounded SEC document extraction, source/financial evidence types, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Original monochrome design with native press/follow/save/disclosure feedback, Dynamic Type improvements and Reduce Motion handling. No third-party app SDK.
 
-The AI pipeline is implemented and tested offline; a useful real reviewed corpus and public hosted service are not yet established. Current source generation still needs better passage/exhibit selection and actual research evaluation. No live prices, active alerts, brokerage linking, paid entitlements, prediction feed, signed distribution or App Store submission is claimed.
+The AI pipeline is implemented and tested offline; a useful real reviewed corpus and public hosted service are not yet established. A real Microsoft source acquisition and typed financial-input inspection are recorded in [source QA](research/drafts/MSFT-2026-11-19-source-QA.md). They are unpublished and involved no model call. Actual model-quality evaluation and broader useful passage/exhibit selection remain open. No live prices, active alerts, brokerage linking, paid entitlements, prediction feed, signed distribution or App Store submission is claimed.
 
 ## Run and verify
 
@@ -22,11 +22,12 @@ python3 scripts/check_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 246-test backend suite, native checks, unsigned Release build and actual Claude simulator evidence. [GitHub checks passed on the first pushed main commit](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209). Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
+[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 321-test backend suite, native checks and the exact state of build/runtime verification. [Earlier main passed GitHub checks](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310); that historical run does not verify the current working branch. Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
 
 ## Research and collaboration
 
 - [150-review coded index and method](research/reviews/README.md): public US App Store evidence, not 127,000 written reviews or a representative demand survey.
+- [30 additional cross-platform observations and feature priorities](docs/DEMAND-EVIDENCE-2026-11-19.md); [four exact number/motion references](docs/NUMBER-MOTION-REFERENCES.md).
 - [Seeking Alpha workflow blueprint](docs/SEEKING-ALPHA-BLUEPRINT.md), [brand/UX](docs/BRAND-AND-UX.md), [news licensing options](docs/NEWS-DATA-OPTIONS.md).
 - [Team and branch ownership](docs/TEAM.md), [workflows](docs/WORKFLOWS.md), [App Store gates](docs/APP-STORE-READINESS.md).
 

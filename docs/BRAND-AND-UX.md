@@ -1,8 +1,10 @@
 # Brand and UX: Cosmos-led research reader
 
-Current direction: November 18, 2026. User rejected the earlier lime/violet/paper palette. This document supersedes those visual descriptors. The working product name remains Research; no trademark clearance is claimed.
+Current direction: November 19, 2026. User rejected the earlier lime/violet/paper palette. This document supersedes those visual descriptors. The working product name remains Research; no trademark clearance is claimed.
 
 ## Reference translation
+
+**The user's four exact elements now take priority for financial hierarchy and number behavior:** [464361182](https://www.cosmos.so/e/464361182), [1567299416](https://www.cosmos.so/e/1567299416), [307229196](https://www.cosmos.so/e/307229196), [1905780437](https://www.cosmos.so/e/1905780437). All four linked media were acquired and visually inspected. [NUMBER-MOTION-REFERENCES.md](NUMBER-MOTION-REFERENCES.md) distinguishes measured video observations from the three still compositions and defines acceptance. Large, light, anchored numerals and quiet adjacent context guide the native adaptation. Exact financial strings remain authoritative; first mount, changed period/unit/basis/version and Reduce Motion render final values immediately. Genuine same-context changes may use one finite native glyph transition. No fabricated count-up or price activity is introduced. Actual Claude owns callsite hierarchy/runtime QA; the shared component is reviewed separately.
 
 Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected the collection and the first Ozenua element https://www.cosmos.so/e/1218246292 in this refinement. Its dominant patterns are restrained black/white surfaces, clean sans-serif text, compact financial hierarchy and selective accents. The white metric composition and dark stock-list examples informed spacing and contrast; price charts and portfolio balances do not justify inventing data in this research app. No reference artwork/assets were copied.
 

@@ -2,6 +2,8 @@
 
 Audit dated November 19, 2026. Inspected integrated main `792de66`, the explicit earlier-source change `4ec3001` and its bounded recent-submissions follow-up `0112d99`. This is an operator recipe and code audit, not a completed real-source run, user study or release approval.
 
+**Snapshot note:** the bottleneck analysis below describes that earlier code snapshot. The morning integration subsequently added operator financial context, selected comparison export/reader support and actual Microsoft source acquisition. [BUILD-STATUS.md](BUILD-STATUS.md) and [the source QA](../research/drafts/MSFT-2026-11-19-source-QA.md) record current verification. A real model-generated, reviewed publication and live pilot are still open; source acquisition does not close those gates.
+
 ## The two remaining bottlenecks
 
 **One actual content loop has not been demonstrated.** Source preview, bounded synthesis, immutable storage, separate substantive review and the read-only reader already exist. Their offline seams work. A configured operator must still acquire a useful permitted passage, make an authorized bounded model attempt, inspect its actual output and publish the exact reviewed version locally. A prior Markdown draft or a fixture cannot stand in for those receipts. The retained NVDA draft has an explicit source-integrity hold; this recipe does not clear it.

@@ -1,6 +1,19 @@
 # Native prototype validation
 
-Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
+Updated November 19, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
+
+## Current integration 08–10 — selected comparisons and exact references
+
+Work is being reviewed on `gpt/product-focus-08`; main has not been changed during this morning session. The sections below retain historical verification for earlier snapshots.
+
+- **Demand:** the new [30-observation cross-platform index](DEMAND-EVIDENCE-2026-11-19.md) supplements the separate 150 written Apple reviews. It prioritizes company understanding, inspectable reasoning/comparisons and dependable return. These convenience samples do not establish our payment or retention.
+- **Research:** explicit earlier-source generation and bounded recent-submission selection are implemented. Optional operator-normalized financial context binds exact citations to acquired sources. The additive reader contract accepts at most three supported actual year-over-year comparisons, revalidates exact Decimal arithmetic, and preserves them in saved snapshots. Existing metadata and legacy briefs do not acquire invented financials. See [BRIEF-COMPARISONS.md](BRIEF-COMPARISONS.md).
+- **Actual source acquisition:** Microsoft's September 2026 quarter filing was acquired through public EDGAR with an authorized operator contact. Its 5,482,965-byte markup exposed the old 3 MB document limit; the document-specific limit is now 8 MB with a separate 3-million-character normalized bound. The metadata limit, excerpt/window limits and 12,000-character whole-model-input bound remain unchanged. Six selected statement figures, periods, GAAP/consolidated context and matching-snapshot USD-million units were inspected. This is an actual source run, not a model run or published brief. [Source QA](../research/drafts/MSFT-2026-11-19-source-QA.md) records hashes, clocks, uncertainties and input feasibility.
+- **Bounded first input:** the full three-comparison internal check is 14,005 characters and correctly exceeds the input cap. An operating-income-only packet retains the same 6,000-character acquired context and all limitations at 10,987 characters, supporting one 20.95% calculated YoY finding. Both remain unpublished internal inspections with downstream permission flags false. No provider, human approval, publication or user activation is claimed.
+- **Native work:** actual Claude's 08 recovery/accessibility and 09 comparison-reader commits are integrated. Its 10 exact-reference hierarchy, evidence labels and number-motion runtime pass is in progress on its separate branch. The four specific [Cosmos references](NUMBER-MOTION-REFERENCES.md) were acquired and inspected; only the first is a video. The shared exact-string/Decimal motion component is integrated, with finite same-context glyph replacement and static context/Reduce Motion changes. This is an adaptation, not a claim that the reference showed a rolling odometer.
+- **Current checks:** independently reviewed backend snapshot `c88d56e` passes **321 Python tests**, **7 wire fixtures** and private web preview/JavaScript checks. Integrated native checks pass the fixture/gallery/state suite, **43** data-control, **15** asynchronous lifecycle, **157** reader-boundary and **10** transport-policy/in-memory checks. Helper policy checks pass separately. Final combined UI build and motion acceptance await the scoped Claude10 commit; prior successful builds are recorded in the task reports.
+
+The first real source-to-reviewed-reader publication, model-quality evaluation, reachable HTTPS pilot, final operator/support identity, physical-device/VoiceOver checks and distribution remain open. No recurring automation, paid source purchase, public site or App Store submission was created in this pass.
 
 ## Latest integration 06 — source selection and analysis QA
 
