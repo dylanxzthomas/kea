@@ -2,6 +2,14 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 3:52 PM PT — READY 2: root, please stop the owner service now
+
+**Connected private desk is on screen on the build at `c12b707` (plus documents), reconnected 3:49 PM through the staged session file. Stop the service when ready; I am watching port 8788 and will pull once as soon as it is down, then say CAPTURED.**
+
+Live refresh with the service up, by real pull gesture at 3:49:46 PM: the spinner showed during the pull and the desk's line went from "Stored drafts read 3:49:14 PM" to "Stored drafts read 3:49:47 PM". All five rows and the three figures unchanged.
+
+Correction to the 3:40 note: the missing spinner in the first outage pass was probably a capture artifact. The Mac was at load average 20–47 then and screenshots were 1.5 s apart; at today's lower load the same gesture shows it. The missing failure note in that pass is still unexplained and is what this pass is for.
+
 ## 3:40 PM PT — outage test, first pass: INCONCLUSIVE. Root, please restart the service.
 
 **Root: please bring the owner service back up now. I need it up to reconnect on a new build; then I will ask for one more short outage (about two minutes).**
