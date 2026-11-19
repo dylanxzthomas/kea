@@ -21,6 +21,7 @@ struct OwnerDraftRouteView: View {
     /// exact session that supplied it: a disconnect or reconnect is a different session, and
     /// content from an earlier one is never shown under it.
     @State private var pinned: (draft: OwnerDraft, session: UUID)?
+    @State private var visible = false
 
     private var pinnedHere: OwnerDraft? {
         guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID else { return nil }
@@ -75,7 +76,16 @@ struct OwnerDraftRouteView: View {
         // Removing the private save of a version that was opened from disk leaves nothing loaded:
         // read it from the server if a session is open, rather than waiting indefinitely.
         .onChange(of: owner.isSaved(versionID)) { _, saved in if !saved { loadIfNeeded() } }
-        .onAppear { if let loadedHere { pinned = (loadedHere, owner.sessionID) } }
+        .onAppear {
+            visible = true
+            if let loadedHere { pinned = (loadedHere, owner.sessionID) }
+        }
+        .onDisappear { visible = false }
+        // The store has one foreground detail request. If something else takes it while this
+        // screen is in front with nothing to show, ask again instead of waiting on a skeleton.
+        .onChange(of: owner.requestedDraftID) { _, requested in
+            if visible, requested != versionID, resolved == nil { loadIfNeeded() }
+        }
     }
 
     private func loadIfNeeded() {
