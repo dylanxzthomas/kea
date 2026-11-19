@@ -21,7 +21,9 @@ struct ReadRecord: Codable, Hashable {
 }
 
 struct ResearchLocalState: Codable, Equatable {
-    static let currentVersion = 2
+    // Structured comparison snapshots need a new envelope version: older builds
+    // must preserve an unreadable newer file rather than decode/drop its figures.
+    static let currentVersion = 3
 
     var version = ResearchLocalState.currentVersion
     var symbols: [String] = ["NVDA", "MSFT"]

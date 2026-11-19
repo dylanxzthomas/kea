@@ -119,9 +119,20 @@ struct NativeFixtureCheck {
             check(migrated.onboardingComplete && migrated.mode == .demo, "v1 user with a mode skips onboarding")
             try files.save(migrated, to: "reading-state.json")
             if case .loaded(let again) = files.load(ResearchLocalState.self, from: "reading-state.json") {
-                check(again == migrated, "v2 state round-trips")
-            } else { check(false, "v2 state round-trips") }
+                check(again == migrated, "current-version state round-trips")
+            } else { check(false, "current-version state round-trips") }
         } else { check(false, "v1 state migrates") }
+
+        // A genuine pre-comparison v2 snapshot has no nested comparisons key.
+        var v2Object = try JSONSerialization.jsonObject(with: ResearchFileStore.encoder.encode(comparisonState)) as! [String: Any]
+        v2Object["version"] = 2
+        var v2Saved = v2Object["saved"] as! [[String: Any]]
+        var v2Brief = v2Saved[0]["brief"] as! [String: Any]
+        v2Brief.removeValue(forKey: "comparisons")
+        v2Saved[0]["brief"] = v2Brief
+        v2Object["saved"] = v2Saved
+        let upgradedV2 = try ResearchFileStore.decoder.decode(ResearchLocalState.self, from: JSONSerialization.data(withJSONObject: v2Object))
+        check(upgradedV2.version == 3 && upgradedV2.saved[0].brief.comparisons.isEmpty, "Legacy v2 snapshots upgrade without inventing comparisons")
 
         // Restored disk data receives semantic validation too. Keep the entire
         // unreadable file for recovery; do not silently drop a bad snapshot or

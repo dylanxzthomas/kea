@@ -102,6 +102,14 @@ struct ReaderAPICheck {
         for (value, result) in [("100.005", "0.00"), ("100.015", "0.02"), ("99.995", "0.00"), ("99.985", "-0.02"), ("-12", "-112.00")] {
             check(accepted(withFigures("100", value, result)), "Decimal half-even result \(value) → \(result)")
         }
+        for quote in ["SYNTHETIC values: previous １００; current １１２.", "SYNTHETIC values: previous ١٠٠; current ١١٢."] {
+            var response = comparisonResponse
+            response.items[0].sources[0].excerpt = quote
+            response.items[0].comparisons[0].previous.citations[0].quote = quote
+            response.items[0].comparisons[0].current.citations[0].quote = quote
+            check(accepted(response), "Unicode decimal source tokens parse without rewriting the exact quotation")
+            check(response.items[0].comparisons[0].current.citations[0].quote == quote, "Source token parsing preserves original quote text")
+        }
         check(!accepted(withFigures("0", "112", "0.00")), "Zero baseline rejected")
         check(!accepted(withFigures("-100", "112", "-212.00")), "Negative baseline rejected")
         var countComparison = comparisonResponse
@@ -112,6 +120,10 @@ struct ReaderAPICheck {
         check(accepted(countComparison), "Count comparison has explicit null currency")
         let countRoundtrip = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(countComparison.items[0]))
         check(countRoundtrip == countComparison.items[0], "Count snapshot preserves required null currency")
+        var unicodeIdentity = comparisonResponse
+        unicodeIdentity.items[0].comparisons[0].previous.id = "fact:café"
+        unicodeIdentity.items[0].comparisons[0].current.id = "fact:cafe\u{301}"
+        check(accepted(unicodeIdentity), "Figure identities preserve distinct Unicode bytes without normalization")
         var comparisonObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(comparisonResponse.items[0])) as! [String: Any]
         for invalid: Any in [NSNull(), "comparison", ["wrong": true]] {
             comparisonObject["comparisons"] = invalid

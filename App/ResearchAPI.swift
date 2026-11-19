@@ -160,14 +160,14 @@ enum ResearchFeedValidator {
     }
 
     private static func validComparisons(_ brief: ResearchBrief) -> Bool {
-        guard brief.comparisons.count <= 3, Set(brief.comparisons.map(\.id)).count == brief.comparisons.count else { return false }
+        guard brief.comparisons.count <= 3, Set(brief.comparisons.map { Data($0.id.utf8) }).count == brief.comparisons.count else { return false }
         if brief.comparisons.isEmpty { return true }
         // This bounded slice follows the server's curated issuer universe; a
         // matching-looking URL alone cannot attach another issuer to a ticker.
         let issuers = ["NVDA": "0001045810", "MSFT": "0000789019", "AAPL": "0000320193", "AMZN": "0001018724", "GOOGL": "0001652044", "META": "0001326801", "TSLA": "0001318605", "COST": "0000909832"]
         guard let issuer = issuers[brief.symbol] else { return false }
         let sources = Dictionary(uniqueKeysWithValues: brief.sources.map { ($0.id, $0) })
-        var figures: [String: Data] = [:]
+        var figures: [Data: Data] = [:]
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
 
@@ -196,6 +196,10 @@ enum ResearchFeedValidator {
                     var token = String(citation.quote[range]).replacingOccurrences(of: ",", with: "")
                     if token.first.map({ "$€£".contains($0) }) == true { token.removeFirst() }
                     if token.hasSuffix("%") { token.removeLast() }
+                    // Python Decimal accepts Unicode decimal digits from the
+                    // exact source token. Foundation Decimal expects ASCII;
+                    // normalize the parsed token only, never the cited quote.
+                    token = token.map { character in character.wholeNumberValue.map(String.init) ?? String(character) }.joined()
                     return Decimal(string: token, locale: Locale(identifier: "en_US_POSIX")) == expected
                 }
             }
@@ -219,15 +223,16 @@ enum ResearchFeedValidator {
             }
             guard quotedValue(figure.value, occursIn: figure.citations) else { return false }
             guard let content = try? encoder.encode(figure) else { return false }
-            if let previous = figures[figure.id], previous != content { return false }
-            figures[figure.id] = content
+            let identity = Data(figure.id.utf8)
+            if let previous = figures[identity], previous != content { return false }
+            figures[identity] = content
             return true
         }
         for comparison in brief.comparisons {
             let previous = comparison.previous, current = comparison.current
             guard bounded(comparison.id), comparison.kind == "relative_percent", comparison.comparisonBasis == "year_over_year",
                   comparison.resultUnit == "percent_change", comparison.formula == "(current - previous) / previous * 100", comparison.rounding == "half_even_2dp",
-                  let supplied = number(comparison.result, result: true), previous.id != current.id,
+                  let supplied = number(comparison.result, result: true), !previous.id.utf8.elementsEqual(current.id.utf8),
                   validFigure(previous), validFigure(current),
                   let before = number(previous.value), before > 0, let after = number(current.value),
                   let pstart = calendarDate(previous.periodStart), let pend = calendarDate(previous.periodEnd),
