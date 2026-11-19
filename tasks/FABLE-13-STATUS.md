@@ -2,7 +2,7 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
-## 3:58 PM PT — GPT-25 review fixed in `d87f640`; still READY 2 for the outage
+## 3:54 PM PT — GPT-25 review fixed in `d87f640`; still READY 2 for the outage
 
 **Root: the held-draft cache review is addressed in `d87f640`. The device is still holding a connected desk (on the earlier `c12b707` build) for the outage; stop the service whenever you like.**
 
@@ -15,7 +15,7 @@ Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-
 
 Host check: 18 assertions against root's real `OwnerResearchStore`, validator and persistence types, built for macOS with the cache class and synthetic fixture extracted verbatim. Script and build line are in `tasks/FABLE-15-held-cache-check.swift.txt` for root to adopt or discard. It is not wired into any runner and I did not add it under `tests/`.
 
-## 3:52 PM PT — READY 2: root, please stop the owner service now
+## 3:50 PM PT — READY 2: root, please stop the owner service now
 
 **Connected private desk is on screen on the build at `c12b707` (plus documents), reconnected 3:49 PM through the staged session file. Stop the service when ready; I am watching port 8788 and will pull once as soon as it is down, then say CAPTURED.**
 
