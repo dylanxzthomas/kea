@@ -3,8 +3,8 @@ import SwiftUI
 // Private draft reader and its evidence sheet.
 //
 // Reading order is fixed: the calculated figure, what the source says (exact quotes), any
-// possible interpretation with its qualifier attached, what the sources do not establish,
-// open questions, sources, and how the draft was made. Source text, calculations and
+// possible interpretation with its qualifier attached, open questions, sources, then the
+// folded technical record (every recorded limit verbatim, and how the draft was made). Source text, calculations and
 // AI-written text are labeled separately. There is no share or export control.
 
 // MARK: - Route resolution
@@ -17,9 +17,15 @@ struct OwnerDraftRouteView: View {
     let versionID: String
     let preferSaved: Bool
     @Binding var showConnection: Bool
-    /// Keeps the open draft steady while the store's single detail slot moves on, for as long
-    /// as the session that supplied it is connected.
-    @State private var pinned: OwnerDraft?
+    /// Keeps the open draft steady while the store's single detail slot moves on. Bound to the
+    /// exact session that supplied it: a disconnect or reconnect is a different session, and
+    /// content from an earlier one is never shown under it.
+    @State private var pinned: (draft: OwnerDraft, session: UUID)?
+
+    private var pinnedHere: OwnerDraft? {
+        guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID else { return nil }
+        return pinned.draft
+    }
 
     private var loadedHere: OwnerDraft? {
         guard owner.requestedDraftID == versionID, owner.detailPhase == .loaded, let draft = owner.selectedDraft, draft.versionId == versionID else { return nil }
@@ -33,7 +39,7 @@ struct OwnerDraftRouteView: View {
             } else if owner.isSaved(versionID) {
                 unavailable(title: "Your saved version is unavailable",
                             message: "This private version is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted.")
-            } else if let draft = loadedHere ?? (owner.isConnected ? pinned : nil) {
+            } else if let draft = loadedHere ?? pinnedHere {
                 OwnerDraftReader(draft: draft, snapshot: nil)
             } else if !owner.isConnected {
                 unavailable(title: "Private workspace not connected",
@@ -55,14 +61,15 @@ struct OwnerDraftRouteView: View {
         }
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(versionID)|\(owner.isConnected)") { loadIfNeeded() }
-        .onChange(of: loadedHere) { _, draft in if let draft { pinned = draft } }
-        .onAppear { if let loadedHere { pinned = loadedHere } }
+        .task(id: "\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
+        .onChange(of: loadedHere) { _, draft in if let draft { pinned = (draft, owner.sessionID) } }
+        .onChange(of: owner.sessionID) { _, _ in pinned = nil }
+        .onAppear { if let loadedHere { pinned = (loadedHere, owner.sessionID) } }
     }
 
     private func loadIfNeeded() {
         guard owner.availableSavedDraft(versionID) == nil, !owner.isSaved(versionID), owner.isConnected,
-              loadedHere == nil, pinned == nil,
+              loadedHere == nil, pinnedHere == nil,
               !(owner.requestedDraftID == versionID && owner.detailPhase == .loading) else { return }
         owner.loadDraft(symbol: symbol, versionID: versionID)
     }
@@ -111,6 +118,7 @@ struct OwnerDraftReader: View {
     @State private var showAllFacts = false
     @State private var showStatus = false
     @State private var showProvenance = false
+    @State private var showLimits = false
     @State private var saveFailure: String?
     @State private var anchorSave: Task<Void, Never>?
     @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
@@ -135,10 +143,10 @@ struct OwnerDraftReader: View {
                     if !draft.comparisons.isEmpty { comparisonSection.id("comparisons") }
                     factsSection
                     interpretationSection.id("interpretation")
-                    if !draft.unknowns.isEmpty { unknownsSection.id("unknowns") }
                     if !draft.draft.questions.isEmpty { questionsSection.id("questions") }
                     sourcesSection.id("sources")
-                    provenanceSection.id("provenance")
+                    // The long technical record comes last and stays folded.
+                    recordSection.id("record")
                     Text("A private draft frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true).id("end")
                 }
@@ -207,8 +215,8 @@ struct OwnerDraftReader: View {
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle").foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
-            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-            .padding(.horizontal, 20).padding(.vertical, 8)
+            .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            .padding(.horizontal, 20).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(Palette.cautionWash)
             .overlay(alignment: .bottom) { Hairline() }
@@ -354,19 +362,21 @@ struct OwnerDraftReader: View {
         }
     }
 
-    private var interpretationSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(kicker: "AI-written · not reviewed · not a forecast", title: "Possible interpretation")
-            if writtenInterpretations.isEmpty {
-                SectionStatusView(status: .empty, title: "No interpretation was written",
-                                  message: draft.draft.interpretations.isEmpty
-                                    ? "This draft contains source statements\(draft.comparisons.isEmpty ? "" : " and calculated figures") only."
-                                    : "The model returned only its required label, with no reasoning. Treat this draft as extraction\(draft.comparisons.isEmpty ? "" : " and arithmetic"), not analysis.")
-            }
-            ForEach(Array(writtenInterpretations.enumerated()), id: \.offset) { index, claim in
-                claimRow(claim, index: index + 1, kind: "Interpretation", spoken: "Possible interpretation, AI-written, not reviewed")
-                    .id("interpretation-\(index)")
-                if index < writtenInterpretations.count - 1 { Hairline(inset: 30) }
+    @ViewBuilder private var interpretationSection: some View {
+        if writtenInterpretations.isEmpty {
+            // Weak output is stated in one line, not dressed up as a section.
+            NoticeView(text: draft.draft.interpretations.isEmpty
+                        ? "No interpretation in this draft. It contains source statements\(draft.comparisons.isEmpty ? "" : " and calculated figures") only."
+                        : "No interpretation was written: the model returned only its required label. Read this draft as extraction\(draft.comparisons.isEmpty ? "" : " and arithmetic"), not analysis.",
+                       symbol: "text.badge.xmark", tone: .caution)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeader(kicker: "AI-written · not reviewed · not a forecast", title: "Possible interpretation")
+                ForEach(Array(writtenInterpretations.enumerated()), id: \.offset) { index, claim in
+                    claimRow(claim, index: index + 1, kind: "Interpretation", spoken: "Possible interpretation, AI-written, not reviewed")
+                        .id("interpretation-\(index)")
+                    if index < writtenInterpretations.count - 1 { Hairline(inset: 30) }
+                }
             }
         }
     }
@@ -392,22 +402,6 @@ struct OwnerDraftReader: View {
             }
         }
         .padding(.vertical, 8)
-    }
-
-    private var unknownsSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionHeader(kicker: "Limits recorded with this draft", title: "What these sources don't establish")
-            ForEach(Array(draft.unknowns.enumerated()), id: \.offset) { index, text in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: "circle.dashed").font(.footnote).foregroundStyle(Palette.muted)
-                        .frame(minWidth: indexWidth, alignment: .leading).accessibilityHidden(true)
-                    Text(text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 8)
-                .overlay(alignment: .bottom) { if index < draft.unknowns.count - 1 { Hairline(inset: 30) } }
-                .accessibilityElement(children: .combine)
-            }
-        }
     }
 
     private var questionsSection: some View {
@@ -445,21 +439,27 @@ struct OwnerDraftReader: View {
         }
     }
 
-    private var provenanceSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showProvenance.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Text("How this draft was made").font(.display(.title3)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(Palette.muted)
-                        .rotationEffect(.degrees(showProvenance ? 180 : 0)).accessibilityHidden(true)
+    /// Scope in one line; every recorded limit and the generation record verbatim, folded.
+    private var recordSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "Coverage and record", detail: scopeLine)
+            if !draft.unknowns.isEmpty {
+                disclosure("Limits recorded with this draft (\(draft.unknowns.count))", isOn: $showLimits) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(draft.unknowns.enumerated()), id: \.offset) { index, text in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Image(systemName: "circle.dashed").font(.footnote).foregroundStyle(Palette.muted)
+                                    .frame(minWidth: indexWidth, alignment: .leading).accessibilityHidden(true)
+                                Text(text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 8)
+                            .overlay(alignment: .bottom) { if index < draft.unknowns.count - 1 { Hairline(inset: 30) } }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityValue(showProvenance ? "Expanded" : "Collapsed")
-            if showProvenance {
+            disclosure("How this draft was made", isOn: $showProvenance) {
                 VStack(spacing: 0) {
                     OwnerDetailRow(label: "Model", value: "\(draft.provenance.provider) · \(draft.provenance.model)")
                     OwnerDetailRow(label: "Policy", value: draft.provenance.policyVersion, mono: true)
@@ -472,8 +472,31 @@ struct OwnerDraftReader: View {
                     OwnerDetailRow(label: "Version", value: draft.versionId, mono: true)
                     OwnerDetailRow(label: "Packet", value: draft.packetHash, mono: true)
                 }
-                .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
+        }
+    }
+
+    private var scopeLine: String {
+        let excerpts = "\(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts")"
+        let figures = draft.comparisons.isEmpty ? "" : " and \(draft.comparisons.count) calculated \(draft.comparisons.count == 1 ? "comparison" : "comparisons")"
+        return "Covers \(excerpts)\(figures), not the full filing or the company as a whole."
+    }
+
+    private func disclosure<Content: View>(_ title: String, isOn: Binding<Bool>, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { isOn.wrappedValue.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(isOn.wrappedValue ? 180 : 0)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOn.wrappedValue ? "Expanded" : "Collapsed")
+            if isOn.wrappedValue { content().transition(Motion.disclosure(reduceMotion: reduceMotion)) }
         }
     }
 }

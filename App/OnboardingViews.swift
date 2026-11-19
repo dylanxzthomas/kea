@@ -7,6 +7,9 @@ struct OnboardingView: View {
     @EnvironmentObject private var router: AppRouter
     @State private var showCompanies = false
     @State private var showConnection = false
+    @State private var showPrivateDesk = false
+    /// Opening the private desk here also keeps its entry on Today afterwards.
+    @AppStorage("owner.showOnToday") private var showOwnerDesk = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -56,6 +59,12 @@ struct OnboardingView: View {
             .sheet(isPresented: $showConnection) {
                 NavigationStack { ConnectionView(showCancel: true) }
             }
+            // The owner's own unpublished drafts, reached without sample mode or Settings.
+            // Closing it lands on Today, where the private desk keeps its own labeled entry.
+            .fullScreenCover(isPresented: $showPrivateDesk, onDismiss: {
+                showOwnerDesk = true
+                store.completeOnboarding()
+            }) { OwnerWorkspaceView() }
         }
     }
 
@@ -134,8 +143,35 @@ struct OnboardingView: View {
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            privateDeskEntry
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Separate from the fictional sample and labeled as private: real, unpublished, not reviewed.
+    private var privateDeskEntry: some View {
+        Button { showPrivateDesk = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.doc").foregroundStyle(Palette.caution).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Private desk").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("Your own unpublished AI drafts · not reviewed")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("onboarding.privateDesk")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Private desk. Your own unpublished AI drafts, not reviewed.")
+        .accessibilityHint("Opens your private workspace, where you can connect with a session file")
     }
 
     @ViewBuilder
