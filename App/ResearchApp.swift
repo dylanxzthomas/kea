@@ -20,6 +20,7 @@ struct ResearchApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
+            else { ownerStore.refreshAccess() }
         }
     }
 }

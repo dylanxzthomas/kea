@@ -38,16 +38,20 @@ final class OwnerResearchStore: ObservableObject {
     @Published private(set) var requestedDraftID: String?
     @Published private(set) var saved: [OwnerSavedSnapshot] = []
     @Published private(set) var persistenceWarning: String?
+    /// Presentation can bind a pinned unsaved draft to the exact connection
+    /// session, including reconnects to the same address with another token.
+    @Published private(set) var sessionID = UUID()
+    @Published private(set) var readAccessRevision = 0
 
     private let files: ResearchFileStore
     private let factory: (String, String) throws -> OwnerResearchLoaders
     private let now: () -> Date
     private var loaders: OwnerResearchLoaders?
-    private var sessionID = UUID()
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
     private var detailTask: Task<Void, Never>?
+    private var accessTask: Task<Void, Never>?
     private var detailID = UUID()
     private var savingBlocked = false
     private static let stateFile = "owner-saved.json"
@@ -66,6 +70,7 @@ final class OwnerResearchStore: ObservableObject {
                 ? "Private saved research could not be opened or moved aside. It will not be overwritten."
                 : "Private saved research could not be verified. A recovery copy was kept on this device."
         }
+        refreshAccess()
     }
 
     var isConnected: Bool { connection == .connected }
@@ -119,6 +124,7 @@ final class OwnerResearchStore: ObservableObject {
         selectedDraft = nil; requestedDraftID = nil; detailPhase = .idle
         companies = ResearchCompany.initial
         connection = .disconnected
+        refreshAccess()
     }
 
     func loadDrafts(symbol: String) {
@@ -155,6 +161,7 @@ final class OwnerResearchStore: ObservableObject {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession, self.detailID == identifier else { return }
                 try OwnerResearchValidator.validate(response, expectedSymbol: symbol, expectedVersionID: versionID, now: self.now())
                 self.selectedDraft = response; self.detailPhase = .loaded
+                self.refreshAccess()
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession, self.detailID == identifier else { return }
                 self.detailPhase = .failed(Self.message(error))
@@ -165,9 +172,39 @@ final class OwnerResearchStore: ObservableObject {
     func isSaved(_ versionID: String) -> Bool { saved.contains { $0.id == versionID } }
     func savedSnapshot(_ versionID: String) -> OwnerSavedSnapshot? { saved.first { $0.id == versionID } }
     func availableSavedDraft(_ versionID: String) -> OwnerDraft? {
-        guard let draft = savedSnapshot(versionID)?.draft,
+        availableDraft(savedSnapshot(versionID)?.draft)
+    }
+
+    /// Use for every loaded, pinned, hero and evidence view as well as saves.
+    func availableDraft(_ candidate: OwnerDraft?) -> OwnerDraft? {
+        guard let draft = candidate,
               (try? OwnerResearchValidator.validate(draft, now: now())) != nil else { return nil }
         return draft
+    }
+
+    /// A single local expiry wake-up; no source fetch, model call or monitoring.
+    /// Call again on foreground to handle a suspended app or a changed clock.
+    func refreshAccess() {
+        accessTask?.cancel(); accessTask = nil
+        readAccessRevision &+= 1
+        let current = now()
+        let candidates = saved.map(\.draft) + (selectedDraft.map { [$0] } ?? [])
+        let deadlines = candidates.flatMap(\.sources).compactMap { source -> Date? in
+            guard let raw = source.permissions.expiresAt else { return nil }
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        }.filter { $0 > current }
+        guard let deadline = deadlines.min() else { return }
+        // Bound conversion for very distant valid dates. A long-lived session
+        // checks at most daily until the exact deadline is within reach.
+        let delay = max(0.001, min(deadline.timeIntervalSince(current), 86_400))
+        accessTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.refreshAccess()
+        }
     }
 
     func save(_ draft: OwnerDraft) throws {
@@ -195,6 +232,7 @@ final class OwnerResearchStore: ObservableObject {
             try files.save(OwnerLocalState(saved: snapshots), to: Self.stateFile)
             saved = snapshots
             persistenceWarning = nil
+            refreshAccess()
         } catch {
             persistenceWarning = "Private saved research could not be updated. The previous saved state was kept."
             throw OwnerLocalError.writeFailed

@@ -7,10 +7,39 @@ struct OwnerSavedSnapshot: Codable, Hashable, Identifiable {
     let savedAt: Date
     var anchor: String?
     var id: String { draft.versionId }
+
+    init(draft: OwnerDraft, savedAt: Date, anchor: String?) {
+        self.draft = draft; self.savedAt = savedAt; self.anchor = anchor
+    }
+
+    private enum CodingKeys: String, CodingKey { case draft, savedAt, anchor }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        draft = try values.decode(OwnerDraft.self, forKey: .draft)
+        anchor = try values.decodeIfPresent(String.self, forKey: .anchor)
+        if let seconds = try? values.decode(Double.self, forKey: .savedAt) {
+            guard seconds.isFinite, seconds >= 0, seconds < 253_402_300_800 else {
+                throw DecodingError.dataCorruptedError(forKey: .savedAt, in: values, debugDescription: "Invalid private save clock.")
+            }
+            savedAt = Date(timeIntervalSince1970: seconds)
+        } else {
+            // Version1 used the shared ISO8601 encoder, which truncated fractions.
+            savedAt = try values.decode(Date.self, forKey: .savedAt)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(draft, forKey: .draft)
+        // Preserve the native Date's full precision, independent of the shared
+        // reader encoder's second-precision date strategy.
+        try values.encode(savedAt.timeIntervalSince1970, forKey: .savedAt)
+        try values.encodeIfPresent(anchor, forKey: .anchor)
+    }
 }
 
 struct OwnerLocalState: Codable {
-    static let currentVersion = 1
+    static let currentVersion = 2
     let version: Int
     let saved: [OwnerSavedSnapshot]
 
@@ -24,7 +53,7 @@ struct OwnerLocalState: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         version = try values.decode(Int.self, forKey: .version)
         saved = try values.decode([OwnerSavedSnapshot].self, forKey: .saved)
-        guard version == Self.currentVersion, saved.count <= 20,
+        guard (1...Self.currentVersion).contains(version), saved.count <= 20,
               Set(saved.map(\.id)).count == saved.count else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unsupported private saved state."))
         }
