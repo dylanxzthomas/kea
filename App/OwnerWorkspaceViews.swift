@@ -361,11 +361,22 @@ struct OwnerCompanyPage: View {
     private var savedHere: [OwnerSavedSnapshot] { owner.savedSnapshots(symbol: symbol) }
     private var savedNotListed: [OwnerSavedSnapshot] { savedHere.filter { snapshot in !stored.contains { $0.versionId == snapshot.id } } }
 
+    /// This page's own read of the newest stored draft, bound to the session that supplied it.
+    /// Kept apart from the store's foreground detail request, which belongs to the open reader.
+    @State private var hero: (draft: OwnerDraft, session: UUID)?
+    @State private var heroFailure: (versionID: String, message: String)?
+    @State private var heroAttempt = 0
+
+    private var loadedHero: OwnerDraft? {
+        guard owner.isConnected, let hero, hero.session == owner.sessionID else { return nil }
+        return owner.availableDraft(hero.draft)
+    }
+
     /// The best complete draft available without another tap.
     private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
         if let newest = stored.first {
             if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
-            if owner.requestedDraftID == newest.versionId, owner.detailPhase == .loaded, let draft = owner.availableDraft(owner.selectedDraft) { return (draft, nil) }
+            if let draft = loadedHero, draft.versionId == newest.versionId { return (draft, nil) }
             return nil
         }
         for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
@@ -397,15 +408,25 @@ struct OwnerCompanyPage: View {
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
-        .task(id: stored.first?.versionId) { loadNewestIfNeeded() }
-        // Coming back from another version leaves the store's single detail slot on that version.
-        .onAppear { loadNewestIfNeeded() }
+        .task(id: "\(owner.sessionID)|\(stored.first?.versionId ?? "-")|\(heroAttempt)") { await loadHero() }
+        .onChange(of: owner.sessionID) { _, _ in hero = nil; heroFailure = nil }
     }
 
-    private func loadNewestIfNeeded() {
-        guard let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil,
-              owner.requestedDraftID != newest.versionId else { return }
-        owner.loadDraft(symbol: symbol, versionID: newest.versionId)
+    /// One read of the newest stored draft for this page's figure. Not retried on its own.
+    private func loadHero() async {
+        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil,
+              loadedHero?.versionId != newest.versionId else { return }
+        let session = owner.sessionID
+        heroFailure = nil
+        do {
+            let draft = try await owner.readDraftForDesk(symbol: symbol, versionID: newest.versionId)
+            guard !Task.isCancelled, owner.sessionID == session, draft.versionId == newest.versionId else { return }
+            hero = (draft, session)
+        } catch is CancellationError {
+        } catch {
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            heroFailure = (newest.versionId, (error as? LocalizedError)?.errorDescription ?? "Private research could not be loaded.")
+        }
     }
 
     private func identity(_ company: ResearchCompany) -> some View {
@@ -427,10 +448,8 @@ struct OwnerCompanyPage: View {
             versions
         } else if let newest = stored.first {
             // The list answered; the newest detail is on its way or failed.
-            if owner.requestedDraftID == newest.versionId, case .failed(let message) = owner.detailPhase {
-                problem(title: "The newest stored draft couldn't be opened", message: message) {
-                    owner.loadDraft(symbol: symbol, versionID: newest.versionId)
-                }
+            if let heroFailure, heroFailure.versionID == newest.versionId {
+                problem(title: "The newest stored draft couldn't be opened", message: heroFailure.message) { heroAttempt += 1 }
             } else {
                 loading("Opening the newest stored draft…")
             }
