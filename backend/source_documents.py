@@ -99,6 +99,18 @@ class IndexedDocument:
     index_listed_bytes: int
     document_scope: str = "index_bound_sec_exhibit"
 
+    def __post_init__(self):
+        if not isinstance(self.filing, FilingIdentity) or not isinstance(self.selection, ExhibitSelection):
+            raise SourceDocumentError("Typed parent and selection are required.")
+        if self.source_url != self.filing.document_url(self.selection.filename) or self.index_url != self.filing.index_url:
+            raise SourceDocumentError("Index descriptor URLs conflict with parent identity.")
+        if not isinstance(self.index_raw_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", self.index_raw_sha256):
+            raise SourceDocumentError("The index needs an acquired-byte hash receipt.")
+        if _stamp(self.index_retrieved_at) < _stamp(self.filing.published_at, allow_date=True):
+            raise SourceDocumentError("The index clock precedes publication.")
+        if type(self.index_listed_bytes) is not int or self.index_listed_bytes <= 0 or self.document_scope != "index_bound_sec_exhibit":
+            raise SourceDocumentError("The index descriptor scope or size is invalid.")
+
 
 @dataclass(frozen=True)
 class DocumentWindow:
@@ -129,6 +141,103 @@ def validate_current_windows(windows: tuple[DocumentWindow, ...]) -> tuple[Docum
                                                                   context.start_character + context.maximum_characters):
             raise SourceDocumentError("Current and context windows must not overlap.")
     return windows
+
+
+def parse_exhibit_selection(value):
+    if not isinstance(value, dict) or set(value) != {"filename", "sequence", "document_type"}:
+        raise SourceDocumentError("source_document requires exactly filename, sequence and document_type.")
+    return ExhibitSelection(**value)
+
+
+def parse_context_window(value):
+    if not isinstance(value, dict) or set(value) != {"start_character", "maximum_excerpt_characters"}:
+        raise SourceDocumentError("current_context requires exactly start_character and maximum_excerpt_characters.")
+    window = DocumentWindow(value["start_character"], value["maximum_excerpt_characters"])
+    if window.maximum_characters > MAX_CONTEXT_TEXT:
+        raise SourceDocumentError("The context passage exceeds 2000 characters.")
+    return window
+
+
+_WINDOW_RECEIPT = re.compile(
+    r"Selected normalized (?:primary-document|document) character range \[([0-9]{1,7}),([0-9]{1,7})\) "
+    r"of ([0-9]{1,7}) characters \(zero-based Unicode code points\); text outside this range was not included\. "
+    r"Full normalized-text SHA-256 \(UTF-8\): ([0-9a-f]{64})\. Full acquired-byte SHA-256: ([0-9a-f]{64})\.", re.ASCII)
+
+
+def window_receipt(document):
+    matches = [m for line in document.limitations if (m := _WINDOW_RECEIPT.fullmatch(line))]
+    if len(matches) != 1:
+        raise SourceDocumentError("A unique supported selected-window receipt is required.")
+    m = matches[0]
+    return {"start_character": int(m[1]), "end_character": int(m[2]), "normalized_characters": int(m[3]),
+            "normalized_sha256": m[4], "raw_sha256": m[5]}
+
+
+@dataclass(frozen=True)
+class AcquiredPassage:
+    role: str
+    document: object
+    adapted: object
+    index_binding: IndexedDocument | None
+
+
+def acquire_current(brief, *, filing_id, company_symbol, start_character, maximum_characters,
+                    source_document, current_context, document_client, permissions):
+    """Explicit path only: optional index, then one acquired/normalized document."""
+    from .documents import ExtractedDocument, PARSER_VERSION, validate_filing_url
+    from .evidence_adapter import VerifiedSourceMetadata, adapt_document
+    from .research_api import COMPANY_BY_SYMBOL
+    cik = COMPANY_BY_SYMBOL[company_symbol]["cik"]
+    if brief.get("symbol") != company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
+        raise SourceDocumentError("The parent must be verified current filing metadata for the selected company.")
+    if not re.fullmatch(r"sec:" + cik + r":[0-9]{10}-[0-9]{2}-[0-9]{6}", filing_id, re.ASCII):
+        raise SourceDocumentError("The selected filing must match the curated issuer.")
+    windows = validate_current_windows((DocumentWindow(start_character, maximum_characters),) + ((current_context,) if current_context is not None else ()))
+    primary_url = validate_filing_url(brief["filing_url"])
+    accession = filing_id.split(":")[-1]
+    prefix = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
+    if not primary_url.startswith(prefix) or brief.get("id") != filing_id or brief.get("published_at") is None:
+        raise SourceDocumentError("The parent descriptor archive or identity conflicts with the selected filing.")
+    indexed = None
+    url = primary_url
+    if source_document is not None:
+        if not isinstance(source_document, ExhibitSelection):
+            raise SourceDocumentError("An explicit typed exhibit selection is required.")
+        forms = [s.get("excerpt") for s in brief.get("sources", []) if isinstance(s, dict)
+                 and s.get("title") == "SEC submissions: form field" and s.get("url") == f"https://data.sec.gov/submissions/CIK{cik}.json"
+                 and s.get("published_at") == brief["published_at"]]
+        if len(forms) != 1:
+            raise SourceDocumentError("The exact verified metadata form is absent or ambiguous.")
+        filing = FilingIdentity(cik, accession, forms[0], primary_url.rsplit("/", 1)[1], brief["published_at"])
+        indexed = document_client.fetch_index(filing, source_document)
+        if not isinstance(indexed, IndexedDocument) or indexed.filing != filing or indexed.selection != source_document:
+            raise SourceDocumentError("The index client returned conflicting document identity.")
+        url = indexed.source_url
+    documents = document_client.fetch_windows(url, published_at=brief["published_at"], windows=windows)
+    if type(documents) is not tuple or len(documents) != len(windows):
+        raise SourceDocumentError("Every explicit passage must be acquired; no partial fallback.")
+    result, common = [], None
+    for role, window, document in zip(("current", "current_context"), windows, documents):
+        if not isinstance(document, ExtractedDocument) or document.parser_version != PARSER_VERSION:
+            raise SourceDocumentError("A supported extracted document is required.")
+        if indexed is not None and _stamp(document.retrieved_at) < _stamp(indexed.index_retrieved_at):
+            raise SourceDocumentError("Document retrieval cannot precede its selected index snapshot.")
+        receipt = window_receipt(document)
+        start, end, total = (receipt[k] for k in ("start_character", "end_character", "normalized_characters"))
+        if (document.source_url != url or document.published_at != brief["published_at"] or not document.text.strip()
+                or start != window.start_character or not 0 <= start < end <= total <= 3_000_000
+                or end != min(start + window.maximum_characters, total) or len(document.text) != end - start
+                or document.raw_sha256 != receipt["raw_sha256"] or document.truncated != (start > 0 or end < total)):
+            raise SourceDocumentError("The extracted passage conflicts with its explicit range or parent.")
+        snapshot = (url, document.published_at, document.retrieved_at, document.raw_sha256,
+                    receipt["normalized_sha256"], total, document.parser_version)
+        if common is not None and snapshot != common:
+            raise SourceDocumentError("Current/context passages must share one acquired document snapshot.")
+        common = snapshot
+        metadata = VerifiedSourceMetadata(filing_id, brief["title"], company_symbol, url, brief["published_at"], False)
+        adapted = adapt_document(document, metadata=metadata, permissions=permissions, indexed_document=indexed, window_role=role)
+        result.append(AcquiredPassage(role, document, adapted, indexed))
+    return tuple(result)
 
 
 @dataclass(frozen=True)

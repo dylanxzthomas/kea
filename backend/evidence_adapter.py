@@ -1,7 +1,7 @@
 """Pure SEC extraction-to-evidence seam; no network, model or implicit rights."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from hashlib import sha256
 import json
 import re
@@ -61,7 +61,7 @@ def _bounded_text(value: object, name: str, maximum: int) -> str:
 
 def adapt_document(
     document: ExtractedDocument, *, metadata: VerifiedSourceMetadata,
-    permissions: SourcePermissions,
+    permissions: SourcePermissions, indexed_document=None, window_role=None,
 ) -> AdaptedEvidence:
     """Bind one primary-filing excerpt to explicit metadata and rights.
 
@@ -106,7 +106,26 @@ def adapt_document(
         raise EvidenceAdapterError("Extraction limitations must be an immutable bounded tuple.")
     for limitation in document.limitations:
         _bounded_text(limitation, "extraction limitation", 1_000)
-    limitations = tuple(dict.fromkeys((*document.limitations, SCOPE_LIMITATION)))
+    scope = DOCUMENT_SCOPE
+    index_receipt = None
+    if window_role is not None and window_role not in {"current", "current_context"}:
+        raise EvidenceAdapterError("The selected window role is unsupported.")
+    if indexed_document is not None:
+        from .source_documents import IndexedDocument
+        if not isinstance(indexed_document, IndexedDocument):
+            raise EvidenceAdapterError("An index-bound exhibit descriptor is required.")
+        bound = indexed_document
+        if (bound.filing.filing_id != filing_id or bound.filing.cik != company["cik"] or
+                bound.filing.published_at != metadata.published_at or bound.source_url != expected_url):
+            raise EvidenceAdapterError("The exhibit index binding conflicts with source metadata.")
+        scope = bound.document_scope
+        index_receipt = asdict(bound)
+        limitations = tuple(item for item in document.limitations if not item.startswith("Only this primary document") and not item.startswith("An 8-K primary")) + (
+            "Only the explicitly index-bound SEC exhibit was acquired; primary cover, other exhibits, transcripts and complete company research were not established.",
+            f"Exhibit {bound.selection.document_type}, sequence {bound.selection.sequence}; parent {filing_id}; index {bound.index_url}; index SHA-256 {bound.index_raw_sha256}; index retrieved {bound.index_retrieved_at}.",
+        )
+    else:
+        limitations = tuple(dict.fromkeys((*document.limitations, SCOPE_LIMITATION)))
 
     # Hash the complete extraction receipt, not merely a mutable reader alias.
     # Publication and original retrieval remain distinct and are both bound.
@@ -123,9 +142,14 @@ def adapt_document(
         "parser_version": parser_version,
         "text": excerpt,
         "truncated": document.truncated,
-        "document_scope": DOCUMENT_SCOPE,
+        "document_scope": scope,
         "limitations": limitations,
     }
+    # Leave the exact legacy fingerprint envelope unchanged when fields are omitted.
+    if indexed_document is not None:
+        snapshot["index_binding"] = index_receipt
+    if window_role is not None:
+        snapshot["window_role"] = window_role
     # Constructing SourceEvidence applies the research core's strict timestamp,
     # excerpt and provenance checks before accepting the adapter result.
     try:
@@ -143,5 +167,5 @@ def adapt_document(
     return AdaptedEvidence(
         evidence=evidence, company_symbol=metadata.company_symbol, company_cik=company["cik"],
         filing_id=filing_id, raw_sha256=raw_hash, parser_version=parser_version,
-        truncated=document.truncated, limitations=limitations,
+        truncated=document.truncated, limitations=limitations, document_scope=scope,
     )

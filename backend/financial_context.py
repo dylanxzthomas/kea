@@ -65,7 +65,7 @@ class RoleCitation:
     quote: str
 
     def __post_init__(self):
-        if not isinstance(self.source_role, str) or self.source_role not in {"current", "baseline"}:
+        if not isinstance(self.source_role, str) or self.source_role not in {"current", "baseline", "current_context"}:
             raise FinancialContextError("A financial citation must select current or baseline source data.")
         _text(self.quote, 12000)
 
@@ -221,6 +221,14 @@ def bind_financial_context(context: FinancialContext, *, company_id: str, eviden
             citations.append(Citation(source.id, source.source_version, ref.quote))
         values = {field.name: getattr(fact, field.name) for field in fields(OperatorFact)}
         values["citations"] = tuple(citations)
+        if any(ref.source_role == "current_context" for ref in fact.citations):
+            value_quotes = tuple(c for ref, c in zip(fact.citations, citations) if ref.source_role != "current_context")
+            if not value_quotes:
+                raise FinancialContextError("Accounting context cannot replace a main value quotation.")
+            # Reuse the core's exact numeric witness check on main/baseline
+            # quotations alone; context may support basis, never supply the value.
+            witness = NormalizedFact(**(values | {"citations": value_quotes}))
+            ResearchPacket(company_id, "operator-value-witness", tuple(used_sources.values()), (witness,), is_demo=evidence_by_role[fact.citations[0].source_role].is_demo)
         facts.append(NormalizedFact(**values))
     fact_map = {fact.id: fact for fact in facts}
     calculations = tuple(comparable_change(fact_map[c.previous_fact_id], fact_map[c.current_fact_id],

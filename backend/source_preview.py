@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 import json
 import os
 import re
@@ -13,6 +13,8 @@ from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .research import SourcePermissions
 from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
 from .source_selection import RecentFilingService
+from .source_documents import (DocumentWindow, ExhibitSelection, acquire_current, parse_context_window,
+                               parse_exhibit_selection, validate_current_windows, window_receipt)
 
 
 class PreviewError(ValueError):
@@ -27,6 +29,8 @@ class PreviewConfig:
     start_character: int = 0
     maximum_characters: int = 6000
     context_characters: int = 1000
+    source_document: ExhibitSelection | None = None
+    current_context: DocumentWindow | None = None
 
     def __post_init__(self):
         if not isinstance(self.company_symbol, str) or self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -40,6 +44,12 @@ class PreviewConfig:
                                  (self.maximum_characters, 200, 6000), (self.context_characters, 0, 3000)):
             if type(value) is not int or not low <= value <= high:
                 raise PreviewError("Selection requires bounded integer start, size and context values.")
+        if self.source_document is not None and not isinstance(self.source_document, ExhibitSelection):
+            raise PreviewError("Explicit source_document requires a typed selection.")
+        if self.source_document is not None or self.current_context is not None:
+            if self.context_characters != 0:
+                raise PreviewError("Explicit document/window previews require context-characters 0; select current_context explicitly.")
+            validate_current_windows((DocumentWindow(self.start_character, self.maximum_characters),) + ((self.current_context,) if self.current_context is not None else ()))
 
 
 # The current normalizer's explicit receipt is version-bound, not free-form
@@ -68,6 +78,26 @@ def preview(config: PreviewConfig, *, metadata_service, document_client) -> dict
     brief = matches[0]
     if brief.get("symbol") != config.company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
         raise PreviewError("The filing descriptor has incompatible company, mode or coverage.")
+    if config.source_document is not None or config.current_context is not None:
+        passages = acquire_current(brief, filing_id=config.filing_id, company_symbol=config.company_symbol,
+                                   start_character=config.start_character, maximum_characters=config.maximum_characters,
+                                   source_document=config.source_document, current_context=config.current_context,
+                                   document_client=document_client, permissions=SourcePermissions(config.source_basis, False, False, False))
+        windows = []
+        for p in passages:
+            d, evidence = p.document, p.adapted.evidence
+            receipt = window_receipt(d)
+            windows.append({"role": p.role, "evidence_id": evidence.id, "source_version": evidence.source_version,
+                            "source": {"url": d.source_url, "published_at": d.published_at, "retrieved_at": d.retrieved_at,
+                                       "parser_version": d.parser_version, **receipt},
+                            "chosen": {"start_character": receipt["start_character"], "end_character": receipt["end_character"], "text": d.text},
+                            "index_binding": asdict(p.index_binding) if p.index_binding is not None else None,
+                            "limitations": list(p.adapted.limitations)})
+        return {"schema": "source-preview-windows-v1", "status": "source_only_preview",
+                "company_symbol": config.company_symbol, "filing_id": config.filing_id, "windows": windows,
+                "permissions": {"model_use": False, "excerpt_display": False, "derivative_display": False},
+                "warnings": ["Explicit passages are partial source data, not approved financial research. No model, budget, approval or publication occurred.",
+                             "current and current_context, when selected, are passages of one document snapshot, not independent corroboration. No automatic surrounding span was acquired."]}
     metadata = VerifiedSourceMetadata(config.filing_id, brief["title"], config.company_symbol,
                                       brief["filing_url"], brief["published_at"], False)
     window_start = max(0, config.start_character - config.context_characters)
@@ -123,11 +153,22 @@ def main(argv=None, *, out=None, err=None, environment=None) -> int:
     parser.add_argument("--start-character", type=int, default=0)
     parser.add_argument("--maximum-characters", type=int, default=6000)
     parser.add_argument("--context-characters", type=int, default=1000)
+    parser.add_argument("--source-document", help="Closed JSON object with exact index-listed filename, sequence and document_type")
+    parser.add_argument("--current-context", help="Closed JSON object with start_character and maximum_excerpt_characters")
     parser.add_argument("--fetch", action="store_true", help="Explicitly fetch verified SEC primary text and print a bounded local preview; never call a model")
     args = parser.parse_args(argv)
     try:
+        def pairs(items):
+            result = {}
+            for key, value in items:
+                if key in result:
+                    raise PreviewError("Duplicate selection field.")
+                result[key] = value
+            return result
         config = PreviewConfig(args.symbol, args.filing_id, args.source_basis, args.start_character,
-                               args.maximum_characters, args.context_characters)
+                               args.maximum_characters, args.context_characters,
+                               parse_exhibit_selection(json.loads(args.source_document, object_pairs_hook=pairs)) if args.source_document is not None else None,
+                               parse_context_window(json.loads(args.current_context, object_pairs_hook=pairs)) if args.current_context is not None else None)
         if not args.fetch:
             print("Dry-run: source-only selection plan validated. No environment values read, requests, source text, receipt, model, spending or storage. Use --fetch explicitly to inspect source data.", file=out)
             return 0

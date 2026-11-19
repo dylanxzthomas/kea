@@ -216,6 +216,13 @@ def extract_document(
     validate_filing_url(source_url)
     _validate_dates(published_at, retrieved_at)
     _validate_selection(start_character, max_characters)
+    text, raw_digest = _normalize_snapshot(body, content_type)
+    return _select_snapshot(text, raw_digest, source_url=source_url, published_at=published_at,
+                            retrieved_at=retrieved_at, start_character=start_character, max_characters=max_characters)
+
+
+def _normalize_snapshot(body, content_type):
+    """One bounded decode/visibility pass; no selection or network side effects."""
     if not isinstance(body, bytes) or not body or len(body) > MAX_DOCUMENT_BYTES:
         raise DocumentError("The SEC document is empty, invalid or exceeds the 16 MB limit.")
     if not isinstance(content_type, str):
@@ -235,24 +242,31 @@ def extract_document(
     _reject_block_page(html, text)
     if not text:
         raise DocumentError("The SEC document contains no supported visible text.")
+    return text, sha256(body).hexdigest()
+
+
+def _select_snapshot(text, raw_digest, *, source_url, published_at, retrieved_at, start_character, max_characters, generic=False):
     if start_character >= len(text):
         raise DocumentError("The requested excerpt starts outside the normalized primary document.")
     end_character = min(start_character + max_characters, len(text))
     selected = text[start_character:end_character]
     if not selected.strip():
         raise DocumentError("The requested excerpt contains no non-whitespace visible text.")
-    raw_digest = sha256(body).hexdigest()
+    label = "document" if generic else "primary-document"
     selection = (
-        f"Selected normalized primary-document character range [{start_character},{end_character}) "
+        f"Selected normalized {label} character range [{start_character},{end_character}) "
         f"of {len(text)} characters (zero-based Unicode code points); text outside this range was not included. "
         f"Full normalized-text SHA-256 (UTF-8): {sha256(text.encode('utf-8')).hexdigest()}. "
         f"Full acquired-byte SHA-256: {raw_digest}."
     )
+    limitations = (("Only this selected SEC HTML document was acquired; linked documents were not fetched.",
+                    "A selected primary filing may be a cover page; document role and exhibit access require separate index binding.",
+                    *_EXTRACTION_LIMITATIONS[2:]) if generic else _EXTRACTION_LIMITATIONS)
     return ExtractedDocument(
         source_url=source_url, published_at=published_at, retrieved_at=retrieved_at,
         raw_sha256=raw_digest, text=selected,
         parser_version=PARSER_VERSION, truncated=start_character > 0 or end_character < len(text),
-        limitations=(*_EXTRACTION_LIMITATIONS, selection),
+        limitations=(*limitations, selection),
     )
 
 
@@ -293,6 +307,32 @@ class DocumentClient:
               max_characters: int = MAX_EXCERPT_CHARACTERS) -> ExtractedDocument:
         url = validate_filing_url(filing_url)
         _validate_selection(start_character, max_characters)
+        response, retrieved_at = self._acquire(url, published_at=published_at)
+        return extract_document(response.body, source_url=url, published_at=published_at,
+                                retrieved_at=retrieved_at, content_type=response.content_type,
+                                start_character=start_character, max_characters=max_characters)
+
+    def fetch_windows(self, filing_url: str, *, published_at: str, windows):
+        from .source_documents import validate_current_windows
+        windows = validate_current_windows(windows)
+        url = validate_filing_url(filing_url)
+        response, retrieved_at = self._acquire(url, published_at=published_at)
+        _validate_dates(published_at, retrieved_at)
+        text, raw_digest = _normalize_snapshot(response.body, response.content_type)
+        return tuple(_select_snapshot(text, raw_digest, source_url=url, published_at=published_at,
+                                      retrieved_at=retrieved_at, start_character=w.start_character,
+                                      max_characters=w.maximum_characters, generic=True) for w in windows)
+
+    def fetch_index(self, filing, selection):
+        from .source_documents import FilingIdentity, ExhibitSelection, MAX_INDEX_BYTES, bind_exhibit
+        if not isinstance(filing, FilingIdentity) or not isinstance(selection, ExhibitSelection):
+            raise DocumentError("Explicit parent identity and exhibit selection are required.")
+        response, retrieved_at = self._acquire(filing.index_url, published_at=filing.published_at, max_bytes=MAX_INDEX_BYTES)
+        return bind_exhibit(response.body, index_url=filing.index_url, retrieved_at=retrieved_at,
+                            content_type=response.content_type, filing=filing, selection=selection)
+
+    def _acquire(self, url, *, published_at, max_bytes=MAX_DOCUMENT_BYTES):
+        validate_filing_url(url)
         if not (valid_filing_date(published_at) or valid_iso_timestamp(published_at)):
             raise DocumentError("A valid source publication date or timestamp is required.")
         # Use only an explicitly supplied operator identity, never a guessed
@@ -310,7 +350,7 @@ class DocumentClient:
         self.throttle.wait()
         started = self.monotonic()
         try:
-            response = self.fetcher(req, timeout=SOCKET_TIMEOUT_SECONDS, max_bytes=MAX_DOCUMENT_BYTES)
+            response = self.fetcher(req, timeout=SOCKET_TIMEOUT_SECONDS, max_bytes=max_bytes)
         except DocumentError:
             raise
         except error.HTTPError as exc:
@@ -326,14 +366,12 @@ class DocumentClient:
             raise DocumentError(f"SEC document access failed (HTTP {response.status}); no document substituted.")
         if response.final_url != url:
             raise DocumentError("A redirected SEC document response was refused.")
+        if not isinstance(response.body, bytes) or not response.body or len(response.body) > max_bytes:
+            raise DocumentError("The SEC document is empty or exceeds its byte limit.")
         if not isinstance(response.content_encoding, str) or response.content_encoding.lower().strip() not in {"", "identity"}:
             raise DocumentError("Compressed SEC document responses are not supported.")
         retrieved_at = self.now()
-        return extract_document(
-            response.body, source_url=url, published_at=published_at,
-            retrieved_at=retrieved_at, content_type=response.content_type,
-            start_character=start_character, max_characters=max_characters,
-        )
+        return response, retrieved_at
 
     def _network_fetch(self, req: request.Request, *, timeout: float, max_bytes: int) -> FetchResponse:
         started = self.monotonic()

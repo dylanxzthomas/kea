@@ -19,6 +19,8 @@ from .model_provider import OpenAIResearchProvider, RateCard
 from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
 from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
 from .source_selection import RecentFilingService
+from .source_documents import (DocumentWindow, ExhibitSelection, acquire_current, parse_context_window,
+                               parse_exhibit_selection, validate_current_windows)
 from .storage import PilotStore
 
 CONFIG_SCHEMA = "operator-generation-v1"
@@ -108,6 +110,8 @@ class GenerationConfig:
     start_character: int = 0
     baseline_source: BaselineSource | None = None
     financial_context: FinancialContext | None = None
+    source_document: ExhibitSelection | None = None
+    current_context: DocumentWindow | None = None
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -127,6 +131,12 @@ class GenerationConfig:
             raise GenerationError("Choose a primary excerpt bound from 200 to 6,000 characters.")
         if type(self.start_character) is not int or not 0 <= self.start_character < MAX_NORMALIZED_CHARACTERS:
             raise GenerationError("Choose an integer primary excerpt start from 0 to 2,999,999.")
+        if self.source_document is not None and not isinstance(self.source_document, ExhibitSelection):
+            raise GenerationError("An explicit typed source_document is required.")
+        if self.current_context is not None:
+            if self.baseline_source is not None:
+                raise GenerationError("current_context cannot be combined with baseline_source.")
+            validate_current_windows((DocumentWindow(self.start_character, self.maximum_excerpt_characters), self.current_context))
         if self.baseline_source is not None:
             if not isinstance(self.baseline_source, BaselineSource) or not self.baseline_source.filing_id.startswith("sec:" + cik + ":"):
                 raise GenerationError("The baseline source must belong to the selected company.")
@@ -137,10 +147,12 @@ class GenerationConfig:
                 raise GenerationError("Financial context must be explicitly normalized for the selected company.")
             if self.baseline_source is None and any(c.source_role == "baseline" for f in self.financial_context.facts for c in f.citations):
                 raise GenerationError("Financial context cites a baseline role without an explicit baseline source.")
+            if self.current_context is None and any(c.source_role == "current_context" for f in self.financial_context.facts for c in f.citations):
+                raise GenerationError("Financial context cites an unselected current_context role.")
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
     permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
@@ -162,7 +174,9 @@ def parse_config(value) -> GenerationConfig:
         context = parse_financial_context(value["financial_context"], company_id=company["cik"])
     return GenerationConfig(value["company_symbol"], value["filing_id"], value["call_id"], permissions, value["storage_basis"], value["model"],
                             RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
-                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline, context)
+                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline, context,
+                            parse_exhibit_selection(value["source_document"]) if "source_document" in value else None,
+                            parse_context_window(value["current_context"]) if "current_context" in value else None)
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -221,14 +235,32 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
             if published(descriptors[1]) >= published(descriptors[0]):
                 raise GenerationError("The baseline filing must have an earlier publication timestamp than the current filing.")
         acquired = []
-        for (filing_id, start, maximum), brief in zip(selections, descriptors):
+        acquired_roles = []
+        explicit_current = config.source_document is not None or config.current_context is not None
+        for position, ((filing_id, start, maximum), brief) in enumerate(zip(selections, descriptors)):
+            if position == 0 and explicit_current:
+                passages = acquire_current(brief, filing_id=filing_id, company_symbol=config.company_symbol,
+                                           start_character=start, maximum_characters=maximum,
+                                           source_document=config.source_document, current_context=config.current_context,
+                                           document_client=document_client, permissions=config.source_permissions)
+                acquired.extend(p.adapted for p in passages)
+                acquired_roles.extend(p.role for p in passages)
+                continue
             metadata = VerifiedSourceMetadata(filing_id, brief["title"], config.company_symbol, brief["filing_url"], brief["published_at"], False)
             document = document_client.fetch_brief(brief, start_character=start, max_characters=maximum)
             if len(document.text) > maximum:
                 raise GenerationError("The source client exceeded an explicitly selected excerpt bound.")
             acquired.append(adapt_document(document, metadata=metadata, permissions=config.source_permissions))
+            acquired_roles.append("current" if position == 0 else "baseline")
         adapted = acquired[0]
-        if len(acquired) == 1:
+        if explicit_current:
+            unknowns = tuple(f"{role}: {limitation}" for role, item in zip(acquired_roles, acquired) for limitation in item.limitations) + tuple(
+                f"{role} source evidence ID: {item.evidence.id}." for role, item in zip(acquired_roles, acquired)) + (
+                "Selected passages are partial source data, not substantive approval of periods, accounting meaning or a financial comparison.",
+            )
+            if config.current_context is not None:
+                unknowns += ("current and current_context are two passages from the same acquired filing/document snapshot, not independent corroboration or an earlier baseline.",)
+        elif len(acquired) == 1:
             unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")
         else:
             if acquired[0].evidence.excerpt == acquired[1].evidence.excerpt:
@@ -243,9 +275,7 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
             )
         facts, calculations = (), ()
         if config.financial_context is not None:
-            roles = {"current": acquired[0].evidence}
-            if len(acquired) == 2:
-                roles["baseline"] = acquired[1].evidence
+            roles = {role: item.evidence for role, item in zip(acquired_roles, acquired)}
             facts, calculations = bind_financial_context(config.financial_context, company_id=adapted.company_cik, evidence_by_role=roles)
             unknowns = tuple(item for item in unknowns if not item.startswith("No prior-period source or exhibit") and not item.startswith("The baseline is an explicitly selected earlier filing")) + (
                 "Selected actual figures and year-over-year calculations were explicitly normalized by the operator, not extracted by the model. Citation/value/arithmetic checks do not prove table headers, metric definitions, period or accounting meaning; substantive source review is still required.",
@@ -262,7 +292,7 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
     except Exception:
         return GenerationOutcome("failed", packet_hash=packet.fingerprint, reservation_id=result.reservation_id,
                                  reasons=("Generation usage was accounted for, but saving the unpublished version failed. Do not retry a paid call with this call ID.",))
-    scope = "two-source primary-excerpt" if config.baseline_source is not None else "primary-excerpt"
+    scope = "explicit document/window" if explicit_current else ("two-source primary-excerpt" if config.baseline_source is not None else "primary-excerpt")
     return GenerationOutcome("review_required", version_id, packet.fingerprint, result.reservation_id,
                              (f"Saved an unpublished {scope} draft. Inspect its sources and limitations using the separate operator review command; no approval or publication occurred.",))
 
