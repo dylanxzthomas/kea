@@ -105,7 +105,7 @@ struct OwnerDeskView: View {
         if let saved = owner.availableSavedDraft(id) {
             return OwnerDeskItem(company: company, coverage: coverage, readable: saved, savedReadable: true)
         }
-        return OwnerDeskItem(company: company, coverage: coverage, readable: owner.availableDraft(figures.held(id, in: owner)), savedReadable: false)
+        return OwnerDeskItem(company: company, coverage: coverage, readable: figures.readable(company.symbol, id, in: owner), savedReadable: false)
     }
 
     /// Reads each priority company's newest stored draft once, one at a time, so its row can show
@@ -119,19 +119,26 @@ struct OwnerDeskView: View {
         figures.adopt(session)
         for company in priority {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            // Readable, not merely present: an entry that has expired is read again once, and
+            // a request that already failed is left alone.
             guard let id = owner.listings[company.symbol]?.items.first?.versionId,
-                  figures.drafts[id] == nil, !figures.unavailable.contains(id), owner.availableSavedDraft(id) == nil else { continue }
+                  figures.readable(company.symbol, id, in: owner) == nil, !figures.hasFailed(company.symbol, id),
+                  owner.availableSavedDraft(id) == nil else { continue }
             do {
                 let draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: id)
                 // A result from an earlier session, or one that arrives after leaving, is discarded.
                 guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
-                if draft.versionId == id { figures.store(draft, session: session) } else { figures.unavailable.insert(id) }
+                if draft.versionId == id, draft.company.symbol == company.symbol {
+                    figures.store(draft, requestedSymbol: company.symbol, session: session)
+                } else {
+                    figures.noteFailure(company.symbol, id, session: session)
+                }
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
                 // A failed read is not retried; the row simply shows no figure.
-                figures.unavailable.insert(id)
+                figures.noteFailure(company.symbol, id, session: session)
             }
         }
     }
@@ -257,32 +264,89 @@ struct OwnerResumeRow: View {
 }
 
 /// Drafts this workspace has already read in the current owner session, so the desk row,
-/// the company card and the reader show the same held draft without asking again. Memory
-/// only, for the lifetime of the open workspace, and dropped whenever the session changes.
-/// Everything read from here still passes through `availableDraft` before it is shown.
+/// the company card and the reader can show the same held draft without asking again.
+///
+/// - Keyed by the *requested* symbol and version. The owner API projects the requested symbol
+///   into `company`, so one version read as GOOGL is a different wrapper from the same version
+///   read as GOOG; a hit must match the company it was asked for. The DTO is kept unchanged.
+/// - Presence is never readability: callers use `readable`, which applies the store's current
+///   validation and expiry on every use. A hit is not a new validation receipt.
+/// - Bounded: a fixed number of entries, a byte budget measured on the encoded DTO, and a
+///   fixed number of remembered failures. Oldest entries go first. Screens that are showing a
+///   held draft pin their own copy, so eviction cannot take a draft from under a reader.
+/// - Memory only, for the lifetime of the open workspace; dropped when the session changes.
 @MainActor
 final class OwnerDeskFigures: ObservableObject {
-    @Published private(set) var drafts: [String: OwnerDraft] = [:]
-    var unavailable: Set<String> = []
+    struct Key: Hashable {
+        let symbol: String
+        let versionID: String
+    }
+
+    static let maxEntries = 12
+    static let maxBytes = 1_500_000
+    static let maxFailures = 48
+
+    @Published private(set) var drafts: [Key: OwnerDraft] = [:]
+    private var order: [Key] = []
+    private var sizes: [Key: Int] = [:]
+    private var failures: [Key] = []
     private(set) var session: UUID?
 
     /// Starts over when the session is not the one these drafts came from.
     func adopt(_ session: UUID) {
         guard self.session != session else { return }
         self.session = session
-        drafts = [:]
-        unavailable = []
+        drafts = [:]; order = []; sizes = [:]; failures = []
     }
 
-    func store(_ draft: OwnerDraft, session: UUID) {
+    /// Keeps a draft exactly as read, only under the symbol and version it was requested for.
+    func store(_ draft: OwnerDraft, requestedSymbol: String, session: UUID) {
         adopt(session)
-        drafts[draft.versionId] = draft
+        guard draft.company.symbol == requestedSymbol, let bytes = try? JSONEncoder().encode(draft).count,
+              bytes <= Self.maxBytes else { return }
+        let key = Key(symbol: requestedSymbol, versionID: draft.versionId)
+        var kept = drafts
+        kept[key] = draft
+        sizes[key] = bytes
+        order.removeAll { $0 == key }
+        order.append(key)
+        failures.removeAll { $0 == key }
+        while order.count > Self.maxEntries || order.reduce(0, { $0 + (sizes[$1] ?? 0) }) > Self.maxBytes, let oldest = order.first {
+            order.removeFirst()
+            kept[oldest] = nil
+            sizes[oldest] = nil
+        }
+        drafts = kept
     }
 
-    /// A held draft, only while connected in the session that supplied it.
-    func held(_ versionID: String, in owner: OwnerResearchStore) -> OwnerDraft? {
-        guard owner.isConnected, session == owner.sessionID else { return nil }
-        return drafts[versionID]
+    /// A held draft that may be shown right now: connected, same session, the requested company,
+    /// and accepted by the store's current validation and expiry. Does not change the cache.
+    func readable(_ symbol: String, _ versionID: String, in owner: OwnerResearchStore) -> OwnerDraft? {
+        guard owner.isConnected, session == owner.sessionID,
+              let draft = drafts[Key(symbol: symbol, versionID: versionID)],
+              draft.company.symbol == symbol, draft.versionId == versionID else { return nil }
+        return owner.availableDraft(draft)
+    }
+
+    /// Remembers that a read for this request failed, so the desk does not ask again by itself.
+    func noteFailure(_ symbol: String, _ versionID: String, session: UUID) {
+        adopt(session)
+        let key = Key(symbol: symbol, versionID: versionID)
+        failures.removeAll { $0 == key }
+        failures.append(key)
+        if failures.count > Self.maxFailures { failures.removeFirst(failures.count - Self.maxFailures) }
+        // An entry that failed to refresh or is no longer readable is not worth holding.
+        if drafts[key] != nil {
+            var kept = drafts
+            kept[key] = nil
+            drafts = kept
+            sizes[key] = nil
+            order.removeAll { $0 == key }
+        }
+    }
+
+    func hasFailed(_ symbol: String, _ versionID: String) -> Bool {
+        failures.contains(Key(symbol: symbol, versionID: versionID))
     }
 }
 
@@ -438,14 +502,26 @@ struct OwnerCompanyPage: View {
     private var savedNotListed: [OwnerSavedSnapshot] { savedHere.filter { snapshot in !stored.contains { $0.versionId == snapshot.id } } }
 
     @EnvironmentObject private var figures: OwnerDeskFigures
+    /// This page's own copy of the draft it is showing, with the session that supplied it, so
+    /// the shared cache can evict without blanking the card.
+    @State private var hero: (draft: OwnerDraft, session: UUID)?
     @State private var heroFailure: (versionID: String, message: String)?
+    @State private var heroLoading = false
     @State private var heroAttempt = 0
+
+    /// The newest stored draft as this page may show it now: its own pinned copy, else the
+    /// shared one. Both must be for this company and version and pass current validation.
+    private func heldNewest(_ versionID: String) -> OwnerDraft? {
+        if owner.isConnected, let hero, hero.session == owner.sessionID, hero.draft.versionId == versionID,
+           hero.draft.company.symbol == symbol, let draft = owner.availableDraft(hero.draft) { return draft }
+        return figures.readable(symbol, versionID, in: owner)
+    }
 
     /// The best complete draft available without another tap.
     private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
         if let newest = stored.first {
             if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
-            if let draft = owner.availableDraft(figures.held(newest.versionId, in: owner)) { return (draft, nil) }
+            if let draft = heldNewest(newest.versionId) { return (draft, nil) }
             return nil
         }
         for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
@@ -481,22 +557,43 @@ struct OwnerCompanyPage: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
         .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
         .task(id: "\(owner.sessionID)|\(stored.first?.versionId ?? "-")|\(heroAttempt)") { await loadHero() }
-        .onChange(of: owner.sessionID) { _, _ in heroFailure = nil }
+        .onChange(of: owner.sessionID) { _, _ in hero = nil; heroFailure = nil }
+        // If what was showing stops being readable (source access ended, or the session's copy
+        // is gone), ask once. A failure then is stated; it is never left as "Opening…".
+        .onChange(of: needsHero) { _, needed in if needed, !heroLoading, heroFailure == nil { heroAttempt += 1 } }
+    }
+
+    /// Connected, a newest stored version is listed, and nothing readable is held for it.
+    private var needsHero: Bool {
+        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil else { return false }
+        return heldNewest(newest.versionId) == nil
     }
 
     /// One read of the newest stored draft for this page's figure. Not retried on its own.
     private func loadHero() async {
-        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil,
-              figures.held(newest.versionId, in: owner) == nil else { return }
+        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil else { return }
         let session = owner.sessionID
+        if let draft = heldNewest(newest.versionId) {
+            // Pin what is about to be shown, before the shared cache can evict it.
+            hero = (draft, session)
+            return
+        }
         heroFailure = nil
+        heroLoading = true
+        defer { heroLoading = false }
         do {
             let draft = try await owner.readDraftForDesk(symbol: symbol, versionID: newest.versionId)
-            guard !Task.isCancelled, owner.sessionID == session, draft.versionId == newest.versionId else { return }
-            figures.store(draft, session: session)
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            guard draft.versionId == newest.versionId, draft.company.symbol == symbol else {
+                heroFailure = (newest.versionId, "The owner server returned a different draft than the one requested.")
+                return
+            }
+            hero = (draft, session)
+            figures.store(draft, requestedSymbol: symbol, session: session)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, owner.sessionID == session else { return }
+            figures.noteFailure(symbol, newest.versionId, session: session)
             heroFailure = (newest.versionId, (error as? LocalizedError)?.errorDescription ?? "Private research could not be loaded.")
         }
     }
@@ -522,8 +619,12 @@ struct OwnerCompanyPage: View {
             // The list answered; the newest detail is on its way or failed.
             if let heroFailure, heroFailure.versionID == newest.versionId {
                 problem(title: "The newest stored draft couldn't be opened", message: heroFailure.message) { heroAttempt += 1 }
-            } else {
+            } else if heroLoading || !owner.isConnected {
                 loading("Opening the newest stored draft…")
+            } else {
+                // Nothing in flight and nothing readable: say so, with the way forward.
+                problem(title: "The newest stored draft can't be shown now",
+                        message: "Its text is not available at the moment, usually because source access has ended.") { heroAttempt += 1 }
             }
             versions(hasLead: false)
         } else {

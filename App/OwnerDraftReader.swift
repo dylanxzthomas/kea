@@ -27,18 +27,25 @@ struct OwnerDraftRouteView: View {
 
     /// The same draft the row or card was showing, so opening it needs no second request and
     /// the transition lands on content, not a placeholder.
-    private var heldHere: OwnerDraft? {
-        guard let draft = figures.held(versionID, in: owner), draft.versionId == versionID else { return nil }
-        return owner.availableDraft(draft)
+    /// Held for this requested company and version, and readable now.
+    private var heldHere: OwnerDraft? { figures.readable(symbol, versionID, in: owner) }
+
+    /// A draft opened from the shared cache is pinned here at once, with its session, so the
+    /// cache's eviction cannot remove the only copy an open reader has.
+    private func pinHeldIfNeeded() {
+        guard pinnedHere == nil, loadedHere == nil, let held = heldHere else { return }
+        pinned = (held, owner.sessionID)
     }
 
     private var pinnedHere: OwnerDraft? {
-        guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID else { return nil }
+        guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID,
+              pinned.draft.company.symbol == symbol else { return nil }
         return owner.availableDraft(pinned.draft)
     }
 
     private var loadedHere: OwnerDraft? {
-        guard owner.requestedDraftID == versionID, owner.detailPhase == .loaded, let draft = owner.selectedDraft, draft.versionId == versionID else { return nil }
+        guard owner.requestedDraftID == versionID, owner.detailPhase == .loaded, let draft = owner.selectedDraft,
+              draft.versionId == versionID, draft.company.symbol == symbol else { return nil }
         // Revalidated on every use: source access can expire while a draft is open.
         return owner.availableDraft(draft)
     }
@@ -85,15 +92,19 @@ struct OwnerDraftRouteView: View {
             guard let draft else { return }
             pinned = (draft, owner.sessionID)
             // The desk row and company card can show this draft's figure without their own read.
-            figures.store(draft, session: owner.sessionID)
+            figures.store(draft, requestedSymbol: symbol, session: owner.sessionID)
         }
+        .onChange(of: heldHere) { _, _ in pinHeldIfNeeded() }
+        // If what was showing stops being readable while this screen is in front (source access
+        // ended), ask the server once. Its answer is shown; the screen never sits on "Opening…".
+        .onChange(of: resolved == nil) { _, missing in if missing, visible { loadIfNeeded() } }
         .onChange(of: owner.sessionID) { _, _ in pinned = nil }
         // Removing the private save of a version that was opened from disk leaves nothing loaded:
         // read it from the server if a session is open, rather than waiting indefinitely.
         .onChange(of: owner.isSaved(versionID)) { _, saved in if !saved { loadIfNeeded() } }
         .onAppear {
             visible = true
-            if let loadedHere { pinned = (loadedHere, owner.sessionID) }
+            if let loadedHere { pinned = (loadedHere, owner.sessionID) } else { pinHeldIfNeeded() }
         }
         .onDisappear { visible = false }
         // The store has one foreground detail request. If something else takes it while this
