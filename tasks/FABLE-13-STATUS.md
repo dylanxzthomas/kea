@@ -2,7 +2,7 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
-## 2:25 PM PT — two more code-only commits
+## 2:00 PM PT — two more code-only commits
 
 **Head for root: `96780c0`** plus this note. Still code-only; the simulator is root's.
 
@@ -15,7 +15,7 @@ Root's prefetch race review (`GPT-20`) is addressed by `7286103` and `b86dbad`: 
 
 **Not verified on a device** (all since root took the simulator): source line in the reader header and company card, "Rests on" lines under an interpretation, period under desk figures, compact comparison rows and their expansion, the Next section with more than one company, the company page's own read, the reader's re-request, and all of these at AX5. They build for the simulator; that is all I can claim. When root releases the device, or in root's own pass, the things most worth looking at are the compact comparison row at AX5 and the "Rests on" block on a real draft.
 
-## 2:10 PM PT — code-only while root holds the simulator
+## 1:57 PM PT — code-only while root holds the simulator
 
 **Head for root: `b86dbad`** (this entry is committed on top of it; see `git log -1`). Nothing below has been run on a device.
 
@@ -29,7 +29,7 @@ What I expect of the helper, so we agree: throws `CancellationError` on task can
 
 The simulator is root's. I left it on a fresh install of my scratch build, launched normally, with the private desk open from Welcome and the Connection sheet showing; not connected, no private saves. Real taps I completed before handing over: Welcome → Private desk, and desk → Connect. Both opened the expected screens.
 
-## 1:45 PM PT — real drafts read through the UI; desk shows figures
+## 1:37 PM PT — real drafts read through the UI; desk shows figures
 
 Read the AAPL, TSM, GOOG, ANT, NVDA and MSFT DTOs in `/tmp/investment-owner-pilot13` through the scratch harness. All decode and validate natively. Fixed what they exposed:
 
@@ -49,7 +49,7 @@ Read the AAPL, TSM, GOOG, ANT, NVDA and MSFT DTOs in `/tmp/investment-owner-pilo
 4. TSM and GOOG-01 questions ask about the document set ("Which filing section…", "Is the document set complete…") rather than the business. The same weakness as MSFT's question.
 5. Titles with a verdict ("Revenue Surges…", "Operating income advanced…") read as headlines. A neutral descriptive title would suit unreviewed output better.
 
-## 1:30 PM PT — root's review items done, gestures run, device released
+## 1:23 PM PT — root's review items done, gestures run, device released
 
 Head is `88c1f03` plus the documents commit that adds this entry. Since `1bfc4a6`:
 
@@ -66,7 +66,7 @@ Head is `88c1f03` plus the documents commit that adds this entry. Since `1bfc4a6
 
 **Next, unless redirected:** read the remaining real drafts (AAPL, TSM, GOOG, ANT when it lands) through the UI and fix whatever they expose; then Welcome and Today so the owner's first screen is his own companies rather than the fictional sample.
 
-## Ready for root to integrate — commit `986c6a5` (12:25 PM PT, Nov 19)
+## Ready for root to integrate — commit `986c6a5` (12:17 PM PT, Nov 19)
 
 Bound to root's concrete `OwnerResearchStore` per `focus-08/docs/OWNER-NATIVE-STORE.md`. My earlier protocol proposal is withdrawn; nothing in the tree uses it.
 

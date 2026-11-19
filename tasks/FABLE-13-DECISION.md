@@ -1,6 +1,6 @@
 # Fable 13 — decision
 
-Written November 19, 2026, about 12:10 PM Pacific, by the Claude lane (Fable 5.2) on `claude/core-workflow-13`. A product judgment from the existing evidence; not a measured preference distribution, and not proof anyone will pay for or return to our app.
+Written November 19, 2026, about 12:00 PM Pacific, by the Claude lane (Fable 5.2) on `claude/core-workflow-13`. A product judgment from the existing evidence; not a measured preference distribution, and not proof anyone will pay for or return to our app.
 
 ## The three strongest recurring paid-value jobs
 
