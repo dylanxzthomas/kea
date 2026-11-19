@@ -55,6 +55,7 @@ final class OwnerResearchStore: ObservableObject {
     /// A desk owns returned text in its own state. Retain only its next access
     /// deadline here, never another draft/token or the foreground detail task.
     private var deskExpiries: [Date] = []
+    private var validationCache = OwnerDraftValidationCache()
     private var detailID = UUID()
     private var savingBlocked = false
     private static let stateFile = "owner-saved.json"
@@ -126,6 +127,7 @@ final class OwnerResearchStore: ObservableObject {
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; detailPhase = .idle
         deskExpiries = []
+        validationCache.removeAll()
         companies = ResearchCompany.initial
         connection = .disconnected
         refreshAccess()
@@ -215,8 +217,7 @@ final class OwnerResearchStore: ObservableObject {
 
     /// Use for every loaded, pinned, hero and evidence view as well as saves.
     func availableDraft(_ candidate: OwnerDraft?) -> OwnerDraft? {
-        guard let draft = candidate,
-              (try? OwnerResearchValidator.validate(draft, now: now())) != nil else { return nil }
+        guard let draft = candidate, validationCache.permits(draft, now: now()) else { return nil }
         return draft
     }
 
@@ -256,6 +257,7 @@ final class OwnerResearchStore: ObservableObject {
 
     func removeSaved(_ versionID: String) throws {
         try persist(saved.filter { $0.id != versionID })
+        validationCache.removeAll()
     }
 
     func setAnchor(_ anchor: String?, for versionID: String) throws {
@@ -281,6 +283,75 @@ final class OwnerResearchStore: ObservableObject {
 
     private static func message(_ error: Error) -> String {
         (error as? OwnerResearchError)?.errorDescription ?? "Private research could not be loaded. Retry or open the company's original sources."
+    }
+}
+
+/// Positive immutable proofs only. Exact encoded bytes are part of the key:
+/// Swift String/OwnerDraft equality treats NFC and NFD as equivalent, whereas
+/// source quotes require literal byte identity. No proof grants session access.
+struct OwnerDraftValidationCache {
+    private struct Proof {
+        let inspectedAt: Date
+        let earliestExpiry: Date?
+        func permits(_ now: Date) -> Bool {
+            inspectedAt <= now && (earliestExpiry.map { now < $0 } ?? true)
+        }
+    }
+    private var entries: [Data: Proof] = [:]
+    private var recency: [Data] = []
+    private let validate: (OwnerDraft, Date) throws -> Void
+    private(set) var retainedKeyBytes = 0
+    var entryCount: Int { entries.count }
+    static let maximumEntries = 32
+    static let maximumKeyBytes = 2_000_000
+
+    init(validate: @escaping (OwnerDraft, Date) throws -> Void = {
+        try OwnerResearchValidator.validate($0, now: $1)
+    }) { self.validate = validate }
+
+    mutating func permits(_ draft: OwnerDraft, now: Date) -> Bool {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let key = try? encoder.encode(draft) else { return false }
+        if let proof = entries[key] {
+            touch(key)
+            return proof.permits(now)
+        }
+        guard let inspected = OwnerReadClock.instant(draft.inspectedAt) else { return false }
+        // Validation at inspection checks the complete immutable structure and
+        // the original expiry grant. Current clock eligibility is never cached.
+        do { try validate(draft, inspected) } catch { return false }
+        var expiry: Date?
+        for source in draft.sources {
+            if let raw = source.permissions.expiresAt {
+                guard let deadline = OwnerReadClock.instant(raw) else { return false }
+                expiry = expiry.map { min($0, deadline) } ?? deadline
+            }
+        }
+        let proof = Proof(inspectedAt: inspected, earliestExpiry: expiry)
+        if key.count <= Self.maximumKeyBytes {
+            while entries.count >= Self.maximumEntries || retainedKeyBytes + key.count > Self.maximumKeyBytes {
+                let oldest = recency.removeFirst()
+                entries.removeValue(forKey: oldest)
+                retainedKeyBytes -= oldest.count
+            }
+            entries[key] = proof
+            retainedKeyBytes += key.count
+            recency.append(key)
+        }
+        return proof.permits(now)
+    }
+
+    mutating func removeAll() {
+        entries.removeAll(); recency.removeAll(); retainedKeyBytes = 0
+    }
+
+    private mutating func touch(_ key: Data) {
+        guard let index = recency.firstIndex(of: key) else { return }
+        // Keep the stored Data value (shared with the dictionary key), rather
+        // than retaining a second freshly encoded backing buffer after a hit.
+        let stored = recency.remove(at: index)
+        recency.append(stored)
     }
 }
 
