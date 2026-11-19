@@ -1,0 +1,18 @@
+# Claude11 — complete first-read acceptance after exact-reference motion
+
+Start only after committing task10. Root will supply the reviewed integrated base and the branch name in the desktop prompt. Preserve unrelated untracked task files. Use your dedicated worktree; do not merge main, push, publish or operate a physical device.
+
+The user's priorities remain fast useful understanding, the four exact Cosmos references, fewer distractions and a useful action when research is missing. This is final acceptance of the existing flow, not a request for new product features.
+
+## Scope
+
+Own native presentation only: `App/CompanyViews.swift`, `App/OnboardingViews.swift`, `App/TodayView.swift` (check actual filename first), `App/SettingsViews.swift` if an observed presentation defect requires it; scoped report, screenshots and recordings. Root owns DesignSystem, models, store, persistence, API, backend, contracts and project configuration. Request an interface change with a concrete reproduction rather than editing those files.
+
+1. Verify an unsigned **Release** simulator build's first-use route with a fresh disposable test install: welcome → explicitly fictional first brief → source → Done → return. Also confirm onboarding Connection → Cancel returns without selecting connected mode. No signup/paywall is introduced. A fictional tutorial does not count as real research activation.
+2. Use a short actual recording to bound user-visible launch/first-content response. Start recording from the simulator's Home screen with the app terminated, then open its icon; identify the first launch transition and first readable content frames. Report these observable definitions and frame timestamps. Do not infer a cold-launch delay from screenshot wall clocks or simctl response time; prior captures were stale. Repeat only if an unexpected delay needs confirmation. Measure simulator behavior separately from device performance and from time to a correct real-company finding. No analytics SDK or host setting changes.
+3. Follow the existing fictional research through save → leave → terminate/relaunch → reopen → evidence → return, retaining exact labels/version and reading context. This validates the ordinary reader flow; it does not prove a saved comparison publication. Keep synthetic contract previews read-only; no fake live publication or fabricated approval.
+4. Check that company identity has a clear first read. The current hero displays a technical SEC CIK beside the ticker. Move the CIK into the existing Sources/Coverage context, where it helps verify the issuer; keep the ticker/name readable in the hero. Do not add unsupported sector/business facts. Do not make a meaningful symbol or coverage status disappear.
+5. On a real local empty pilot server with no publications, check one followed company → original-filings recovery and one stopped-server return. Source notes must stay available below the actions. No empty response is called current, and no failure substitutes samples. Do not request SEC, a model or paid data for this test. Stop any test server you launch.
+6. Verify only changed/affected layouts at default and narrow AX5, plus light/dark as relevant. Restore simulator text size, appearance and system Reduce Motion to their initial state; do not touch host preferences. Record actual paths and remaining limits, especially VoiceOver/haptics/physical devices.
+
+Commit owned presentation fixes and `tasks/CLAUDE-11-RESULT.md`. If no defect is observed beyond the identity hierarchy, do not manufacture changes. Root will run the final combined build/checks, independently review actual motion evidence and prepare a private review branch. No main merge or release is authorized by this task.
