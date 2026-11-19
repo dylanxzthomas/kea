@@ -19,7 +19,7 @@ from .research import (
 
 
 READER_EXPORT_LIMITATIONS = (
-    "Reader v1 displays reviewed source quotations only. Unclassified interpretations and typed calculations remain in the full research record and are not displayed here.",
+    "Reader v1 displays reviewed source quotations and qualified interpretations. Typed calculations remain in the full research record and are not displayed here; bull/bear positions are not inferred.",
     "Quoted filing statements are attributed source assertions, not independently verified investment conclusions. Review covers only the acquired excerpts.",
 )
 
@@ -132,6 +132,20 @@ def export_brief(published: PublishedResearch, *, company: Mapping[str, str], no
         "type": "fact",
     } for claim in version.draft.facts]
 
+    # These interpretations belong to the immutable version reviewed above.
+    # Preserve their enforced qualification in the reader's existing claim
+    # shape, without assigning a stance or truncating reviewed reasoning.
+    analysis = []
+    for claim in version.draft.interpretations:
+        qualified_text = f"{claim.text} {claim.qualifier}"
+        if len(qualified_text) > 2000:
+            raise ReaderExportError("Qualified analysis exceeds the reader's 2000-character limit.")
+        analysis.append({
+            "text": qualified_text,
+            "evidence_ids": list(dict.fromkeys(citation.evidence_id for citation in claim.citations)),
+            "type": "interpretation",
+        })
+
     return {
         "id": version.id,
         "symbol": company["symbol"],
@@ -142,6 +156,7 @@ def export_brief(published: PublishedResearch, *, company: Mapping[str, str], no
         "kind": "company_update",
         "summary": version.draft.summary,
         "facts": facts,
+        "analysis": analysis,
         "bull_case": [],
         "bear_case": [],
         "watch_next": list(version.draft.questions),

@@ -39,6 +39,12 @@ struct ResearchLocalState: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        // A newer format may contain data this build cannot preserve. Treat it
+        // as unreadable so the file store quarantines the original bytes rather
+        // than silently downgrading it on the next save.
+        guard (1...Self.currentVersion).contains(version) else {
+            throw DecodingError.dataCorruptedError(forKey: .version, in: c, debugDescription: "Unsupported local reading-state version")
+        }
         symbols = try c.decode([String].self, forKey: .symbols)
         mode = try c.decodeIfPresent(FeedMode.self, forKey: .mode)
         server = try c.decodeIfPresent(String.self, forKey: .server) ?? server
@@ -52,6 +58,10 @@ struct ResearchLocalState: Codable, Equatable {
             saved = try c.decode([ResearchBrief].self, forKey: .saved).map { SavedSnapshot(brief: $0, savedAt: nil) }
             onboardingComplete = mode != nil
         }
+        guard saved.allSatisfy({ ResearchFeedValidator.validBrief($0.brief) }),
+              Set(saved.map(\.id)).count == saved.count else {
+            throw DecodingError.dataCorruptedError(forKey: .saved, in: c, debugDescription: "Saved snapshots failed research validation")
+        }
         self.version = ResearchLocalState.currentVersion
     }
 }
@@ -63,6 +73,32 @@ struct ResearchFeedCache: Codable, Equatable {
     var symbols: [String]
     var response: ResearchFeedResponse
     var fetchedAt: Date
+
+    init(server: String, symbols: [String], response: ResearchFeedResponse, fetchedAt: Date) {
+        self.server = server
+        self.symbols = symbols
+        self.response = response
+        self.fetchedAt = fetchedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case server, symbols, response, fetchedAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        server = try c.decode(String.self, forKey: .server)
+        symbols = try c.decode([String].self, forKey: .symbols)
+        response = try c.decode(ResearchFeedResponse.self, forKey: .response)
+        fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
+        // Disk bytes are a separate input boundary. A JSON-decodable cache is
+        // not necessarily a valid connected response, even if it was once valid.
+        _ = try ResearchAPI(address: server)
+        try ResearchFeedValidator.validate(response, requestedMode: .live)
+        let requested = Set(symbols)
+        guard requested.count == symbols.count,
+              response.items.allSatisfy({ requested.contains($0.symbol) }) else {
+            throw DecodingError.dataCorruptedError(forKey: .response, in: c, debugDescription: "Cached research does not match its requested companies")
+        }
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.server == rhs.server && lhs.symbols == rhs.symbols && lhs.fetchedAt == rhs.fetchedAt && lhs.response.items == rhs.response.items

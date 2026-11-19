@@ -44,7 +44,7 @@ class FixtureBudget:
 
 def record(*, packet_demo=False, provider_test=False, expiry=None,
            source_url="https://www.sec.gov/Archives/edgar/data/1045810/000104581026999992/fictional-current.htm",
-           duplicate_source_citations=False):
+           duplicate_source_citations=False, interpretation_text="Demand could affect future revenue."):
     permission = SourcePermissions(
         "Offline synthetic fixture flags; not an actual commercial data permission.",
         model_use=True, excerpt_display=True, derivative_display=True, expires_at=expiry,
@@ -64,7 +64,7 @@ def record(*, packet_demo=False, provider_test=False, expiry=None,
         "schema": SCHEMA_VERSION, "packet_hash": packet.fingerprint,
         "title": "Fictional source update", "summary": QUOTE,
         "facts": [{"text": QUOTE, "citations": citations}],
-        "interpretations": [{"text": "Demand could affect future revenue.", "citations": [citation], "qualifier": QUALIFIER}],
+        "interpretations": [] if interpretation_text is None else [{"text": interpretation_text, "citations": citations, "qualifier": QUALIFIER}],
         "questions": ["What explains the reported change?"],
     }
     response = {"draft": draft, "usage": {"provider": "fictional-provider", "model": "fictional-model", "input_tokens": 10, "output_tokens": 20, "cost_usd": "0.001"}}
@@ -111,7 +111,7 @@ class ReaderExportTests(unittest.TestCase):
         self.assertEqual(brief["retrieved_at"], "2026-11-18T19:00:00Z")
         self.assertNotEqual(brief["retrieved_at"], EXPORTED)
 
-    def test_extracts_facts_without_unclassified_stance_or_extra_schema_fields(self):
+    def test_exports_reviewed_qualified_analysis_without_inferred_stance(self):
         published = record()
         brief = self.export(published)
         self.assertEqual(brief["facts"], [{"text": QUOTE, "evidence_ids": ["source:current"], "type": "fact"}])
@@ -120,12 +120,26 @@ class ReaderExportTests(unittest.TestCase):
         self.assertEqual(brief["bear_case"], [])
         self.assertNotIn("interpretations", brief)
         self.assertNotIn("filing_url", brief)
-        self.assertNotIn("Demand could", str(brief))
+        self.assertEqual(brief["analysis"], [{"text": "Demand could affect future revenue. " + QUALIFIER,
+            "evidence_ids": ["source:current"], "type": "interpretation"}])
+        self.assertEqual(published.version.draft.interpretations[0].text, "Demand could affect future revenue.")
         self.assertEqual(brief["watch_next"], ["What explains the reported change?"])
+
+    def test_absent_reviewed_interpretations_export_empty_analysis(self):
+        self.assertEqual(self.export(record(interpretation_text=None))["analysis"], [])
+
+    def test_analysis_limit_includes_qualification_without_truncation(self):
+        maximum_text = "Possible " + "x" * (2000 - len(QUALIFIER) - 1 - len("Possible "))
+        brief = self.export(record(interpretation_text=maximum_text))
+        self.assertEqual(len(brief["analysis"][0]["text"]), 2000)
+        self.assertEqual(brief["analysis"][0]["text"], maximum_text + " " + QUALIFIER)
+        contracts.validate_response({"mode": "live", "generated_at": EXPORTED, "items": [brief], "warnings": []})
+        self.reject(record(interpretation_text=maximum_text + "x"))
 
     def test_repeated_evidence_reference_is_deduplicated_without_new_ids(self):
         brief = self.export(record(duplicate_source_citations=True))
         self.assertEqual(brief["facts"][0]["evidence_ids"], ["source:current"])
+        self.assertEqual(brief["analysis"][0]["evidence_ids"], ["source:current"])
         contracts.validate_response({"mode": "live", "generated_at": EXPORTED, "items": [brief], "warnings": []})
 
     def test_export_output_mutation_cannot_change_immutable_record(self):
@@ -133,6 +147,8 @@ class ReaderExportTests(unittest.TestCase):
         expected = self.export(published)
         modified = self.export(published)
         modified["facts"][0]["evidence_ids"].append("invented")
+        modified["analysis"][0]["text"] = "Invented conclusion."
+        modified["analysis"][0]["evidence_ids"].clear()
         modified["sources"][0]["excerpt"] = "modified"
         modified["watch_next"].clear()
         self.assertEqual(self.export(published), expected)
@@ -175,6 +191,9 @@ class ReaderExportTests(unittest.TestCase):
     def test_changed_draft_or_usage_receipt_fails_revalidation(self):
         published = record()
         changed = replace(published.version, draft=replace(published.version.draft, summary="Invented update."))
+        self.reject(replace(published, version=changed))
+        interpretation = replace(published.version.draft.interpretations[0], text="Demand could guarantee success.")
+        changed = replace(published.version, draft=replace(published.version.draft, interpretations=(interpretation,)))
         self.reject(replace(published, version=changed))
         receipt = replace(published.version.provenance, measured_cost_usd=Decimal("0"))
         self.reject(replace(published, version=replace(published.version, provenance=receipt)))

@@ -46,6 +46,7 @@ struct BriefReader: View {
     @State private var showAllFacts = false
     @State private var showAllSources = false
     @State private var showCoverage = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let factLimit = 4
     private let sourceLimit = 3
@@ -61,7 +62,10 @@ struct BriefReader: View {
                     }
                     lead.id("lead")
                     factsSection
-                    readingsSection.id("readings")
+                    if !brief.analysis.isEmpty { analysisSection.id("analysis") }
+                    if brief.analysis.isEmpty || !brief.bullCase.isEmpty || !brief.bearCase.isEmpty {
+                        readingsSection.id("readings")
+                    }
                     if !brief.watchNext.isEmpty { questionsSection.id("questions") }
                     if let url = brief.filingURL, !brief.isDemo { originalFiling(url).id("filing") }
                     sourcesSection.id("sources")
@@ -78,8 +82,8 @@ struct BriefReader: View {
             .overlay(alignment: .bottom) {
                 if showResumed {
                     Button {
-                        withAnimation { proxy.scrollTo("top", anchor: .top) }
-                        showResumed = false
+                        withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("top", anchor: .top) }
+                        withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
                     } label: {
                         Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
                             .font(.footnote.weight(.semibold))
@@ -99,10 +103,13 @@ struct BriefReader: View {
         .toolbar {
             if !context.isPreview {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { store.toggleSaved(brief) } label: {
-                        Image(systemName: store.isSaved(brief.id) ? "bookmark.fill" : "bookmark").frame(minWidth: 44, minHeight: 44)
+                    Button(action: toggleSave) {
+                        Image(systemName: store.isSaved(brief.id) ? "bookmark.fill" : "bookmark")
+                            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(store.isSaved(brief.id) ? "Remove from Saved" : "Save this version")
+                    .sensoryFeedback(trigger: store.isSaved(brief.id)) { _, saved in saved ? .success : .selection }
                 }
             }
         }
@@ -117,6 +124,13 @@ struct BriefReader: View {
             store.setAnchor(newValue == "top" ? nil : newValue, for: brief.id)
             if newValue == "top" { showResumed = false }
         }
+    }
+
+    /// Save is acknowledged three ways: the bookmark symbol, a haptic, and a VoiceOver announcement.
+    private func toggleSave() {
+        let saving = !store.isSaved(brief.id)
+        withMotion(reduceMotion: reduceMotion) { store.toggleSaved(brief) }
+        AccessibilityNotification.Announcement(saving ? "Saved this version to this device" : "Removed from Saved").post()
     }
 
     private func appear() {
@@ -134,7 +148,7 @@ struct BriefReader: View {
                 showResumed = true
                 restored = true
                 try? await Task.sleep(for: .seconds(5))
-                withAnimation { showResumed = false }
+                withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
             }
         } else {
             restored = true
@@ -182,11 +196,13 @@ struct BriefReader: View {
     /// Coverage explained on demand rather than as a permanent panel.
     private var coverageDisclosure: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { showCoverage.toggle() } } label: {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showCoverage.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: brief.coverageSymbol).foregroundStyle(Palette.muted).accessibilityHidden(true)
                     Text("What this covers").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: showCoverage ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(showCoverage ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -195,6 +211,7 @@ struct BriefReader: View {
             .accessibilityValue(showCoverage ? "Expanded" : "Collapsed")
             if showCoverage {
                 Text(brief.coverageExplanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
         .overlay(alignment: .top) { Hairline() }
@@ -219,6 +236,10 @@ struct BriefReader: View {
 
     private var lead: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if brief.facts.contains(where: { $0.text == brief.summary }) {
+                Text(brief.isMetadataOnly ? "Filing field" : "Source statement")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            }
             Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
             let sourceIDs = Array(Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))).sorted()
@@ -254,13 +275,27 @@ struct BriefReader: View {
         let shown = showAllFacts ? brief.facts : Array(brief.facts.prefix(factLimit))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
-                ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", index: index + 1, viewed: viewed) { evidence = .init(evidenceID: $0) }
+                ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", index: index + 1, factLabel: brief.isMetadataOnly ? "Filing field" : "Source statement", viewed: viewed) { evidence = .init(evidenceID: $0) }
                     .id("fact-\(index)")
                 if index < shown.count - 1 { Hairline(inset: 30) }
             }
         }
         if brief.facts.count > factLimit && !showAllFacts {
-            Button("Show all \(brief.facts.count) facts") { showAllFacts = true }.buttonStyle(SecondaryButtonStyle())
+            Button("Show all \(brief.facts.count) facts") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllFacts = true } }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var analysisSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(kicker: "AI-assisted interpretation", title: "Our analysis",
+                          detail: "Reasoning from the cited excerpts. Check the supporting evidence and its limits.")
+            ForEach(Array(brief.analysis.enumerated()), id: \.offset) { index, claim in
+                ClaimRow(claim: claim, label: "Our analysis, AI-assisted interpretation", index: index + 1, viewed: viewed) {
+                    evidence = .init(evidenceID: $0)
+                }
+                .id("analysis-\(index)")
+                if index < brief.analysis.count - 1 { Hairline(inset: 30) }
+            }
         }
     }
 
@@ -338,7 +373,7 @@ struct BriefReader: View {
             }
         }
         if brief.sources.count > sourceLimit && !showAllSources {
-            Button("Show all \(brief.sources.count) sources") { showAllSources = true }.buttonStyle(SecondaryButtonStyle())
+            Button("Show all \(brief.sources.count) sources") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllSources = true } }.buttonStyle(SecondaryButtonStyle())
         }
     }
 }
@@ -347,6 +382,9 @@ struct ClaimRow: View {
     let claim: ResearchClaim
     let label: String
     var index: Int?
+    /// Visible kind for source-backed claims. A cited claim is what the source states,
+    /// not a fact the app independently verified.
+    var factLabel = "Source statement"
     let viewed: Set<String>
     let open: (String) -> Void
 
@@ -358,9 +396,10 @@ struct ClaimRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .accessibilityLabel("\(label): \(claim.text)")
                 FlowLayout(spacing: 6) {
-                    Text(claim.isFact ? "Fact" : "Interpretation")
+                    Text(claim.isFact ? factLabel : "Interpretation")
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44)
                         .accessibilityHidden(true)

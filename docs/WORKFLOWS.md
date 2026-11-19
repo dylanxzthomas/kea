@@ -8,7 +8,7 @@ Build a full company-research experience using Seeking Alpha's product workflow 
 
 Target primary tabs: **Today, Companies, Saved**. Settings is a secondary toolbar destination. Each tab keeps its own navigation/scroll state. Today opens events/research; Companies supports following and first-time investigation; Saved preserves research for return. The working product name remains **Research**; no brand name or trademark is approved.
 
-Current scaffold differs: `Read / Watchlist / Saved / Settings` are four tabs; company detail filters already-loaded feed items. Changing presentation to the target must preserve existing API v1 decoding. A visual rename is not an API migration.
+The native app now implements Today / Companies / Saved, with Settings secondary. Company detail resolves current and locally saved items. API v1 is unchanged; independently fetched detail, universal links and immutable remote version lookup remain future work.
 
 ### Route identity and return behavior
 
@@ -31,14 +31,14 @@ The integration owner registers the eventual scheme/domain and validates externa
 - **Empty:** distinguish no followed companies, no matching items, no supported source, unsupported research section and successfully checked/no new material. Each offers the relevant next action.
 - **Failure:** show the affected operation, retry and available retained material. Preserve local follow/save/question drafts. A source failure is not “no change.”
 - **Partial:** render completed sections with section-specific coverage. Do not collapse the entire company page because a transcript or metric is unavailable. Do not imply an empty bull/bear array means no investment risks.
-- **Read:** target state records last opened brief/version, approximate reading anchor and viewed evidence IDs locally. Current scaffold persists following and saved full briefs; persistent read position/version state is still a target. Opening is not evidence of comprehension.
+- **Read:** implemented local state records last opened brief ID, approximate reading anchor and viewed evidence IDs, alongside saved snapshots. Independent remote version-aware reading history remains a target. Opening is not evidence of comprehension.
 - **Freshness:** publication, retrieval, last successful source check and feed assembly are different times. Show the relevant dates at the point of use; no “live” badge merely because a request succeeded.
-- **Offline:** saved/cached content carries its timestamp and offline status. Never claim a successful refresh. Current scaffold clears connected-feed results before refreshing; stale-read caching requires an explicit separate cache policy, not silently relabeling old items as new.
+- **Offline:** saved/cached content carries its timestamp and retained status. The app retains only connected items for still-followed companies during a refresh, labels failed-refresh retention and keeps the prior successful clock. Restored caches are semantically validated; rejected originals are preserved for recovery. Never claim a successful refresh or silently relabel an old item as new.
 - **Fictional fixtures:** `mode=demo`, `is_demo=true`, `coverage=illustrative` stay visible on cards, company sections, reader, evidence, saved records and shares. Live failures never substitute samples. Switching modes cancels obsolete requests and does not mix datasets.
 
 ## 1. Onboard and follow
 
-**Entry:** first launch → welcome; returning empty following → Today or Companies. Primary action **Choose companies** opens searchable supported directory. Select a company row to inspect its home; its separate Follow control changes following without navigating. Finish → Today. An explicit **Explore fictional samples** action enters demo mode; no simulated current performance is shown as an onboarding result.
+**Entry:** first launch → welcome → primary **Explore sample research** opens a clearly fictional brief directly. No company selection, account, permission, connection or paywall is required for that learning example. Company selection and connection are optional secondary actions. A returning empty following state offers Companies; each row's separate Follow control changes following without navigating. No fictional performance is represented as real company research.
 
 **Next state:** selected company remains followed across restart. Following is not ownership and needs no shares, brokerage connection, risk quiz or trading credentials. Removing a company removes feed targeting; it does not delete saved research.
 
@@ -110,7 +110,7 @@ The integration owner registers the eventual scheme/domain and validates externa
 
 **States:** empty Saved explains how to save; persistence error says session-only. Missing service/latest version does not destroy the saved original. Old snapshots retain their original timestamps, evidence and demo flags. Source access can still expire; disclose this without removing the stored context.
 
-**Dependencies:** existing local full-Brief persistence can support the first slice. Target read anchors, version ID and optional question state require additive local-store migration. Cross-device sync is future; no account/sync guarantee. Acceptance: restart, reopen and distinguish original from latest without network access.
+**Dependencies:** local-state v2 implements full snapshots, save times, approximate read anchors, viewed evidence and onboarding state, including v1 migration and unreadable-file preservation. A remote immutable version ID and optional question state remain future additions. Cross-device sync is future; no account/sync guarantee. Acceptance: restart, reopen and distinguish the saved original from the current feed without network access. Settings also provides local inspection/export and confirmed reset; reset scope excludes earlier exports, remote research and device backups.
 
 ## 8. Select alerts and return from them
 

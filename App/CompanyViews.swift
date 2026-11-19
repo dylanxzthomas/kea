@@ -112,7 +112,7 @@ struct CompanyRow: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RowPressStyle())
             .accessibilityLabel("\(company.name), ticker \(company.symbol)\(store.isFollowing(company.symbol) ? ", following" : "")")
             .accessibilityHint("Opens company research")
 
@@ -306,12 +306,12 @@ struct CompanyHub: View {
             SectionStatusView(status: .empty, title: "No research source chosen", message: "Choose sample data or a server in Settings.")
             Button("Choose a research source") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
         } else if !store.isFollowing(company.symbol) {
-            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to bring its research into Today and here.")
-            FollowButton(isFollowing: false, name: company.name) { store.toggleCompany(company) }
+            // The header already carries Follow; a second identical button here was redundant.
+            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
         } else if store.isLoading {
             SkeletonCard()
         } else if case .failed(let message) = store.phase {
-            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as no new filings.")
+            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as having nothing new.")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
                 VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
@@ -325,12 +325,17 @@ struct CompanyHub: View {
     @ViewBuilder private var readings: some View {
         let bull = briefs.flatMap { b in b.bullCase.map { (b, $0) } }
         let bear = briefs.flatMap { b in b.bearCase.map { (b, $0) } }
+        let analysis = briefs.flatMap { b in b.analysis.map { (b, $0) } }
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Where readings disagree", detail: "Interpretations, not forecasts. Each links to its brief.")
-            if bull.isEmpty && bear.isEmpty {
+            SectionHeader(title: analysis.isEmpty ? "Where readings disagree" : "Research interpretations",
+                          detail: "Interpretations, not forecasts. Each links to its brief and evidence.")
+            if !analysis.isEmpty {
+                AggregatedReadings(title: "Our analysis · AI-assisted", symbol: "text.alignleft", tint: Palette.ink, items: analysis)
+            }
+            if bull.isEmpty && bear.isEmpty && analysis.isEmpty {
                 SectionStatusView(status: .empty, title: "No interpretations yet",
-                                  message: "Filing notices don't carry arguments. An empty list doesn't mean there are no opportunities or risks.")
-            } else {
+                                  message: "No interpretation is shown for this company yet. An empty list doesn't mean there are no opportunities or risks.")
+            } else if !bull.isEmpty || !bear.isEmpty {
                 AggregatedReadings(title: "Constructive", symbol: "arrow.up.right", tint: Palette.ink, items: bull)
                 AggregatedReadings(title: "Cautious", symbol: "arrow.down.right", tint: Palette.ink, items: bear)
             }

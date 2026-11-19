@@ -5,6 +5,7 @@ struct SavedView: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -48,6 +49,8 @@ struct SavedView: View {
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove", systemImage: "bookmark.slash") }
+                                // The app-wide ink tint turned this into a white button with a white glyph in dark mode.
+                                .tint(.red)
                         }
                         .contextMenu {
                             Button { router.push(.company(snapshot.brief.symbol)) } label: { Label("Open \(snapshot.brief.companyName)", systemImage: "building.columns") }
@@ -74,7 +77,7 @@ struct SavedView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .safeAreaInset(edge: .bottom, spacing: 0) { undoBar }
-        .animation(.default, value: store.recentlyRemoved?.id)
+        .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: store.recentlyRemoved?.id)
     }
 
     private func hasDifferentVersion(_ snapshot: SavedSnapshot) -> Bool {
@@ -89,7 +92,10 @@ struct SavedView: View {
                 Text("Removed “\(removed.brief.title)”").font(.footnote).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button("Undo") { store.undoRemove() }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
+                    Button("Undo") {
+                        withMotion(reduceMotion: reduceMotion) { store.undoRemove() }
+                        AccessibilityNotification.Announcement("Restored to Saved").post()
+                    }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
                     Button { store.dismissUndo() } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }
                         .accessibilityLabel("Dismiss removal notice")
                 }
@@ -97,7 +103,7 @@ struct SavedView: View {
             .padding(.horizontal, 16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 16).padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             .task(id: "\(removed.id)-\(voiceOverEnabled)") {
                 guard !voiceOverEnabled else { return }
                 try? await Task.sleep(for: .seconds(8))
@@ -124,9 +130,12 @@ struct SavedRow: View {
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Text(brief.title).font(.headline).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                FlowLayout(spacing: 10) {
+                // FlowLayout sizes children unwrapped; at AX sizes stack them so the date can wrap.
+                let badges = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(FlowLayout(spacing: 10))
+                badges {
                     CoverageBadge(brief: brief)
                     Text("Published \(ResearchDate.display(brief.publishedAt))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if hasNewerVersion {
                     Label("Today has a different version", systemImage: "arrow.triangle.branch")

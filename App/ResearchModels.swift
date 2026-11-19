@@ -85,6 +85,14 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
     /// Optional in v1 (schema: officialSECURL for live filings). Supplemental; it is not
     /// proof that the document was fetched.
     var filingUrl: String?
+    /// Optional additive v1 field. Legacy payloads/snapshots retain an empty analysis;
+    /// reviewed interpretations are never inferred from constructive/cautious groups.
+    var analysis: [ResearchClaim] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case id, symbol, companyName, title, publishedAt, retrievedAt, kind, summary
+        case facts, bullCase, bearCase, watchNext, sources, coverage, isDemo, filingUrl, analysis
+    }
 
     var coverageValue: ResearchCoverage? { ResearchCoverage(rawValue: coverage) }
     var kindValue: ResearchKind { ResearchKind(rawValue: kind) ?? .companyUpdate }
@@ -139,8 +147,32 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
 
     /// Claims that cite a given evidence ID, in reading order.
     func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim)] {
-        let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
+        let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Our analysis", analysis), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
         return groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0) } }
+    }
+}
+
+extension ResearchBrief {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        companyName = try values.decode(String.self, forKey: .companyName)
+        title = try values.decode(String.self, forKey: .title)
+        publishedAt = try values.decode(String.self, forKey: .publishedAt)
+        retrievedAt = try values.decode(String.self, forKey: .retrievedAt)
+        kind = try values.decode(String.self, forKey: .kind)
+        summary = try values.decode(String.self, forKey: .summary)
+        facts = try values.decode([ResearchClaim].self, forKey: .facts)
+        bullCase = try values.decode([ResearchClaim].self, forKey: .bullCase)
+        bearCase = try values.decode([ResearchClaim].self, forKey: .bearCase)
+        watchNext = try values.decode([String].self, forKey: .watchNext)
+        sources = try values.decode([ResearchEvidence].self, forKey: .sources)
+        coverage = try values.decode(String.self, forKey: .coverage)
+        isDemo = try values.decode(Bool.self, forKey: .isDemo)
+        filingUrl = try values.decodeIfPresent(String.self, forKey: .filingUrl)
+        // Absence is legacy; explicit null or an incompatible shape is invalid.
+        analysis = values.contains(.analysis) ? try values.decode([ResearchClaim].self, forKey: .analysis) : []
     }
 }
 

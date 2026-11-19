@@ -21,6 +21,22 @@ struct TodayView: View {
     @SceneStorage("today.filter") private var filterRaw = TodayFilter.all.rawValue
     @State private var scrollAnchor: String?
     @State private var restoredAnchor = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
+    /// so loading-to-content fades in while routine updates such as read state don't move content.
+    private var contentState: String {
+        if store.symbols.isEmpty { return "no-companies" }
+        if store.mode == nil { return "no-source" }
+        if store.items.isEmpty {
+            switch store.phase {
+            case .loading: return "loading"
+            case .failed: return "failed"
+            default: return store.warnings.isEmpty ? "up-to-date" : "empty-with-notes"
+            }
+        }
+        return filtered.isEmpty ? "filter-empty" : "items"
+    }
 
     private var filter: TodayFilter { TodayFilter(rawValue: filterRaw) ?? .all }
     private var filtered: [ResearchBrief] { store.items.filter { filter.matches($0, isRead: store.isRead($0.id)) } }
@@ -38,7 +54,8 @@ struct TodayView: View {
                 .id("top")
 
                 Section {
-                    content
+                    Group { content }
+                        .animation(Motion.animation(.easeOut(duration: 0.25), reduceMotion: reduceMotion), value: contentState)
                     footer
                 } header: {
                     if !store.items.isEmpty {
@@ -113,8 +130,8 @@ struct TodayView: View {
                             primary: ("Try again", { store.refresh() }),
                             secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.saved = []; router.show(.saved) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
-            TodayEmptyState(symbol: "exclamationmark.bubble", title: "No items came back",
-                            message: "The server responded with the notes above. A source that couldn't be checked isn't the same as no new filings.",
+            TodayEmptyState(symbol: "exclamationmark.bubble", title: "Nothing to read yet",
+                            message: "The server answered without items. Its notes above say why. An empty result says nothing about the companies themselves.",
                             primary: ("Refresh", { store.refresh() }),
                             secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
         } else if store.items.isEmpty && store.phase == .loaded {
@@ -223,15 +240,19 @@ struct TodaySummary: View {
 struct SourceNotes: View {
     let notes: [String]
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             NoticeView(text: notes[0], symbol: "exclamationmark.triangle", tone: .caution)
             if notes.count > 1 {
                 if expanded {
-                    ForEach(notes.dropFirst(), id: \.self) { NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution) }
+                    ForEach(notes.dropFirst(), id: \.self) {
+                        NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution)
+                            .transition(Motion.disclosure(reduceMotion: reduceMotion))
+                    }
                 }
                 Button(expanded ? "Show fewer notes" : "Show \(notes.count - 1) more \(notes.count == 2 ? "note" : "notes")") {
-                    withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                    withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() }
                 }
                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                 .frame(minHeight: 44)
@@ -243,10 +264,11 @@ struct SourceNotes: View {
 struct ConnectedStatusView: View {
     @EnvironmentObject private var store: ResearchStore
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() } } label: {
                 HStack(spacing: 7) {
                     Circle().fill(failed ? Palette.caution : Palette.focus).frame(width: 7, height: 7).accessibilityHidden(true)
                     Text(summary).fixedSize(horizontal: false, vertical: true)
@@ -266,7 +288,7 @@ struct ConnectedStatusView: View {
                     Text(detail).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Text(URL(string: store.server)?.host ?? store.server).font(.mono(.caption2)).foregroundStyle(Palette.muted)
                 }
-                .transition(.opacity)
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
     }
@@ -274,10 +296,11 @@ struct ConnectedStatusView: View {
     private var failed: Bool { if case .failed = store.phase { true } else { false } }
 
     private var summary: String {
-        if store.phase == .loading { return "Connected · checking" }
-        if failed { return "Connected · refresh failed" }
-        if let last = store.lastSuccessAt { return "Connected · updated \(last.formatted(date: .omitted, time: .shortened))" }
-        return "Connected · manual refresh"
+        // "Server", not "Connected": a failed refresh may mean the server was never reached.
+        if store.phase == .loading { return "Research server · checking" }
+        if failed { return "Research server · refresh failed" }
+        if let last = store.lastSuccessAt { return "Research server · updated \(last.formatted(date: .omitted, time: .shortened))" }
+        return "Research server · refresh manually"
     }
 
     private var detail: String {
@@ -286,7 +309,7 @@ struct ConnectedStatusView: View {
             let last = store.lastSuccessAt.map { " Last successful check: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
             return "The latest refresh failed.\(last)"
         }
-        return "Live coverage is SEC filing metadata unless an item says otherwise. Refreshing is manual; nothing runs in the background."
+        return "Each item states its coverage: filing metadata or a reviewed source excerpt. Refreshing is manual; nothing runs in the background."
     }
 }
 
@@ -407,7 +430,7 @@ struct BriefCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RowPressStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Opens the brief")
@@ -426,7 +449,9 @@ struct BriefCard: View {
                         .offset(x: 1, y: -1)
                 }
             }
-            .frame(width: 44, height: 44)
+            // Minimum, not fixed: the mark grows with Dynamic Type and must not overflow
+            // into the gutter (it showed through the pinned filter row at AX5).
+            .frame(minWidth: 44, minHeight: 44)
     }
 
     private var accessibilityText: String {

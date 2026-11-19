@@ -1,0 +1,158 @@
+import Foundation
+
+// Pure Foundation checks against actual app validators. No URLSession request,
+// persistence/store mutation, live source, model call or simulator is involved.
+@main
+struct ReaderAPICheck {
+    static func main() throws {
+        let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? FileManager.default.currentDirectoryPath)
+        var count = 0
+        func check(_ condition: Bool, _ label: String) {
+            precondition(condition, label)
+            count += 1
+        }
+        func accepted(_ response: ResearchFeedResponse, requestedSymbols: Set<String>? = nil) -> Bool {
+            (try? ResearchFeedValidator.validate(response, requestedMode: response.mode, requestedSymbols: requestedSymbols)) != nil
+        }
+        func fixture(_ name: String) throws -> ResearchFeedResponse {
+            let data = try Data(contentsOf: root.appendingPathComponent("contracts/fixtures/\(name).json"))
+            return try ResearchJSON.decoder.decode(ResearchFixtureEnvelope.self, from: data).payload
+        }
+        let names = ["demo_illustrative", "live_metadata", "live_partial_errors", "live_empty_error", "source_excerpt", "reviewed_analysis"]
+        for name in names { check(accepted(try fixture(name)), "Canonical v1 fixture \(name)") }
+
+        let company = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
+        check((try? ResearchCompanyValidator.validate([company])) != nil, "Valid directory")
+        check((try? ResearchCompanyValidator.validate([])) != nil, "Empty directory remains schema-valid")
+        check((try? ResearchCompanyValidator.validate([company, company])) == nil, "Duplicate native company IDs rejected")
+        let shareClasses = [ResearchCompany(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044"),
+                            ResearchCompany(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044")]
+        check((try? ResearchCompanyValidator.validate(shareClasses)) != nil, "Share classes may share CIK")
+        for symbol in ["", "nvda", "NVDA\n", "1NVDA", "NVDA SPACE", "ABCDEFGHIJKLMNOP"] {
+            var bad = company
+            bad.symbol = symbol
+            check((try? ResearchCompanyValidator.validate([bad])) == nil, "Malformed directory symbol rejected")
+        }
+        for cik in ["1045810", "000104581x", "0001045810\n", "０００１０４５８１０"] {
+            var bad = company
+            bad.cik = cik
+            check((try? ResearchCompanyValidator.validate([bad])) == nil, "Malformed CIK rejected")
+        }
+        var blankName = company
+        blankName.name = " \n"
+        check((try? ResearchCompanyValidator.validate([blankName])) == nil, "Blank directory name rejected")
+        check(ResearchCompanyValidator.validSymbol("BRK.B"), "Valid dotted ticker")
+
+        let base = try fixture("source_excerpt")
+        let interpretation = ResearchClaim(text: "Possible interpretation, not a forecast. This fictional disclosure could warrant examining costs.", evidenceIds: ["E1"], type: "interpretation")
+        check(base.items[0].analysis.isEmpty, "Legacy wire payload has no invented analysis")
+        var analysisResponse = base
+        analysisResponse.items[0].analysis = [interpretation]
+        check(accepted(analysisResponse), "Cited neutral analysis accepted without forced bull/bear stance")
+        check(analysisResponse.items[0].claims(citing: "E1").contains { $0.section == "Our analysis" && $0.claim == interpretation }, "Analysis participates in source backlinks")
+        let savedCopy = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(analysisResponse.items[0]))
+        check(savedCopy.analysis == [interpretation], "Saved snapshot retains exact analysis and qualifier")
+        var serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(base.items[0])) as! [String: Any]
+        serialized.removeValue(forKey: "analysis")
+        let legacySnapshot = try JSONDecoder().decode(ResearchBrief.self, from: JSONSerialization.data(withJSONObject: serialized))
+        check(legacySnapshot.analysis.isEmpty, "Legacy saved snapshot remains empty rather than acquiring current analysis")
+        for invalid: Any in [NSNull(), "not an array", ["unexpected": true]] {
+            serialized["analysis"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: serialized)
+            check((try? JSONDecoder().decode(ResearchBrief.self, from: data)) == nil, "Explicit null or incompatible analysis shape rejected")
+        }
+        func rejectedAnalysis(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {
+            var changed = analysisResponse
+            mutate(&changed.items[0])
+            check(!accepted(changed), label)
+        }
+        rejectedAnalysis("Analysis cannot masquerade as a source fact") { $0.analysis[0].type = "fact" }
+        rejectedAnalysis("Analysis requires a known source") { $0.analysis[0].evidenceIds = ["MISSING"] }
+        rejectedAnalysis("Analysis requires nonempty citations") { $0.analysis[0].evidenceIds = [] }
+        rejectedAnalysis("Analysis rejects duplicate citations") { $0.analysis[0].evidenceIds = ["E1", "E1"] }
+        rejectedAnalysis("Analysis rejects empty reasoning") { $0.analysis[0].text = " \n" }
+        rejectedAnalysis("Analysis is limited to eight claims") { $0.analysis = Array(repeating: interpretation, count: 9) }
+        rejectedAnalysis("Analysis text bound includes its qualifier") { $0.analysis[0].text = String(repeating: "x", count: 2_001) }
+        rejectedAnalysis("Analysis bound counts Unicode scalars consistently with the server") { $0.analysis[0].text = String(repeating: "e\u{301}", count: 1_001) }
+        rejectedAnalysis("Metadata-only coverage has no analysis") { $0.coverage = "metadata_only"; $0.bullCase = []; $0.bearCase = [] }
+        func rejectedBrief(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {
+            var changed = base
+            mutate(&changed.items[0])
+            check(!accepted(changed), label)
+        }
+        rejectedBrief("Whitespace-only title rejected") { $0.title = " \n" }
+        rejectedBrief("Blank company name rejected") { $0.companyName = "" }
+        rejectedBrief("Blank summary rejected") { $0.summary = " " }
+        rejectedBrief("Malformed brief symbol rejected") { $0.symbol = "nvda" }
+        rejectedBrief("No sources rejected") { $0.sources = [] }
+        rejectedBrief("Blank evidence ID rejected") { $0.sources[0].id = " " }
+        rejectedBrief("Duplicate evidence IDs rejected") { $0.sources.append($0.sources[0]) }
+        rejectedBrief("Blank source title rejected") { $0.sources[0].title = " " }
+        rejectedBrief("Blank source excerpt rejected") { $0.sources[0].excerpt = "" }
+        rejectedBrief("Empty claim text rejected") { $0.facts[0].text = "\n" }
+        rejectedBrief("Duplicate claim citations rejected") { $0.facts[0].evidenceIds = ["E1", "E1"] }
+        rejectedBrief("Empty watch item rejected") { $0.watchNext = [" "] }
+        for url in ["https://user:pass@www.sec.gov/source", "https://user@issuer.example/source",
+                    "https://www.sec.gov/source with spaces", "https://www.sec.gov/source\n", "https://issuer.example:0/source",
+                    "https://issuer.example:65536/source", "http://issuer.example/source", "file:///source"] {
+            rejectedBrief("Unsafe source URL rejected") { $0.sources[0].url = url }
+        }
+        var issuer = base
+        issuer.items[0].sources[0].url = "https://investors.issuer.example:8443/release#financials"
+        check(accepted(issuer), "General HTTPS issuer evidence and safe nonstandard port remain valid")
+        var percentPath = base
+        percentPath.items[0].sources[0].url = "https://investors.issuer.example/a%20release"
+        check(accepted(percentPath), "Properly escaped source path remains valid")
+        for url in ["https://sec.gov.attacker.invalid/source", "https://issuer.example/source", "https://www.sec.gov:444/source",
+                    "https://user@www.sec.gov/source", "https://%77ww.sec.gov/source"] {
+            rejectedBrief("Live filing URL requires exact official SEC authority") { $0.filingUrl = url }
+        }
+        check(accepted(base, requestedSymbols: ["NVDA"]), "Requested company accepted")
+        check(!accepted(base, requestedSymbols: ["MSFT"]), "Unrequested company response rejected")
+
+        for stamp in ["2026-02-30T20:00:00Z", "2026-11-18T24:00:00Z", "2026-11-18T20:00:60Z",
+                      "2026-11-18T20:00:00", "2026-11-18T20:00:00+00:60", "2026-11-18T20:00:00+24:00",
+                      "2026-11-18", "2026-11-18T20:00:00Z\n"] {
+            var changed = base
+            changed.generatedAt = stamp
+            check(!accepted(changed), "Invalid generation timestamp rejected")
+        }
+        rejectedBrief("Date-only retrieval rejected") { $0.retrievedAt = "2026-11-18" }
+        rejectedBrief("Invalid publication date rejected") { $0.publishedAt = "2026-02-29" }
+        rejectedBrief("Invalid timestamp cannot fall back to its date prefix") { $0.publishedAt = "2026-11-01 invalid-suffix" }
+        rejectedBrief("Publication after own retrieval rejected") { $0.publishedAt = "2026-11-19" }
+        rejectedBrief("Source publication after source retrieval rejected") { $0.sources[0].publishedAt = "2026-11-19" }
+        rejectedBrief("Retrieval after feed generation rejected") { $0.retrievedAt = "2026-11-18T21:00:00Z" }
+        rejectedBrief("Source retrieval after feed generation rejected") { $0.sources[0].retrievedAt = "2026-11-18T21:00:00Z" }
+        var offset = base
+        offset.generatedAt = "2026-11-18T20:00:00Z"
+        offset.items[0].retrievedAt = "2026-11-18T21:00:00+02:00"
+        check(accepted(offset), "Ordering compares UTC instants, not timestamp strings")
+        offset.items[0].retrievedAt = "2026-11-18T18:00:00-03:00"
+        check(!accepted(offset), "Lexically earlier but actually later retrieval rejected")
+        var fractional = base
+        fractional.generatedAt = "2026-11-18T20:00:00.123456Z"
+        check(accepted(fractional), "Fractional timestamps accepted")
+        var leap = base
+        leap.items[0].publishedAt = "2024-02-29"
+        check(accepted(leap), "Real leap day accepted")
+        var warnings = base
+        warnings.warnings = [" "]
+        check(!accepted(warnings), "Blank warning rejected")
+
+        var demo = try fixture("demo_illustrative")
+        demo.items[0].coverage = "source_excerpt"
+        check(!accepted(demo), "Demo cannot claim acquired-source coverage")
+        demo = try fixture("demo_illustrative")
+        demo.items[0].title = "Alternate learning card"
+        demo.items[0].summary = "An example educational passage without any required marketing keywords."
+        check(accepted(demo), "Explicit demo flags do not require a title/summary keyword regex")
+
+        for address in ["https://user:pass@example.com", "https://example.com:0", "https://example.com:65536", "https://example.com/a path"] {
+            check((try? ResearchAPI(address: address)) == nil, "Unsafe configured server rejected")
+        }
+        check((try? ResearchAPI(address: "http://127.0.0.1:8787")) != nil, "Local development server remains valid")
+        check((try? ResearchAPI(address: "https://research.example.com/api")) != nil, "Hosted HTTPS path prefix remains valid")
+        print("PASS: \(count) offline native reader response-boundary checks.")
+    }
+}

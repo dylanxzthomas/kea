@@ -238,10 +238,11 @@ struct SampleModeLabel: View {
     var title = "Sample data · fictional"
     let detail: String
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "flask").accessibilityHidden(true)
                     Text(title).fixedSize(horizontal: false, vertical: true)
@@ -262,7 +263,7 @@ struct SampleModeLabel: View {
             if expanded {
                 Text(detail).font(.footnote).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
+                    .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
     }
@@ -311,18 +312,26 @@ struct SectionStatusView: View {
 // MARK: - Controls
 
 struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
+        // A capsule clips wrapped labels at accessibility sizes; use a rounded rectangle there.
+        let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 20 : 25, style: .continuous)
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, 20)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Palette.accent, in: Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .background(Palette.accent, in: shape)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
@@ -331,7 +340,9 @@ struct SecondaryButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.6 : 1)
+            .background(Capsule().fill(Palette.surface).opacity(configuration.isPressed ? 1 : 0))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -340,18 +351,27 @@ struct FollowButton: View {
     let name: String
     var compact = false
     let action: () -> Void
+    /// Circle and glyph scale together (capped) so the glyph never outgrows its circle at AX sizes.
+    @ScaledMetric(relativeTo: .subheadline) private var circle: CGFloat = 34
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        Button(action: action) {
+        Button {
+            withMotion(reduceMotion: reduceMotion) { action() }
+            AccessibilityNotification.Announcement(isFollowing ? "Stopped following \(name)" : "Following \(name)").post()
+        } label: {
             Group {
                 if compact {
+                    let side = min(circle, 56)
                     Image(systemName: isFollowing ? "checkmark" : "plus")
-                        .font(.subheadline.weight(.bold))
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: side * 0.42, weight: .bold))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                        .frame(width: side, height: side)
                         .background(isFollowing ? Palette.raised : Palette.accent, in: Circle())
                         .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
-                        .frame(width: 44, height: 44)
+                        .frame(width: max(44, side + 10), height: max(44, side + 10))
                 } else {
                     Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16).frame(minHeight: 36)
                         .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
@@ -365,6 +385,7 @@ struct FollowButton: View {
         .accessibilityLabel(isFollowing ? "Following \(name)" : "Follow \(name)")
         .accessibilityHint(isFollowing ? "Double-tap to stop following. Saved research is kept." : "Adds this company to Today.")
         .accessibilityAddTraits(isFollowing ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: isFollowing)
     }
 }
 
@@ -374,15 +395,17 @@ struct TextTabs<Value: Hashable>: View {
     @Binding var selection: Value
     @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes the row is wider than the screen; keep the selected tab visible.
+        ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 22) {
                 ForEach(options, id: \.value) { option in
                     let selected = option.value == selection
                     Button {
-                        if reduceMotion { selection = option.value }
-                        else { withAnimation(.snappy(duration: 0.22)) { selection = option.value } }
+                        withMotion(reduceMotion: reduceMotion) { selection = option.value }
                     } label: {
                         VStack(spacing: 8) {
                             Text(option.title)
@@ -400,8 +423,16 @@ struct TextTabs<Value: Hashable>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+                    .id(option.value)
                 }
             }
+        }
+        .onChange(of: selection) { _, value in
+            withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(value, anchor: .center) }
+        }
+        .sensoryFeedback(.selection, trigger: selection)
+        .onAppear { proxy.scrollTo(selection, anchor: .center) }
+        .onChange(of: typeSize) { _, _ in proxy.scrollTo(selection, anchor: .center) }
         }
         .overlay(alignment: .bottom) { Hairline() }
     }
@@ -450,11 +481,51 @@ struct EvidenceToken: View {
     }
 }
 
+// MARK: - Motion
+
+/// One motion vocabulary for the app. Motion confirms a real state change (press, follow, save,
+/// filter, disclosure, loading to content); it never decorates idle content or loops.
+/// With Reduce Motion, layout/scroll interpolation is disabled and press scaling is off.
+enum Motion {
+    static let press = Animation.snappy(duration: 0.16)
+    static let select = Animation.snappy(duration: 0.24)
+    static let disclose = Animation.easeInOut(duration: 0.22)
+    static let fade = Animation.easeInOut(duration: 0.18)
+
+    // An easeInOut curve alone does not turn scroll/rotation/matched-geometry movement
+    // into a cross-fade. Disable the interpolation for reduced-motion transactions.
+    static func animation(_ base: Animation, reduceMotion: Bool) -> Animation? { reduceMotion ? nil : base }
+
+    /// Content that expands in place: slides from its header and fades; fades only with Reduce Motion.
+    static func disclosure(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+    }
+}
+
+/// `withAnimation` that follows the Reduce Motion setting.
+@discardableResult
+func withMotion<Result>(_ base: Animation = Motion.select, reduceMotion: Bool, _ body: () throws -> Result) rethrows -> Result {
+    try withAnimation(Motion.animation(base, reduceMotion: reduceMotion), body)
+}
+
+/// Quiet press feedback for full-width rows: a surface wash behind the row, no scaling.
+struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Palette.surface)
+                    .padding(.horizontal, -8).padding(.vertical, -4)
+                    .opacity(configuration.isPressed ? 1 : 0)
+            }
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
 // MARK: - Loading
 
 struct SkeletonCard: View {
-    @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Static on purpose: no looping motion. The "Checking…" line beside it carries the status.
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Circle().frame(width: 40, height: 40)
@@ -465,12 +536,7 @@ struct SkeletonCard: View {
             }
         }
         .foregroundStyle(Palette.raised)
-        .opacity(pulse ? 0.5 : 1)
         .padding(.vertical, 14)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-        }
         .accessibilityHidden(true)
     }
 }
@@ -480,14 +546,22 @@ struct SkeletonCard: View {
 /// Original mark: a solid square with a cut corner (a page / ledger tab) beside a plain sans
 /// wordmark. No ornament; renders in black or white.
 struct Wordmark: View {
+    /// The mark scales with the word so the pair stays proportional at every text size.
+    /// Branding, not content: growth is capped and the word never wraps or hyphenates
+    /// (at AX5 it broke as "Re-/search"). The accessibility label carries the name.
+    @ScaledMetric(relativeTo: .headline) private var scaledMark: CGFloat = 18
     var body: some View {
-        HStack(spacing: 8) {
+        let mark = min(scaledMark, 26)
+        HStack(spacing: mark * 0.44) {
             ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.ink).frame(width: 18, height: 18)
-                Rectangle().fill(Palette.canvas).frame(width: 7, height: 7)
+                RoundedRectangle(cornerRadius: mark * 0.22, style: .continuous).fill(Palette.ink).frame(width: mark, height: mark)
+                Rectangle().fill(Palette.canvas).frame(width: mark * 0.39, height: mark * 0.39)
             }
             Text("Research").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .fixedSize()
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Research")
         .accessibilityAddTraits(.isHeader)

@@ -14,7 +14,7 @@ All rows remain open unless an explicit receipt is linked. “Owner” identifie
 
 | Gate | Owner | Concrete acceptance evidence | Baseline status |
 |---|---|---|---|
-| Developer enrollment | Dylan | Active Apple Developer Program membership and chosen seller identity | Not enrolled per project context |
+| Developer enrollment | Dylan | Active Apple Developer Program membership and chosen seller identity | Active enrollment and seller identity not verified |
 | App identity/signing | Dylan + integration | Final cleared name, bundle ID, team, distribution signing, validated archive and App Store Connect app record | No signing or app record configured |
 | Working service | GPT backend + integration | Hosted HTTPS reader works from physical iPhone over cellular; source configuration, bounded jobs, restart/restore and failure behavior recorded | Current service is local stdlib prototype; no hosted endpoint verified |
 | Credible content | Research owner + GPT | Initial supported corpus acquired through permitted paths, correct issuer/date/units/periods, review receipt for each published research version | Pipeline, review storage and reader export are implemented/tested; no real reviewed corpus or live model run yet |

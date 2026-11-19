@@ -22,9 +22,16 @@ struct SettingsView: View {
                         store.exploreSamples()
                         dismiss()
                     } label: {
-                        Label("Use fictional samples", systemImage: "flask")
+                        HStack {
+                            Label(store.mode == .demo ? "Using fictional samples" : "Use fictional samples", systemImage: "flask")
+                            Spacer(minLength: 8)
+                            if store.mode == .demo {
+                                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
+                        }
                     }
                     .disabled(store.mode == .demo)
+                    .accessibilityValue(store.mode == .demo ? "Current source" : "")
                     NavigationLink { ConnectionView(onConnected: { dismiss() }) } label: {
                         Label("Connected server (development)", systemImage: "point.3.connected.trianglepath.dotted")
                     }
@@ -109,8 +116,11 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
-            .confirmationDialog("Reset reading data on this device?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Reset local reading data", role: .destructive, action: resetReadingData)
+            // An alert, not a popover dialog: on current iOS the dialog anchors to the row and
+            // shows no visible Cancel. Destructive confirmation keeps an explicit way out.
+            .alert("Reset reading data on this device?", isPresented: $confirmReset) {
+                Button("Cancel", role: .cancel) {}
+                Button("Reset", role: .destructive, action: resetReadingData)
             } message: {
                 Text("This removes followed companies, saved snapshots, reading history, source settings, downloaded feed cache and preserved unreadable reading copies from this app. Earlier exports, server research and device backups are not removed. Theme is kept.")
             }
