@@ -245,6 +245,25 @@ class FinancialComparisonTests(unittest.TestCase):
         bounded = replace(p, facts=tuple(figures), calculations=tuple(calculations))
         self.assertEqual(len(f.project_comparisons(bounded)), 3)
 
+    def test_unicode_decimal_digit_quotes_keep_exact_text_with_ascii_figure_values(self):
+        for digits in ("０１２３４５６７８９", "٠١٢٣٤٥٦٧٨٩"):
+            with self.subTest(digits=digits):
+                translation = str.maketrans("0123456789", digits)
+                evidence = replace(self.packet.evidence[0], excerpt=self.packet.evidence[0].excerpt.translate(translation))
+                figures = tuple(replace(fact, citations=tuple(replace(citation, quote=citation.quote.translate(translation))
+                                                               for citation in fact.citations)) for fact in self.packet.facts)
+                p = replace(self.packet, evidence=(evidence,), facts=figures,
+                            calculations=(comparable_change(*figures, comparison_basis="year_over_year"),))
+                items = f.project_comparisons(p)
+                f.validate_comparisons(items, sources(p), company_id=COMPANY["cik"])
+                self.assertEqual(items[0]["result"], "20.00")
+                self.assertEqual(items[0]["previous"]["value"], "100")
+                self.assertEqual(items[0]["current"]["value"], "120")
+                brief = reader_export.export_brief(publication(p), company=COMPANY, now=EXPORTED)
+                self.assertEqual(brief["sources"][0]["excerpt"].encode(), evidence.excerpt.encode())
+                for role in ("previous", "current"):
+                    self.assertEqual(brief["comparisons"][0][role]["citations"][0]["quote"].encode(), evidence.excerpt.encode())
+
     def _tampered_packet(self):
         p = packet()
         object.__setattr__(p, "calculations", (replace(p.calculations[0], result=Decimal("99")),))

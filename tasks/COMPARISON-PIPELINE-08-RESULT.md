@@ -29,3 +29,7 @@ Core separately found Unicode digit-token/native parsing parity. Root selected n
 - `git diff --check`: passed.
 
 This test closes the offline typed-figure generation → SQLite → review gate → public reader contract seam. It does not close the actual configured source/model/reviewer run, semantic quality, hosted service or native runtime gate.
+
+## Separate Unicode projection regression
+
+At root's request, `tests/test_financial_comparisons.py` adds fullwidth and Arabic-Indic digit-source cases. Both produce canonical ASCII figure/result strings while preserving the exact original source excerpt and citation-quote UTF-8 bytes through projection/export. This exercises the existing Python Decimal token behavior and changes no production allowlist or quote content. The native token-normalization change is owned and verified separately by root.
