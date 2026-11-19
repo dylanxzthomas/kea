@@ -1,0 +1,164 @@
+[
+  {
+    "source_id": "R01",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/SeekingAlpha/comments/1x0qkew/my_alpha_picks_sleeve_is_down_14_since_february/",
+    "locator": "Thread body and visible comments; displayed 1mo ago",
+    "access": "full_page",
+    "limitations": "New thread relative to prior source registry; competitor mentions may be promotional.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "R02",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/ValueInvesting/comments/1sn98uk/cancelled_seekingalpha_what_are_you_guys_actually/",
+    "locator": "Thread body and visible comments; displayed 7mo ago",
+    "access": "full_page",
+    "limitations": "Alternative-product promotion present; exact calendar dates not established.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "R03",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/SeekingAlpha/comments/1l1wzp9/subscription_worth_it/",
+    "locator": "Thread body and visible comments; displayed 1y ago",
+    "access": "full_page",
+    "limitations": "Mixed services; performance claims not verified.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "R04",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/ValueInvesting/comments/1f0up8e/just_cancelled_seekingalpha_what_do_you_read_to/",
+    "locator": "Thread body and visible comments; displayed 2y ago",
+    "access": "full_page",
+    "limitations": "Older product experience; no current-version inference.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "R05",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/SeekingAlpha/comments/1ocpcmy/quant_pro_help/",
+    "locator": "Thread body and visible comments; displayed 1y ago",
+    "access": "full_page",
+    "limitations": "Premium, Picks and PRO are separate jobs; returns not verified.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "R06",
+    "platform": "reddit",
+    "url": "https://www.reddit.com/r/SeekingAlpha/comments/1xp4zmy/seeking_alpha_refuses_to_refund_a_299_annual/",
+    "locator": "Thread body and visible comments; displayed 2d ago",
+    "access": "full_page",
+    "limitations": "Refund/charge allegations unverified; not legal findings.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "G01",
+    "platform": "google_play",
+    "url": "https://play.google.com/store/apps/details?id=com.seekingalpha.webwrapper&hl=en_US",
+    "locator": "Three visible review cards, dates 2020, 2021, 2024",
+    "access": "full_page",
+    "limitations": "Selected visible reviews, not representative or current-version QA. Header/phone totals differ.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "T01",
+    "platform": "trustpilot",
+    "url": "https://www.trustpilot.com/review/www.seekingalpha.com?page=3",
+    "locator": "Visible review cards Jul-Aug 2026; summary cards excluded",
+    "access": "full_page",
+    "limitations": "Twenty cards inspected; heavily support-oriented. No independent payment/credential validation.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "T02",
+    "platform": "trustpilot",
+    "url": "https://www.trustpilot.com/review/www.seekingalpha.com?page=9",
+    "locator": "Visible review cards mostly Feb-Mar 2026; summary cards excluded",
+    "access": "full_page",
+    "limitations": "Bounded page inspected; no additional feature claim indexed. No inference from overall stars or site AI summary.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "B01",
+    "platform": "personal_blog",
+    "url": "https://proverbs27flocks.com/2026/06/30/seeking-alpha-portfolio-tools-ask-ai/",
+    "locator": "June 30, 2026; Wayne L Winquist",
+    "access": "full_page",
+    "limitations": "Discloses advertising compensation and referral link. Contextual walkthrough, excluded from independent demand counts.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P01",
+    "platform": "official",
+    "url": "https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list",
+    "locator": "No publication date displayed",
+    "access": "full_page",
+    "limitations": "Vendor feature claims, not efficacy or user demand.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P02",
+    "platform": "official",
+    "url": "https://help.seekingalpha.com/ask-sa-getting-started",
+    "locator": "Copyright 2026; no publication date displayed",
+    "access": "full_page",
+    "limitations": "Vendor claims; not hands-on timing/quality verification.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P03",
+    "platform": "official",
+    "url": "https://help.seekingalpha.com/what-can-ask-sa-do-for-me",
+    "locator": "No publication date established",
+    "access": "indexed_text",
+    "limitations": "Official indexed text, not independently measured capability.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P04",
+    "platform": "official",
+    "url": "https://help.seekingalpha.com/what-is-seeking-alpha-premium",
+    "locator": "No publication date established",
+    "access": "indexed_text",
+    "limitations": "Official indexed price/feature statement; no checkout.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P05",
+    "platform": "official",
+    "url": "https://about.seekingalpha.com/premium-subscription-price-update",
+    "locator": "No publication date established",
+    "access": "indexed_text",
+    "limitations": "Renewal notice; not every cohort or acquisition offer.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P06",
+    "platform": "official",
+    "url": "https://help.seekingalpha.com/how-does-the-bundle-work",
+    "locator": "Copyright 2026",
+    "access": "indexed_text",
+    "limitations": "Official indexed first-year bundle terms; may differ from seasonal/acquisition offers.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P07",
+    "platform": "official",
+    "url": "https://about.seekingalpha.com/editorial-principles",
+    "locator": "No publication date established",
+    "access": "indexed_text",
+    "limitations": "Editorial standards describe contributor articles, not universal AI-output review.",
+    "retrieved_date": "2026-11-19"
+  },
+  {
+    "source_id": "P08",
+    "platform": "official_competitor",
+    "url": "https://quartr.com/products/mobile-app",
+    "locator": "Copyright 2026; no publication date displayed",
+    "access": "full_page",
+    "limitations": "Vendor free-mobile claims; no hands-on quality comparison.",
+    "retrieved_date": "2026-11-19"
+  }
+]

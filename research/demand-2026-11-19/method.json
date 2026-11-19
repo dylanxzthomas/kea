@@ -1,0 +1,56 @@
+{
+  "retrieved_date": "2026-11-19",
+  "timezone": "America/Los_Angeles",
+  "method": "Targeted public web search, then parent-page inspection; manual selection of explicit feature/value/usage statements and contrary cases. No representative or exhaustive sampling claim.",
+  "queries": [
+    "site.reddit.com/r/SeekingAlpha Premium subscription worth \"use\" \"quant\"",
+    "site.reddit.com \"Seeking Alpha\" \"pay\" \"transcripts\" \"2026\"",
+    "site.trustpilot.com/review/www.seekingalpha.com \"research\" \"renew\"",
+    "Seeking Alpha Google Play reviews app portfolio articles",
+    "site.reddit.com \"Seeking Alpha\" \"comments\" \"pay for\" \"financials\"",
+    "site.reddit.com \"Seeking Alpha\" \"renew\" \"articles\"",
+    "site.reddit.com \"Seeking Alpha\" \"earnings\" \"summaries\" \"AI\"",
+    "site.trustpilot.com/review/www.seekingalpha.com \"quant\" \"research\"",
+    "site.help.seekingalpha.com premium \"$299\"",
+    "site.seekingalpha.com/subscriptions/premium \"$239\" \"2026\"",
+    "site.subscriptions.seekingalpha.com \"Black Friday\" \"2026\" \"Premium\" \"$239\"",
+    "site.help.seekingalpha.com \"Virtual Analyst\" \"reviewed\"",
+    "site.help.seekingalpha.com \"editors\" \"analysis\"",
+    "site.reddit.com/r/SeekingAlpha \"Ask\" \"AI\" \"use\""
+  ],
+  "inclusion": [
+    "Concrete feature or recurring job statement",
+    "Explicit subscriber/value/renewal or churn statement",
+    "Contrary cases and weak statements included with exclusion reason",
+    "Official sources for feature/offer boundaries"
+  ],
+  "exclusion": [
+    "Affiliate comparison articles as independent demand",
+    "Generic praise coded as feature preference",
+    "Subscription-sharing invitations",
+    "Unverified performance as evidence of skill",
+    "Provider AI review summaries instead of original cards",
+    "Duplicate highlight cards on Trustpilot pages",
+    "Paywall bypass suggestions"
+  ],
+  "paid_status_policy": "Self-report labels reflect exact statement strength: current, multi-year use, cancellation, renewal intent, unwanted renewal, trial conversion, or not stated. None is a verified receipt. No completed purchase or renewal was observed by researcher.",
+  "theme_policy": "Nonexclusive job tags, manually assigned once; no intercoder reliability study. relative_value/value_unspecified are not feature-demand tags.",
+  "access_failures": [
+    "Premium and Alpha Picks direct acquisition URLs returned zero readable lines; no new live promo price claimed.",
+    "Google Play GB/CA locale URLs inaccessible through connector; only US selected cards inspected.",
+    "Several direct Reddit comment and Trustpilot review permalinks returned cache/status errors; body verified on parent page, stable targets retained where exposed.",
+    "One ValueInvesting AI discussion returned cache miss and was not indexed.",
+    "Trustpilot user-profile links did not yield review content and were not used."
+  ],
+  "source_date_policy": "retrieved_date is this session date; source content may be indexed/cached. published_display is exactly observed. No invented precise Reddit timestamps.",
+  "prior_overlap_policy": "Prior 150 Apple reviews are separate and not recopied. New threads beyond prior registry targeted. Individual overlap with unindexed historical Trustpilot scans cannot be excluded.",
+  "limitations": [
+    "Selection/search ranking bias",
+    "Unverified identities, payment, credentials, returns and allegations",
+    "Multiple comments per thread not independent people",
+    "Compensated blog excluded from independent demand",
+    "Historical app cards cannot diagnose current release",
+    "No hands-on incumbent test",
+    "No user interview/payment/retention trial"
+  ]
+}
