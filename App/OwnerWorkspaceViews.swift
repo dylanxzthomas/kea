@@ -1,0 +1,882 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+// Private research desk: the owner's own companies, their stored private AI drafts and the
+// way back to original sources when there is no draft. Everything here is unpublished and
+// its review is not verified; it says so persistently and stays out of Today, Saved and export.
+
+// MARK: - Desk
+
+/// The owner's priority companies with what is honestly available for each: the newest stored
+/// private draft, a version saved on this device, or the route to original filings.
+struct OwnerDeskView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var showConnection: Bool
+    @State private var showRegistry = false
+
+    private var priority: [ResearchCompany] { owner.priorityCompanies }
+    private var prioritySymbols: [String] { priority.map(\.symbol) }
+    /// Registry companies outside the priority list. Listed on request; checked when opened.
+    private var others: [ResearchCompany] { owner.companies.filter { !prioritySymbols.contains($0.symbol) } }
+    /// Saved versions for companies outside the priority list still need a way back.
+    private var savedElsewhere: [ResearchCompany] {
+        var seen = Set(prioritySymbols)
+        return owner.saved.map(\.draft.company.researchCompany).filter { seen.insert($0.symbol).inserted }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    OwnerDraftTag(text: "Private AI drafts · review not verified · unpublished")
+                    Text("Your own companies. Each row shows what is actually stored or saved for it, or where its original filings are.")
+                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                OwnerSyntheticBanner()
+                if let warning = owner.persistenceWarning {
+                    NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
+                }
+                if let resumable = owner.resumable { OwnerResumeRow(snapshot: resumable) }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(priority + savedElsewhere) { company in
+                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol))
+                        Hairline(inset: 54)
+                    }
+                    if priority.isEmpty && savedElsewhere.isEmpty {
+                        SectionStatusView(status: .unavailable, title: "No companies listed",
+                                          message: "The owner registry returned none of your priority companies. Open another registry company below.")
+                    }
+                }
+
+                connectionLine
+                if !others.isEmpty { registry }
+                Text("Private drafts frame questions; they don't tell you what to buy or sell. Nothing here is monitored, refreshed or published.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 32)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Private desk")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showConnection = true } label: {
+                    Image(systemName: owner.isConnected ? "lock.open" : "lock").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(owner.isConnected ? "Private workspace connected" : "Connect private workspace")
+            }
+        }
+        .refreshable { prioritySymbols.forEach(owner.loadDrafts) }
+        .task(id: "\(owner.isConnected)|\(prioritySymbols.joined(separator: ","))") { owner.loadMissingLists(prioritySymbols) }
+    }
+
+    @ViewBuilder private var connectionLine: some View {
+        switch owner.connection {
+        case .connected:
+            Text("Connected to \(owner.server). Reads stored drafts only: nothing is generated, fetched or refreshed. Pull down to check again.")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        case .connecting:
+            Label("Connecting to the owner server…", systemImage: "arrow.triangle.2.circlepath")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        case .disconnected:
+            connectPrompt(owner.saved.isEmpty ? "Not connected, so nothing has been checked. Connect to look for stored drafts; each company's original filings are available either way."
+                                             : "Not connected. Versions you saved privately stay readable; connect to look for other stored drafts.",
+                          button: "Connect")
+        case .failed(let message):
+            connectPrompt("\(message) Nothing was substituted.", button: "Reconnect", caution: true)
+        }
+    }
+
+    private func connectPrompt(_ text: String, button: String, caution: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NoticeView(text: text, symbol: caution ? "exclamationmark.triangle" : "lock", tone: caution ? .caution : .neutral)
+            Button(button) { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var registry: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showRegistry.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text("Other companies (\(others.count))").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(showRegistry ? 180 : 0)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showRegistry ? "Expanded" : "Collapsed")
+            if showRegistry {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(owner.isConnected ? "Listed by the owner server. A listing is not coverage; each is checked when you open it."
+                                           : "The built-in list. Nothing has been checked for these.")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 4)
+                    ForEach(others.filter { company in !savedElsewhere.contains { $0.symbol == company.symbol } }) { company in
+                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol))
+                        Hairline(inset: 54)
+                    }
+                }
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
+            }
+        }
+    }
+}
+
+/// One-tap return to the saved version being read.
+struct OwnerResumeRow: View {
+    let snapshot: OwnerSavedSnapshot
+
+    var body: some View {
+        NavigationLink(value: OwnerRoute.draft(symbol: snapshot.draft.company.symbol, versionID: snapshot.id, preferSaved: true)) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "arrow.uturn.forward").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Continue reading").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(snapshot.draft.draft.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text("\(snapshot.draft.company.symbol) · saved privately \(ResearchDate.age(snapshot.savedAt))")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Continue reading. \(snapshot.draft.draft.title). \(snapshot.draft.company.name), private draft, not reviewed.")
+        .accessibilityHint("Opens the version saved on this device at your last position")
+    }
+}
+
+/// A company on the desk. Opens its newest available private draft directly, else its page.
+struct OwnerDeskRow: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let company: ResearchCompany
+    let coverage: OwnerCoverage
+
+    var body: some View {
+        NavigationLink(value: destination) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            layout {
+                CompanyMark(symbol: company.symbol)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(company.name).font(.headline).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if let headline {
+                        Text(headline).font(.subheadline).foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                        .padding(.top, 12).accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private draft, not reviewed: \($0)" }, status].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityHint(headline == nil ? "Opens this company's private drafts and original filings" : "Opens the private draft")
+    }
+
+    private var destination: OwnerRoute {
+        switch coverage {
+        case .stored(let summary, _, _, _):
+            return .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: owner.availableSavedDraft(summary.versionId) != nil)
+        case .savedOnly(let snapshot, _) where owner.availableSavedDraft(snapshot.id) != nil:
+            return .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true)
+        default:
+            return .company(company.symbol)
+        }
+    }
+
+    private var headline: String? {
+        switch coverage {
+        case .stored(let summary, _, _, _): summary.title
+        // An unavailable saved copy exposes no title or text.
+        case .savedOnly(let snapshot, _): owner.availableSavedDraft(snapshot.id)?.draft.title
+        default: nil
+        }
+    }
+
+    private var status: String {
+        switch coverage {
+        case .stored(let summary, let more, let inspectedAt, let refreshError):
+            let saved = owner.isSaved(summary.versionId) ? " · saved privately" : ""
+            let extra = more > 0 ? " · \(more) more stored" : ""
+            let stale = refreshError == nil ? "" : " · list from \(ownerClock(inspectedAt)), couldn't recheck"
+            return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)\(stale)"
+        case .savedOnly(let snapshot, let serverHasNone):
+            guard owner.availableSavedDraft(snapshot.id) != nil else { return "Saved copy unavailable · original filings" }
+            return "Saved privately \(ResearchDate.age(snapshot.savedAt))" + (serverHasNone ? " · none stored on the server now" : "")
+        case .none(let inspectedAt, let refreshError):
+            return "No stored draft · original filings" + (refreshError == nil ? "" : " · checked \(ownerClock(inspectedAt)), couldn't recheck")
+        case .checking: return "Checking stored drafts…"
+        case .notChecked: return "Not checked yet · original filings"
+        case .notConnected: return "Not checked · original filings"
+        case .failed: return "Couldn't check · original filings"
+        }
+    }
+}
+
+// MARK: - Company page (real content only)
+
+/// One company inside the workspace: its newest available private draft led by an anchored
+/// figure, the stored and saved versions, and the issuer's original filings. With no draft it
+/// says exactly what is missing. Never samples, zeroes or a claimed update.
+struct OwnerCompanyPage: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let symbol: String
+    @Binding var showConnection: Bool
+
+    private var company: ResearchCompany? { owner.ownerCompany(symbol) }
+    private var list: OwnerDraftListResponse? { owner.listings[symbol] }
+    private var stored: [OwnerDraftSummary] { list?.items ?? [] }
+    private var savedHere: [OwnerSavedSnapshot] { owner.savedSnapshots(symbol: symbol) }
+    private var savedNotListed: [OwnerSavedSnapshot] { savedHere.filter { snapshot in !stored.contains { $0.versionId == snapshot.id } } }
+
+    /// The best complete draft available without another tap.
+    private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
+        if let newest = stored.first {
+            if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
+            if owner.requestedDraftID == newest.versionId, owner.detailPhase == .loaded, let draft = owner.selectedDraft { return (draft, nil) }
+            return nil
+        }
+        for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
+        return nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if let company {
+                    identity(company)
+                    OwnerSyntheticBanner()
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionHeader(title: "Private drafts",
+                                      trailing: owner.isConnected && !owner.loadingSymbols.contains(symbol) ? ("Check again", { owner.loadDrafts(symbol: symbol) }) : nil)
+                        OwnerDraftTag(text: "AI-generated · review not verified · unpublished")
+                        content(company)
+                    }
+                    originals(company)
+                } else {
+                    SectionStatusView(status: .unavailable, title: "\(symbol) isn't in the owner registry",
+                                      message: "No company with this ticker is listed, so nothing can be shown for it.")
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 32)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle(symbol)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
+        .task(id: stored.first?.versionId) { loadNewestIfNeeded() }
+    }
+
+    private func loadNewestIfNeeded() {
+        guard let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil,
+              owner.requestedDraftID != newest.versionId else { return }
+        owner.loadDraft(symbol: symbol, versionID: newest.versionId)
+    }
+
+    private func identity(_ company: ResearchCompany) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        return layout {
+            CompanyMark(symbol: company.symbol, size: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(company.name).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(company.symbol).font(.mono(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ company: ResearchCompany) -> some View {
+        if let lead {
+            OwnerDraftHero(draft: lead.draft, saved: lead.saved)
+            staleNote
+            versions
+        } else if let newest = stored.first {
+            // The list answered; the newest detail is on its way or failed.
+            if owner.requestedDraftID == newest.versionId, case .failed(let message) = owner.detailPhase {
+                problem(title: "The newest stored draft couldn't be opened", message: message) {
+                    owner.loadDraft(symbol: symbol, versionID: newest.versionId)
+                }
+            } else {
+                loading("Opening the newest stored draft…")
+            }
+            versions
+        } else {
+            switch owner.coverage(symbol) {
+            case .none(let inspectedAt, let refreshError):
+                SectionStatusView(status: .empty, title: "No stored private draft for \(symbol)",
+                                  message: "The owner server held no unpublished draft for \(company.name) when checked \(ownerClock(inspectedAt)). That is about what has been generated, not about the company. Its original filings are below.")
+                if let refreshError {
+                    NoticeView(text: "A later check failed, so this answer is from \(ownerClock(inspectedAt)). \(refreshError)", symbol: "exclamationmark.triangle", tone: .caution)
+                }
+                actions { OwnerOriginalLink(title: "Original filings on SEC EDGAR", company: company, prominent: true); checkAgain }
+                if let notes = list?.warnings, !notes.isEmpty { OwnerLimitsDisclosure(title: "What a private draft is", notes: notes) }
+            case .notConnected:
+                SectionStatusView(status: .unavailable, title: "Private workspace not connected",
+                                  message: "Nothing has been checked for \(company.name), so this is not a statement that no draft exists. Connect to look, or read the original filings below.")
+                actions { Button("Connect") { showConnection = true }.buttonStyle(SecondaryButtonStyle()) }
+            case .failed(let message):
+                problem(title: "Couldn't check stored drafts", message: message) { owner.loadDrafts(symbol: symbol) }
+            case .savedOnly:
+                // A saved copy exists but can no longer be shown (for example, source access expired).
+                SectionStatusView(status: .unavailable, title: "Your saved version is unavailable",
+                                  message: "A private version for \(symbol) is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted. The original filings are below.")
+                actions { OwnerOriginalLink(title: "Original filings on SEC EDGAR", company: company, prominent: true) }
+                savedUnavailableRows
+            case .checking, .notChecked, .stored:
+                loading("Checking stored drafts for \(symbol)…")
+            }
+        }
+    }
+
+    private func loading(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(text).font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
+            SkeletonCard()
+        }
+    }
+
+    /// A failure is stated as a failure, with the next real thing to do. Nothing is substituted.
+    @ViewBuilder private func problem(title: String, message: String, retry: @escaping () -> Void) -> some View {
+        SectionStatusView(status: .unavailable, title: title, message: "\(message) This isn't the same as having no draft.")
+        actions {
+            Button("Try again", action: retry).buttonStyle(SecondaryButtonStyle())
+            Button("Connection") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private func actions<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let buttons = content()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { buttons }
+            VStack(alignment: .leading, spacing: 10) { buttons }
+        }
+    }
+
+    private var checkAgain: some View {
+        Button("Check again") { owner.loadDrafts(symbol: symbol) }.buttonStyle(SecondaryButtonStyle())
+    }
+
+    /// When the figure shown is not from a current server answer, say so beside it.
+    @ViewBuilder private var staleNote: some View {
+        if let error = owner.listErrors[symbol], let list {
+            NoticeView(text: "Stored drafts couldn't be rechecked. This list was read \(ownerClock(list.inspectedAt)). \(error)", symbol: "exclamationmark.triangle", tone: .caution)
+        } else if list == nil, let error = owner.listErrors[symbol] {
+            NoticeView(text: "Showing the version saved on this device. Stored drafts couldn't be checked: \(error)", symbol: "exclamationmark.triangle", tone: .caution)
+        } else if list == nil, !owner.isConnected {
+            NoticeView(text: "Showing the version saved on this device. Connect to look for other stored drafts.", symbol: "lock")
+        } else if let list, list.items.isEmpty {
+            NoticeView(text: "The owner server holds no stored draft for \(symbol) now. Your saved version is still yours to read.", symbol: "archivebox")
+        }
+    }
+
+    @ViewBuilder private var versions: some View {
+        let rows = stored.count + savedNotListed.count
+        if rows > 1 || (lead == nil && rows > 0) || list?.hasMore == true {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Versions").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .padding(.top, 4).accessibilityAddTraits(.isHeader)
+                ForEach(Array(stored.enumerated()), id: \.element.id) { index, summary in
+                    let saved = owner.availableSavedDraft(summary.versionId) != nil
+                    OwnerVersionRow(route: .draft(symbol: symbol, versionID: summary.versionId, preferSaved: saved),
+                                    title: summary.title, detail: "Generated \(ownerClock(summary.generatedAt))",
+                                    marks: (index == 0 ? ["Newest stored"] : []) + (saved ? ["Saved privately"] : []))
+                    Hairline()
+                }
+                ForEach(savedNotListed) { snapshot in
+                    if let draft = owner.availableSavedDraft(snapshot.id) {
+                        OwnerVersionRow(route: .draft(symbol: symbol, versionID: snapshot.id, preferSaved: true),
+                                        title: draft.draft.title, detail: "Generated \(ownerClock(draft.provenance.completedAt))",
+                                        marks: ["Saved privately \(ResearchDate.age(snapshot.savedAt))", "On this device"])
+                        Hairline()
+                    }
+                }
+                savedUnavailableRows
+                if list?.hasMore == true {
+                    Text("Older stored drafts exist. The owner server lists the three newest.")
+                        .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
+                }
+                Text("Each version is separate. A newer draft never replaces one you saved.")
+                    .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
+            }
+        }
+    }
+
+    /// Saved copies whose text can no longer be shown: metadata only, never the saved title or text.
+    @ViewBuilder private var savedUnavailableRows: some View {
+        ForEach(savedHere.filter { owner.availableSavedDraft($0.id) == nil }) { snapshot in
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Saved version unavailable").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)). Preserved on this device; its text can't be shown now.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+            Hairline()
+        }
+    }
+
+    private func originals(_ company: ResearchCompany) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Original sources", detail: "The issuer's own filings. Opening them here does not fetch or analyze anything.")
+            if company.edgarURL != nil, !company.cik.isEmpty {
+                OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: false)
+                Text("SEC issuer (CIK) \(company.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
+            } else {
+                Text("No SEC issuer identifier is listed for \(company.symbol).").font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+}
+
+/// Link to an issuer's SEC filing index. Disabled, and says so, inside the synthetic gallery.
+struct OwnerOriginalLink: View {
+    @Environment(\.ownerSyntheticFixture) private var fixture
+    let title: String
+    let company: ResearchCompany
+    let prominent: Bool
+
+    var body: some View {
+        if fixture != nil {
+            Text("Links are disabled in synthetic fixtures.").font(.footnote).foregroundStyle(Palette.muted)
+        } else if let url = company.edgarURL, !company.cik.isEmpty {
+            SafariLinkButton(title: title, url: url, prominent: prominent)
+        }
+    }
+}
+
+struct OwnerVersionRow: View {
+    let route: OwnerRoute
+    let title: String
+    let detail: String
+    let marks: [String]
+
+    var body: some View {
+        NavigationLink(value: route) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    metaLine([detail] + marks).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 4).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([title, detail] + marks).joined(separator: ". ") + ". Private draft, not reviewed.")
+        .accessibilityHint("Opens this version")
+    }
+}
+
+/// Server-supplied limitations, verbatim, one disclosure away.
+struct OwnerLimitsDisclosure: View {
+    let title: String
+    let notes: [String]
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(notes, id: \.self) { NoticeView(text: $0, symbol: "info.circle") }
+                }
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
+            }
+        }
+    }
+}
+
+// MARK: - Hero: the anchored figure
+
+/// The first screen of value: title, one exact calculated figure with its period and unit,
+/// and the source statement behind the draft. Opens the full private draft.
+struct OwnerDraftHero: View {
+    let draft: OwnerDraft
+    let saved: OwnerSavedSnapshot?
+
+    var body: some View {
+        NavigationLink(value: OwnerRoute.draft(symbol: draft.company.symbol, versionID: draft.versionId, preferSaved: saved != nil)) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(draft.draft.title).font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if let comparison = draft.comparisons.first {
+                    OwnerLeadFigure(comparison: comparison, context: draft.numberContext(saved == nil ? "hero" : "hero-saved"))
+                    Hairline()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(draft.draft.summary).font(.subheadline).foregroundStyle(Palette.ink).lineSpacing(2)
+                        .multilineTextAlignment(.leading).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                }
+                metaLine(meta).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(saved?.anchor == nil ? "Read the private draft" : "Continue the private draft")
+                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            }
+            .surface()
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityHint("Opens the full private draft with its sources")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var meta: [String] {
+        ["Generated \(ownerClock(draft.provenance.completedAt))",
+         "\(draft.sources.count) \(draft.sources.count == 1 ? "source" : "sources")"]
+        + (saved.map { ["Saved privately \(ResearchDate.age($0.savedAt))"] } ?? [])
+    }
+
+    private var spoken: String {
+        var parts = ["Private AI draft, not reviewed", draft.draft.title]
+        if let comparison = draft.comparisons.first { parts.append(comparison.explanation) }
+        parts.append("Source statement: \(draft.draft.summary)")
+        parts.append(contentsOf: meta)
+        return parts.joined(separator: ". ")
+    }
+}
+
+/// One exact year-over-year result, large and light, with its two dated inputs aligned beneath.
+/// Supplied strings only: nothing is recomputed, rounded, regrouped or colored good/bad.
+struct OwnerLeadFigure: View {
+    let comparison: ResearchComparison
+    let context: String
+    @ScaledMetric(relativeTo: .largeTitle) private var resultSize: CGFloat = 52
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(comparison.current.metric) · year over year")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                    contextID: "\(context)|\(comparison.id)|result")
+                    .font(.system(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 0) {
+                input("Current", comparison.current)
+                Hairline()
+                input("Previous", comparison.previous)
+            }
+            Text("Calculated from two cited figures · \(comparison.current.accountingBasis == "not_applicable" ? "basis not applicable" : comparison.current.accountingBasis) · not reviewed")
+                .font(.caption).foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func input(_ role: String, _ figure: ResearchComparisonFigure) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            Text("\(role) · \(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
+                .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            // Scale stays beside the value: 5052 at scale 1,000,000 is not 5,052 dollars.
+            (Text(figure.value).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+             + Text(" \(figure.scaleLabel)").font(.caption).foregroundStyle(Palette.muted))
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+// MARK: - Connection
+
+/// Memory-only session entry. The token is cleared from the field as soon as it is handed to
+/// the store and is never shown, stored or exported by this screen.
+struct OwnerConnectionView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var token = ""
+    @State private var submitted = false
+    @State private var entryError: String?
+    @State private var showImporter = false
+
+    private var tokenLooksValid: Bool {
+        token.count == 64 && token.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Private owner workspace").font(.display(.title2))
+                Text("Inspect your own unpublished AI drafts from the owner server on this Mac. Their review is not verified and they are not published research.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Section("Status") {
+                statusRow
+                if owner.isConnected || owner.connection == .connecting {
+                    Button("Disconnect", role: .destructive) { owner.disconnect() }
+                }
+            }
+            if !owner.isConnected && owner.connection != .connecting {
+                Section {
+                    Button { entryError = nil; showImporter = true } label: {
+                        Label("Choose session file", systemImage: "doc.badge.gearshape")
+                    }
+                    .fontWeight(.semibold)
+                } header: {
+                    Text("Connect with a session file")
+                } footer: {
+                    Text("Pick the private owner session file prepared on this Mac. It is read once, used to start this session and not copied, saved or shown. This avoids typing the token.")
+                }
+                if let entryError {
+                    Section { Label(entryError, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+                }
+                Section {
+                    TextField("http://127.0.0.1:8788", text: $address)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.mono(.body, weight: .regular))
+                        .accessibilityLabel("Owner server address")
+                } header: {
+                    Text("Or enter it manually · owner server")
+                } footer: {
+                    Text("Loopback only: 127.0.0.1 or localhost. A simulator reaches a server on this Mac; a physical iPhone cannot.")
+                }
+                Section {
+                    SecureField("Session token", text: $token)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.mono(.body, weight: .regular))
+                        .accessibilityLabel("Session token")
+                    Text(token.isEmpty ? "64 hexadecimal characters." : "\(token.count) of 64 characters\(token.count == 64 && !tokenLooksValid ? " · not hexadecimal" : "").")
+                        .font(.caption).foregroundStyle(tokenLooksValid || token.isEmpty ? Color.secondary : Palette.caution).monospacedDigit()
+                } header: {
+                    Text("Session token")
+                } footer: {
+                    Text("Held in memory for this session only. It is never saved, exported or shown again; after a relaunch you reconnect. Use the separate owner session token, never a model-provider key.")
+                }
+                Section {
+                    Button("Connect", action: connect).fontWeight(.semibold).disabled(!tokenLooksValid)
+                } footer: {
+                    Text("Connecting reads stored drafts only. It never runs AI, fetches sources or spends money.")
+                }
+            }
+            Section("What stays separate") {
+                Label("Private drafts never appear in Today or Saved", systemImage: "rectangle.split.2x1")
+                Label("Versions you save privately are stored apart from saved research and the reading-data export", systemImage: "archivebox")
+                Label("Nothing here is shared, exported or published", systemImage: "lock")
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+        }
+        .navigationTitle("Connection")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+        .onAppear { if address.isEmpty { address = owner.server } }
+        .onChange(of: owner.connection) { _, state in
+            if submitted, state == .connected { dismiss() }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls): if let url = urls.first { connect(sessionFile: url) }
+            case .failure: entryError = "No session file was read."
+            }
+        }
+    }
+
+    /// Bounded, one-time read through the security-scoped URL the owner picked. The bytes are
+    /// handed to the store and cleared here; nothing is copied, cached or echoed.
+    private func connect(sessionFile url: URL) {
+        entryError = nil
+        token = ""
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var data = Data()
+        defer { data.resetBytes(in: 0..<data.count); data.removeAll(keepingCapacity: false) }
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            // One byte over the store's 4 KB limit is enough to refuse a larger file unread.
+            data = try handle.read(upToCount: 4_097) ?? Data()
+            guard !data.isEmpty, data.count <= 4_096 else {
+                entryError = "That isn't a private owner session file. Nothing was sent."
+                return
+            }
+            try owner.connect(bootstrapData: data)
+            submitted = true
+        } catch let error as OwnerResearchError {
+            entryError = "\(error.localizedDescription) Nothing was sent."
+        } catch {
+            entryError = "The session file couldn't be read. Nothing was sent."
+        }
+    }
+
+    private func connect() {
+        entryError = nil
+        let submittedToken = token
+        // Clear the field before anything else can observe it; the store keeps it in memory only.
+        token = ""
+        do {
+            try owner.connect(address: address.trimmingCharacters(in: .whitespacesAndNewlines), sessionToken: submittedToken)
+            submitted = true
+        } catch {
+            entryError = (error as? LocalizedError)?.errorDescription ?? "The connection details aren't valid. Nothing was sent."
+        }
+    }
+
+    @ViewBuilder private var statusRow: some View {
+        switch owner.connection {
+        case .disconnected:
+            Label("Not connected", systemImage: "lock").foregroundStyle(.secondary)
+        case .connecting:
+            Label("Connecting…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
+        case .connected:
+            Label("Connected to \(owner.server)", systemImage: "lock.open")
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.caution)
+        }
+    }
+}
+
+// MARK: - Settings entry
+
+/// Settings › Private owner workspace. Opening the workspace here also turns on its Today entry.
+struct OwnerSettingsSection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @AppStorage("owner.showOnToday") private var showOnToday = false
+    @State private var start: OwnerWorkspaceStart?
+
+    var body: some View {
+        Section {
+            Button {
+                showOnToday = true
+                start = .desk
+            } label: {
+                HStack {
+                    Label("Open private desk", systemImage: "lock.doc")
+                    Spacer(minLength: 8)
+                    Text(status).foregroundStyle(.secondary)
+                }
+            }
+            .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
+            Toggle("Show on Today and company pages", isOn: $showOnToday)
+            NavigationLink { OwnerSavedList() } label: {
+                HStack {
+                    Label("Privately saved versions", systemImage: "archivebox")
+                    Spacer(minLength: 8)
+                    Text("\(owner.saved.count) of 20").foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        } header: {
+            Text("Private owner workspace")
+        } footer: {
+            Text("Unpublished AI drafts for your own inspection; their review is not verified. They stay out of Today's feed, Saved and the reading-data export, and are stored separately on this device.")
+        }
+    }
+
+    private var status: String {
+        switch owner.connection {
+        case .disconnected: "Not connected"
+        case .connecting: "Connecting…"
+        case .connected: "Connected"
+        case .failed: "Needs attention"
+        }
+    }
+}
+
+/// Review and remove private versions saved on this device.
+struct OwnerSavedList: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var confirmRemoveAll = false
+    @State private var failure: String?
+
+    var body: some View {
+        Form {
+            if let warning = owner.persistenceWarning {
+                Section { Label(warning, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(Palette.caution) }
+            }
+            Section {
+                if owner.saved.isEmpty {
+                    Text("No private versions are saved on this device.").foregroundStyle(.secondary)
+                }
+                ForEach(owner.saved) { snapshot in
+                    VStack(alignment: .leading, spacing: 5) {
+                        // An unavailable copy exposes no saved title or text.
+                        Text(owner.availableSavedDraft(snapshot.id)?.draft.title ?? "Saved version unavailable")
+                        Text("\(snapshot.draft.company.symbol) · private draft · review not verified").font(.caption).foregroundStyle(.secondary)
+                        Text("Saved \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .swipeActions { Button("Remove", role: .destructive) { remove([snapshot.id]) } }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAction(named: "Remove") { remove([snapshot.id]) }
+                }
+            } footer: {
+                Text("Each is the exact version you saved, with its original source and generation times. Opening one does not refresh it. Up to 20 are kept; nothing is removed automatically.")
+            }
+            if let failure {
+                Section { Label(failure, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+            }
+            if !owner.saved.isEmpty {
+                Section {
+                    Button("Remove all privately saved versions", role: .destructive) { confirmRemoveAll = true }
+                }
+            }
+        }
+        .navigationTitle("Privately saved")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Remove all privately saved versions?", isPresented: $confirmRemoveAll) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) { remove(owner.saved.map(\.id)) }
+        } message: {
+            Text("This removes them from this device only. Drafts stored on the owner server are not changed.")
+        }
+    }
+
+    private func remove(_ ids: [String]) {
+        failure = nil
+        do { for id in ids { try owner.removeSaved(id) } }
+        catch { failure = (error as? LocalizedError)?.errorDescription ?? "The saved versions could not be updated." }
+    }
+}

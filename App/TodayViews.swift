@@ -22,6 +22,8 @@ struct TodayView: View {
     @State private var scrollAnchor: String?
     @State private var restoredAnchor = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Off until the owner opens the private desk from Settings. Private drafts are never feed items.
+    @AppStorage("owner.showOnToday") private var showOwnerDesk = false
 
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
@@ -49,6 +51,7 @@ struct TodayView: View {
                     TodayHeader()
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     statusArea
+                    if showOwnerDesk { OwnerDeskEntry() }
                 }
                 .padding(.bottom, 8)
                 .id("top")

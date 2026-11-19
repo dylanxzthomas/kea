@@ -41,6 +41,8 @@ struct SettingsView: View {
                     Text("Switching sources clears loaded items so samples and connected research never mix. Saved items are kept with their labels.")
                 }
 
+                OwnerSettingsSection()
+
                 Section("Appearance") {
                     Picker("Theme", selection: $appearance) {
                         ForEach(AppAppearance.allCases) { Text($0.label).tag($0.rawValue) }
@@ -103,6 +105,9 @@ struct SettingsView: View {
                     }
                     NavigationLink { FinancialNumberMotionPreview() } label: {
                         Label("Number motion preview", systemImage: "textformat.123")
+                    }
+                    NavigationLink { OwnerWorkspacePreviewGallery() } label: {
+                        Label("Private desk states (synthetic)", systemImage: "lock.doc")
                     }
                 } header: {
                     Text("Developer")
