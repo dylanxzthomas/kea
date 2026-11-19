@@ -37,16 +37,20 @@ def enriched_packet():
                                  period_start="2026-07-01", period_end="2026-09-30", **common)
         facts.extend((prior, actual))
         calculations.append(r.comparable_change(prior, actual, comparison_basis="year_over_year"))
-    unknowns = tuple(f"Authored synthetic coverage limitation {index}: " + "Original source scope and qualifiers must be retained. " * 3 for index in range(9))
-    return r.ResearchPacket("0001045810", "synthetic:capacity-event", (evidence,), tuple(facts), tuple(calculations), unknowns, is_demo=True)
+    # Synthetic padding is capacity calibration, not omission of actual source
+    # limitations. Keep all nine distinct scope/qualifier notes and full data.
+    unknowns = tuple(f"Synthetic coverage limitation {index}: Original source scope and qualifiers must be retained." for index in range(9))
+    packet = r.ResearchPacket("0001045810", "synthetic:capacity-event", (evidence,), tuple(facts), tuple(calculations), unknowns, is_demo=True)
+    padding = 15_000-len(r._json(packet.model_payload()))
+    assert 0 <= padding <= 500-len(unknowns[0]), "Fixture needs recalibration, not a larger real input cap."
+    return replace(packet, unknowns=(unknowns[0] + "x"*padding, *unknowns[1:]))
 
 
 def provider_for(packet):
     evidence = packet.evidence[0]
-    quote = packet.facts[0].citations[0].quote
-    draft = {"schema": r.SELECTION_SCHEMA_VERSION, "packet_hash": packet.fingerprint, "title": "Authored synthetic disclosure",
+    draft = {"schema": r.INDEXED_SCHEMA_VERSION, "packet_hash": packet.fingerprint, "title": "Authored synthetic disclosure",
              "summary_fact_index": 0, "facts": [{"citations": [{"evidence_id": evidence.id,
-                 "source_version": evidence.source_version, "quote": quote}]}], "interpretations": [], "questions": []}
+                 "source_version": evidence.source_version, "start_segment": 1, "end_segment": 1}]}], "interpretations": [], "questions": []}
     response = {"status": "completed", "model": MODEL, "service_tier": "default", "error": None, "incomplete_details": None,
                 "output": [{"type": "message", "role": "assistant", "status": "completed",
                     "content": [{"type": "output_text", "text": json.dumps(draft)}]}],
@@ -60,8 +64,7 @@ class InputCapacityTests(unittest.TestCase):
     def setUp(self):
         self.packet = enriched_packet()
         self.size = len(r._json(self.packet.model_payload()))
-        self.assertGreaterEqual(self.size, 14000)
-        self.assertLessEqual(self.size, 16000)
+        self.assertEqual(self.size, 15000)
 
     def test_default_stays_twelve_thousand_and_explicit_upper_boundary_is_strict(self):
         self.assertEqual(r.ExecutionLimits(Decimal("0.05")).maximum_input_characters, 12000)

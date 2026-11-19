@@ -37,7 +37,17 @@ class SelectionDraftTests(unittest.TestCase):
     def run_selection(self, raw=None, packet=None):
         packet = self.packet if packet is None else packet
         raw = selection(packet) if raw is None else raw
-        selected_provider, transport = provider(packet, raw)
+        # Explicit historical-v2 callback replay. The current HTTP adapter only
+        # accepts indexed v3; do not disguise this fixture as a current call.
+        class LegacyReplay:
+            identity = r.ProviderIdentity("openai", provider_fixture.MODEL, True)
+            def __init__(self): self.calls = []
+            def synthesize(self, packet, limits):
+                self.calls.append((packet, limits))
+                return {"draft": raw if raw.get("schema") == r.SELECTION_SCHEMA_VERSION else {},
+                        "usage": {"provider": "openai", "model": provider_fixture.MODEL,
+                                  "input_tokens": 1000, "output_tokens": 200, "cost_usd": ".0035"}}
+        selected_provider = transport = LegacyReplay()
         budget = fixture.Budget()
         result = r.run_research(packet, provider=selected_provider, limits=r.ExecutionLimits(Decimal(".1")),
                                 budget=budget, call_id="synthetic-selection", now=lambda: fixture.START)
@@ -147,14 +157,16 @@ class SelectionDraftTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(r.ResearchValidationError):
                 r.validate_draft(raw, self.packet)
 
-    def test_provider_requests_closed_v2_schema_without_duplicate_fact_or_summary_prose(self):
-        result, transport, _ = self.run_selection()
-        self.assertEqual(result.state, "review_required")
+    def test_current_provider_requests_closed_indices_and_refuses_v2_downgrade(self):
+        configured, transport = provider(self.packet, selection(self.packet))
+        result = configured.synthesize(self.packet, r.ExecutionLimits(Decimal(".1")))
+        self.assertEqual(result["draft"], {})
+        self.assertEqual(result["usage"]["cost_usd"], "0.0035")
         body = json.loads(transport.calls[0][0])
         schema = body["text"]["format"]["schema"]
         self.assertTrue(body["text"]["format"]["strict"])
         self.assertEqual(schema["type"], "object")
-        self.assertEqual(schema["properties"]["schema"]["enum"], [r.SELECTION_SCHEMA_VERSION])
+        self.assertEqual(schema["properties"]["schema"]["enum"], [r.INDEXED_SCHEMA_VERSION])
         self.assertNotIn("summary", schema["properties"])
         self.assertEqual(schema["properties"]["summary_fact_index"], {"type": "integer", "minimum": 0, "maximum": 11})
         fact = schema["properties"]["facts"]["items"]
@@ -172,17 +184,17 @@ class SelectionDraftTests(unittest.TestCase):
             elif isinstance(node, list):
                 for value in node: check_closed(value)
         check_closed(schema)
-        self.assertEqual(json.loads(body["input"])["schema"], r.SELECTION_SCHEMA_VERSION)
+        self.assertEqual(json.loads(body["input"])["schema"], r.INDEXED_SCHEMA_VERSION)
         self.assertIn("summary_fact_index", body["instructions"])
         self.assertEqual(body["tools"], [])
         self.assertEqual(body["truncation"], "disabled")
 
-    def test_v2_actual_pipeline_raw_provenance_reopens_and_requires_separate_review(self):
+    def test_v2_explicit_callback_raw_provenance_reopens_and_requires_separate_review(self):
         raw = selection(self.packet)
         result, transport, budget = self.run_selection(raw)
         self.assertEqual(result.state, "review_required")
         version = result.version
-        self.assertEqual(version.provenance.policy_version, "research-core-v3")
+        self.assertEqual(version.provenance.policy_version, r.POLICY_VERSION)
         self.assertEqual(json.loads(version.provenance.raw_output_json), raw)
         self.assertNotIn("summary", json.loads(version.provenance.raw_output_json))
         self.assertTrue(version.provenance.is_test)
@@ -228,8 +240,9 @@ class SelectionDraftTests(unittest.TestCase):
         r.validate_draft(old_numeric_gap, self.packet, policy_version=r.LEGACY_POLICY_VERSION)
         with self.assertRaises(r.ResearchValidationError):
             r.validate_draft(old_numeric_gap, self.packet, policy_version=r.NUMERIC_POLICY_VERSION)
-        for policy in (r.LEGACY_POLICY_VERSION, r.NUMERIC_POLICY_VERSION):
+        for policy in (r.LEGACY_POLICY_VERSION, r.NUMERIC_POLICY_VERSION, r.SELECTION_POLICY_VERSION):
             with self.subTest(policy=policy), tempfile.TemporaryDirectory() as directory:
+                raw = selection(self.packet) if policy == r.SELECTION_POLICY_VERSION else fixture.draft_for(self.packet)
                 draft = r.validate_draft(raw, self.packet, policy_version=policy)
                 provenance = replace(seed.version.provenance, policy_version=policy, raw_output_json=r._json(raw))
                 version_id = "research:" + r._hash({"packet": self.packet.fingerprint, "draft": draft, "provenance": provenance})

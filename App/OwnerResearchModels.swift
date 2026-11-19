@@ -285,7 +285,7 @@ enum OwnerResearchValidator {
               matches(value.packetHash, #"\A[0-9a-f]{64}\z"#), exact(value.packetHash, value.provenance.packetHash),
               let inspected = timestamp(value.inspectedAt), inspected <= now,
               let started = timestamp(value.provenance.startedAt), let completed = timestamp(value.provenance.completedAt), started <= completed, completed <= inspected,
-              text(value.provenance.provider), text(value.provenance.model), ["research-core-v1", "research-core-v2", "research-core-v3"].contains(value.provenance.policyVersion),
+              text(value.provenance.provider), text(value.provenance.model), ["research-core-v1", "research-core-v2", "research-core-v3", "research-core-v4"].contains(value.provenance.policyVersion),
               (0...1_000_000).contains(value.provenance.inputTokens), (0...1_000_000).contains(value.provenance.outputTokens),
               value.provenance.measuredCostUsd.count <= 80, matches(value.provenance.measuredCostUsd, #"\A-?[0-9]+(?:\.[0-9]+)?(?:[Ee][+\-]?[0-9]+)?\z"#),
               Decimal(string: value.provenance.measuredCostUsd, locale: Locale(identifier: "en_US_POSIX")).map({ !$0.isNaN && $0 >= 0 }) == true,

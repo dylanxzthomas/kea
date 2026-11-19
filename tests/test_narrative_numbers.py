@@ -114,7 +114,7 @@ class NarrativeNumberTests(unittest.TestCase):
         self.assertEqual(budget.calls[-1][-1], Decimal("0.005"))
         accepted = r.run_research(packet, provider=fixture.Provider(), limits=r.ExecutionLimits(Decimal("0.01")),
                                   budget=fixture.Budget(), call_id="fictional-new-policy", now=lambda: fixture.START)
-        self.assertEqual(accepted.version.provenance.policy_version, "research-core-v3")
+        self.assertEqual(accepted.version.provenance.policy_version, r.POLICY_VERSION)
 
     def test_legacy_policy_remains_explicit_and_unknown_policy_is_refused(self):
         packet = fixture.packet()

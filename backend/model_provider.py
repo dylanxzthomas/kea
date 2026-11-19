@@ -6,7 +6,8 @@ import re
 import time
 from urllib import error, request
 
-from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, SELECTION_SCHEMA_VERSION, _safe_provider_failure
+from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, INDEXED_SCHEMA_VERSION, _safe_provider_failure
+from .source_segments import catalog_for
 
 ENDPOINT = "https://api.openai.com/v1/responses"
 MAX_RESPONSE_BYTES = 128_000
@@ -157,15 +158,16 @@ def _schema(packet):
     array = lambda item, maximum: {"type": "array", "items": item, "maxItems": maximum}
     # Keep each evidence ID paired with its own source version rather than
     # permitting the cross product of independent enums. The core still checks
-    # every quote byte-for-byte against that exact source after generation.
+    # every resolved substring against that exact source after generation.
     cite = {"anyOf": [obj({"evidence_id": {"type": "string", "enum": [e.id]},
                            "source_version": {"type": "string", "enum": [e.source_version]},
-                           "quote": {**string(2_000), "minLength": 1}}) for e in packet.evidence]}
+                           "start_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)},
+                           "end_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}}) for e in packet.evidence]}
     citations = {**array(cite, 8), "minItems": 1}
     fact = obj({"citations": citations})
     interpretation = obj({"text": string(2_000), "citations": citations,
                           "qualifier": {"type": "string", "enum": ["Possible interpretation, not a forecast."]}})
-    return obj({"schema": {"type": "string", "enum": [SELECTION_SCHEMA_VERSION]},
+    return obj({"schema": {"type": "string", "enum": [INDEXED_SCHEMA_VERSION]},
                 "packet_hash": {"type": "string", "enum": [packet.fingerprint]},
                 "title": {**string(160), "pattern": "^[^0-9]*$"},
                 "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": 11},
@@ -255,10 +257,10 @@ class OpenAIResearchProvider:
                         if isinstance(answer, str) and len(answer) <= limits.maximum_output_characters:
                             try:
                                 candidate = _decode(answer)
-                                # This adapter requested v2, so a provider
+                                # This adapter requested indexed v3, so a provider
                                 # cannot downgrade it to an older accepted
                                 # callback/replay shape. Keep measured usage.
-                                if isinstance(candidate, dict) and candidate.get("schema") == SELECTION_SCHEMA_VERSION:
+                                if isinstance(candidate, dict) and candidate.get("schema") == INDEXED_SCHEMA_VERSION:
                                     draft = candidate
                             except ModelProviderError:
                                 pass

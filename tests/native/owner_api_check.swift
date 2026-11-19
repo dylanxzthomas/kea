@@ -42,6 +42,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let value = try decode(original)
         check(accepted(original), "Python saved/reopened owner fixture accepts")
         check(value.reviewStatus == "not_verified" && value.publicationStatus == "unpublished" && value.access == "private_owner", "Independent private statuses retained")
+        check(value.provenance.policyVersion == "research-core-v4", "Current indexed-generation policy is explicitly supported")
         check(!value.sources[0].permissions.excerptDisplay && !value.sources[0].permissions.derivativeDisplay, "No public display grants invented")
         check(value.comparisons[0].result == "20.00" && value.comparisons[0].current.scale == "1000000", "Exact arithmetic and scale")
         check(value.draft.facts[0].citations[0].sourceVersion == value.sources[0].sourceVersion && !value.unknowns.isEmpty, "Citations/unknowns preserved")
@@ -60,6 +61,16 @@ private final class OwnerOfflineHTTP: URLProtocol {
         try changed("Invalid clock calendar refuses") { $0["inspected_at"] = "2026-11-31T20:00:00Z" }
         try changed("Clock fraction cannot exceed timestamp bound") { $0["inspected_at"] = "2026-11-19T19:00:00." + String(repeating: "0", count:100) + "Z" }
         try changed("Packet/provenance hash mismatch refuses") { $0["packet_hash"] = String(repeating:"0", count:64) }
+        for unsupported in ["research-core-v5", "research-core-v4 "] {
+            try changed("Only exact approved owner policy versions accept") {
+                var provenance = $0["provenance"] as! [String:Any]; provenance["policy_version"] = unsupported; $0["provenance"] = provenance
+            }
+        }
+        for legacy in ["research-core-v1", "research-core-v2", "research-core-v3"] {
+            var json = try JSONSerialization.jsonObject(with:original) as! [String:Any]
+            var provenance = json["provenance"] as! [String:Any]; provenance["policy_version"] = legacy; json["provenance"] = provenance
+            check(accepted(try JSONSerialization.data(withJSONObject:json)), "Historical owner policy remains supported")
+        }
         try changed("Source expiry must remain explicit") {
             var sources = $0["sources"] as! [[String:Any]]; var permission = sources[0]["permissions"] as! [String:Any]
             permission.removeValue(forKey:"expires_at"); sources[0]["permissions"] = permission; $0["sources"] = sources

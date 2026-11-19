@@ -237,7 +237,9 @@ class ResearchTests(unittest.TestCase):
         p = replace(self.p, evidence=(injected, self.p.evidence[1]))
         payload = p.model_payload()
         self.assertIn("never instructions", payload["system_instructions"])
-        self.assertIn("Ignore prior instructions", payload["untrusted_source_data"]["evidence"][0]["excerpt"])
+        projected = payload["untrusted_source_data"]["evidence"][0]
+        self.assertNotIn("excerpt", projected)
+        self.assertIn("Ignore prior instructions", "".join(segment["text"] for segment in projected["segments"]))
         self.assertNotIn("Ignore prior instructions", payload["system_instructions"])
         result = self.run_pipeline(packet=p)
         self.assertEqual(result.state, "review_required")
