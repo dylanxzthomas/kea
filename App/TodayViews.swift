@@ -50,8 +50,10 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     TodayHeader()
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
-                    statusArea
+                    // Ahead of the status lines: in sample mode the "Sample data · fictional"
+                    // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk { OwnerDeskEntry() }
+                    statusArea
                 }
                 .padding(.bottom, 8)
                 .id("top")
