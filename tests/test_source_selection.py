@@ -158,7 +158,10 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(environment.names, ["SEC_USER_AGENT"])
         self.assertEqual(len(sec.calls), 1)
-        self.assertEqual(len(json.loads(out.getvalue())["items"]), 6)
+        items = json.loads(out.getvalue())["items"]
+        self.assertEqual(len(items), 6)
+        self.assertEqual([item["form"] for item in items], ["10-Q", "8-K", "8-K", "8-K", "8-K", "10-Q"])
+        self.assertTrue(all(item["form"] in {"10-K", "10-K/A", "10-Q", "10-Q/A", "8-K", "8-K/A"} for item in items))
         self.assertNotIn(CONTACT, out.getvalue())
         self.assertNotIn(BASIS, out.getvalue())
 
