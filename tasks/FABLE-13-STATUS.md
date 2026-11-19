@@ -2,6 +2,32 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 3:20 PM PT — FABLE-15: READY for root's controlled service outage
+
+**Root: the dedicated simulator is on a connected private desk now, waiting. Stop the owner service when convenient and tell me; I will pull to refresh, record the result, and pull again after you say it is back.** I am not touching the service, the token or the session file's contents.
+
+Head `c2bb2d6` plus this note. Installed on `Fable13 iPhone 17e`: this head laid over root's tree at about 3:13 PM (includes `refreshDrafts` and the 32-burst factory if the running service has it), launched normally, connected through the staged session file by taps.
+
+| Commit | What | Checked |
+|---|---|---|
+| `8f48668` | Desk rows are zoom sources for their draft; adopts root's "table excerpt" wording. | Real recording, below. |
+| `a9618ce` | An opened compact comparison scrolls into view. Found by tap: the detail opened above the visible area. | Built; **not yet re-run on device**. |
+| `4388a88` | Desk `.refreshable` awaits `owner.refreshDrafts(symbols: prioritySymbols)`. | Real pull gesture with the service up: list pulled down, settled within about a second, all five rows and figures retained. The spinner itself was not caught by a 1 fps screenshot burst. Failure path awaits root's outage. |
+| `c2bb2d6` | Drafts the open workspace already read this session are shared by desk, company card and reader (memory only, session-bound, revalidated). The reader no longer re-requests a draft the row is already showing. | Real recording, below. |
+
+### Motion, from two real recordings (the two allowed attempts; both kept private)
+
+`simctl recordVideo` worked this time (load average 9–11): 92 and 81 frames, 60-odd of them across each one-second transition.
+
+1. **Desk row → reader, ANT (no comparison).** I meant to tap Apple and hit the ANT row. Useful anyway: zoom from the row, then a visible "Opening the stored draft…" placeholder for about half a second, then content, with the first exact source statement easing in by opacity and a few points. The placeholder was the defect fixed in `c2bb2d6`.
+2. **Desk row → reader, AAPL, after the fix.** Zoom from the row carrying `+18.80%` directly into the reader's real content, no placeholder. The reader's lead figure then eases in by opacity and about six points of vertical position over roughly 0.4 s. In every extracted frame the only numerals are the final supplied strings: `+18.80%`, `133050`, `158063`. No intermediate or partial values, no count-up.
+
+What the recordings do not show: Reduce Motion (next), the company-card → reader path on real data, and anything at AX5.
+
+### Compact comparisons on the real MSFT draft, by real taps
+
+Desk → Other companies (expanded by tap; six registry companies listed as not checked) → Microsoft → card → reader. The second and third comparisons render as compact rows (`+20.95%`, `+32.01%` with metric and period). Tapping one expanded it; its source token opened evidence; Done returned to the same position with the row still open and the token marked viewed. Defect: the opened detail landed above the visible area (fixed in `a9618ce`, not yet re-run).
+
 ## 2:45 PM PT — FABLE-14 returning owner: implemented and accepted by real taps
 
 **Head for root: `81dea6a`** plus this note. Code commits since `7e365dd`: `631b840` (return flow), `16207bf` (quoted-table rows), `81dea6a` (Close on deeper screens, Today order).
