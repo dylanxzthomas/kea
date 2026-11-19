@@ -2,6 +2,35 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 2:10 PM PT — real authenticated flow verified by real taps; one defect fixed
+
+**Head for root: `7e365dd`** plus this note.
+
+Run on root's integrated build (`/tmp/investment-root-owner-ui/…/Research.app`, no harness, launched normally) on `Fable13 iPhone 17e`, against root's owner server on `127.0.0.1:8788`. Every step was a real tap or swipe through the iOS simulator touch tool. I selected the staged session file in the system picker and did not open, preview, zoom or log it.
+
+| Step | Result |
+|---|---|
+| Desk → Connect → Choose session file → Browse → On My iPhone → Research → the one JSON file (159 bytes) | Picker returned, the sheet dismissed, the desk showed connected. |
+| Connected desk, after its reads finished | All five priority companies listed real stored drafts. AAPL `+18.80%`, TSM `+75.05%`, GOOG `+29.93%` appeared on their rows. NVDA and ANT showed titles only (their drafts have no comparison). |
+| Apple row → draft | Opened; header read "Read from the owner server Nov 19, 2026 at 2:03 PM". |
+| Source token E1 → evidence | Opened at the medium detent with the E1/E2 picker and highlighted passages. Done returned to the draft. |
+| Swipe to the source statements, then the archive button | Saved; position kept; E1 tokens still marked viewed. |
+| `simctl terminate`, then launch | App returned to Welcome (onboarding completes only when the desk is closed). Welcome → Private desk showed **Not connected**, "Continue reading" for the Apple draft, and Apple's `+18.80%` from the saved copy. |
+| Continue reading | Reader opened at "What the source says" with the "Resumed where you left off" pill. |
+
+So: actual HTTP → native client → store → private save → process relaunch → resume works end to end, with no session surviving the relaunch.
+
+**Defect found and fixed (`7e365dd`):** the newest real ANT draft's source statement is prose that extraction wrapped across lines. The card laid it out as table cells and captioned it "A table row as quoted". A tab still always marks cells; line breaks alone now do so only for short, mostly numeric pieces, and wrapped prose reads as prose. Checked the rule against every fact in the ten DTOs in `/tmp/investment-owner-pilot13` (by structure, in a script). A quoted multi-row table (ANT-06/07, TSM-02 quote whole tables of 1,200–1,400 characters) now keeps one row per line. **This fix has been built but not run on a device**; root's installed build predates it.
+
+**Caveats on this run**
+
+- My first two taps were issued back to back while the Mac was slow. The second landed on the desk before the Connection sheet appeared and opened the ANT page underneath it. The connection itself was a deliberate tap sequence; the ANT page was not. That is how the ANT defect was seen.
+- Root's build was the older desk-read code (`loadDraft` polling), so I waited for the desk's figures before opening a draft, as asked. The `readDraftForDesk` version has not been run.
+- Not covered in this run: disconnect and reconnect, the manual token path, a failed connection, removing the save, the Next section, the saved list, Settings and Today entries, pull to refresh, AX5, VoiceOver.
+- Screenshots of this run show real draft text and are **not committed**; they are in my scratch directory as `H-05`…`H-13`.
+
+Device state now: root's build running, private desk open from Welcome, **not connected** (relaunch dropped the session), Apple draft open as a private save in `PrivateResearch`. One real private save exists (AAPL). I am not touching the device further unless asked.
+
 ## 2:00 PM PT — two more code-only commits
 
 **Head for root: `96780c0`** plus this note. Still code-only; the simulator is root's.
