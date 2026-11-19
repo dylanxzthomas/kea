@@ -16,10 +16,11 @@ from .research import (
     GenerationProvenance, PublishedResearch, ResearchPacket, ResearchValidationError,
     ResearchVersion, ReviewReceipt, publish_research,
 )
+from .financial_comparisons import ComparisonError, project_comparisons
 
 
 READER_EXPORT_LIMITATIONS = (
-    "Reader v1 displays reviewed source quotations and qualified interpretations. Typed calculations remain in the full research record and are not displayed here; bull/bear positions are not inferred.",
+    "Reader v1 displays reviewed source quotations, qualified interpretations and up to three supported year-over-year source-figure comparisons. Other calculation kinds or precision remain in the full research record; this is not complete financial coverage, and bull/bear positions are not inferred.",
     "Quoted filing statements are attributed source assertions, not independently verified investment conclusions. Review covers only the acquired excerpts.",
 )
 
@@ -146,6 +147,11 @@ def export_brief(published: PublishedResearch, *, company: Mapping[str, str], no
             "type": "interpretation",
         })
 
+    try:
+        comparisons = project_comparisons(version.packet)
+    except ComparisonError:
+        raise ReaderExportError("Reviewed comparisons could not be projected with faithful identity, source context and arithmetic.") from None
+
     return {
         "id": version.id,
         "symbol": company["symbol"],
@@ -163,4 +169,5 @@ def export_brief(published: PublishedResearch, *, company: Mapping[str, str], no
         "sources": sources,
         "coverage": "source_excerpt",
         "is_demo": False,
+        **({"comparisons": comparisons} if comparisons else {}),
     }
