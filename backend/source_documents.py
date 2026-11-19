@@ -366,7 +366,7 @@ def bind_exhibit(index_body: bytes, *, index_url: str, retrieved_at: str, conten
     if parser.document_tables != 1 or parser.document_table_depth is not None or parser.row is not None or parser.cell is not None:
         raise SourceDocumentError("The SEC index has no unique complete document table.")
     accessions = re.findall(r"SEC Accession No\.\s*([0-9]{10}-[0-9]{2}-[0-9]{6})(?![0-9])", visible)
-    ciks = re.findall(r"\bCIK:\s*([0-9]{1,10})(?![0-9])", visible)
+    ciks = re.findall(r"\bCIK\s*:\s*([0-9]{1,10})(?![0-9])", visible)
     if accessions != [filing.accession] or not ciks or {int(cik) for cik in ciks} != {int(filing.cik)}:
         raise SourceDocumentError("The SEC index's accession or filer CIK conflicts with selected metadata.")
     if not parser.rows or tuple(c.text for c in parser.rows[0]) != ("Seq", "Description", "Document", "Type", "Size"):

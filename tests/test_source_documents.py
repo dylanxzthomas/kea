@@ -69,6 +69,13 @@ class IndexBindingTests(TestCase):
             with self.subTest(body=body[:80]), self.assertRaises(SourceDocumentError):
                 bind(body)
 
+    def test_sec_nested_cik_label_with_spaced_colon_keeps_exact_identity(self):
+        # Actual SEC index splits the CIK label/colon across inline markup.
+        body = index().replace(b'CIK:', b'CIK <span>:</span>')
+        self.assertEqual(bind(body).filing.cik, FILING.cik)
+        with self.assertRaises(SourceDocumentError):
+            bind(body.replace(FILING.cik.encode(), b'0000320193'))
+
     def test_primary_row_must_agree_with_metadata(self):
         for primary in [row(1, 'different-cover.htm', '6-K'), row(1, FILING.primary_filename, '20-F'),
                         row(1, FILING.primary_filename, '6-K', href='/Archives/edgar/data/1/000104617926000801/synthetic-cover.htm')]:
