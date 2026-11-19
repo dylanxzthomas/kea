@@ -113,6 +113,45 @@ struct NativeFixtureCheck {
             } else { check(false, "v2 state round-trips") }
         } else { check(false, "v1 state migrates") }
 
+        // Restored disk data receives semantic validation too. Keep the entire
+        // unreadable file for recovery; do not silently drop a bad snapshot or
+        // display fictional cached content as connected research.
+        func quarantines<T: Decodable>(_ type: T.Type, data: Data, folder: String, name: String) throws {
+            let scoped = ResearchFileStore(directory: temp.appendingPathComponent(folder))
+            try FileManager.default.createDirectory(at: scoped.directory, withIntermediateDirectories: true)
+            try data.write(to: scoped.url(name))
+            if case .unreadable(let preserved?) = scoped.load(type, from: name) {
+                check((try? Data(contentsOf: preserved)) == data, "\(folder) rejected and preserved byte-for-byte")
+            } else { check(false, "\(folder) is quarantined") }
+        }
+        var state = ResearchLocalState()
+        state.saved = [.init(brief: samples[0], savedAt: nil)]
+        var stateObject = try JSONSerialization.jsonObject(with: ResearchFileStore.encoder.encode(state)) as! [String: Any]
+        stateObject["version"] = 99
+        try quarantines(ResearchLocalState.self, data: JSONSerialization.data(withJSONObject: stateObject), folder: "future-state", name: "reading-state.json")
+        stateObject["version"] = 0
+        try quarantines(ResearchLocalState.self, data: JSONSerialization.data(withJSONObject: stateObject), folder: "invalid-state-version", name: "reading-state.json")
+        state.saved.append(state.saved[0])
+        try quarantines(ResearchLocalState.self, data: ResearchFileStore.encoder.encode(state), folder: "duplicate-saved-id", name: "reading-state.json")
+        state.saved.removeLast()
+        state.saved[0].brief.facts[0].evidenceIds = ["MISSING"]
+        try quarantines(ResearchLocalState.self, data: ResearchFileStore.encoder.encode(state), folder: "invalid-saved-source", name: "reading-state.json")
+
+        let live = envelopes["source_excerpt.json"]!.payload
+        var cache = ResearchFeedCache(server: "https://research.example.com", symbols: Array(Set(live.items.map(\.symbol))), response: live, fetchedAt: .now)
+        check((try? ResearchFileStore.decoder.decode(ResearchFeedCache.self, from: ResearchFileStore.encoder.encode(cache))) != nil, "valid connected cache round-trips")
+        cache.response = ResearchFeedResponse(mode: .demo, generatedAt: "2026-11-18T12:00:00Z", items: samples, warnings: [])
+        try quarantines(ResearchFeedCache.self, data: ResearchFileStore.encoder.encode(cache), folder: "sample-connected-cache", name: "feed-cache.json")
+        cache.response = live
+        cache.response.items[0].facts[0].evidenceIds = ["MISSING"]
+        try quarantines(ResearchFeedCache.self, data: ResearchFileStore.encoder.encode(cache), folder: "invalid-cache-source", name: "feed-cache.json")
+        cache.response = live
+        cache.symbols = ["UNRELATED"]
+        try quarantines(ResearchFeedCache.self, data: ResearchFileStore.encoder.encode(cache), folder: "wrong-company-cache", name: "feed-cache.json")
+        cache.symbols = Array(Set(live.items.map(\.symbol)))
+        cache.server = "http://research.example.com"
+        try quarantines(ResearchFeedCache.self, data: ResearchFileStore.encoder.encode(cache), folder: "insecure-cache-server", name: "feed-cache.json")
+
         let garbage = Data("{ not json".utf8)
         try garbage.write(to: files.url("reading-state.json"))
         if case .unreadable(let preserved?) = files.load(ResearchLocalState.self, from: "reading-state.json") {
