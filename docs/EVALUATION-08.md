@@ -1,6 +1,6 @@
 # First real research result: bounded acceptance run
 
-Audit dated November 19, 2026. Inspected integrated main `792de66` and the explicit earlier-source change `4ec3001`. This is an operator recipe and code audit, not a completed real-source run, user study or release approval. Later discovery changes must be checked against their own documented commands before use.
+Audit dated November 19, 2026. Inspected integrated main `792de66`, the explicit earlier-source change `4ec3001` and its bounded recent-submissions follow-up `0112d99`. This is an operator recipe and code audit, not a completed real-source run, user study or release approval.
 
 ## The two remaining bottlenecks
 
@@ -47,7 +47,14 @@ Run from the reviewed repository checkout. The variables below refer to operator
    python3 -m unittest discover -s tests -p test_pilot_roundtrip.py -v
    ```
 
-   Passing fixtures prove shape/composition, not real research quality. The current approved discovery window and acquisition limits still apply. In `4ec3001`, each exact current/baseline ID must occur uniquely in the latest-three feed; an older absent ID blocks. A later operator recent-submissions resolver can extend that window only after it is separately verified.
+   Passing fixtures prove shape/composition, not real research quality. In the separately tested `0112d99` CLI, each exact current/baseline ID must occur uniquely in one bounded recent-submissions snapshot; the public reader still shows only three. No historical archive is searched. If using `4ec3001` without that follow-up, the operator is still limited to the public latest-three window.
+
+   On a reviewed checkout containing `0112d99`, inspect the metadata list before choosing an ID. This command is dry-run; separately authorized `--fetch` acquires metadata only, using the named SEC identity. See RECENT-FILING-SELECTION.md for limits and honest empty/error states:
+
+   ```sh
+   python3 -m backend.source_selection --symbol MSFT \
+     --source-basis "$inspection_basis" --maximum-items 50
+   ```
 
 2. Validate one explicit source selection without fetching:
 
