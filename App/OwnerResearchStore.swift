@@ -52,6 +52,9 @@ final class OwnerResearchStore: ObservableObject {
     private var listIDs: [String: UUID] = [:]
     private var detailTask: Task<Void, Never>?
     private var accessTask: Task<Void, Never>?
+    /// A desk owns returned text in its own state. Retain only its next access
+    /// deadline here, never another draft/token or the foreground detail task.
+    private var deskExpiries: [Date] = []
     private var detailID = UUID()
     private var savingBlocked = false
     private static let stateFile = "owner-saved.json"
@@ -122,6 +125,7 @@ final class OwnerResearchStore: ObservableObject {
         loaders = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; detailPhase = .idle
+        deskExpiries = []
         companies = ResearchCompany.initial
         connection = .disconnected
         refreshAccess()
@@ -169,6 +173,40 @@ final class OwnerResearchStore: ObservableObject {
         }
     }
 
+    /// Independent read capability for desk figures. It cannot cancel, replace
+    /// or complete a foreground reader's single selected-detail operation.
+    func readDraftForDesk(symbol: String, versionID: String) async throws -> OwnerDraft {
+        try Task.checkCancellation()
+        guard isConnected, let captured = loaders else { throw CancellationError() }
+        let capturedSession = sessionID
+        let response: OwnerDraft
+        do {
+            response = try await captured.draft(symbol, versionID)
+        } catch {
+            try Task.checkCancellation()
+            guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        let current = now()
+        try OwnerResearchValidator.validate(response, expectedSymbol: symbol, expectedVersionID: versionID, now: current)
+        let sourceDeadlines = try response.sources.compactMap { source -> Date? in
+            guard let raw = source.permissions.expiresAt else { return nil }
+            guard let deadline = Self.sourceDeadline(raw) else { throw OwnerResearchError.invalidResponse }
+            return deadline
+        }
+        if let deadline = sourceDeadlines.min() {
+            deskExpiries.removeAll { $0 <= current }
+            if !deskExpiries.contains(deadline) {
+                guard deskExpiries.count < 32 else { throw OwnerResearchError.invalidResponse }
+                deskExpiries.append(deadline)
+                refreshAccess()
+            }
+        }
+        return response
+    }
+
     func isSaved(_ versionID: String) -> Bool { saved.contains { $0.id == versionID } }
     func savedSnapshot(_ versionID: String) -> OwnerSavedSnapshot? { saved.first { $0.id == versionID } }
     func availableSavedDraft(_ versionID: String) -> OwnerDraft? {
@@ -188,13 +226,10 @@ final class OwnerResearchStore: ObservableObject {
         accessTask?.cancel(); accessTask = nil
         readAccessRevision &+= 1
         let current = now()
+        deskExpiries.removeAll { $0 <= current }
         let candidates = saved.map(\.draft) + (selectedDraft.map { [$0] } ?? [])
-        let deadlines = candidates.flatMap(\.sources).compactMap { source -> Date? in
-            guard let raw = source.permissions.expiresAt else { return nil }
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            return formatter.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
-        }.filter { $0 > current }
+        let deadlines = candidates.flatMap(\.sources).compactMap { Self.sourceDeadline($0.permissions.expiresAt) }
+            .filter { $0 > current } + deskExpiries
         guard let deadline = deadlines.min() else { return }
         // Bound conversion for very distant valid dates. A long-lived session
         // checks at most daily until the exact deadline is within reach.
@@ -205,6 +240,11 @@ final class OwnerResearchStore: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.refreshAccess()
         }
+    }
+
+    private static func sourceDeadline(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        return OwnerReadClock.instant(raw)
     }
 
     func save(_ draft: OwnerDraft) throws {
@@ -241,6 +281,35 @@ final class OwnerResearchStore: ObservableObject {
 
     private static func message(_ error: Error) -> String {
         (error as? OwnerResearchError)?.errorDescription ?? "Private research could not be loaded. Retry or open the company's original sources."
+    }
+}
+
+/// Same UTC/fraction arithmetic as the unchanged owner validator. Avoid the
+/// millisecond truncation of ISO8601DateFormatter for a supported expiry clock.
+private enum OwnerReadClock {
+    static func instant(_ value: String) -> Date? {
+        guard value.utf8.count <= 40,
+              value.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+\-][0-9]{2}:[0-9]{2})\z"#, options: .regularExpression) != nil else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let pieces = value.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard pieces.count == 3, pieces[0] >= 1,
+              let day = calendar.date(from: DateComponents(year: pieces[0], month: pieces[1], day: pieces[2])) else { return nil }
+        let checked = calendar.dateComponents([.year,.month,.day], from: day)
+        guard checked.year == pieces[0], checked.month == pieces[1], checked.day == pieces[2] else { return nil }
+        let time = value.dropFirst(11).prefix(8).split(separator: ":").compactMap { Int($0) }
+        guard time.count == 3, time[0] < 24, time[1] < 60, time[2] < 60 else { return nil }
+        let suffix = value.dropFirst(19)
+        let fraction = suffix.prefix(while: { $0 != "Z" && $0 != "+" && $0 != "-" })
+        let seconds = fraction.isEmpty ? 0 : (Double("0"+String(fraction.prefix(17))) ?? 0)
+        var offset = 0
+        if !value.hasSuffix("Z") {
+            let zone = value.suffix(6)
+            let hours = Int(zone.dropFirst().prefix(2))!, minutes = Int(zone.suffix(2))!
+            guard hours < 24, minutes < 60 else { return nil }
+            offset = (hours*3600 + minutes*60)*(zone.first == "+" ? 1 : -1)
+        }
+        return day.addingTimeInterval(Double(time[0]*3600 + time[1]*60 + time[2]-offset)+seconds)
     }
 }
 
