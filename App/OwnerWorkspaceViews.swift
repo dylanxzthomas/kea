@@ -48,7 +48,7 @@ struct OwnerDeskView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(priority + savedElsewhere) { company in
-                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol), figure: leadFigure(company.symbol))
+                        OwnerDeskRow(item: deskItem(company))
                         Hairline(inset: 54)
                     }
                     if priority.isEmpty && savedElsewhere.isEmpty {
@@ -89,19 +89,22 @@ struct OwnerDeskView: View {
         "\(owner.sessionID)|" + priority.map { owner.listings[$0.symbol]?.items.first?.versionId ?? "-" }.joined(separator: ",")
     }
 
-    /// The exact lead comparison for a company's newest available draft, if it has one.
-    /// A saved copy needs no request; otherwise this session's read, revalidated on every use.
-    private func leadFigure(_ symbol: String) -> (comparison: ResearchComparison, context: String)? {
-        let id: String
-        switch owner.coverage(symbol) {
+    /// Everything a desk row shows, resolved once per render. Each draft is validated at most
+    /// twice here (saved copy, then this session's read), not once per label.
+    private func deskItem(_ company: ResearchCompany) -> OwnerDeskItem {
+        let coverage = owner.coverage(company.symbol)
+        let id: String?
+        switch coverage {
         case .stored(let summary, _, _, _): id = summary.versionId
         case .savedOnly(let snapshot, _): id = snapshot.id
-        default: return nil
+        default: id = nil
+        }
+        guard let id else { return OwnerDeskItem(company: company, coverage: coverage, readable: nil, savedReadable: false) }
+        if let saved = owner.availableSavedDraft(id) {
+            return OwnerDeskItem(company: company, coverage: coverage, readable: saved, savedReadable: true)
         }
         let transient = figures.session == owner.sessionID && owner.isConnected ? figures.drafts[id] : nil
-        guard let draft = owner.availableSavedDraft(id) ?? owner.availableDraft(transient),
-              let comparison = draft.comparisons.first else { return nil }
-        return (comparison, draft.numberContext("desk"))
+        return OwnerDeskItem(company: company, coverage: coverage, readable: owner.availableDraft(transient), savedReadable: false)
     }
 
     /// Reads each priority company's newest stored draft once, one at a time, so its row can show
@@ -176,7 +179,7 @@ struct OwnerDeskView: View {
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 4)
                     ForEach(others.filter { company in !savedElsewhere.contains { $0.symbol == company.symbol } }) { company in
-                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol), figure: nil)
+                        OwnerDeskRow(item: OwnerDeskItem(company: company, coverage: owner.coverage(company.symbol), readable: nil, savedReadable: false))
                         Hairline(inset: 54)
                     }
                 }
@@ -231,14 +234,28 @@ final class OwnerDeskFigures: ObservableObject {
     }
 }
 
+/// One desk row's resolved content.
+struct OwnerDeskItem {
+    let company: ResearchCompany
+    let coverage: OwnerCoverage
+    /// The row's draft when its text may be shown now: the saved copy, else this session's read.
+    let readable: OwnerDraft?
+    /// True when `readable` is the copy saved on this device.
+    let savedReadable: Bool
+}
+
 /// A company on the desk. Opens its newest available private draft directly, else its page.
 struct OwnerDeskRow: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
-    let company: ResearchCompany
-    let coverage: OwnerCoverage
+    let item: OwnerDeskItem
+    private var company: ResearchCompany { item.company }
+    private var coverage: OwnerCoverage { item.coverage }
     /// The draft's exact lead comparison, when it has one and has been read.
-    let figure: (comparison: ResearchComparison, context: String)?
+    private var figure: (comparison: ResearchComparison, context: String)? {
+        guard let draft = item.readable, let comparison = draft.comparisons.first else { return nil }
+        return (comparison, draft.numberContext("desk"))
+    }
     @ScaledMetric(relativeTo: .title2) private var figureSize: CGFloat = 24
 
     var body: some View {
@@ -307,8 +324,8 @@ struct OwnerDeskRow: View {
     private var destination: OwnerRoute {
         switch coverage {
         case .stored(let summary, _, _, _):
-            return .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: owner.availableSavedDraft(summary.versionId) != nil)
-        case .savedOnly(let snapshot, _) where owner.availableSavedDraft(snapshot.id) != nil:
+            return .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: item.savedReadable)
+        case .savedOnly(let snapshot, _) where item.savedReadable:
             return .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true)
         default:
             return .company(company.symbol)
@@ -319,7 +336,7 @@ struct OwnerDeskRow: View {
         switch coverage {
         case .stored(let summary, _, _, _): summary.title
         // An unavailable saved copy exposes no title or text.
-        case .savedOnly(let snapshot, _): owner.availableSavedDraft(snapshot.id)?.draft.title
+        case .savedOnly: item.savedReadable ? item.readable?.draft.title : nil
         default: nil
         }
     }
@@ -332,7 +349,7 @@ struct OwnerDeskRow: View {
             let stale = refreshError == nil ? "" : " · list from \(ownerClock(inspectedAt)), couldn't recheck"
             return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)\(stale)"
         case .savedOnly(let snapshot, let serverHasNone):
-            guard owner.availableSavedDraft(snapshot.id) != nil else { return "Saved copy unavailable · original filings" }
+            guard item.savedReadable else { return "Saved copy unavailable · original filings" }
             return "Saved privately \(ResearchDate.age(snapshot.savedAt))" + (serverHasNone ? " · none stored on the server now" : "")
         case .none(let inspectedAt, let refreshError):
             return "No stored draft · original filings" + (refreshError == nil ? "" : " · checked \(ownerClock(inspectedAt)), couldn't recheck")
@@ -385,6 +402,8 @@ struct OwnerCompanyPage: View {
 
     var body: some View {
         ScrollView {
+            // Resolved once per render: each use would otherwise validate the draft again.
+            let lead = self.lead
             VStack(alignment: .leading, spacing: 22) {
                 if let company {
                     identity(company)
@@ -393,9 +412,9 @@ struct OwnerCompanyPage: View {
                         SectionHeader(title: "Private drafts",
                                       trailing: owner.isConnected && !owner.loadingSymbols.contains(symbol) ? ("Check again", { owner.loadDrafts(symbol: symbol) }) : nil)
                         OwnerDraftTag(text: "AI-generated · review not verified · unpublished")
-                        content(company)
+                        content(company, lead: lead)
                     }
-                    originals(company)
+                    originals(company, hasLead: lead != nil)
                 } else {
                     SectionStatusView(status: .unavailable, title: "\(symbol) isn't in the owner registry",
                                       message: "No company with this ticker is listed, so nothing can be shown for it.")
@@ -441,11 +460,11 @@ struct OwnerCompanyPage: View {
         }
     }
 
-    @ViewBuilder private func content(_ company: ResearchCompany) -> some View {
+    @ViewBuilder private func content(_ company: ResearchCompany, lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)?) -> some View {
         if let lead {
             OwnerDraftHero(draft: lead.draft, saved: lead.saved)
             staleNote
-            versions
+            versions(hasLead: true)
         } else if let newest = stored.first {
             // The list answered; the newest detail is on its way or failed.
             if let heroFailure, heroFailure.versionID == newest.versionId {
@@ -453,7 +472,7 @@ struct OwnerCompanyPage: View {
             } else {
                 loading("Opening the newest stored draft…")
             }
-            versions
+            versions(hasLead: false)
         } else {
             switch owner.coverage(symbol) {
             case .none(let inspectedAt, let refreshError):
@@ -522,9 +541,9 @@ struct OwnerCompanyPage: View {
         }
     }
 
-    @ViewBuilder private var versions: some View {
+    @ViewBuilder private func versions(hasLead: Bool) -> some View {
         let rows = stored.count + savedNotListed.count
-        if rows > 1 || (lead == nil && rows > 0) || list?.hasMore == true {
+        if rows > 1 || (!hasLead && rows > 0) || list?.hasMore == true {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Versions").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .padding(.top, 4).accessibilityAddTraits(.isHeader)
@@ -568,12 +587,12 @@ struct OwnerCompanyPage: View {
         }
     }
 
-    private func originals(_ company: ResearchCompany) -> some View {
+    private func originals(_ company: ResearchCompany, hasLead: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Original sources", detail: "The issuer's own filings. Opening them here does not fetch or analyze anything.")
             if company.edgarURL != nil, !company.cik.isEmpty {
                 // With no readable draft, the originals are the main thing this page offers.
-                OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: lead == nil)
+                OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: !hasLead)
                 Text("SEC issuer (CIK) \(company.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
                 Text("No SEC issuer identifier is listed for \(company.symbol).").font(.footnote).foregroundStyle(Palette.muted)
