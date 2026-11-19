@@ -1,6 +1,6 @@
 # Independent source-discovery review
 
-Reviewed frozen commit `c61d5ad7e1e58d3ba34dbcd158a62d4149c84ea5` read-only in the core checkout on 2026-11-19. No material correctness defect found in the requested scope. No live source, model, credential, budget, review, publication, simulator or native-UI action occurred; all transports used below were offline fixtures.
+Reviewed frozen commit `c61d5ad7e1e58d3ba34dbcd158a62d4149c84ea5` read-only in the core checkout on 2026-11-19. The API and imported-CLI checks below found no defect, but missed an actual `python -m ... --fetch` module-identity failure subsequently found by root. The original passing checks did not establish that executable entry path. [Follow-up review](GPT-23-SOURCE-DISCOVERY-ENTRY-REVIEW.md) verifies fix `039889c` and its fresh-process regression. No live source, model, credential, budget, review, publication, simulator or native-UI action occurred in either review; transports were offline fixtures.
 
 ## Evidence and boundaries
 

@@ -1,0 +1,11 @@
+# Source-discovery executable-entry follow-up
+
+Independently reviewed fix `039889c5c1fb05c74858af81ea9b945b1cc4f93d` on 2026-11-19. The root-discovered bug was real: `python -m backend.source_discovery --fetch` defined records under `__main__`, while `DocumentClient.discover` lazily imported the canonical CLI module's different classes; the wrapper's `isinstance` rejected its acquired result. My earlier 17 passing API/imported-CLI tests did not exercise that path.
+
+The fix gives `DiscoveryError`, `validate_discovery`, `LiteralMatch`, `DiscoveredDocument` and `locate_passages` one non-executable owner, `backend.source_passages`. The CLI re-exports these existing seams and the document client imports them directly. An AST comparison against the parent commit confirmed **all five moved declarations are identical**, including validation bounds, snippet arithmetic and overlap behavior. No source, permission, model, budget or publication semantics changed.
+
+`python3 -m unittest tests.test_source_discovery -v`: **18 passed**, independently rerun after the fix. The new regression starts a fresh interpreter without importing the canonical CLI, invokes `runpy.run_module(..., run_name="__main__")` with actual `--fetch` arguments, and uses the real recent-metadata resolver/document client with authored metadata and an injected document transport. It verifies successful JSON output, one bounded request and throttle call, Unicode offset, hashes, false permission flags, and absence of the canonical CLI/model/budget/storage imports. This exercises the module-entry namespace distinction that the prior `main()` tests missed.
+
+The same suite retains direct API, imported `main()` fetch, default no-environment/no-client dry run, no-match, index-parent binding and acquisition/Unicode bounds regressions. The unchanged pure declarations did not warrant repeating the earlier 750 locator probes. No live network/model call, credential read, raw-body persistence, approval or publication was performed for this follow-up. Root's separate live verification is not represented as my own acquisition.
+
+No further material defect found in this scoped fix. The earlier report now explicitly limits its original coverage rather than implying the broken executable fetch path had passed.
