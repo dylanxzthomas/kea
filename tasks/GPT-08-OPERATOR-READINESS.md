@@ -1,5 +1,7 @@
 # GPT-08: exact Microsoft operator readiness
 
+Integration follow-up, November 19 at 18:22 UTC: root subsequently prepared a genuine new empty local pilot database and a proposed complete configuration under ignored `.cache/operator-pilot/`. The actual generation CLI default dry-run passed. No cost database, credential read, source/model execution, review or publication occurred. Downstream permission flags remain false and the proposed $0.05 budget awaits authorization. This supersedes the earlier missing-database/configuration observation below; the remaining model/key/source-use/review boundaries still apply. See BUILD-STATUS.md and GPT-08-MODEL-READINESS.md.
+
 November 19, 2026. Audited code at `c88d56e` in a separate clean worktree, branch `gpt/backend-final-review-08`. Documentation only: no network/model request, database initialization, source/publication write, review receipt or credential lookup occurred in this audit.
 
 ## Exact selected source-only package
