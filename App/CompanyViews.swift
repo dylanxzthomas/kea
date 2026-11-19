@@ -330,10 +330,11 @@ struct CompanyHub: View {
                 VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
             }
         } else if store.mode == .live {
-            // Connected and reachable, but no published research for this company. Refreshing re-reads
-            // the same publications, so the original filings come first; the claim stays about coverage only.
-            SectionStatusView(status: .empty, title: "No research for \(company.symbol) yet",
-                              message: "The research server has no published items for \(company.name). That says nothing about the company itself. Its original filings are available now.")
+            // A successful empty response can still carry source/storage errors;
+            // describe only local coverage, without diagnosing the server.
+            SectionStatusView(status: .empty, title: "No research loaded for \(company.symbol)",
+                              message: "No items loaded for \(company.name). This says nothing about the company itself. You can open its SEC filings page or check again.")
+            if !store.warnings.isEmpty { SourceNotes(notes: store.warnings, showAll: true) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { edgarLink(prominent: true).fixedSize(); checkAgainButton }
                 VStack(alignment: .leading, spacing: 10) { edgarLink(prominent: true); checkAgainButton }

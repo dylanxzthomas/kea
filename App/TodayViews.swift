@@ -140,9 +140,9 @@ struct TodayView: View {
                             secondary: ("Refresh", { store.refresh() }))
             SourceNotes(notes: store.warnings, showAll: true)
         } else if store.items.isEmpty && store.phase == .loaded {
-            TodayEmptyState(symbol: "checkmark.circle", title: "You're up to date",
+            TodayEmptyState(symbol: "doc.text.magnifyingglass", title: "No items in this response",
                             message: store.mode == .live
-                                ? "The last check\(store.lastSuccessAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? "") found nothing new for your companies. Refreshing is manual."
+                                ? "The last response\(store.lastSuccessAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? "") contained no items for your companies. It doesn't establish complete source coverage."
                                 : "Nothing to show for the companies you follow.",
                             primary: ("Refresh", { store.refresh() }),
                             secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
