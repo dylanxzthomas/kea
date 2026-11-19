@@ -40,7 +40,8 @@
     "Google Play GB/CA locale URLs inaccessible through connector; only US selected cards inspected.",
     "Several direct Reddit comment and Trustpilot review permalinks returned cache/status errors; body verified on parent page, stable targets retained where exposed.",
     "One ValueInvesting AI discussion returned cache miss and was not indexed.",
-    "Trustpilot user-profile links did not yield review content and were not used."
+    "Trustpilot user-profile links did not yield review content and were not used.",
+    "Two older Quartr-substitution Reddit threads could not be acquired directly; snippets excluded from observation index."
   ],
   "source_date_policy": "retrieved_date is this session date; source content may be indexed/cached. published_display is exactly observed. No invented precise Reddit timestamps.",
   "prior_overlap_policy": "Prior 150 Apple reviews are separate and not recopied. New threads beyond prior registry targeted. Individual overlap with unindexed historical Trustpilot scans cannot be excluded.",
@@ -52,5 +53,9 @@
     "Historical app cards cannot diagnose current release",
     "No hands-on incumbent test",
     "No user interview/payment/retention trial"
+  ],
+  "followup_audit": "CONFIDENCE-AUDIT.md; recommendation-supporting R01,R03,R04,R06,G01 reopened; no independent identities/payment corroboration. Benchmark recheck stored separately without adding to main observation count.",
+  "source_conflicts": [
+    "Ask SA search-cached text PRO-only versus full direct page Premium+PRO; direct page preferred, not tested entitlements."
   ]
 }

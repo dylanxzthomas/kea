@@ -7,6 +7,8 @@ Files:
 - `evidence.csv`: 30 manually selected observations, including explicit low-evidence and contrary cases. Each has source, author/card locator, displayed date, retrieval date, subscription status, product, nonexclusive themes, concise paraphrase and limits.
 - `sources.json`: 18 inspected source records (six Reddit threads, Google Play, two Trustpilot pages, compensated blog and eight official/vendor pages). Some official pages were available only as indexed text. A source record does not imply a customer observation was indexed from it.
 - `method.json`: query families, inclusion/exclusion policy, code meanings, access failures and verification limits.
+- `CONFIDENCE-AUDIT.md`: follow-up source/paid-status audit, contrary evidence, scoped pilot decisions and stopping rule.
+- `benchmark-recheck.json`: separate Quartr comparison evidence, excluded from the main observation count.
 - `../../docs/DEMAND-EVIDENCE-2026-11-19.md`: decision memo and recommendations.
 
 These are selected qualitative observations, not a survey. Do not divide theme counts by 30 to claim market demand. Multiple comments come from one discussion; identities and subscription claims are not independently authenticated. Do not combine this index with the Apple denominator or transfer service-specific evidence between Premium, Picks and PRO. Some individuals may have appeared in earlier unindexed research; this is a new indexed expansion, not a claim of 30 previously unseen people.

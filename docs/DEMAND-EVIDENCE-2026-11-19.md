@@ -55,3 +55,7 @@ After a correct session, offer a follow/save and observe another voluntary resea
 Defer a proprietary rating, model picks portfolio, broad screener, brokerage sync, extra markets, contributor marketplace and automatic trade action. Source-grounded follow-up questions and an opt-in relevant digest are sensible next hypotheses after the first loop works. Do not add them solely because the incumbent has them. D09's screening praise is a real counter-signal to this deferment; test whether our first audience repeatedly needs discovery before paying, rather than assuming a research reader alone suffices.
 
 The evidence can prioritize a pilot and reveal failure modes. It cannot establish that AI investing is better than humans, that the whole finance sector will be automated, that our implementation beats Seeking Alpha, or that future retention/payment will occur.
+
+## Follow-up confidence audit
+
+The [confidence audit](../research/demand-2026-11-19/CONFIDENCE-AUDIT.md) reopens the strongest sources, narrows claims about payment and disconfirmation, and proposes three explicit decisions within the existing pilot. It keeps Quartr benchmark rechecks separate from the 30 new indexed observations. No customer/payment/retention test has run.

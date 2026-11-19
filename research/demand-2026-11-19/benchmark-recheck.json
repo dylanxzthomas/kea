@@ -1,0 +1,38 @@
+{
+  "benchmark_only": true,
+  "retrieved_date": "2026-11-19",
+  "source_url": "https://play.google.com/store/apps/details?hl=en_CA&id=se.quartr.android",
+  "access": "full_parent_page",
+  "observations": [
+    {
+      "locator": "Gavin Smith",
+      "published_display": "March 5, 2023",
+      "paid_status": "not_stated",
+      "paraphrase": "Convenient coverage, some missing material; follow ordering changes frustrate navigation."
+    },
+    {
+      "locator": "Mika Lehmann",
+      "published_display": "August 1, 2026",
+      "paid_status": "not_stated",
+      "paraphrase": "Wants company overview/text on company-icon taps, rather than immediate call playback."
+    },
+    {
+      "locator": "samule knochler",
+      "published_display": "October 3, 2026",
+      "paid_status": "not_stated",
+      "paraphrase": "Generic interface praise; excluded from feature demand."
+    }
+  ],
+  "limits": [
+    "Three selected visible cards only",
+    "Not Seeking Alpha subscribers or observed switchers",
+    "No current AI quality evaluation",
+    "Not added to main 30-observation index"
+  ],
+  "prior_apple_recheck": {
+    "url": "https://apps.apple.com/us/app/quartr-financial-research/id1552412128",
+    "unique_featured_texts": 4,
+    "already_in_prior_project_research": true,
+    "added_to_new_count": false
+  }
+}
