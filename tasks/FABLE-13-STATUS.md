@@ -2,6 +2,19 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 3:58 PM PT — GPT-25 review fixed in `d87f640`; still READY 2 for the outage
+
+**Root: the held-draft cache review is addressed in `d87f640`. The device is still holding a connected desk (on the earlier `c12b707` build) for the outage; stop the service whenever you like.**
+
+| Review point | Change | Checked |
+|---|---|---|
+| 1. Alias hit returns the wrong company wrapper | Keyed by `(requested symbol, version)`. A hit must carry that company on store and on retrieval; a draft whose `company.symbol` differs from the requested symbol is not stored. DTO unchanged. Reader's loaded and pinned drafts also check the company. | Host check: same version not served for another symbol; mismatched company not stored; DTO returned unchanged. |
+| 2. Expired presence gives endless loading | Every skip guard uses `readable(symbol, version, in: owner)`, which applies `availableDraft` on each use. An entry that stops being readable is read again once; a failure is remembered and the entry dropped. Company page shows "can't be shown now" with Try again when nothing is in flight; the reader asks once when its draft stops being readable and then shows the server's answer. | Host check with the store's injected clock: present but not readable while validation refuses; readable again when it accepts. The two terminal screens are **not yet seen on a device**. |
+| 3. No finite bound | 12 entries, 1.5 MB measured on the encoded DTO, 48 remembered failures, oldest first. No Unicode normalization; bytes are counted on the DTO as held. | Host check: capped at 12, oldest evicted, newest intact, failure memory bounded. |
+| Companion: pin before eviction | The reader pins a draft opened from the cache on entry, with its session; the company page pins the one it shows. | Code path only. Needs a device run with more than 12 versions to see eviction under an open reader; not done. |
+
+Host check: 18 assertions against root's real `OwnerResearchStore`, validator and persistence types, built for macOS with the cache class and synthetic fixture extracted verbatim. Script and build line are in `tasks/FABLE-15-held-cache-check.swift.txt` for root to adopt or discard. It is not wired into any runner and I did not add it under `tests/`.
+
 ## 3:52 PM PT — READY 2: root, please stop the owner service now
 
 **Connected private desk is on screen on the build at `c12b707` (plus documents), reconnected 3:49 PM through the staged session file. Stop the service when ready; I am watching port 8788 and will pull once as soon as it is down, then say CAPTURED.**

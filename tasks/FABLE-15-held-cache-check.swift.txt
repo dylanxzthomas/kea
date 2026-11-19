@@ -1,0 +1,85 @@
+// Host-side check of the presentation-layer held-draft cache (OwnerDeskFigures) against the
+// real OwnerResearchStore and validator. Offered to root; not wired into any runner.
+//
+// Build (from the integrated tree), after extracting the class and the synthetic fixture
+// enum verbatim into cache.swift with `import Foundation` and `import Combine` on top:
+//   OwnerDeskFigures      = App/OwnerWorkspaceViews.swift, from "@MainActor\nfinal class OwnerDeskFigures"
+//                           up to "/// One desk row's resolved content."
+//   OwnerSyntheticFixtures = App/OwnerWorkspacePreview.swift, from "enum OwnerSyntheticFixtures {" to the final #endif
+//   xcrun swiftc -O -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift \
+//     App/ResearchPersistence.swift App/OwnerResearchModels.swift App/OwnerResearchAPIClient.swift \
+//     App/OwnerResearchStore.swift App/OwnerResearchPersistence.swift cache.swift main.swift -o cachecheck
+// No network, token, operator file or app container is used. Synthetic fixture only.
+// Result on November 19, 2026 against focus-08 at about 3:55 PM PT: 18 checks passed.
+
+import Foundation
+
+@main struct CacheCheck {
+    @MainActor static func main() async throws {
+        var passed = 0
+        func check(_ ok: Bool, _ label: String) { precondition(ok, "FAILED: " + label); passed += 1; print("ok  " + label) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cachecheck-\(UUID().uuidString)", isDirectory: true)
+        var clock = Date()
+        let draft = try OwnerSyntheticFixtures.draft(.newer)
+        let older = try OwnerSyntheticFixtures.draft(.older)
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: dir), now: { clock }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { try OwnerSyntheticFixtures.list(symbol: $0, versions: []) }, draft: { _, _ in draft })
+        })
+        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "0", count: 64))
+        for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(10)) }
+        check(store.isConnected, "synthetic store connects")
+        let cache = OwnerDeskFigures()
+        let session = store.sessionID
+
+        // 1. requested-symbol identity
+        cache.store(draft, requestedSymbol: "NVDA", session: session)
+        check(cache.readable("NVDA", draft.versionId, in: store) == draft, "held draft readable under its requested company and version")
+        check(cache.readable("GOOG", draft.versionId, in: store) == nil, "same version is not served for another requested symbol")
+        check(cache.readable("NVDA", older.versionId, in: store) == nil, "another version of the same company is not served")
+        cache.store(draft, requestedSymbol: "GOOG", session: session)
+        check(cache.drafts[.init(symbol: "GOOG", versionID: draft.versionId)] == nil, "a draft whose company differs from the requested symbol is not stored")
+        check(cache.readable("NVDA", draft.versionId, in: store)! == draft, "stored DTO is returned unchanged")
+
+        // 2. expiry / current validation: presence is not readability
+        let key = OwnerDeskFigures.Key(symbol: "NVDA", versionID: draft.versionId)
+        clock = Date(timeIntervalSince1970: 0)   // before the draft's own clocks: store validation must refuse it
+        check(cache.drafts[key] != nil && cache.readable("NVDA", draft.versionId, in: store) == nil, "an entry the store's current validation refuses is present but not readable")
+        clock = Date()
+        check(cache.readable("NVDA", draft.versionId, in: store) != nil, "readable again once validation accepts it; the cache made no decision of its own")
+
+        // failure memory removes the entry and is bounded
+        cache.noteFailure("NVDA", draft.versionId, session: session)
+        check(cache.drafts[key] == nil && cache.hasFailed("NVDA", draft.versionId), "a failed request drops its entry and is remembered")
+        for i in 0..<(OwnerDeskFigures.maxFailures + 20) { cache.noteFailure("NVDA", "research:" + String(format: "%064x", i), session: session) }
+        check(!cache.hasFailed("NVDA", draft.versionId), "failure memory is bounded: the oldest is forgotten")
+        cache.store(draft, requestedSymbol: "NVDA", session: session)
+        check(!cache.hasFailed("NVDA", draft.versionId) && cache.readable("NVDA", draft.versionId, in: store) != nil, "a later successful read clears the failure")
+
+        // 3. entry bound: only the requested-company check matters here, so vary the version through fresh fixtures
+        var made: [OwnerDraft] = []
+        let template = String(decoding: try JSONEncoder().encode(draft), as: UTF8.self)
+        for i in 0..<(OwnerDeskFigures.maxEntries + 6) {
+            let id = "research:" + String(format: "%064x", i + 1)
+            let json = template.replacingOccurrences(of: draft.versionId, with: id)
+            let copy = try JSONDecoder().decode(OwnerDraft.self, from: Data(json.utf8))
+            made.append(copy)
+            cache.store(copy, requestedSymbol: "NVDA", session: session)
+        }
+        check(cache.drafts.count == OwnerDeskFigures.maxEntries, "entries are capped at \(OwnerDeskFigures.maxEntries)")
+        check(cache.drafts[key] == nil, "the oldest entry was evicted first")
+        check(cache.readable("NVDA", made.last!.versionId, in: store) == made.last!, "the newest entry survives eviction, unchanged")
+        let bytes = cache.drafts.values.reduce(0) { $0 + ((try? JSONEncoder().encode($1).count) ?? 0) }
+        check(bytes <= OwnerDeskFigures.maxBytes, "held bytes \(bytes) are within the \(OwnerDeskFigures.maxBytes) budget")
+
+        // 4. session boundary
+        store.disconnect()
+        check(cache.readable("NVDA", made.last!.versionId, in: store) == nil, "nothing is readable after disconnect")
+        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "0", count: 64))
+        for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(10)) }
+        check(store.sessionID != session && cache.readable("NVDA", made.last!.versionId, in: store) == nil, "a new session cannot read the old session's entries")
+        cache.adopt(store.sessionID)
+        check(cache.drafts.isEmpty, "adopting the new session empties the cache")
+        try? FileManager.default.removeItem(at: dir)
+        print("\(passed) checks passed")
+    }
+}
