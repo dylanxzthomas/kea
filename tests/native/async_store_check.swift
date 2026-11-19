@@ -90,6 +90,36 @@ import Foundation
         try await Task.sleep(for: .milliseconds(20))
         check(store.mode == .demo && !sampleItems.isEmpty && store.items == sampleItems && store.items.allSatisfy(\.isDemo), "Late live response cannot mix into explicitly chosen samples")
         check(!FileManager.default.fileExists(atPath: files.url("feed-cache.json").path), "Cancelled live response cannot cache after sample switch")
+
+        // The store also validates injected/future loaders; typed Swift values
+        // do not automatically satisfy the network client's semantic contract.
+        let boundaryFiles = ResearchFileStore(directory: directory.appendingPathComponent("loader-boundary"))
+        let boundaryReader = ControlledReader()
+        let boundaryStore = ResearchStore(files: boundaryFiles, loaders: boundaryReader.loaders)
+        try boundaryStore.configure(address: "https://boundary.example.com", mode: .live)
+        try await waitFor { boundaryReader.feeds.count == 1 && boundaryReader.directories.count == 1 }
+        var unrelated = fixture.payload
+        unrelated.items[0].symbol = "OTHER"
+        boundaryReader.feeds[0].resume(returning: unrelated)
+        boundaryReader.directories[0].resume(returning: [ResearchCompany.initial[0], ResearchCompany.initial[0]])
+        try await waitFor {
+            if case .failed = boundaryStore.phase, case .failed = boundaryStore.directoryState { return true }
+            return false
+        }
+        check(boundaryStore.items.isEmpty, "Unrequested injected company cannot enter the current feed")
+        check(boundaryStore.companies == ResearchCompany.initial, "Duplicate injected directory IDs cannot replace the valid directory")
+        check(!FileManager.default.fileExists(atPath: boundaryFiles.url("feed-cache.json").path), "Rejected injected response is not persisted as a connected cache")
+        boundaryStore.refresh()
+        try await waitFor { boundaryReader.feeds.count == 2 && boundaryReader.directories.count == 2 }
+        let validDirectory = [ResearchCompany(symbol: "NVDA", name: "Synthetic directory recovery", cik: "0001045810")]
+        boundaryReader.feeds[1].resume(returning: fixture.payload)
+        boundaryReader.directories[1].resume(returning: validDirectory)
+        try await waitFor {
+            if case .loaded = boundaryStore.phase, case .loaded = boundaryStore.directoryState { return true }
+            return false
+        }
+        check(boundaryStore.items == fixture.payload.items, "A subsequent valid injected feed recovers normally")
+        check(boundaryStore.companies == validDirectory, "A subsequent valid injected directory recovers normally")
         print("PASS: \(checks) asynchronous store lifecycle checks; temporary state and controlled responses only.")
     }
 }

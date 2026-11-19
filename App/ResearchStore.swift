@@ -298,7 +298,7 @@ final class ResearchStore: ObservableObject {
             do {
                 let response = try await loadFeed(address, requestedSymbols)
                 try Task.checkCancellation()
-                try ResearchFeedValidator.validate(response, requestedMode: .live)
+                try ResearchFeedValidator.validate(response, requestedMode: .live, requestedSymbols: Set(requestedSymbols))
                 guard let self, self.requestID == currentID else { return }
                 self.items = response.items
                 self.warnings = response.warnings
@@ -345,6 +345,7 @@ final class ResearchStore: ObservableObject {
             do {
                 let available = try await loadCompanies(address)
                 try Task.checkCancellation()
+                try ResearchCompanyValidator.validate(available)
                 guard let self, self.directoryRequestID == currentID, self.server == address, self.mode == .live else { return }
                 if !available.isEmpty { self.companies = available }
                 self.directoryState = .loaded(.now)

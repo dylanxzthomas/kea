@@ -30,6 +30,22 @@ private final class OfflineHTTP: URLProtocol {
 
 @main struct TransportPrivacyCheck {
     static func main() async throws {
+        var policyChecks = 0
+        func checkPolicy(_ condition: Bool, _ message: String) {
+            guard condition else {
+                print("FAIL: " + message)
+                exit(1)
+            }
+            policyChecks += 1
+        }
+        // Check the actual shipping session, not merely requests intercepted by
+        // URLProtocol. The stub does not exercise normal HTTP cookie/cache code.
+        let shipping = ResearchTransport.session.configuration
+        checkPolicy(shipping.httpCookieStorage == nil, "Shipping research session must have no cookie storage")
+        checkPolicy(!shipping.httpShouldSetCookies, "Shipping research session must disable automatic cookie acceptance")
+        checkPolicy(shipping.urlCredentialStorage == nil, "Shipping research session must have no credential storage")
+        checkPolicy(shipping.urlCache == nil, "Shipping research session must have no HTTP URLCache")
+        checkPolicy(shipping.requestCachePolicy == .reloadIgnoringLocalCacheData, "Shipping research session must bypass local HTTP cache reads")
         struct Fixture: Decodable { let payload: ResearchFeedResponse }
         let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? FileManager.default.currentDirectoryPath)
         let fixture = try ResearchJSON.decoder.decode(Fixture.self, from: Data(contentsOf: root.appendingPathComponent("contracts/fixtures/source_excerpt.json")))
@@ -45,10 +61,10 @@ private final class OfflineHTTP: URLProtocol {
         let second = try await api.feed(symbols: symbols, mode: .live)
         precondition(first.items == fixture.payload.items && second.items == fixture.payload.items, "Actual API still decodes and validates both responses")
         let requests = OfflineHTTP.requests()
-        precondition(requests.count == 2, "Even a cacheable response must not suppress the second explicit refresh")
-        precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil }, "Server-set cookie is not returned on subsequent research requests")
-        precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil }, "No shared credential is added to these account-free requests")
+        precondition(requests.count == 2, "Both explicit API calls reach this in-memory URLProtocol")
+        precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil }, "No Cookie header appears on the stubbed requests")
+        precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil }, "No Authorization header appears on the stubbed requests")
         precondition(requests.allSatisfy { $0.url?.path == "/api/v1/feed" && $0.url?.query?.contains("symbols=") == true }, "Existing endpoint and explicit symbol scope survive the transport change")
-        print("PASS: 5 offline HTTP transport/privacy checks; no actual network, cookies or credentials accessed.")
+        print("PASS: \(policyChecks) shipping transport-policy checks and 5 in-memory API checks; normal HTTP cookie/cache processing and device traffic were not tested.")
     }
 }
