@@ -51,6 +51,16 @@ Using uncached input and the maximum output, the adapter's measured preflight ca
 
 At the entire proposed 100,000-input-token coverage ceiling plus 2,000 output tokens, the corresponding arithmetic is **$0.084**. These are conservative local implementation estimates under the documented schedule, **not actual token counts, invoice guarantees or permission to spend either amount**. Regional processing adds a documented premium and is excluded from this calculation; the real operator must verify project billing/region. A new snapshot/permissions basis/receipt/schema changes request size, so recompute before executing. The bytes-plus-framing proxy is not an official tokenizer certificate.
 
+## Proposed first evaluation limits — not authorization
+
+For a later explicitly authorized single-attempt evaluation, propose **30 seconds** (the existing `ExecutionLimits` maximum), **2,000 output tokens**, **8,000 output characters**, **$0.05 per-attempt cap** and **$0.05 aggregate period cap**, with `maximum_calls: 1` and one canonical cost ledger. No budget period is invented here. These are a concrete proposal for review, not an active configuration or permission to spend. The measured $0.02559975 preflight estimate fits the proposed per-attempt cap; a changed actual request must be remeasured. The 100,000-token rate-card coverage ceiling is not a request allowance: a body whose cost bound exceeds $0.05 is refused before transport even if its usage would fall within known rates. The ledger retains unknown reservations and records actual overruns; it cannot impose a provider-side invoice hard stop.
+
+## Subscription billing and API access
+
+OpenAI documents separate ChatGPT and API billing systems. API credits belong to an API organization, including promotional grants, rather than the signed-in ChatGPT/Codex usage balance. [Official billing distinction](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+
+Current official documentation also says eligible paid Pro/Business owners can **claim and activate** subscription-linked credits for an API organization they own; those credits can fund Responses calls. Eligibility/activation, organization/project access and the actual balance must be checked by the authorized owner. A paid subscription alone is not proof of a configured API key or model access. This audit neither checked nor changed the user's account. [Official API-credit benefit and eligibility](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+
 ## Still pending
 
 An actual authorized server-side key and account access/billing; current source model/storage/display permission; explicit real budget period/aggregate/per-attempt cap and canonical ledger; existing research database; and later source/model/semantic quality evaluation. The saved inspection packet's downstream flags remain false. No live request, model-quality result, generated version, human receipt or publication exists from this audit. The provider already requires exact returned model identity and `default` service tier; unexpected identity/usage cannot silently receive this rate card.
