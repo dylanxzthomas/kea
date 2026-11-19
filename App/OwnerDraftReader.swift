@@ -145,6 +145,9 @@ struct OwnerDraftReader: View {
     /// Reader-level, so the lead figure arrives once per opening and never replays on scroll,
     /// on return from a sheet, or on refresh.
     @State private var figureArrived = false
+    /// Comparisons after the first open on demand; the first is always shown in full.
+    @State private var expandedComparisons: Set<String> = []
+    @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
     @State private var saveFailure: String?
     @State private var anchorSave: Task<Void, Never>?
     @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
@@ -381,8 +384,20 @@ struct OwnerDraftReader: View {
                           detail: draft.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
                                                                  : "Selected year-over-year comparisons, not complete financial coverage.")
             ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
-                ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved")) { id in
+                let opensEvidence: (String) -> Void = { id in
                     open(id, quotes: (comparison.previous.citations + comparison.current.citations).filter { $0.evidenceId == id }.map(\.quote))
+                }
+                Group {
+                    if index == 0 || expandedComparisons.contains(comparison.id) {
+                        ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"), open: opensEvidence)
+                        if index > 0 {
+                            Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
+                        }
+                    } else {
+                        // Every result stays on screen; its inputs, sources and method are one tap away.
+                        compactComparison(comparison)
+                    }
                 }
                 .id("comparison-\(index)")
                 // Arrival of the same exact amount shown on the company page: position and
@@ -392,6 +407,33 @@ struct OwnerDraftReader: View {
                 if index < draft.comparisons.count - 1 { Hairline() }
             }
         }
+    }
+
+    private func compactComparison(_ comparison: ResearchComparison) -> some View {
+        Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.insert(comparison.id) } } label: {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(comparison.current.metricLabel).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text("Year over year · \(comparison.current.periodType == "year" ? "year" : "quarter") to \(ResearchDate.display(comparison.current.periodEnd))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                    contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|compact")
+                    .font(.system(size: min(compactFigureSize, 48), weight: .light)).foregroundStyle(Palette.ink)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Calculated, not reviewed. \(comparison.explanation)")
+        .accessibilityHint("Shows both source figures, their sources and the method")
     }
 
     private var factsSection: some View {
