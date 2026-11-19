@@ -23,7 +23,7 @@ struct EvidenceSheet: View {
                     if let source {
                         content(source)
                     } else {
-                        SectionStatusView(status: .unavailable, title: "Evidence \(selectedID) isn't in this brief", message: "The citation doesn't match a supplied source. No replacement was shown.")
+                        SectionStatusView(status: .unavailable, title: "This citation isn't in this brief", message: "The citation doesn't match a supplied source. No replacement was shown.")
                         Button("Back to brief") { dismiss() }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
@@ -49,8 +49,8 @@ struct EvidenceSheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(brief.sources) { item in
-                    FilterChip(title: item.id, isSelected: item.id == selectedID) { selectedID = item.id }
-                        .accessibilityLabel("Source \(item.id): \(item.title)")
+                    FilterChip(title: brief.evidenceLabel(item.id), isSelected: item.id == selectedID) { selectedID = item.id }
+                        .accessibilityLabel("Source \(brief.evidenceLabel(item.id)): \(item.title)")
                 }
             }
         }
@@ -60,7 +60,7 @@ struct EvidenceSheet: View {
 
     @ViewBuilder private func content(_ source: ResearchEvidence) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Kicker(text: "Source \(source.id)")
+            Kicker(text: "Source \(brief.evidenceLabel(source.id))")
             Text(source.title).font(.display(.title2)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -97,8 +97,8 @@ struct EvidenceSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Kicker(text: item.section == "Our analysis" ? "Our analysis · AI-assisted interpretation" : item.section,
                                tint: item.claim.isFact ? Palette.ink : Palette.accent)
-                        if item.claim.type == "calculation",
-                           let comparison = brief.comparisons.first(where: { $0.explanation == item.claim.text }) {
+                        if let comparisonID = item.comparisonID,
+                           let comparison = brief.comparisons.first(where: { $0.id == comparisonID }) {
                             calculationBacklink(comparison, citing: source.id)
                         } else {
                             Text(item.claim.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)

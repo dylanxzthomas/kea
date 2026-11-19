@@ -101,6 +101,8 @@ struct BriefReader: View {
                 }
             }
         }
+        // Opaque durable evidence IDs are shown as this brief's local E1/E2 labels.
+        .environment(\.evidenceLabels, brief.evidenceLabels)
         .canvasBackground()
         .navigationTitle(brief.symbol)
         .navigationBarTitleDisplayMode(.inline)
@@ -252,7 +254,8 @@ struct BriefReader: View {
             }
             Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-            let sourceIDs = Array(Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))).sorted()
+            let cited = Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))
+            let sourceIDs = brief.sources.map(\.id).filter(cited.contains) + cited.subtracting(brief.sources.map(\.id)).sorted()
             if !sourceIDs.isEmpty {
                 FlowLayout(spacing: 8) {
                     ForEach(sourceIDs, id: \.self) { id in
@@ -303,11 +306,22 @@ struct BriefReader: View {
                           detail: brief.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
                                                                  : "Selected year-over-year comparisons, not complete financial coverage.")
             ForEach(Array(brief.comparisons.enumerated()), id: \.element.id) { index, comparison in
-                ComparisonRow(comparison: comparison, viewed: viewed) { evidence = .init(evidenceID: $0) }
+                ComparisonRow(comparison: comparison, viewed: viewed, versionContext: numberVersionContext) { evidence = .init(evidenceID: $0) }
                     .id("comparison-\(index)")
                 if index < brief.comparisons.count - 1 { Hairline() }
             }
         }
+    }
+
+    /// The viewed version: a different brief, version or saved/current/preview copy is a context
+    /// replacement, so reopening or switching versions never replays a number change.
+    private var numberVersionContext: String {
+        let viewing: String = switch context {
+        case .current: "current"
+        case .saved(let snapshot): "saved-\(snapshot.savedAt?.timeIntervalSince1970 ?? 0)"
+        case .preview(let description): "preview-\(description.hashValue)"
+        }
+        return "\(brief.isDemo ? "sample" : "live")|\(brief.symbol)|\(brief.id)|\(brief.retrievedAt)|\(viewing)"
     }
 
     private var analysisSection: some View {
@@ -445,20 +459,27 @@ struct ClaimRow: View {
 struct ComparisonRow: View {
     let comparison: ResearchComparison
     let viewed: Set<String>
+    var versionContext = ""
     let open: (String) -> Void
     @State private var showMethod = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Reference hierarchy: a large, light primary number under a quiet label; figures lighter and smaller.
+    @ScaledMetric(relativeTo: .largeTitle) private var resultSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .title) private var figureSize: CGFloat = 30
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(comparison.current.metric).font(.headline).foregroundStyle(Palette.ink)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(comparison.current.metric) · year over year")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                (Text("\(comparison.signedResult)%").font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
-                 + Text("  year over year").font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted))
-                    .monospacedDigit()
+                // The supplied string, whole and exact; it wraps at large sizes rather than shrinking.
+                FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                    contextID: "\(numberContext)|result|\(comparison.resultUnit)")
+                    .font(.system(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Calculated").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text("Calculated from the two figures below").font(.caption).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(comparison.current.metric): \(spokenResult) year over year. Calculated from the source figures below.")
@@ -500,15 +521,15 @@ struct ComparisonRow: View {
 
     private func figure(_ role: String, _ figure: ResearchComparisonFigure) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("\(role) · Fiscal \(figure.fiscalPeriod) · \(period(figure))")
                     .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                 // Scale sits beside every value: 112 at scale 1,000,000 is not 112 dollars.
-                (Text(figure.value).font(.mono(.title3, weight: .semibold)).foregroundStyle(Palette.ink)
-                 + Text("  \(figure.scaleLabel)").font(.subheadline).foregroundStyle(Palette.muted))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { figureValue(figure); figureScale(figure) }
+                    VStack(alignment: .leading, spacing: 0) { figureValue(figure); figureScale(figure) }
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(role): \(figure.value) \(figure.scaleLabel), fiscal \(figure.fiscalPeriod), \(period(figure)). \(basisLabel(figure.accountingBasis)).")
@@ -521,6 +542,32 @@ struct ComparisonRow: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    private func figureValue(_ figure: ResearchComparisonFigure) -> some View {
+        FinancialNumberText(text: figure.value, value: Decimal(string: figure.value),
+                            contextID: "\(numberContext)|figure|\(figure.id)")
+            .font(.system(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+
+    /// Full financial identity of this comparison inside the viewed version: both figures' complete
+    /// semantic identity, so the result also resets if any meaning changes under the same version ID.
+    private var numberContext: String {
+        ([versionContext, comparison.id, comparison.kind, comparison.comparisonBasis, comparison.resultUnit,
+          comparison.formula, comparison.rounding] + figureIdentity(comparison.previous) + figureIdentity(comparison.current))
+            .joined(separator: "|")
+    }
+
+    private func figureIdentity(_ f: ResearchComparisonFigure) -> [String] {
+        [f.id, f.entity, f.metric, f.definition, f.unit, f.currency ?? "-", f.scale, f.periodStart, f.periodEnd,
+         f.periodType, f.fiscalPeriod, f.accountingBasis, f.scope, f.factKind]
+    }
+
+    private func figureScale(_ figure: ResearchComparisonFigure) -> some View {
+        Text(figure.scaleLabel).font(.subheadline).foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func detail(_ title: String, _ value: String, mono: Bool = false) -> some View {
@@ -583,13 +630,17 @@ struct ReadingBlock: View {
 }
 
 struct SourceRow: View {
+    @Environment(\.evidenceLabels) private var labels
     let source: ResearchEvidence
     let viewed: Bool
     let isDemo: Bool
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(source.id).font(.mono(.footnote, weight: .semibold)).foregroundStyle(viewed ? Palette.muted : Palette.focus)
+            // Local label (E1); a durable ID can be a 73-character hash.
+            Text(labels[source.id] ?? (source.id.unicodeScalars.count <= 8 ? source.id : "Source"))
+                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(viewed ? Palette.muted : Palette.focus)
                 .frame(minWidth: 28, alignment: .leading)
+                .fixedSize()
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
                 Text(source.excerpt).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2).multilineTextAlignment(.leading)

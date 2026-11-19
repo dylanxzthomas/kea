@@ -101,10 +101,13 @@ struct SettingsView: View {
                     NavigationLink { StatePreviewGallery() } label: {
                         Label("Contract state previews", systemImage: "testtube.2")
                     }
+                    NavigationLink { FinancialNumberMotionPreview() } label: {
+                        Label("Number motion preview", systemImage: "textformat.123")
+                    }
                 } header: {
                     Text("Developer")
                 } footer: {
-                    Text("Synthetic fixtures, labeled and read-only. Debug builds only.")
+                    Text("Synthetic fixtures and fictional local numbers, labeled and read-only. Nothing here touches saved data, follows or the server. Debug builds only.")
                 }
                 #endif
 

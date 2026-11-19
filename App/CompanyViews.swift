@@ -147,6 +147,7 @@ struct CompanyHub: View {
     let company: ResearchCompany
 
     @State private var tab = HubTab.overview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
@@ -397,18 +398,25 @@ struct CompanyHub: View {
             let metrics = SampleCompanyProfile.metrics(comparison)
             VStack(alignment: .leading, spacing: 16) {
                 SampleBanner(text: "Invented figures in an imaginary currency, showing how period, unit, basis and calculation travel with each number. Not \(company.name)'s results.")
-                TextTabs(options: [(SampleCompanyProfile.Comparison.quarter, "Quarter"), (.year, "Year")], selection: $comparison)
-                if let margin = metrics.first(where: { $0.id == "operating-margin" }) {
-                    Button { metric = margin } label: { HeadlineFigure(metric: margin) }.buttonStyle(.plain)
-                }
-                VStack(spacing: 0) {
-                    if let first = metrics.first { MetricTableHeader(current: first.currentPeriod, prior: first.priorPeriod) }
-                    ForEach(metrics) { m in
-                        Button { metric = m } label: { MetricRow(metric: m) }.buttonStyle(.plain)
-                        if m.id != metrics.last?.id { Hairline() }
+                TextTabs(options: [(SampleCompanyProfile.Comparison.quarter, "Quarter"), (.year, "Year")],
+                         selection: $comparison.animation(Motion.animation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)))
+                // Quarter/Year is a context replacement, not a price tick: figures and their period
+                // labels cross-fade together (static under Reduce Motion) with no counting through values.
+                VStack(alignment: .leading, spacing: 16) {
+                    if let margin = metrics.first(where: { $0.id == "operating-margin" }) {
+                        Button { metric = margin } label: { HeadlineFigure(metric: margin) }.buttonStyle(.plain)
                     }
+                    VStack(spacing: 0) {
+                        if let first = metrics.first { MetricTableHeader(current: first.currentPeriod, prior: first.priorPeriod) }
+                        ForEach(metrics) { m in
+                            Button { metric = m } label: { MetricRow(metric: m) }.buttonStyle(.plain)
+                            if m.id != metrics.last?.id { Hairline() }
+                        }
+                    }
+                    Text("\(comparison.rawValue). Quarters are never compared with full years.").font(.caption).foregroundStyle(Palette.muted)
                 }
-                Text("\(comparison.rawValue). Quarters are never compared with full years.").font(.caption).foregroundStyle(Palette.muted)
+                .id(comparison)
+                .transition(.opacity)
             }
         } else {
             VStack(alignment: .leading, spacing: 14) {
@@ -507,11 +515,14 @@ struct HeadlineFigure: View {
             Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
-                Text(metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0))
-                    .font(.system(size: size, weight: .thin)).monospacedDigit().foregroundStyle(Palette.ink)
-                    .lineLimit(1).minimumScaleFactor(0.5)
+                // Grows with Dynamic Type up to a cap and wraps rather than shrinking the figure.
+                FinancialNumberText(text: metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0),
+                                    value: metric.current, contextID: "\(numberContext)|current")
+                    .font(.system(size: min(size, 96), weight: .thin)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(changeText).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    FinancialNumberText(text: changeText, value: metric.isPercent ? metric.pointChange : metric.change, contextID: "\(numberContext)|change")
+                        .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     Text("vs \(metric.priorPeriod)").font(.caption).foregroundStyle(Palette.muted)
                 }
             }
@@ -529,6 +540,8 @@ struct HeadlineFigure: View {
         if metric.isPercent { return "\(ResearchNumber.signed(metric.pointChange)) pts" }
         return metric.change.map { "\(ResearchNumber.signed($0))%" } ?? "n/a"
     }
+    /// Fictional sample identity: metric, unit, basis and both periods.
+    private var numberContext: String { "sample|\(metric.id)|\(metric.unit)|\(metric.basis)|\(metric.currentPeriod)|\(metric.priorPeriod)" }
     private var changeAccessibilityText: String {
         if metric.isPercent { return "Change: \(ResearchNumber.signed(metric.pointChange)) percentage points" }
         return metric.change.map { "Change: \(ResearchNumber.signed($0)) percent" } ?? "Percentage change not available"
@@ -576,9 +589,9 @@ struct MetricRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(metric.name).font(.subheadline).foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    cell(display(metric.current), Palette.ink, .semibold)
-                    cell(display(metric.prior), Palette.muted, .regular)
-                    cell(changeText, Palette.ink, .semibold)
+                    cell(display(metric.current), Palette.ink, .semibold, value: metric.current, role: "current")
+                    cell(display(metric.prior), Palette.muted, .regular, value: metric.prior, role: "prior")
+                    cell(changeText, Palette.ink, .semibold, value: metric.isPercent ? metric.pointChange : metric.change, role: "change")
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.faint)
                         .frame(width: 10).accessibilityHidden(true)
                 }
@@ -593,8 +606,9 @@ struct MetricRow: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    private func cell(_ text: String, _ color: Color, _ weight: Font.Weight) -> some View {
-        Text(text).font(.mono(.subheadline, weight: weight)).foregroundStyle(color).monospacedDigit()
+    private func cell(_ text: String, _ color: Color, _ weight: Font.Weight, value: Decimal?, role: String) -> some View {
+        FinancialNumberText(text: text, value: value, contextID: "sample|\(metric.id)|\(metric.unit)|\(metric.basis)|\(metric.currentPeriod)|\(metric.priorPeriod)|\(role)")
+            .font(.mono(.subheadline, weight: weight)).foregroundStyle(color)
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(width: Self.column, alignment: .trailing)
     }
@@ -685,7 +699,7 @@ struct AggregatedReadings: View {
                 Button { router.push(store.currentBrief(item.0.id) != nil ? .brief(item.0.id) : .savedBrief(item.0.id)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.1.text).font(.subheadline).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Text("\(item.0.title) · \(item.1.evidenceIds.joined(separator: ", "))").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                        Text("\(item.0.title) · \(item.1.evidenceIds.map(item.0.evidenceLabel).joined(separator: ", "))").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
@@ -695,7 +709,7 @@ struct AggregatedReadings: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(item.0.isDemo ? "Fictional sample. " : "")\(title) interpretation, not a forecast. \(item.1.text). From \(item.0.title). Evidence: \(item.1.evidenceIds.joined(separator: ", ")).")
+                .accessibilityLabel("\(item.0.isDemo ? "Fictional sample. " : "")\(title) interpretation, not a forecast. \(item.1.text). From \(item.0.title). Evidence: \(item.1.evidenceIds.map(item.0.evidenceLabel).joined(separator: ", ")).")
                 .accessibilityHint("Opens the brief")
             }
         }
