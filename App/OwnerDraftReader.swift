@@ -1106,22 +1106,48 @@ struct OwnerQuotedText: View {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
+    /// A tab always separates table cells. Line breaks alone do so only when the pieces look
+    /// like a row extracted one cell per line: short, and mostly figures after the label.
+    /// Prose that extraction wrapped across lines is prose.
     static func isTableRow(_ text: String) -> Bool {
-        text.contains(where: { $0 == "\t" || $0.isNewline }) && cells(text).count > 1
+        let cells = cells(text)
+        guard cells.count > 1 else { return false }
+        if text.contains("\t") { return true }
+        let figures = cells.dropFirst().filter { $0.range(of: #"\A[\s$€£¥()+\-–—%.,0-9]+\z"#, options: .regularExpression) != nil }.count
+        return cells.allSatisfy { $0.count <= 48 } && figures * 2 >= cells.count - 1
+    }
+
+    /// Table rows for display. With tabs, each line is a row of tab-separated cells, so a quoted
+    /// multi-row table keeps its rows. Without tabs, the line-separated pieces are one row.
+    static func rows(_ text: String) -> [[String]] {
+        guard text.contains("\t") else { return [cells(text)] }
+        return text.split(whereSeparator: \.isNewline).map { cells(String($0)) }.filter { !$0.isEmpty }
+    }
+
+    /// Prose as written, except that a single line break inside a paragraph (an artifact of
+    /// extraction) is shown as a space. Blank-line paragraph breaks are kept.
+    static func prose(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<![\n\r])\r?\n(?![\n\r])"#, with: " ", options: .regularExpression)
     }
 
     var body: some View {
-        let cells = tableAware ? Self.cells(text) : [text]
+        let table = tableAware && Self.isTableRow(text)
+        let shown = tableAware ? Self.prose(text) : text
+        let cells = table ? Self.cells(text) : [shown]
         Group {
-            if tableAware && Self.isTableRow(text) {
-                FlowLayout(spacing: 14) {
-                    ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
-                        Text(cell).font(index == 0 ? font : font.monospacedDigit()).foregroundStyle(Palette.ink)
-                            .fixedSize(horizontal: false, vertical: true)
+            if table {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(Self.rows(text).enumerated()), id: \.offset) { _, row in
+                        FlowLayout(spacing: 14) {
+                            ForEach(Array(row.enumerated()), id: \.offset) { index, cell in
+                                Text(cell).font(index == 0 ? font : font.monospacedDigit()).foregroundStyle(Palette.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                 }
             } else {
-                Text(text).font(font).foregroundStyle(Palette.ink).lineSpacing(2)
+                Text(shown).font(font).foregroundStyle(Palette.ink).lineSpacing(2)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
         }
