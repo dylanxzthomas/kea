@@ -204,7 +204,8 @@ struct CompanyHub: View {
                     Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(company.cik.isEmpty ? company.symbol : "\(company.symbol) · CIK \(company.cik)")
+                    // Ticker only: the SEC CIK is a verification detail and lives under Sources › Coverage.
+                    Text(company.symbol)
                         .font(.mono(.caption)).foregroundStyle(Palette.muted)
                 }
             }
@@ -456,6 +457,8 @@ struct CompanyHub: View {
         }
         VStack(alignment: .leading, spacing: 4) {
             SectionHeader(title: "Coverage")
+            // The issuer identifier lets a reader match these sources to the company's SEC filings.
+            if !company.cik.isEmpty { coverageRow("SEC issuer (CIK)", company.cik, mono: true) }
             coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
             coverageRow("Business overview", isDemo ? "Fictional example" : "Not sourced yet")
             coverageRow("Financial figures", isDemo ? "Fictional example" : "Not sourced yet")
@@ -463,13 +466,14 @@ struct CompanyHub: View {
         }
     }
 
-    private func coverageRow(_ label: String, _ status: String) -> some View {
+    private func coverageRow(_ label: String, _ status: String, mono: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         return layout {
             Text(label).font(.subheadline).foregroundStyle(Palette.ink)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            Text(status).font(.footnote).foregroundStyle(Palette.muted)
+            Text(status).font(mono ? .mono(.footnote) : .footnote).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .textSelection(.enabled)
         }
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Hairline() }
