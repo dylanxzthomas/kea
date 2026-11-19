@@ -50,6 +50,11 @@ final class OwnerResearchStore: ObservableObject {
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
+    private struct ListRefreshWaiter {
+        var operations: [String: UUID]
+        let continuation: CheckedContinuation<Void, Never>
+    }
+    private var listRefreshWaiters: [UUID: ListRefreshWaiter] = [:]
     private var detailTask: Task<Void, Never>?
     private var accessTask: Task<Void, Never>?
     /// A desk owns returned text in its own state. Retain only its next access
@@ -122,6 +127,9 @@ final class OwnerResearchStore: ObservableObject {
         sessionID = UUID()
         directoryTask?.cancel(); directoryTask = nil
         listTasks.values.forEach { $0.cancel() }; listTasks = [:]; listIDs = [:]
+        let waiting = listRefreshWaiters.values
+        listRefreshWaiters = [:]
+        waiting.forEach { $0.continuation.resume() }
         detailTask?.cancel(); detailTask = nil; detailID = UUID()
         loaders = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
@@ -136,6 +144,7 @@ final class OwnerResearchStore: ObservableObject {
     func loadDrafts(symbol: String) {
         guard isConnected, let loaders, companies.contains(where: { $0.symbol == symbol }) else { return }
         listTasks[symbol]?.cancel()
+        if let previous = listIDs[symbol] { completeListWaiters(symbol, identifier: previous) }
         let identifier = UUID(), currentSession = sessionID
         listIDs[symbol] = identifier
         loadingSymbols.insert(symbol); listErrors[symbol] = nil
@@ -146,12 +155,56 @@ final class OwnerResearchStore: ObservableObject {
                 try OwnerResearchValidator.validate(response, expectedSymbol: symbol, now: self.now())
                 self.listings[symbol] = response
                 self.loadingSymbols.remove(symbol); self.listTasks[symbol] = nil
+                self.listIDs[symbol] = nil
+                self.completeListWaiters(symbol, identifier: identifier)
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession, self.listIDs[symbol] == identifier else { return }
                 // An existing response keeps its original inspection clock.
                 self.listErrors[symbol] = Self.message(error)
                 self.loadingSymbols.remove(symbol); self.listTasks[symbol] = nil
+                self.listIDs[symbol] = nil
+                self.completeListWaiters(symbol, identifier: identifier)
             }
+        }
+    }
+
+    /// Await the exact list operations started/joined by this refresh. Unknown
+    /// symbols are ignored; duplicates and overlapping refresh calls share reads.
+    /// Cancellation detaches only this caller, never another view's shared read.
+    func refreshDrafts(symbols: [String]) async {
+        guard !Task.isCancelled, isConnected else { return }
+        let known = Set(companies.map(\.symbol))
+        var seen: Set<String> = []
+        let requested = symbols.filter { known.contains($0) && seen.insert($0).inserted }
+        guard !requested.isEmpty else { return }
+        let waiterID = UUID(), capturedSession = sessionID
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled, isConnected, sessionID == capturedSession,
+                      listRefreshWaiters.count < 32 else { continuation.resume(); return }
+                var operations: [String: UUID] = [:]
+                for symbol in requested {
+                    if listTasks[symbol] == nil { loadDrafts(symbol: symbol) }
+                    if let identifier = listIDs[symbol] { operations[symbol] = identifier }
+                }
+                guard !operations.isEmpty else { continuation.resume(); return }
+                listRefreshWaiters[waiterID] = ListRefreshWaiter(operations: operations, continuation: continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finishListRefresh(waiterID) }
+        }
+    }
+
+    private func finishListRefresh(_ identifier: UUID) {
+        listRefreshWaiters.removeValue(forKey: identifier)?.continuation.resume()
+    }
+
+    private func completeListWaiters(_ symbol: String, identifier: UUID) {
+        for key in Array(listRefreshWaiters.keys) {
+            guard var waiter = listRefreshWaiters[key], waiter.operations[symbol] == identifier else { continue }
+            waiter.operations[symbol] = nil
+            if waiter.operations.isEmpty { finishListRefresh(key) }
+            else { listRefreshWaiters[key] = waiter }
         }
     }
 
