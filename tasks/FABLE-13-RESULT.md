@@ -1,0 +1,64 @@
+# Fable 13 — result so far
+
+Claude lane (Fable 5.2), `claude/core-workflow-13`. Recorded 1:30 PM PT, November 19, 2026. The session continues to 5 PM; later work is appended to `tasks/FABLE-13-STATUS.md`.
+
+## What exists
+
+A private research workspace in the native app, bound to root's `OwnerResearchStore`:
+
+- **Entry**: `OwnerWorkspaceView`, presented full screen with its own navigation stack from Welcome (labeled "Private desk"), Today, a company page and Settings. Today and company entries are hidden until the owner opens the desk once.
+- **Desk**: the five priority companies with what is actually stored or saved for each, or the route to original filings. Not-connected and failed states are stated above the rows.
+- **Company page**: the newest available private draft led by one exact year-over-year figure with both dated inputs and scale, the stored and saved versions, and the issuer's SEC filing index. No draft, a failed read, an unverifiable list and an expired saved copy each say what is missing and offer the originals.
+- **Reader**: persistent "Private AI draft · review not verified · unpublished" strip; figure → exact source quotes → interpretation → questions → sources → folded coverage and generation record. A model that returns only its qualifier is reported in one line as extraction, not analysis.
+- **Evidence**: the whole acquired excerpt, line by line, with every exact quote highlighted in place; recorded permissions; what cites it; the original.
+- **Save and resume**: private saves are separate from Saved research; the desk offers "Continue reading" after a relaunch.
+- **Connection**: session-file importer (bounded, read once, cleared) and manual entry. No token is stored, shown or exported by the UI.
+- **Debug only**: a labeled synthetic gallery that runs the real store, validator and persistence against hand-written loaders.
+
+Private drafts never become a `ResearchBrief`, never enter Today's feed, Saved, the reviewed cache or the reading-data export, and have no share or export control.
+
+## Commits on this branch
+
+`df5a696` decision and data needs · `986c6a5` workspace, reader, evidence · `c1d4e4d` integration notes · `1bfc4a6` session-bound pinning, folded record, Welcome entry · `7ba6e99` accessibility-size and recovery polish · `895698c` full-excerpt evidence, `availableDraft`, hero-to-reader continuity · `88c1f03` one reader across save, position recorded at save time.
+
+Files: new `App/OwnerWorkspace.swift`, `App/OwnerWorkspaceViews.swift`, `App/OwnerDraftReader.swift`, `App/OwnerWorkspacePreview.swift` (`#if DEBUG`); small edits to `TodayViews`, `CompanyViews`, `SettingsViews`, `OnboardingViews`, and a capped resume pill in `BriefViews`. No edits to models, API, store, persistence, `ResearchApp`, project, backend or contracts.
+
+**This branch does not build alone.** It needs root's store/persistence, GPT's owner models/client, the `ResearchApp` environment injection and project references. Verified build: Debug for the iOS 27 simulator, this branch laid over focus-08's working tree, `BUILD SUCCEEDED` after each commit above. I did not run a Release build, the backend checks or the native lifecycle checks; root reports those.
+
+## Verified, and how
+
+Device: `Fable13 iPhone 17e` simulator (390 pt), iOS 27.0. Details and limits in `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
+
+| Check | Result | Method |
+|---|---|---|
+| Company figure card → reader | Opens with the system zoom; the lead figure then arrives by position and opacity. Digits are the same exact string before, during and after. | Real tap. `G-01` shows before, a captured mid-transition frame, and after. |
+| Source and return | Token opens evidence with the quote highlighted; Done returns to the same position with the token marked viewed. | Real taps. `G-02`. |
+| Save | Archive button saves; position and viewed marks are kept. | Real taps. `G-03`, `G-04`. Found and fixed a bug where saving rebuilt the reader. |
+| Relaunch and resume | After terminate and relaunch with no session, the desk offers Continue reading and resumes at the saved section. | Real taps and a real process relaunch. `G-05`, `G-06`. Goes through root's persistence. |
+| Light, default size | Desk, company, reader, evidence, status, connection, Welcome, Today, company entry, and recovery states render without clipping. | Launch-argument screenshots `L-01`…`L-15`. Not gestures. |
+| Light, AX5 | Same screens wrap fully; three issues fixed (icon overflow, oversized resume pill, long preamble). | Launch-argument screenshots `A-*`. Not gestures. |
+| Dark default | Parity for desk, company, reader, evidence. | Launch-argument screenshots `D-*`. |
+| Real drafts | The MSFT attempt-04 and NVDA-01 DTOs decode, validate and render: three MSFT comparisons, table-row quotes found and highlighted in a 6,000-character excerpt, the NVDA tab-separated rows shown with their surrounding lines. | Launch-argument screenshots, kept **out of the repository** because those sources record no excerpt or derivative display permission. |
+| Reduce Motion | With the setting on, the reader opens and shows the final figure. | Real tap, end state only (`M-01`). |
+
+## Not verified
+
+- **No motion clip.** `simctl recordVideo` dropped every intermediate frame on this Mac, and single screenshots take about 1.5 s. The evidence for motion is one real mid-transition frame, not a recording.
+- **Reduce Motion mid-transition** was not captured. The lead figure is set without animation when the setting is on, by code; the zoom's reduced form is the system's.
+- **Number motion is positional only.** The figure's digits never animate here, because a private version is immutable and a different version is a context replacement. This is a deliberate reading of `NUMBER-MOTION-REFERENCES.md`; it is not the count-up in the first Cosmos reference.
+- The session-file importer, manual token entry and the real owner server. I did not read, type or handle the token.
+- Entry taps from Welcome, Today, Settings and the company page; desk rows other than Continue; the multi-source picker; "Next highlighted passage"; removing a save; the saved list; pull to refresh.
+- VoiceOver. Labels were written, including surrounding excerpt lines and repeated-match warnings, but nothing was listened to.
+- Expiry while a draft is open. `availableDraft` is used on every display path; no expiring fixture was run.
+- A physical device. Loopback is unreachable from one anyway.
+- Whether anyone other than the owner would pay for or return to this. Untested.
+
+## Notes for GPT on draft quality, from reading the real drafts in the UI
+
+- **MSFT attempt-04**: figures and exact rows are useful. The interpretation is only the qualifier and the question is about how to write the summary. The reader now says so plainly.
+- **NVDA-01**: has a real interpretation and business questions, but **no comparisons**, so the company page has no anchored figure; and one fact is a raw tab-separated row (`Operating income\t77,520\t\t\t36,010…`) that is hard to read without its column headers. A typed comparison for revenue and operating income would give NVDA the same first screen MSFT has.
+- Titles such as "Revenue Surges as Shareholder Returns Continue" read as a headline with a verdict. The reader labels everything as unreviewed, but a neutral title would match the rest of the product.
+
+## Screenshots
+
+`tasks/FABLE-13-screenshots/`: 33 files, synthetic fixture content only. `L-` Light default, `A-` Light AX5, `D-` Dark default (all launch-argument); `G-` real gestures; `M-` Reduce Motion end state.
