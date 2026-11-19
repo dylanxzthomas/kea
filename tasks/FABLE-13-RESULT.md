@@ -41,6 +41,21 @@ Device: `Fable13 iPhone 17e` simulator (390 pt), iOS 27.0. Details and limits in
 | Real drafts | The MSFT attempt-04 and NVDA-01 DTOs decode, validate and render: three MSFT comparisons, table-row quotes found and highlighted in a 6,000-character excerpt, the NVDA tab-separated rows shown with their surrounding lines. | Launch-argument screenshots, kept **out of the repository** because those sources record no excerpt or derivative display permission. |
 | Reduce Motion | With the setting on, the reader opens and shows the final figure. | Real tap, end state only (`M-01`). |
 
+## Added after the first record (1:30–1:50 PM)
+
+Commits `b18492a`, `2311f38`, `3f5a6e8`, `eaf18d1` and the one that adds this section. All built Debug for the simulator over focus-08's working tree.
+
+| Change | Checked how |
+|---|---|
+| Quoted table rows and excerpt table lines lay out as wrapping cells. Before this, AAPL's operating-income row showed `133,0` for `133,050`. | Launch-argument screenshots of the real AAPL, TSM, ANT and GOOG DTOs (not committed). |
+| A snake_case metric identifier displays in words (GOOG `operating_income`). | Same. |
+| Desk rows show each company's exact lead figure. | Launch-argument screenshots `L-01` (connected, read through the store) and `L-15` (offline, from the saved copy), `A-01` at AX5. |
+| A draft with no comparison reveals its first exact statement instead of a figure; a bare table row in the company card says its column headings are in the excerpt. | Launch-argument screenshot of the real ANT DTO (not committed). |
+| The reader ends with "Next": the original filing, then the next priority company with something readable. | **Not seen on screen.** The synthetic scenarios have only one company with drafts and disable links, so the section is correctly empty there. Needs root's real five-company server. |
+| Removing a private save reloads the version from the session. | **Not exercised.** |
+
+The desk's sequential figure reads were exercised only against the synthetic loaders (one company with a draft). Five real companies in a row against the real server is untested.
+
 ## Not verified
 
 - **No motion clip.** `simctl recordVideo` dropped every intermediate frame on this Mac, and single screenshots take about 1.5 s. The evidence for motion is one real mid-transition frame, not a recording.

@@ -247,26 +247,30 @@ struct OwnerDeskRow: View {
             layout {
                 CompanyMark(symbol: company.symbol)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(company.name).font(.headline).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    if let headline {
-                        Text(headline).font(.subheadline).foregroundStyle(Palette.ink)
-                            .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                            .fixedSize(horizontal: false, vertical: true)
+                    // Name and title share the line with the figure; the status runs full width beneath.
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(company.name).font(.headline).foregroundStyle(Palette.ink)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            if let headline {
+                                Text(headline).font(.subheadline).foregroundStyle(Palette.ink)
+                                    .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? 4 : 3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        if !typeSize.isAccessibilitySize {
+                            Spacer(minLength: 4)
+                            if let figure {
+                                figureView(figure, alignment: .trailing)
+                            } else {
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                                    .padding(.top, 4).accessibilityHidden(true)
+                            }
+                        }
                     }
+                    if typeSize.isAccessibilitySize, let figure { figureView(figure, alignment: .leading) }
                     Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }
-                if typeSize.isAccessibilitySize {
-                    if let figure { figureView(figure, alignment: .leading) }
-                } else {
-                    Spacer(minLength: 4)
-                    if let figure {
-                        figureView(figure, alignment: .trailing)
-                    } else {
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
-                            .padding(.top, 12).accessibilityHidden(true)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -649,6 +653,12 @@ struct OwnerDraftHero: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
+                        if OwnerQuotedText.isTableRow(draft.draft.summary) {
+                            // A bare row has no periods or units of its own; say where they are.
+                            Text("A table row as quoted. Its column headings and units are in the source excerpt.")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 metaLine(meta).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
