@@ -1,0 +1,149 @@
+{
+  "schema": "tsm-source-discovery-qa-v1",
+  "status": "unpublished_source_only_internal_qa",
+  "company": {
+    "cik": "0001046179",
+    "name": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD",
+    "tickers": [
+      "TSM",
+      "TSMWF"
+    ],
+    "exchanges": [
+      "NYSE",
+      "OTC"
+    ],
+    "fiscalYearEnd": "1231"
+  },
+  "metadata_source_url": "https://data.sec.gov/submissions/CIK0001046179.json",
+  "metadata_retrieved_at": "2026-11-19T19:32:29Z",
+  "recent_rows_inspected": 1001,
+  "selected_metadata": [
+    {
+      "accessionNumber": "0001046179-26-000803",
+      "form": "4",
+      "filingDate": "2026-11-18",
+      "reportDate": "2026-11-17",
+      "acceptanceDateTime": "2026-11-18T11:03:58.000Z",
+      "primaryDocument": "xslF345X06/wk-form4_1794999834.xml"
+    },
+    {
+      "accessionNumber": "0001046179-26-000801",
+      "form": "6-K",
+      "filingDate": "2026-11-13",
+      "reportDate": "2026-09-30",
+      "acceptanceDateTime": "2026-11-13T11:02:30.000Z",
+      "primaryDocument": "tsm-fsx20261113x6k.htm"
+    },
+    {
+      "accessionNumber": "0001046179-26-000800",
+      "form": "6-K",
+      "filingDate": "2026-11-12",
+      "reportDate": "2026-11-12",
+      "acceptanceDateTime": "2026-11-12T13:03:05.000Z",
+      "primaryDocument": "a20261112statementregardin.htm"
+    },
+    {
+      "accessionNumber": "0001046179-26-000796",
+      "form": "6-K",
+      "filingDate": "2026-11-10",
+      "reportDate": "2026-10-31",
+      "acceptanceDateTime": "2026-11-10T12:01:33.000Z",
+      "primaryDocument": "tsm-revenue20261110.htm"
+    },
+    {
+      "accessionNumber": "0001628280-26-025362",
+      "form": "20-F",
+      "filingDate": "2026-04-16",
+      "reportDate": "2025-12-31",
+      "acceptanceDateTime": "2026-04-16T10:05:49.000Z",
+      "primaryDocument": "tsm-20251231.htm"
+    }
+  ],
+  "acquisitions": [
+    {
+      "local_analysis_receipt": "/tmp/investment-tsm-source13/financial-prefix-inspection.json",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+      "published_at": "2026-11-13T11:02:30.000Z",
+      "retrieved_at": "2026-11-19T19:32:30Z",
+      "raw_sha256": "9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64",
+      "normalized_sha256": "0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97",
+      "normalized_characters": 156074,
+      "selected_range": [
+        0,
+        12000
+      ],
+      "parser_version": "sec-visible-html/1.0.0",
+      "accepted_raw_bytes": 4899111,
+      "maximum_raw_bytes": 8000000,
+      "document_role": "EX-99.1",
+      "not_adapted_primary_evidence": true,
+      "original_normalizer_receipt": "Selected normalized primary-document character range [0,12000) of 156074 characters (zero-based Unicode code points); text outside this range was not included. Full normalized-text SHA-256 (UTF-8): 0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97. Full acquired-byte SHA-256: 9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64."
+    },
+    {
+      "local_analysis_receipt": "/tmp/investment-tsm-source13/income-window-inspection.json",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+      "published_at": "2026-11-13T11:02:30.000Z",
+      "retrieved_at": "2026-11-19T19:33:51Z",
+      "raw_sha256": "9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64",
+      "normalized_sha256": "0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97",
+      "normalized_characters": 156074,
+      "selected_range": [
+        10200,
+        16200
+      ],
+      "parser_version": "sec-visible-html/1.0.0",
+      "accepted_raw_bytes": 4899111,
+      "maximum_raw_bytes": 8000000,
+      "document_role": "EX-99.1",
+      "not_adapted_primary_evidence": true,
+      "original_normalizer_receipt": "Selected normalized primary-document character range [10200,16200) of 156074 characters (zero-based Unicode code points); text outside this range was not included. Full normalized-text SHA-256 (UTF-8): 0e6b002bc8d5e33d1fe52883f07d9d7f50da040bc1417011144975c2c7028d97. Full acquired-byte SHA-256: 9a95037c8f1b2fbefdcacd54a6f4dfaa4ca062f0c2a879e0704111c23efcac64."
+    }
+  ],
+  "permissions": {
+    "basis": "Official public EDGAR route for internal source inspection; no model or downstream display rights inferred.",
+    "model_use": false,
+    "excerpt_display": false,
+    "derivative_display": false
+  },
+  "comparison_scope": {
+    "entity": "0001046179",
+    "currency": "TWD",
+    "scale": "1000",
+    "period_type": "quarter",
+    "prior_period": [
+      "2025-07-01",
+      "2025-09-30"
+    ],
+    "current_period": [
+      "2026-07-01",
+      "2026-09-30"
+    ],
+    "basis_detail": "IAS 34 endorsed and issued into effect in the Republic of China; retain Taiwan-IFRS qualification, not U.S. GAAP.",
+    "audit_status": "Independent auditors review, not audit opinion.",
+    "operating_income": {
+      "prior": "500684818",
+      "current": "876445164",
+      "calculated_yoy_percent_half_even_2dp": "75.05"
+    },
+    "revenue": {
+      "prior": "989918318",
+      "current": "1494243284",
+      "calculated_yoy_percent_half_even_2dp": "50.95"
+    },
+    "basis_in_selected_income_window": false,
+    "quarter_and_nine_month_columns_must_remain_distinct": true
+  },
+  "annual_20f": {
+    "url": "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm",
+    "index_url": "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/0001628280-26-025362-index.htm",
+    "index_listed_primary_bytes": 10355816,
+    "raw_document_acquired_by_this_worker": false,
+    "existing_body_limit_bytes": 8000000
+  },
+  "limits": [
+    "Not a supported source-preview CLI result or accepted evidence adapter output.",
+    "No catalog/forms/source role interface was modified or monkeypatched.",
+    "No model request, generated packet, approval, publication or reader coverage.",
+    "No full raw HTML or normalized excerpt is committed."
+  ]
+}
