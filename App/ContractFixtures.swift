@@ -334,6 +334,65 @@ struct ContractFixture: Identifiable {
   }
 }
 """# + "\n"),
+        ContractFixture(name: "reviewed_analysis.json", json: #"""
+{
+  "fixture_description": "Synthetic reviewed-analysis wire-contract test; not actual SEC data. Invented text, accession and review state exercise the additive analysis field only. No source acquisition, actual AI output or human approval is claimed. Never load this wrapper as live app content.",
+  "payload": {
+    "mode": "live",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [
+      {
+        "id": "test:synthetic-reviewed-analysis:NVDA:1",
+        "symbol": "NVDA",
+        "company_name": "NVIDIA",
+        "title": "Synthetic reviewed-analysis wire-state test",
+        "published_at": "2026-11-01T20:30:00Z",
+        "retrieved_at": "2026-11-18T19:55:00Z",
+        "kind": "earnings",
+        "summary": "SYNTHETIC TEST TEXT: Revenue was $12 million for the fictional three-month period.",
+        "facts": [
+          {
+            "text": "SYNTHETIC TEST TEXT: Revenue was $12 million for the fictional three-month period.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "fact"
+          }
+        ],
+        "bull_case": [],
+        "bear_case": [],
+        "watch_next": [
+          "Check the complete original source and period definitions before interpreting a real result."
+        ],
+        "sources": [
+          {
+            "id": "E1",
+            "title": "Synthetic source excerpt used only for contract tests",
+            "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-quarter.htm",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "SYNTHETIC TEST TEXT: Revenue was $12 million for the fictional three-month period. Management said capacity spending may increase. This is not an actual company disclosure."
+          }
+        ],
+        "coverage": "source_excerpt",
+        "is_demo": false,
+        "analysis": [
+          {
+            "text": "Capacity spending could affect future cash generation; the excerpt does not establish an outcome. Possible interpretation, not a forecast.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "interpretation"
+          }
+        ]
+      }
+    ],
+    "warnings": [
+      "SYNTHETIC CONTRACT TEST ONLY: invented source text and review state, not a published company research report."
+    ]
+  }
+}
+"""# + "\n"),
         ContractFixture(name: "source_excerpt.json", json: #"""
 {
   "fixture_description": "Synthetic wire-contract test; not actual SEC data. All accessions, dates and source-text claims in this fixture are invented. Never load this wrapper as live app content. Exercises a future source_excerpt payload permitted by v1; does not represent implemented source ingestion or completed model analysis.",

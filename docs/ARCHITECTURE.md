@@ -155,3 +155,10 @@ Model/provider keys stay server-side and are explicitly configured. No model ide
 Do not call this a Seeking Alpha replacement or an approved public launch because native compilation passes. Before a research pilot, verify source rights and live acquisition, original evidence, numeric/period identity, at least one complete company-research journey and one complete event-brief journey on a device, restart recovery and absence of silent sample substitution. Test partial/offline states and return from source inspection with reading context intact.
 
 Test the branding/reading hypothesis against the tasks and same accessible information in WORKFLOWS.md and SEEKING-ALPHA-GAPS.md. Faster skimming is not a win if users miss qualifications. Build breadth through useful supported company research; do not solve every source gap by forcing another model call or adding a prediction score.
+
+
+## Later authorized holdings connection
+
+The first release uses manual company follows. A later read-only brokerage connection can distinguish owned positions from followed companies and prioritize research by holdings. No linking SDK, account access, token or actual portfolio is configured now.
+
+[Plaid Investments](https://plaid.com/docs/investments/) documents consent through Link, server-side token exchange, holdings retrieval and update webhooks. Its documented cadence is periodic, commonly detecting changes after market hours, rather than continuous real-time completeness. Evaluate supported brokers, commercial access and costs before choosing a provider. Keep provider tokens server-side; request only the actual feature scope. Show each account's last successful sync, stale/relink state, disconnection and consent revocation. Do not infer ownership from a follow or represent a disconnected account as current. Accounts, deletion/retention, consent and secure token lifecycle are additional product work, not a prerequisite for reading research.

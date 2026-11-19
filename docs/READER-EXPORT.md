@@ -1,6 +1,6 @@
 # Reviewed research → reader v1
 
-This is a narrow, **live-only** serialization lane. It adds no provider, API route, network call, approval mechanism, storage implementation or native UI. The integration owner wires it to the loopback reader only after the pipeline and storage modules are merged.
+This is a narrow, **live-only** serialization lane used by the local reviewed reader. It adds no provider, generation route or automatic approval. The coordinated additive v1 analysis field exposes reviewed neutral interpretations without assigning a bullish or bearish stance. Actual source/model execution and content quality remain separately unverified.
 
 ```python
 from backend.reader_export import export_brief, READER_EXPORT_LIMITATIONS
@@ -22,15 +22,16 @@ The exporter reruns `publish_research` against the original publication timestam
 
 - Brief ID remains the pipeline's stable research-version ID.
 - Evidence IDs, original URLs, exact acquired excerpts, publication timestamps and actual retrieval timestamps remain unchanged.
-- Facts remain the pipeline's extractive, substantively reviewed quotations. Repeated references to one evidence record are deduplicated only in the reader's list of evidence IDs.
+- Facts and summary remain the pipeline's extractive, substantively reviewed quotations. Repeated references to one evidence record are deduplicated only in the reader's list of evidence IDs.
+- Reviewed interpretations enter the optional `analysis` array with `type=interpretation`, their original evidence IDs and the exact qualifier “Possible interpretation, not a forecast.” appended to their text. This qualifier survives export, saving and sharing. Up to eight claims of at most 2,000 Unicode code points each are accepted; an oversized reviewed claim fails export rather than being truncated. No metadata-only analysis is permitted. Legacy omission means empty; explicit null is invalid.
 - The brief-level publication and retrieval fields select the latest actual source values. They are **source** times, not model-generation, human-review or export times. Each individual source retains its own values. The envelope's `generated_at` is the export time.
 - Open questions remain questions. `kind=company_update` avoids inventing an earnings/event classification from an opaque event ID. The optional `filing_url` is omitted instead of arbitrarily nominating one of several sources as the primary filing.
 
 ## Deliberately omitted by reader v1
 
-The pipeline's interpretations have no bullish/bearish stance. Therefore `bull_case` and `bear_case` are empty. No interpretation is assigned a stance, appended to source facts, or smuggled into summary text. Typed calculations also stay in the full immutable research record because the current wire contract has no appropriate comparison/formula/period fields. The integration should include `READER_EXPORT_LIMITATIONS` in feed warnings so the limited presentation is explicit.
+The pipeline's interpretations have no bullish/bearish stance, so `bull_case` and `bear_case` remain empty while `analysis` carries neutral reasoning. No interpretation is appended to source facts or summary. Typed calculations stay in the full immutable research record because the current wire contract has no appropriate comparison/formula/period fields. Include `READER_EXPORT_LIMITATIONS` in feed warnings so the remaining limits are explicit.
 
-The v1 brief also has no fields for source-version IDs, citation quotation locators, provider/model/cost metadata, review receipts, permission records, typed fact identity or calculation provenance. These remain in the authoritative stored research payload. Reader v1 is a presentation projection and is not an archival round trip. No extra fields are added to the strict shared contract. A future versioned contract is needed to expose those capabilities; this task does not alter it.
+The v1 brief also has no fields for source-version IDs, citation quotation locators, provider/model/cost metadata, review receipts, permission records, typed fact identity or calculation provenance. These remain in the authoritative stored research payload. Reader v1 is a presentation projection and is not an archival round trip. The optional `analysis` addition is documented in the shared schema, Python validator and native decoder. The other missing capabilities still require a coordinated richer contract.
 
 Quoted company assertions should be presented as attributed statements in acquired source excerpts, not independently verified investment truth. A substantive review checks entailment/context; it does not establish that management's statement is economically true or that the analysis predicts returns. Source excerpts remain incomplete coverage even after approval.
 
