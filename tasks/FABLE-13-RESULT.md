@@ -1,6 +1,6 @@
 # Fable 13 — result so far
 
-Claude lane (Fable 5.2), `claude/core-workflow-13`. Recorded 1:30 PM PT, November 19, 2026. The session continues to 5 PM; later work is appended to `tasks/FABLE-13-STATUS.md`.
+Claude lane (Fable 5.2), `claude/core-workflow-13`. Recorded 1:23 PM PT, November 19, 2026. The session continues to 5 PM; later work is appended to `tasks/FABLE-13-STATUS.md`.
 
 ## What exists
 
@@ -41,7 +41,7 @@ Device: `Fable13 iPhone 17e` simulator (390 pt), iOS 27.0. Details and limits in
 | Real drafts | The MSFT attempt-04 and NVDA-01 DTOs decode, validate and render: three MSFT comparisons, table-row quotes found and highlighted in a 6,000-character excerpt, the NVDA tab-separated rows shown with their surrounding lines. | Launch-argument screenshots, kept **out of the repository** because those sources record no excerpt or derivative display permission. |
 | Reduce Motion | With the setting on, the reader opens and shows the final figure. | Real tap, end state only (`M-01`). |
 
-## Added after the first record (1:30–1:50 PM)
+## Added after the first record (1:23–1:48 PM)
 
 Commits `b18492a`, `2311f38`, `3f5a6e8`, `eaf18d1` and the one that adds this section. All built Debug for the simulator over focus-08's working tree.
 
@@ -56,7 +56,7 @@ Commits `b18492a`, `2311f38`, `3f5a6e8`, `eaf18d1` and the one that adds this se
 
 The desk's sequential figure reads were exercised only against the synthetic loaders (one company with a draft). Five real companies in a row against the real server is untested.
 
-## Added while root held the simulator (after 1:50 PM) — built, not run
+## Added while root held the simulator (after 1:48 PM) — built, not run
 
 `5dd6e22`, `7286103`, `b86dbad`, `49c2be8`, `96780c0`. Listed with their dependency on root's `readDraftForDesk` helper in `tasks/FABLE-13-STATUS.md`. None of these has been seen on a device; the "Verified" table above does not cover them.
 

@@ -1,6 +1,6 @@
 # Fable 13 — runtime handoff for root
 
-Written 1:25 PM PT, November 19, 2026. No token, session file or credential is recorded here or was read by this lane. **Simulator control is released**: I am not driving the device below unless root asks.
+Written 1:23 PM PT, November 19, 2026; build line updated 1:48 PM. No token, session file or credential is recorded here or was read by this lane. **Simulator control is released**: I am not driving the device below unless root asks.
 
 ## Device and app
 
