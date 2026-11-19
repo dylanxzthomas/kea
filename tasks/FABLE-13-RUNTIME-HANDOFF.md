@@ -10,7 +10,7 @@ Written 1:25 PM PT, November 19, 2026. No token, session file or credential is r
 | Unused spare | `Fable13 iPhone 17`, UDID `CB5B5379-148B-41DE-8558-8563FA2E26CD`. Created, never booted. Safe to delete. |
 | Bundle ID | `com.dylanszeto.research` |
 | App | `/private/tmp/claude-501/-Users-dylanszeto--claude-spares-spare-9MWTl1/8de39c70-1241-426d-8cfd-e96c5fd99e90/scratchpad/dd/Build/Products/Debug-iphonesimulator/Research.app` |
-| What it is | Debug build of focus-08's working tree (as of about 1:11 PM) + this branch at `88c1f03` + a **scratch-only** launch-argument harness. The harness is not in any commit. |
+| What it is | Debug build of focus-08's working tree (as of about 1:46 PM) + this branch's head after `eaf18d1` (desk figures, table-row cells, Next section) + a **scratch-only** launch-argument harness. The harness is not in any commit. |
 | Rebuild | `…/scratchpad/sync.sh [UDID]` recopies focus-08 `App/` + project, overlays this worktree's presentation files, appends the harness and builds. |
 
 Scratch paths can be cleared by a reboot. Root's own integrated build is the durable one; it simply lacks the `-ownerQA` harness.
