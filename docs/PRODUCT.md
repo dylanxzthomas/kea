@@ -14,7 +14,7 @@ The first useful research activation must involve a real supported company findi
 
 **Seeking Alpha-like company research on a phone people want to use, with our own original brand and a much more deliberate reading experience.** Understand a business, compare the investment arguments, inspect financial evidence, and stay current on the companies you follow.
 
-**Branding and UX are the primary differentiation strategy. A novel AI feature is not required.** The product still needs substantial research functionality: a relevant feed, company research hubs, financial and earnings context, attributed analysis, primary evidence, useful discovery, saved research and appropriate alerts. Design should make that depth approachable through hierarchy, continuity and progressive disclosure. It must not remove the depth to produce sparse screenshots.
+**Original branding, fluid mobile UX and useful AI-assisted research form the differentiation strategy.** A novel model capability is not required; the assistant must reduce actual research work. The product still needs substantial research functionality: a relevant feed, company research hubs, financial and earnings context, attributed analysis, primary evidence, useful discovery, saved research and appropriate alerts. Design should make that depth approachable through hierarchy, continuity and progressive disclosure. It must not remove the depth to produce sparse screenshots.
 
 The personal feed is an entry point into company research, not the entire product. A source-backed update is the first bounded implementation slice; the product also needs to help someone research a company for the first time. A brief should move the user from a verifiable development to an inspectable argument in roughly a minute, with deeper evidence one action away. The app does not need to forecast tomorrow's stock price to do that well.
 
@@ -41,9 +41,9 @@ Our product hypothesis is a **coherent, enjoyable company-research experience**:
 
 1. **Follow companies.** Search and add a few supported companies. Show coverage and data freshness honestly before asking the user to rely on the feed. No brokerage connection is required.
 2. **See relevant updates.** Show a short feed of new supported source items for those companies, grouped to avoid duplicate coverage of the same announcement. Every item states its source, publication/filing time and retrieval time. If it is only filing metadata, label it as a filing notice.
-3. **Open a brief.** Lead with the important new fact. Show the baseline being compared, the original evidence, a constructive reading and a cautious reading, and a specific unresolved question. Distinguish a source fact from management's claim and from our interpretation.
+3. **Open a brief.** Lead with the important new fact. Show any actual baseline being compared, the original evidence, useful interpretations and a specific unresolved question. Label constructive/cautious readings when justified; neutral analysis need not invent two opposing stances. Distinguish a source fact from management's claim and from our interpretation.
 4. **Inspect the source.** Tap through to the cited original. A future exact-passage view can reduce search effort, but must only display material we have permission to use. A general document link is not represented as exact-passage grounding.
-5. **Save a research question.** Record “what would change my view?” and optionally mark an update read or useful. The saved record retains the source version/time and does not silently rewrite the original reasoning.
+5. **Keep the research available.** Save the brief and resume its reading/evidence context. Saved questions such as “what would change my view?” remain a later state feature, not an implemented capability or a prerequisite for testing the first brief. Saved versions do not silently rewrite the original reasoning.
 6. **Return when something relevant changes.** In the next stage, explicitly chosen material-event alerts open the relevant brief and explain why the user received them. This is an opt-in workflow, not indiscriminate market notifications.
 
 ## Research brief contract
@@ -81,7 +81,7 @@ Production never substitutes example facts when live retrieval fails. Demonstrat
 | Priority / stage | Deliverable | Acceptance boundary |
 |---|---|---|
 | **First working slice** | Company watchlist, SEC-backed filing metadata feed, filing type/date/accession and direct original links; local read/save state where implemented | Verify real identifiers, correct company matching, duplicate handling and load/error/empty states. A new 10-Q notice is not an AI report. Metadata availability does not mean full filing text was parsed. |
-| **v0 research product** | Small supported company universe; permitted primary-document ingestion; brief schema above; source-backed fact extraction; explicit baseline comparisons; saved research questions | At least one complete current brief workflow is reliable end to end. Evidence opens correctly. Values and periods match. All AI interpretations are labeled. Unsupported data has an honest unavailable state. |
+| **v0 research product** | Small supported company universe; permitted primary-document ingestion; brief schema above; source-backed fact extraction; explicit baseline comparisons; saved research | At least one complete current brief workflow is reliable end to end. Evidence opens correctly. Values and periods match. All AI interpretations are labeled. Unsupported data has an honest unavailable state. Saved-question capture is deferred. |
 | **Next** | User-selected material-event alerts, digest cadence, topic filters and update deduplication | Permission controls and relevance reasons exist; events are verified; no alert storm; no claim that “new filing” automatically means “important.” |
 | **Later, optional** | User-selected economic-event or prediction-market watchlist as research context | Coverage only with permitted data access and validated contract identity. Separate international/US products and precise resolution rules where relevant. No trading or automatically inferred stock-price impact. |
 | **Later, evidence permitting** | Broader filings/IR sources, additional companies, user-authorized document analysis, richer comparison tools, then paid plan | Add breadth only when usefulness, rights, quality and operating costs justify it. |
@@ -143,6 +143,8 @@ These are release criteria to test, not completed validation results. The number
 
 ## User validation and success criteria
 
+Use [MVP-EVALUATION.md](MVP-EVALUATION.md) for the real-company answer key, counterbalanced baseline tasks, first-correct-finding timing, eligible-event return denominators and actual payment evidence. None of that pilot has run yet.
+
 Recruit ten adults matching the first audience through existing relationships or authorized community posts. No recruitment or user testing is claimed completed. Ask participants to show how they handled their last actual company update before demonstrating the app.
 
 | Experiment | Evidence to collect | Initial decision rule |
@@ -156,6 +158,8 @@ Recruit ten adults matching the first audience through existing relationships or
 These are small-pilot editorial thresholds, not statistical proof of a market. If users repeatedly prefer Seeking Alpha, Quartr or their current workflow, improve this research workflow's relevance, clarity and evidence handling. Do not restart generic app ideation or add a large unrelated feature set to avoid the result.
 
 ## Acquisition mechanism
+
+This is a proposed distribution workflow. Public previews, universal links and independent detail lookup are not implemented; current local reader/saving behavior does not make this a launch-ready acquisition asset.
 
 The first concrete acquisition asset is a **useful shareable research brief**, not a generic waitlist. A person shares a company-specific change card in a discussion they already participate in. The card includes the source date/link, fact-versus-interpretation labeling and a deep link to the full brief or a lightweight public view. The recipient can inspect the source before installing; the install promise is to follow that company and receive the next relevant update.
 

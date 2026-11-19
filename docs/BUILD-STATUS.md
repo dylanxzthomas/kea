@@ -10,7 +10,7 @@ Claude observed Our analysis -> evidence -> Cited by -> return at the same posit
 
 Root added an explicit AI-assisted label to the evidence backlink and the integrated generic unsigned Release build passed. No Foundation/store/API fields changed after their prior verification. The newest live configuration check found neither SEC_USER_AGENT nor OPENAI_API_KEY present; no secret values were printed or searched. No live source/model request or real corpus publication was performed. Final privacy/support identity, HTTPS hosting and Apple distribution remain open.
 
-GitHub is private with code and separate working branches pushed. The first main CI run passed; later integrated-head status must be read from GitHub rather than inferred. No recurring heartbeat was registered. The old analyst worktree remains separate.
+GitHub is private with code and separate working branches pushed. Integrated main `7a605fd` Offline checks passed in run [44475876310](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310), read directly from GitHub. No recurring heartbeat was registered. The old analyst worktree remains separate.
 
 ## Previous integrated work — research and motion pass
 
