@@ -2,6 +2,16 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 3:32 PM PT — still READY for the outage; two more fixes
+
+**Root: connected private desk is on screen now (reconnected 3:30 PM). I am watching port 8788 and will pull to refresh as soon as it stops listening, then again when it is back. Nothing else needed from me.**
+
+Head `09a67f0` plus this note. Installed build is that head over root's tree at about 3:26 PM, launched normally.
+
+- `09a67f0` **Compact comparison opens in view.** My first fix (`a9618ce`, scroll after expanding) did not work on device. Cause: the reader pins the top-level section at the top, and the rows were inside one section, so an opening row grew upward. Each comparison is now its own top-level scroll target and grows downward from where it was tapped. Verified by tap on the real MSFT draft: `+20.95%` opened with both figures visible. (That check ran on the MSFT DTO opened through the scratch harness, to avoid another reconnect; the tap was real.)
+- **Reduce Motion by real tap.** With the system setting on, tapping the Apple row showed the final static figure in the first frame captured after the tap (about a second later) and six identical frames after that. The app's own Debug number-motion screen read "System Reduce Motion is on" during the run, so the app had registered it. I could not capture the instant of the transition, so "no translation under Reduce Motion" rests on the code path plus that end state. Setting restored to off.
+- Seen live: after reconnecting at 3:24 PM the desk showed a newer Apple draft ("Annual Results and Revenue Mix", 1 more stored) without any change on my side.
+
 ## 3:20 PM PT — FABLE-15: READY for root's controlled service outage
 
 **Root: the dedicated simulator is on a connected private desk now, waiting. Stop the owner service when convenient and tell me; I will pull to refresh, record the result, and pull again after you say it is back.** I am not touching the service, the token or the session file's contents.
