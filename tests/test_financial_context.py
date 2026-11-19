@@ -62,6 +62,20 @@ class FinancialContextTests(unittest.TestCase):
         self.assertEqual(calculations[0].comparison_basis, "year_over_year")
         self.assertEqual(calculations[0].formula, "(current - previous) / previous * 100")
 
+    def test_unicode_decimal_digit_tokens_preserve_original_quote_bytes(self):
+        # Python Decimal/core accept Unicode Nd tokens. Native parsing must
+        # normalize only the matched numeric token, never the source quote.
+        for previous_digits, current_digits in (("１０", "１２"), ("١٠", "١٢")):
+            data = value()
+            for item, digits in zip(data["facts"], (previous_digits, current_digits)):
+                item["citations"][0]["quote"] = f"Fictional revenue was ${digits} million."
+            original = " ".join(item["citations"][0]["quote"] for item in data["facts"])
+            facts, calculations = self.bind(data, {"current": source(text=original)})
+            self.assertEqual([fact.value for fact in facts], [Decimal("10"), Decimal("12")])
+            self.assertEqual(calculations[0].result, Decimal("20"))
+            for fact, item in zip(facts, data["facts"]):
+                self.assertEqual(fact.citations[0].quote.encode(), item["citations"][0]["quote"].encode())
+
     def test_separate_acquired_baseline_role_retains_its_real_identity(self):
         data = value()
         data["facts"][0]["citations"][0]["source_role"] = "baseline"
