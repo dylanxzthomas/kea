@@ -105,28 +105,28 @@ struct OwnerDeskView: View {
     }
 
     /// Reads each priority company's newest stored draft once, one at a time, so its row can show
-    /// the same exact figure the company page leads with. Reads stored drafts only. It stops
-    /// when the desk leaves the screen, so it never competes with an open draft for the store's
-    /// single detail slot, and everything it holds is dropped when the session changes.
+    /// the same exact figure the company page leads with. Uses the store's desk read, which is
+    /// separate from the foreground reader's detail request and never cancels or replaces it.
+    /// Reads stored drafts only; nothing is retried. Stops on cancellation or a session change,
+    /// and everything it holds is dropped when the session changes.
     private func loadFigures() async {
         guard owner.isConnected else { return }
         let session = owner.sessionID
         if figures.session != session { figures.reset(session) }
         for company in priority {
-            guard !Task.isCancelled, owner.sessionID == session else { return }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             guard let id = owner.listings[company.symbol]?.items.first?.versionId,
                   figures.drafts[id] == nil, !figures.unavailable.contains(id), owner.availableSavedDraft(id) == nil else { continue }
-            owner.loadDraft(symbol: company.symbol, versionID: id)
-            var polls = 0
-            while !Task.isCancelled, owner.sessionID == session, owner.requestedDraftID == id, owner.detailPhase == .loading, polls < 200 {
-                try? await Task.sleep(for: .milliseconds(100))
-                polls += 1
-            }
-            guard !Task.isCancelled, owner.sessionID == session, owner.requestedDraftID == id else { return }
-            if owner.detailPhase == .loaded, let draft = owner.availableDraft(owner.selectedDraft), draft.versionId == id {
-                figures.drafts[id] = draft
-            } else {
-                // A failed read is not retried in a loop; the row simply shows no figure.
+            do {
+                let draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: id)
+                // A result from an earlier session, or one that arrives after leaving, is discarded.
+                guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
+                if draft.versionId == id { figures.drafts[id] = draft } else { figures.unavailable.insert(id) }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
+                // A failed read is not retried; the row simply shows no figure.
                 figures.unavailable.insert(id)
             }
         }
