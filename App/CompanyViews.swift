@@ -437,6 +437,7 @@ struct CompanyHub: View {
                             evidenceShown = true
                         } label: {
                             SourceRow(source: source, viewed: store.viewedEvidence(brief.id).contains(source.id), isDemo: brief.isDemo)
+                                .environment(\.evidenceLabels, brief.evidenceLabels)
                         }
                         .buttonStyle(.plain)
                         Hairline()

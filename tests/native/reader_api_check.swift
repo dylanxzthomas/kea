@@ -47,9 +47,11 @@ struct ReaderAPICheck {
         let comparisonResponse = try fixture("reviewed_comparison")
         check(base.items[0].comparisons.isEmpty, "Legacy responses acquire no invented comparisons")
         let comparison = comparisonResponse.items[0].comparisons[0]
+        let comparisonEvidenceID = comparisonResponse.items[0].sources[0].id
         check(comparison.result == "12.00" && comparison.current.scaleLabel == "USD millions", "Exact result retains scale and currency")
         check(comparison.previous.citations[0].evidenceId == comparison.current.citations[0].evidenceId, "Both comparative periods may cite the same acquired table")
-        check(comparisonResponse.items[0].claims(citing: "E1").contains { $0.section == "Financial comparison · Calculated" && $0.claim.text.contains("USD millions") }, "Calculated source backlinks retain periods and units")
+        check(comparisonEvidenceID.count == 73 && comparisonResponse.items[0].evidenceLabel(comparisonEvidenceID) == "E1", "Opaque durable evidence ID gets a short display label without changing identity")
+        check(comparisonResponse.items[0].claims(citing: comparisonEvidenceID).contains { $0.section == "Financial comparison · Calculated" && $0.claim.text.contains("USD millions") }, "Calculated source backlinks retain periods and units")
         let savedComparison = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(comparisonResponse.items[0]))
         check(savedComparison == comparisonResponse.items[0], "Local snapshot encoding retains every comparison field")
         func rejectedComparison(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {

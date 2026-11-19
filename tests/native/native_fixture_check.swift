@@ -99,7 +99,7 @@ struct NativeFixtureCheck {
         var comparisonState = ResearchLocalState()
         comparisonState.mode = .live
         comparisonState.saved = [SavedSnapshot(brief: comparisonBrief, savedAt: Date(timeIntervalSince1970: 1_795_000_000))]
-        comparisonState.reads[comparisonBrief.id] = ReadRecord(firstOpenedAt: .distantPast, lastOpenedAt: .distantPast, anchor: "comparisons", viewedEvidence: ["E1"])
+        comparisonState.reads[comparisonBrief.id] = ReadRecord(firstOpenedAt: .distantPast, lastOpenedAt: .distantPast, anchor: "comparisons", viewedEvidence: [comparisonBrief.sources[0].id])
         let comparisonDirectory = temp.appendingPathComponent("comparison-reopen")
         try ResearchFileStore(directory: comparisonDirectory).save(comparisonState, to: "reading-state.json")
         if case .loaded(let reopened) = ResearchFileStore(directory: comparisonDirectory).load(ResearchLocalState.self, from: "reading-state.json") {

@@ -1,5 +1,5 @@
 {
-  "fixture_description": "Synthetic reviewed-comparison wire-contract test; not actual SEC data. Invented comparative table, accession, figures and review state exercise exact Decimal YoY calculations. No acquisition, AI output or human approval is claimed. Never load as live app content.",
+  "fixture_description": "Synthetic reviewed-comparison wire-contract test; not actual SEC data. Invented comparative table, accession, figures and review state exercise exact Decimal YoY calculations. No acquisition, AI output or human approval is claimed. Never load as live app content. The opaque evidence ID is synthetic, not an acquired-source hash.",
   "payload": {
     "mode": "live",
     "generated_at": "2026-11-18T20:00:00Z",
@@ -17,7 +17,7 @@
           {
             "text": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure.",
             "evidence_ids": [
-              "E1"
+              "evidence:1111111111111111111111111111111111111111111111111111111111111111"
             ],
             "type": "fact"
           }
@@ -29,7 +29,7 @@
         ],
         "sources": [
           {
-            "id": "E1",
+            "id": "evidence:1111111111111111111111111111111111111111111111111111111111111111",
             "title": "Synthetic comparative source table only",
             "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-comparison.htm",
             "published_at": "2026-11-01T20:30:00Z",
@@ -63,7 +63,7 @@
               "fact_kind": "actual",
               "citations": [
                 {
-                  "evidence_id": "E1",
+                  "evidence_id": "evidence:1111111111111111111111111111111111111111111111111111111111111111",
                   "quote": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure."
                 }
               ],
@@ -86,7 +86,7 @@
               "fact_kind": "actual",
               "citations": [
                 {
-                  "evidence_id": "E1",
+                  "evidence_id": "evidence:1111111111111111111111111111111111111111111111111111111111111111",
                   "quote": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure."
                 }
               ],

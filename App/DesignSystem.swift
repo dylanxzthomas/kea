@@ -467,14 +467,26 @@ struct FilterChip: View {
 }
 
 /// Citation token. Tapping opens the evidence sheet over the current reading position.
+private struct EvidenceLabelsKey: EnvironmentKey {
+    static let defaultValue: [String: String] = [:]
+}
+
+extension EnvironmentValues {
+    var evidenceLabels: [String: String] {
+        get { self[EvidenceLabelsKey.self] }
+        set { self[EvidenceLabelsKey.self] = newValue }
+    }
+}
+
 struct EvidenceToken: View {
+    @Environment(\.evidenceLabels) private var labels
     let id: String
     let viewed: Bool
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(id).font(.mono(.caption, weight: .semibold))
+                Text(displayLabel).font(.mono(.caption, weight: .semibold))
                 Image(systemName: viewed ? "checkmark" : "arrow.up.right").font(.caption2.weight(.bold))
             }
             .foregroundStyle(viewed ? Palette.muted : Palette.focus)
@@ -484,9 +496,11 @@ struct EvidenceToken: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Source \(id)\(viewed ? ", viewed" : "")")
+        .accessibilityLabel("Source \(displayLabel)\(viewed ? ", viewed" : "")")
         .accessibilityHint("Opens the supporting evidence")
     }
+
+    private var displayLabel: String { labels[id] ?? (id.unicodeScalars.count <= 8 ? id : "Source") }
 }
 
 // MARK: - Motion

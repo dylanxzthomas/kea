@@ -277,6 +277,14 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
 
     func evidence(_ id: String) -> ResearchEvidence? { sources.first { $0.id == id } }
 
+    /// Labels are local to this immutable brief, like references in a paper.
+    /// Durable content-bound IDs remain untouched in citations and snapshots.
+    var evidenceLabels: [String: String] {
+        Dictionary(sources.enumerated().map { ($0.element.id, "E\($0.offset + 1)") }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func evidenceLabel(_ id: String) -> String { evidenceLabels[id] ?? "Source" }
+
     /// Claims that cite a given evidence ID, in reading order.
     func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim)] {
         let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Our analysis", analysis), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
