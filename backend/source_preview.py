@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from .documents import DocumentClient, ExtractedDocument, MAX_DOCUMENT_BYTES, PARSER_VERSION
+from .documents import DocumentClient, ExtractedDocument, MAX_NORMALIZED_CHARACTERS, PARSER_VERSION
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .research import SourcePermissions
 from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
@@ -36,7 +36,7 @@ class PreviewConfig:
             raise PreviewError("Choose the exact company-bound canonical filing ID.")
         if not isinstance(self.source_basis, str) or not self.source_basis.strip() or len(self.source_basis) > 500:
             raise PreviewError("An explicit bounded operator source-use basis is required.")
-        for value, low, high in ((self.start_character, 0, MAX_DOCUMENT_BYTES - 1),
+        for value, low, high in ((self.start_character, 0, MAX_NORMALIZED_CHARACTERS - 1),
                                  (self.maximum_characters, 200, 6000), (self.context_characters, 0, 3000)):
             if type(value) is not int or not low <= value <= high:
                 raise PreviewError("Selection requires bounded integer start, size and context values.")
@@ -84,7 +84,7 @@ def preview(config: PreviewConfig, *, metadata_service, document_client) -> dict
         raise PreviewError("The extraction has no unique supported window receipt.")
     receipt, match = receipts[0]
     start, end, total = map(int, match.group(1, 2, 3))
-    if not (start == window_start and 0 <= start < end <= total <= MAX_DOCUMENT_BYTES
+    if not (start == window_start and 0 <= start < end <= total <= MAX_NORMALIZED_CHARACTERS
             and end == min(start + window_size, total) and len(document.text) == end - start
             and match[5] == document.raw_sha256 and document.truncated == (start > 0 or end < total)):
         raise PreviewError("The extraction receipt conflicts with the requested surrounding window.")

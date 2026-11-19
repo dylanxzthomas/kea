@@ -12,7 +12,7 @@ import re
 import sys
 
 from .budget import PilotBudgetLedger
-from .documents import DocumentClient, MAX_DOCUMENT_BYTES
+from .documents import DocumentClient, MAX_NORMALIZED_CHARACTERS
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .financial_context import FinancialContext, bind_financial_context, parse_financial_context
 from .model_provider import OpenAIResearchProvider, RateCard
@@ -85,7 +85,7 @@ class BaselineSource:
     def __post_init__(self):
         if not isinstance(self.filing_id, str) or not re.fullmatch(r"sec:[0-9]{10}:[0-9]{10}-[0-9]{2}-[0-9]{6}", self.filing_id, re.ASCII):
             raise GenerationError("Supply an exact canonical baseline filing ID.")
-        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_DOCUMENT_BYTES:
+        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_NORMALIZED_CHARACTERS:
             raise GenerationError("Choose an integer baseline excerpt start from 0 to 2,999,999.")
         if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6000:
             raise GenerationError("Choose a baseline excerpt bound from 200 to 6,000 characters.")
@@ -125,7 +125,7 @@ class GenerationConfig:
             raise GenerationError("An ordered budget period and adequate positive cap are required.")
         if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6_000:
             raise GenerationError("Choose a primary excerpt bound from 200 to 6,000 characters.")
-        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_DOCUMENT_BYTES:
+        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_NORMALIZED_CHARACTERS:
             raise GenerationError("Choose an integer primary excerpt start from 0 to 2,999,999.")
         if self.baseline_source is not None:
             if not isinstance(self.baseline_source, BaselineSource) or not self.baseline_source.filing_id.startswith("sec:" + cik + ":"):

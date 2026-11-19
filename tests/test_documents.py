@@ -135,6 +135,28 @@ class ExtractionTests(unittest.TestCase):
             with self.subTest(bound=bound), self.assertRaises(doc.DocumentError):
                 extract("<p>Content</p>", max_characters=bound)
 
+    def test_markup_heavy_document_above_old_raw_cap_keeps_bounded_text_and_full_hash(self):
+        raw = b"<p>Fictional financial context.</p><!--" + b"x" * 3_000_000 + b"-->"
+        self.assertGreater(len(raw), 3_000_000)
+        self.assertLess(len(raw), doc.MAX_DOCUMENT_BYTES)
+        result = extract(raw, max_characters=200)
+        self.assertEqual(result.text, "Fictional financial context.")
+        self.assertEqual(result.raw_sha256, sha256(raw).hexdigest())
+        self.assertFalse(result.truncated)
+        self.assertIn("of 28 characters", result.limitations[-1])
+
+    def test_normalized_cap_stays_three_million_even_when_raw_body_cap_is_eight(self):
+        normalized = "x" * doc.MAX_NORMALIZED_CHARACTERS
+        raw = ("<p>" + normalized + "</p>").encode()
+        self.assertLess(len(raw), doc.MAX_DOCUMENT_BYTES)
+        result = extract(raw, start_character=doc.MAX_NORMALIZED_CHARACTERS-200, max_characters=200)
+        self.assertEqual(result.text, "x" * 200)
+        self.assertIn("[2999800,3000000) of 3000000 characters", result.limitations[-1])
+        with self.assertRaisesRegex(doc.DocumentError, "normalized-character limit"):
+            extract(("<p>" + normalized + "x</p>").encode(), max_characters=200)
+        with self.assertRaisesRegex(doc.DocumentError, "start must be an integer"):
+            extract(raw, start_character=3_000_000, max_characters=200)
+
     def test_window_beyond_old_prefix_preserves_full_hash_and_exact_range(self):
         prefix = "Cover page. " * 1100
         normalized = prefix.rstrip() + "\nRevenue\t$12 million\nTrailing context."
@@ -161,7 +183,7 @@ class ExtractionTests(unittest.TestCase):
         self.assertFalse(extract("<p>Alpha</p>", start_character=0).truncated)
 
     def test_bad_outside_or_whitespace_only_windows_fail_without_prefix_fallback(self):
-        for start in (-1, True, False, 1.0, "1", None, doc.MAX_DOCUMENT_BYTES, 10**100):
+        for start in (-1, True, False, 1.0, "1", None, doc.MAX_NORMALIZED_CHARACTERS, doc.MAX_DOCUMENT_BYTES, 10**100):
             with self.subTest(start=start), self.assertRaises(doc.DocumentError):
                 extract("<p>Alpha</p>", start_character=start)
         for start in (5, 6):
@@ -226,7 +248,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(req.full_url, URL)
         self.assertEqual(req.get_header("User-agent"), FIXTURE_AGENT)
         self.assertEqual(req.get_header("Accept-encoding"), "identity")
-        self.assertEqual(fetcher.call_args.kwargs, {"timeout": 5.0, "max_bytes": 3_000_000})
+        self.assertEqual(fetcher.call_args.kwargs, {"timeout": 5.0, "max_bytes": 8_000_000})
 
     def test_identity_and_brief_validation_precede_transport(self):
         fetcher = Mock()
