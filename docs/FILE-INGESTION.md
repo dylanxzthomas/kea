@@ -18,14 +18,14 @@ document_client = DocumentClient(
 )
 
 # verified_brief comes from validated, non-demo company/filing metadata.
-document = document_client.fetch_brief(verified_brief)
+document = document_client.fetch_brief(verified_brief, start_character=0, max_characters=12000)
 # Or supply an already-verified publication time and literal archive URL:
 # document = document_client.fetch(filing_url, published_at=published_at)
 ```
 
 The example is an integration sketch; no live acquisition was run for this implementation. `fetch_brief` requires `is_demo is False`, `filing_url` and `published_at`. It validates the URL and publication timestamp again. The caller remains responsible for company, accession and publication-date identity; accepting a dictionary is not proof that its facts are true.
 
-For offline extraction, `extract_document(body: bytes, source_url=..., published_at=..., retrieved_at=...)` returns the same record without transport. An optional `max_characters` may lower the excerpt limit; it cannot raise it above 12,000.
+For offline extraction, `extract_document(body: bytes, source_url=..., published_at=..., retrieved_at=...)` returns the same record without transport. Optional `start_character=0` and `max_characters=12000` select a bounded window after full bounded normalization. The size cannot exceed 12,000. `DocumentClient.fetch` and `fetch_brief` accept the same keyword arguments and validate their types/bounds before throttling or transport.
 
 `DocumentError` extends the existing `ResearchError`. Failures do not fabricate a document or substitute demo text. The injectable transport returns `FetchResponse(status, body, final_url, content_type, content_encoding)` and receives the explicit request, timeout and byte budget. An injected transport must itself honor those budgets; the client rechecks status, URL, elapsed time, body size, encoding and content type before accepting its result.
 
@@ -37,11 +37,11 @@ For offline extraction, `extract_document(body: bytes, source_url=..., published
 | `published_at` | Supplied verified publication date/timestamp, preserved as given. It is not replaced with retrieval time. |
 | `retrieved_at` | Original acquisition-completion timestamp supplied by the clock; offline extraction preserves its explicit timestamp. Reopening a record must not overwrite it. |
 | `raw_sha256` | SHA-256 of all accepted response-body bytes before decoding, whitespace normalization or excerpt truncation. It does not hash only the displayed text. |
-| `text` | The normalized visible-text excerpt, limited to at most 12,000 Python Unicode characters. |
+| `text` | The selected normalized visible-text excerpt, limited to at most 12,000 Unicode code points; offsets count code points rather than bytes or grapheme clusters. |
 | `parser_version` | `sec-visible-html/1.0.0`; retain it when storing extracted records. A parser update can change the extraction without the raw source changing. |
-| `truncated` | True precisely when the normalized visible text exceeded the selected excerpt limit. False does not mean all filing context was acquired. |
+| `truncated` | True when any normalized text is omitted before or after the selected window. False does not mean all filing context was acquired. |
 | `coverage` | Always `source_excerpt`, never full-document audit or completed research. |
-| `limitations` | Explicit primary-document, missing-exhibit, visibility and normalization limitations for downstream display. |
+| `limitations` | Primary-document, missing-exhibit, visibility and normalization limitations, plus the exact zero-based half-open selected range `[start,end)`, full normalized length, full normalized-text UTF-8 SHA-256 and full acquired-byte SHA-256 (also retained in `raw_sha256`). The existing evidence adapter hashes these limitations into the immutable source version. |
 
 `dataclasses.asdict(document)` can serialize the record without changing the v1 reader API. This change does not modify that API or add generation endpoints.
 
@@ -74,7 +74,9 @@ HTML entities are decoded. UTF-8 is the default, with an optional UTF-8 BOM remo
 
 Whitespace inside text nodes is collapsed to spaces, including source indentation and nonbreaking spaces. Markup block/paragraph/row boundaries and `<br>` become LF; table cells become TAB-separated values. Blank lines are omitted and cell-edge spaces trimmed; empty edge/interior table cells are retained in the tested simple-row cases. Text formatting, `pre` indentation, complete nested-table geometry, rowspan/colspan and column-to-period meaning are not reconstructed. Do not treat the resulting tabular text as validated financial metric identities.
 
-The excerpt is the first bounded portion of normalized text, not an automatically selected earnings section. The raw-byte hash and parser version identify its provenance; an exact quote from this normalized text is not byte-exact HTML. The first 12,000 characters may be a filing cover page, table of contents or other limited context. A primary 8-K can refer to an earnings exhibit without containing it. This module never invents the exhibit, earnings numbers, transcript, comparison baseline or interpretation.
+The excerpt is an explicitly selected bounded window of normalized text, not an automatically discovered earnings section. Zero offset preserves the prior prefix behavior. `start_character` must be a strict integer (not a boolean, float, string or null) from 0 through 2,999,999, then must fall inside the actual normalized text. The selected end is `min(start + max_characters, actual_length)`; a short tail is not padded. Empty or whitespace-only selections fail without prefix fallback. This is a structural check, not proof of financial usefulness; a window may start/end mid-word or mid-table. The parser still processes only the accepted body, capped at 3,000,000 bytes; it does not retain an unbounded corpus.
+
+The full raw-byte hash and unchanged normalization parser version identify acquisition provenance. The selection receipt also hashes the complete normalized text, and preserves the exact selected code-point range/length in limitations. Even identical words at different offsets get different evidence source versions. Existing stored records are not rewritten; newly extracted zero-offset records include the additional selection receipt and therefore can have a new source version. An exact quote from normalized text is not byte-exact HTML. A prefix or manually selected later window may still contain a cover page, table of contents or other limited context. A primary 8-K can refer to an earnings exhibit without containing it. This module never invents the exhibit, earnings numbers, transcript, comparison baseline or interpretation.
 
 ## Permitted-source basis and review boundary
 
@@ -96,3 +98,9 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 On November 18, 2026, **21 new document tests and all 39 backend tests passed**. Tests cover URL traversal/host spoofing/bad schemes, provenance and raw hashes, original timestamps, Unicode/entities/legacy decoding, malformed markup, hidden subtrees, pretty-printed tables and empty columns, limits/truncation, bot blocks, byte/status/redirect/encoding failures, stream deadlines and missing-exhibit honesty. HTTP behavior is tested through injected transports and patched openers only. No actual SEC, model or other provider request was made; live availability, real-document extraction quality, production concurrency and a complete research-generation workflow remain unverified.
+
+## Explicit local preview boundary
+
+No source-preview command, section discovery, search index or dashboard was added. A minimal follow-up operator path would take an already acquired, explicitly selected primary HTML file and its verified URL/publication/retrieval receipt; read at most `MAX_DOCUMENT_BYTES + 1` bytes, call `extract_document` with explicit start/size, and display only that requested window plus its raw hash and selection receipt locally. This uses the implemented offline extraction API without SEC requests, model requests, secrets or spending. It remains a proposed CLI workflow, not an implemented preview command or evidence that a live selection was reviewed.
+
+An operator must inspect the selected text and surrounding context before generation/review. If source generation acquires the document again, verify the final saved evidence hash/range against the inspected snapshot; a matching offset alone does not establish matching content or adequate scope. This selection feature does not solve the broader primary-document-only coverage limitation.

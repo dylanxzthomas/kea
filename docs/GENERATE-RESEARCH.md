@@ -56,11 +56,12 @@ The complete shape is shown below. **Placeholder strings are deliberately not ex
     "period_end": "YOUR_PERIOD_END_UTC_SECONDS_Z",
     "cap_usd": "YOUR_EXPLICIT_AGGREGATE_AUTHORIZATION"
   },
-  "maximum_excerpt_characters": 6000
+  "maximum_excerpt_characters": 6000,
+  "start_character": 0
 }
 ```
 
-The example's input-token ceiling is a configurable capacity, **not** a claim that a model has that context limit or flat pricing through it. Verify it alongside the rates; null cache-write rates remain unpriced and cause unknown-cost handling if such writes occur. All money/rates are bounded finite nonnegative Decimal strings; execution cost and aggregate cap must be positive and consistent. Budget timestamps require ordered UTC boundaries at second precision. Primary excerpt selection is explicitly bounded from 200 to 6,000 characters to leave room for packet provenance and coverage within the 12,000-character model-input ceiling.
+The example's input-token ceiling is a configurable capacity, **not** a claim that a model has that context limit or flat pricing through it. Verify it alongside the rates; null cache-write rates remain unpriced and cause unknown-cost handling if such writes occur. All money/rates are bounded finite nonnegative Decimal strings; execution cost and aggregate cap must be positive and consistent. Budget timestamps require ordered UTC boundaries at second precision. Primary excerpt size is explicitly bounded from 200 to 6,000 characters to leave room for packet provenance and coverage within the 12,000-character model-input ceiling. Optional `start_character` defaults to zero when omitted, preserving old configurations. If present it must be an integer from 0 through 2,999,999; null, booleans, floats, numeric strings, negative and larger values fail configuration validation. It counts Unicode code points in normalized primary text, not HTML bytes or rendered page positions. Dry-run validates these bounds without fetching text and cannot establish that the offset exists in the chosen filing.
 
 ## Actual composition
 
@@ -68,7 +69,9 @@ The example's input-token ceiling is a configurable capacity, **not** a claim th
 
 The CLI creates `SECClient` and `DocumentClient` with the **same throttle instance**. It requests live SEC metadata only for the configured supported company, then requires the exact canonical filing ID to appear uniquely in that current window. It does not guess the latest filing, accept a pasted arbitrary URL or silently replace an absent older filing. The existing metadata window is limited to the latest three supported forms; selecting older filings requires a separately implemented verified-discovery path.
 
-The selected descriptor must be a non-demo filing notice with the matching company. `DocumentClient` acquires its permitted primary document; the evidence adapter independently checks descriptor URL/company/accession/publication consistency. For model input, longer normalized text is reduced to the explicitly chosen prefix. Its truncation and selection limitation are bound into the evidence source version. This is not a claim that the prefix contains the important financial content.
+The selected descriptor must be a non-demo filing notice with the matching company. `DocumentClient` acquires its permitted primary document; the evidence adapter independently checks descriptor URL/company/accession/publication consistency. For model input, `DocumentClient` selects `[start_character, min(start_character + maximum_excerpt_characters, actual_normalized_length))` from the bounded normalized primary text before the extraction limit is applied. It can therefore select text beyond the old 12,000-character prefix. An offset outside the actual text or a whitespace-only window fails with no prefix fallback, provider call or model-budget reservation. A shorter actual tail is accepted without padding. The injected source-client interface receives both keyword arguments; an oversized returned window is refused rather than silently resliced.
+
+The receipt retains the full acquired raw-byte hash and appends the exact selected range, full normalized length, full normalized-text UTF-8 SHA-256 and full acquired-byte SHA-256 to extraction limitations. The raw digest is repeated in these limitations so it remains inspectable after generation persists the packet, beyond its binding within the source-version hash. The adapter binds those limitations into the evidence source version and the packet retains them in unknowns. Selection does not identify an earnings section, verify table/metric meaning or establish that the chosen window contains important content. The default offset remains zero and the existing body/network/time/throttle limits remain in force.
 
 The packet uses the curated ten-digit CIK, exact filing ID and `scope=event_brief`. It retains all extraction/adapter limitations plus the explicit absence of prior-period source and exhibits. No earnings exhibit, transcript, normalized financial fact or comparison is invented. An oversized/invalid packet fails or blocks without silently dropping limitations. `OpenAIResearchProvider` and the existing core enforce their own input/response/cost/deadline bounds. Accepted drafts remain `review_required` and are saved through `PilotStore.save_version` with the explicit storage basis.
 
@@ -89,3 +92,9 @@ python3 -m unittest discover -s tests -p test_generate_research.py -v
 ```
 
 Tests use synthetic SEC-shaped metadata, injected document transports, an explicitly marked fixture provider and temporary **real SQLite** budget/research stores. They exercise unpublished persistence, source scope/truncation, canonical issuer binding, denied permissions, missing filings, duplicate paid-call IDs, unknown/settled cost retention, storage failure, strict configuration, dry-run safety, explicit environment names and shared SEC throttle construction. No SEC or paid-model network request is made. These tests demonstrate composition and failure behavior, not live research usefulness or source-rights verification.
+
+## Selection review and proposed no-model preview
+
+This change adds explicit selection, not a usable automatic section finder. There is no preview CLI: a minimal separately reviewed follow-up would show an operator-requested window from an explicitly supplied, bounded local copy of already acquired primary HTML, together with the verified acquisition receipt, raw hash and normalized range/hash. The implemented `extract_document(..., start_character=..., max_characters=...)` API supports that offline operation without a model or network. Do not claim a selected window was useful or reviewed merely because it passed structural validation.
+
+Before approving any resulting draft, inspect the actual saved excerpt and surrounding primary-source context. Generation fetches the primary document again, so verify the saved source hash/range against any inspected preview snapshot. A character offset alone cannot prove the bytes match. No prior filing, linked earnings exhibit or complete financial statement has been added by selecting later text.
