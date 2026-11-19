@@ -167,6 +167,27 @@ extension OwnerResearchStore {
         saved.first { $0.anchor != nil && availableSavedDraft($0.id) != nil }
     }
 
+    /// The next priority company, after `symbol` and wrapping, that has a draft readable now.
+    func nextDeskDraft(after symbol: String) -> (company: ResearchCompany, title: String, route: OwnerRoute)? {
+        let list = priorityCompanies
+        guard !list.isEmpty else { return nil }
+        let start = list.firstIndex { $0.symbol == symbol } ?? -1
+        for step in 1...list.count {
+            let company = list[(start + step + list.count) % list.count]
+            guard company.symbol != symbol else { continue }
+            switch coverage(company.symbol) {
+            case .stored(let summary, _, _, _):
+                return (company, summary.title, .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: availableSavedDraft(summary.versionId) != nil))
+            case .savedOnly(let snapshot, _):
+                if let draft = availableSavedDraft(snapshot.id) {
+                    return (company, draft.draft.title, .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true))
+                }
+            default: break
+            }
+        }
+        return nil
+    }
+
     /// Registry name when known; the symbol otherwise. Never invents a company.
     func ownerCompany(_ symbol: String) -> ResearchCompany? {
         companies.first { $0.symbol == symbol } ?? saved.first { $0.draft.company.symbol == symbol }?.draft.company.researchCompany
