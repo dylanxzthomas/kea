@@ -205,6 +205,15 @@ extension OwnerDraft {
     func evidenceLabel(_ id: String) -> String { evidenceLabels[id] ?? "Source" }
     func source(_ id: String) -> OwnerDraftSource? { sources.first { $0.id == id } }
 
+    /// Which disclosure this draft is built from, in the sources' own titles. Two excerpts of
+    /// one filing are one line.
+    var sourceLine: String {
+        var seen = Set<String>()
+        let titles = sources.map(\.title).filter { seen.insert($0).inserted }
+        guard let first = titles.first else { return "No source listed" }
+        return titles.count == 1 ? first : "\(first) and \(titles.count - 1) more"
+    }
+
     /// Changing company, version or stored copy is a context replacement, never a number tick.
     func numberContext(_ viewing: String) -> String {
         "owner|\(company.symbol)|\(versionId)|\(inspectedAt)|\(viewing)"
