@@ -48,6 +48,8 @@ struct SavedView: View {
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove", systemImage: "bookmark.slash") }
+                                // The app-wide ink tint turned this into a white button with a white glyph in dark mode.
+                                .tint(.red)
                         }
                         .contextMenu {
                             Button { router.push(.company(snapshot.brief.symbol)) } label: { Label("Open \(snapshot.brief.companyName)", systemImage: "building.columns") }
@@ -124,9 +126,12 @@ struct SavedRow: View {
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Text(brief.title).font(.headline).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                FlowLayout(spacing: 10) {
+                // FlowLayout sizes children unwrapped; at AX sizes stack them so the date can wrap.
+                let badges = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(FlowLayout(spacing: 10))
+                badges {
                     CoverageBadge(brief: brief)
                     Text("Published \(ResearchDate.display(brief.publishedAt))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if hasNewerVersion {
                     Label("Today has a different version", systemImage: "arrow.triangle.branch")

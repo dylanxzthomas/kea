@@ -254,7 +254,7 @@ struct BriefReader: View {
         let shown = showAllFacts ? brief.facts : Array(brief.facts.prefix(factLimit))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
-                ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", index: index + 1, viewed: viewed) { evidence = .init(evidenceID: $0) }
+                ClaimRow(claim: claim, label: brief.isMetadataOnly ? "Filing field" : "Source statement", index: index + 1, factLabel: brief.isMetadataOnly ? "Filing field" : "Source statement", viewed: viewed) { evidence = .init(evidenceID: $0) }
                     .id("fact-\(index)")
                 if index < shown.count - 1 { Hairline(inset: 30) }
             }
@@ -347,6 +347,9 @@ struct ClaimRow: View {
     let claim: ResearchClaim
     let label: String
     var index: Int?
+    /// Visible kind for source-backed claims. A cited claim is what the source states,
+    /// not a fact the app independently verified.
+    var factLabel = "Source statement"
     let viewed: Set<String>
     let open: (String) -> Void
 
@@ -360,7 +363,7 @@ struct ClaimRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("\(label): \(claim.text)")
                 FlowLayout(spacing: 6) {
-                    Text(claim.isFact ? "Fact" : "Interpretation")
+                    Text(claim.isFact ? factLabel : "Interpretation")
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44)
                         .accessibilityHidden(true)

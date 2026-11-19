@@ -113,8 +113,8 @@ struct TodayView: View {
                             primary: ("Try again", { store.refresh() }),
                             secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.saved = []; router.show(.saved) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
-            TodayEmptyState(symbol: "exclamationmark.bubble", title: "No items came back",
-                            message: "The server responded with the notes above. A source that couldn't be checked isn't the same as no new filings.",
+            TodayEmptyState(symbol: "exclamationmark.bubble", title: "Nothing to read yet",
+                            message: "The server answered without items. Its notes above say why. An empty result says nothing about the companies themselves.",
                             primary: ("Refresh", { store.refresh() }),
                             secondary: ("Browse companies", { router.companies = []; router.show(.companies) }))
         } else if store.items.isEmpty && store.phase == .loaded {
@@ -274,10 +274,11 @@ struct ConnectedStatusView: View {
     private var failed: Bool { if case .failed = store.phase { true } else { false } }
 
     private var summary: String {
-        if store.phase == .loading { return "Connected · checking" }
-        if failed { return "Connected · refresh failed" }
-        if let last = store.lastSuccessAt { return "Connected · updated \(last.formatted(date: .omitted, time: .shortened))" }
-        return "Connected · manual refresh"
+        // "Server", not "Connected": a failed refresh may mean the server was never reached.
+        if store.phase == .loading { return "Research server · checking" }
+        if failed { return "Research server · refresh failed" }
+        if let last = store.lastSuccessAt { return "Research server · updated \(last.formatted(date: .omitted, time: .shortened))" }
+        return "Research server · refresh manually"
     }
 
     private var detail: String {
@@ -286,7 +287,7 @@ struct ConnectedStatusView: View {
             let last = store.lastSuccessAt.map { " Last successful check: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
             return "The latest refresh failed.\(last)"
         }
-        return "Live coverage is SEC filing metadata unless an item says otherwise. Refreshing is manual; nothing runs in the background."
+        return "Each item states its coverage: filing metadata or a reviewed source excerpt. Refreshing is manual; nothing runs in the background."
     }
 }
 
@@ -426,7 +427,9 @@ struct BriefCard: View {
                         .offset(x: 1, y: -1)
                 }
             }
-            .frame(width: 44, height: 44)
+            // Minimum, not fixed: the mark grows with Dynamic Type and must not overflow
+            // into the gutter (it showed through the pinned filter row at AX5).
+            .frame(minWidth: 44, minHeight: 44)
     }
 
     private var accessibilityText: String {
