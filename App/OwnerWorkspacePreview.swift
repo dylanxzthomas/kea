@@ -39,7 +39,7 @@ enum OwnerSyntheticScenario: String, CaseIterable, Identifiable {
         // Saves made while reviewing states share one synthetic directory, apart from PrivateResearch.
         let files = ResearchFileStore(directory: base.appendingPathComponent("OwnerSyntheticPreview", isDirectory: true))
         let scenario = self
-        let store = OwnerResearchStore(files: files) { _, _ in
+        let store = OwnerResearchStore(files: files, factory: { _, _ in
             OwnerResearchLoaders(
                 companies: {
                     if scenario == .serverUnavailable { throw OwnerResearchError.offline }
@@ -61,7 +61,7 @@ enum OwnerSyntheticScenario: String, CaseIterable, Identifiable {
                     }
                     return try OwnerSyntheticFixtures.draft(version)
                 })
-        }
+        })
         if self != .notConnected {
             // The synthetic loaders ignore this value; it is a placeholder, not a credential.
             try? store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "0", count: 64))
