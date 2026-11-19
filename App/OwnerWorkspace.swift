@@ -40,6 +40,30 @@ extension EnvironmentValues {
     }
 }
 
+private struct OwnerCloseWorkspaceKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+
+extension EnvironmentValues {
+    /// Leaves the private workspace from any of its screens.
+    var ownerCloseWorkspace: (() -> Void)? {
+        get { self[OwnerCloseWorkspaceKey.self] }
+        set { self[OwnerCloseWorkspaceKey.self] = newValue }
+    }
+}
+
+/// Close on screens below the desk, so a draft opened straight from Today or a company page
+/// can be left in one tap instead of backing out to the desk first.
+struct OwnerCloseButton: View {
+    @Environment(\.ownerCloseWorkspace) private var close
+    var body: some View {
+        if let close {
+            Button(action: close) {
+                Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Close private workspace")
+        }
+    }
+}
+
 /// The private workspace. Presented over the reviewed reader with its own navigation stack,
 /// so private drafts never share a back stack, tab or route with reviewed research.
 struct OwnerWorkspaceView: View {
@@ -77,6 +101,7 @@ struct OwnerWorkspaceView: View {
         }
         .tint(Palette.accent)
         .environment(\.ownerHeroNamespace, hero)
+        .environment(\.ownerCloseWorkspace, { dismiss() })
         .sheet(isPresented: $showConnection) {
             NavigationStack { OwnerConnectionView() }
         }

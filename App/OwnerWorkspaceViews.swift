@@ -426,6 +426,7 @@ struct OwnerCompanyPage: View {
         .canvasBackground()
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
         .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
         .task(id: "\(owner.sessionID)|\(stored.first?.versionId ?? "-")|\(heroAttempt)") { await loadHero() }
         .onChange(of: owner.sessionID) { _, _ in hero = nil; heroFailure = nil }

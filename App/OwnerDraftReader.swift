@@ -70,6 +70,7 @@ struct OwnerDraftRouteView: View {
         }
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
         .task(id: "\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
         .onChange(of: loadedHere) { _, draft in if let draft { pinned = (draft, owner.sessionID) } }
         .onChange(of: owner.sessionID) { _, _ in pinned = nil }
