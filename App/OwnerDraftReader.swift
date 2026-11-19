@@ -22,6 +22,15 @@ struct OwnerDraftRouteView: View {
     /// content from an earlier one is never shown under it.
     @State private var pinned: (draft: OwnerDraft, session: UUID)?
     @State private var visible = false
+    /// Drafts the open workspace already read in this session (for a desk row or company card).
+    @EnvironmentObject private var figures: OwnerDeskFigures
+
+    /// The same draft the row or card was showing, so opening it needs no second request and
+    /// the transition lands on content, not a placeholder.
+    private var heldHere: OwnerDraft? {
+        guard let draft = figures.held(versionID, in: owner), draft.versionId == versionID else { return nil }
+        return owner.availableDraft(draft)
+    }
 
     private var pinnedHere: OwnerDraft? {
         guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID else { return nil }
@@ -38,7 +47,7 @@ struct OwnerDraftRouteView: View {
     private var resolved: (draft: OwnerDraft, snapshot: OwnerSavedSnapshot?)? {
         if let draft = owner.availableSavedDraft(versionID) { return (draft, owner.savedSnapshot(versionID)) }
         if owner.isSaved(versionID) { return nil }
-        return (loadedHere ?? pinnedHere).map { ($0, nil) }
+        return (loadedHere ?? pinnedHere ?? heldHere).map { ($0, nil) }
     }
 
     var body: some View {
@@ -72,7 +81,12 @@ struct OwnerDraftRouteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
         .task(id: "\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
-        .onChange(of: loadedHere) { _, draft in if let draft { pinned = (draft, owner.sessionID) } }
+        .onChange(of: loadedHere) { _, draft in
+            guard let draft else { return }
+            pinned = (draft, owner.sessionID)
+            // The desk row and company card can show this draft's figure without their own read.
+            figures.store(draft, session: owner.sessionID)
+        }
         .onChange(of: owner.sessionID) { _, _ in pinned = nil }
         // Removing the private save of a version that was opened from disk leaves nothing loaded:
         // read it from the server if a session is open, rather than waiting indefinitely.
@@ -91,7 +105,7 @@ struct OwnerDraftRouteView: View {
 
     private func loadIfNeeded() {
         guard owner.availableSavedDraft(versionID) == nil, !owner.isSaved(versionID), owner.isConnected,
-              loadedHere == nil, pinnedHere == nil,
+              loadedHere == nil, pinnedHere == nil, heldHere == nil,
               !(owner.requestedDraftID == versionID && owner.detailPhase == .loading) else { return }
         owner.loadDraft(symbol: symbol, versionID: versionID)
     }

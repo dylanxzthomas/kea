@@ -15,7 +15,7 @@ struct OwnerDeskView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var showConnection: Bool
     @State private var showRegistry = false
-    @StateObject private var figures = OwnerDeskFigures()
+    @EnvironmentObject private var figures: OwnerDeskFigures
 
     private var priority: [ResearchCompany] { owner.priorityCompanies }
     private var prioritySymbols: [String] { priority.map(\.symbol) }
@@ -81,7 +81,6 @@ struct OwnerDeskView: View {
         .refreshable { await owner.refreshDrafts(symbols: prioritySymbols) }
         .task(id: "\(owner.isConnected)|\(prioritySymbols.joined(separator: ","))") { owner.loadMissingLists(prioritySymbols) }
         .task(id: figureKey) { await loadFigures() }
-        .onChange(of: owner.sessionID) { _, session in figures.reset(session) }
     }
 
     // MARK: Lead figures on the desk
@@ -105,8 +104,7 @@ struct OwnerDeskView: View {
         if let saved = owner.availableSavedDraft(id) {
             return OwnerDeskItem(company: company, coverage: coverage, readable: saved, savedReadable: true)
         }
-        let transient = figures.session == owner.sessionID && owner.isConnected ? figures.drafts[id] : nil
-        return OwnerDeskItem(company: company, coverage: coverage, readable: owner.availableDraft(transient), savedReadable: false)
+        return OwnerDeskItem(company: company, coverage: coverage, readable: owner.availableDraft(figures.held(id, in: owner)), savedReadable: false)
     }
 
     /// Reads each priority company's newest stored draft once, one at a time, so its row can show
@@ -117,7 +115,7 @@ struct OwnerDeskView: View {
     private func loadFigures() async {
         guard owner.isConnected else { return }
         let session = owner.sessionID
-        if figures.session != session { figures.reset(session) }
+        figures.adopt(session)
         for company in priority {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             guard let id = owner.listings[company.symbol]?.items.first?.versionId,
@@ -126,7 +124,7 @@ struct OwnerDeskView: View {
                 let draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: id)
                 // A result from an earlier session, or one that arrives after leaving, is discarded.
                 guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
-                if draft.versionId == id { figures.drafts[id] = draft } else { figures.unavailable.insert(id) }
+                if draft.versionId == id { figures.store(draft, session: session) } else { figures.unavailable.insert(id) }
             } catch is CancellationError {
                 return
             } catch {
@@ -222,17 +220,33 @@ struct OwnerResumeRow: View {
     }
 }
 
-/// Drafts read for the desk's lead figures in one session. View-lifetime memory only.
+/// Drafts this workspace has already read in the current owner session, so the desk row,
+/// the company card and the reader show the same held draft without asking again. Memory
+/// only, for the lifetime of the open workspace, and dropped whenever the session changes.
+/// Everything read from here still passes through `availableDraft` before it is shown.
 @MainActor
 final class OwnerDeskFigures: ObservableObject {
-    @Published var drafts: [String: OwnerDraft] = [:]
+    @Published private(set) var drafts: [String: OwnerDraft] = [:]
     var unavailable: Set<String> = []
     private(set) var session: UUID?
 
-    func reset(_ session: UUID) {
+    /// Starts over when the session is not the one these drafts came from.
+    func adopt(_ session: UUID) {
+        guard self.session != session else { return }
         self.session = session
         drafts = [:]
         unavailable = []
+    }
+
+    func store(_ draft: OwnerDraft, session: UUID) {
+        adopt(session)
+        drafts[draft.versionId] = draft
+    }
+
+    /// A held draft, only while connected in the session that supplied it.
+    func held(_ versionID: String, in owner: OwnerResearchStore) -> OwnerDraft? {
+        guard owner.isConnected, session == owner.sessionID else { return nil }
+        return drafts[versionID]
     }
 }
 
@@ -387,22 +401,15 @@ struct OwnerCompanyPage: View {
     private var savedHere: [OwnerSavedSnapshot] { owner.savedSnapshots(symbol: symbol) }
     private var savedNotListed: [OwnerSavedSnapshot] { savedHere.filter { snapshot in !stored.contains { $0.versionId == snapshot.id } } }
 
-    /// This page's own read of the newest stored draft, bound to the session that supplied it.
-    /// Kept apart from the store's foreground detail request, which belongs to the open reader.
-    @State private var hero: (draft: OwnerDraft, session: UUID)?
+    @EnvironmentObject private var figures: OwnerDeskFigures
     @State private var heroFailure: (versionID: String, message: String)?
     @State private var heroAttempt = 0
-
-    private var loadedHero: OwnerDraft? {
-        guard owner.isConnected, let hero, hero.session == owner.sessionID else { return nil }
-        return owner.availableDraft(hero.draft)
-    }
 
     /// The best complete draft available without another tap.
     private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
         if let newest = stored.first {
             if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
-            if let draft = loadedHero, draft.versionId == newest.versionId { return (draft, nil) }
+            if let draft = owner.availableDraft(figures.held(newest.versionId, in: owner)) { return (draft, nil) }
             return nil
         }
         for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
@@ -438,19 +445,19 @@ struct OwnerCompanyPage: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
         .task(id: "\(owner.isConnected)|\(symbol)") { owner.loadMissingLists([symbol]) }
         .task(id: "\(owner.sessionID)|\(stored.first?.versionId ?? "-")|\(heroAttempt)") { await loadHero() }
-        .onChange(of: owner.sessionID) { _, _ in hero = nil; heroFailure = nil }
+        .onChange(of: owner.sessionID) { _, _ in heroFailure = nil }
     }
 
     /// One read of the newest stored draft for this page's figure. Not retried on its own.
     private func loadHero() async {
         guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil,
-              loadedHero?.versionId != newest.versionId else { return }
+              figures.held(newest.versionId, in: owner) == nil else { return }
         let session = owner.sessionID
         heroFailure = nil
         do {
             let draft = try await owner.readDraftForDesk(symbol: symbol, versionID: newest.versionId)
             guard !Task.isCancelled, owner.sessionID == session, draft.versionId == newest.versionId else { return }
-            hero = (draft, session)
+            figures.store(draft, session: session)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, owner.sessionID == session else { return }

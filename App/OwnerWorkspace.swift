@@ -71,6 +71,7 @@ struct OwnerWorkspaceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [OwnerRoute]
     @State private var showConnection = false
+    @StateObject private var figures = OwnerDeskFigures()
     @Namespace private var hero
 
     init(start: OwnerWorkspaceStart = .desk) {
@@ -100,6 +101,8 @@ struct OwnerWorkspaceView: View {
                 }
         }
         .tint(Palette.accent)
+        .environmentObject(figures)
+        .onChange(of: owner.sessionID) { _, session in figures.adopt(session) }
         .environment(\.ownerHeroNamespace, hero)
         .environment(\.ownerCloseWorkspace, { dismiss() })
         .sheet(isPresented: $showConnection) {
