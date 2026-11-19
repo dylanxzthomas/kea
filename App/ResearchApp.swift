@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct ResearchApp: App {
     @StateObject private var store = ResearchStore()
+    @StateObject private var ownerStore = OwnerResearchStore()
     @StateObject private var router = AppRouter()
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
@@ -11,6 +12,7 @@ struct ResearchApp: App {
         WindowGroup {
             ResearchRootView()
                 .environmentObject(store)
+                .environmentObject(ownerStore)
                 .environmentObject(router)
                 .tint(Palette.accent)
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)

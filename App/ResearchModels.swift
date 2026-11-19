@@ -17,6 +17,9 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
 
     static let initial: [Self] = [
         .init(symbol: "NVDA", name: "NVIDIA", cik: "0001045810"),
+        .init(symbol: "ANT", name: "Anthropic, PBC", cik: "0002130357"),
+        .init(symbol: "TSM", name: "Taiwan Semiconductor Manufacturing Company Limited", cik: "0001046179"),
+        .init(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044"),
         .init(symbol: "MSFT", name: "Microsoft", cik: "0000789019"),
         .init(symbol: "COST", name: "Costco", cik: "0000909832"),
         .init(symbol: "AAPL", name: "Apple", cik: "0000320193")

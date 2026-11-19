@@ -164,7 +164,7 @@ enum ResearchFeedValidator {
         if brief.comparisons.isEmpty { return true }
         // This bounded slice follows the server's curated issuer universe; a
         // matching-looking URL alone cannot attach another issuer to a ticker.
-        let issuers = ["NVDA": "0001045810", "MSFT": "0000789019", "AAPL": "0000320193", "AMZN": "0001018724", "GOOGL": "0001652044", "META": "0001326801", "TSLA": "0001318605", "COST": "0000909832"]
+        let issuers = ["NVDA": "0001045810", "MSFT": "0000789019", "AAPL": "0000320193", "AMZN": "0001018724", "GOOGL": "0001652044", "GOOG": "0001652044", "ANT": "0002130357", "TSM": "0001046179", "META": "0001326801", "TSLA": "0001318605", "COST": "0000909832"]
         guard let issuer = issuers[brief.symbol] else { return false }
         let sources = Dictionary(uniqueKeysWithValues: brief.sources.map { ($0.id, $0) })
         var figures: [Data: Data] = [:]
