@@ -165,7 +165,8 @@ def _schema(packet):
     interpretation = obj({"text": string(2_000), "citations": citations,
                           "qualifier": {"type": "string", "enum": ["Possible interpretation, not a forecast."]}})
     return obj({"schema": {"type": "string", "enum": [SELECTION_SCHEMA_VERSION]},
-                "packet_hash": {"type": "string", "enum": [packet.fingerprint]}, "title": string(160),
+                "packet_hash": {"type": "string", "enum": [packet.fingerprint]},
+                "title": {**string(160), "pattern": "^[^0-9]*$"},
                 "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": 11},
                 "facts": {**array(fact, 12), "minItems": 1}, "interpretations": array(interpretation, 8), "questions": array(string(500), 8)})
 
