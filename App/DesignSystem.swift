@@ -513,6 +513,9 @@ enum Motion {
     static let select = Animation.snappy(duration: 0.24)
     static let disclose = Animation.easeInOut(duration: 0.22)
     static let fade = Animation.easeInOut(duration: 0.18)
+    // Deliberately shorter than the observed SingleStore count-up. Native glyph replacement
+    // preserves actual financial strings rather than displaying invented intermediate values.
+    static let financialNumber = Animation.easeOut(duration: 0.5)
 
     // An easeInOut curve alone does not turn scroll/rotation/matched-geometry movement
     // into a cross-fade. Disable the interpolation for reduced-motion transactions.
@@ -523,6 +526,189 @@ enum Motion {
         reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
     }
 }
+
+// MARK: - Exact financial-number replacement
+
+struct FinancialNumberSnapshot: Equatable {
+    let text: String
+    let value: Decimal?
+    let contextID: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.text == rhs.text, lhs.contextID == rhs.contextID else { return false }
+        switch (lhs.value, rhs.value) {
+        case (nil, nil): return true
+        // Decimal NaN is not equal to itself. Treat two unavailable numeric identities as
+        // stable so SwiftUI's onChange cannot repeatedly invalidate the same final string.
+        case (.some(let a), .some(let b)): return (a.isNaN && b.isNaN) || a == b
+        default: return false
+        }
+    }
+}
+
+enum FinancialNumberChange: Equatable {
+    case replace
+    case numeric(countsDown: Bool)
+}
+
+/// No parsing or formatting: the caller supplies the authoritative string and its optional
+/// Decimal identity. Formatting-only changes and context replacements are never price ticks.
+enum FinancialNumberMotionPolicy {
+    static func change(from previous: FinancialNumberSnapshot, to next: FinancialNumberSnapshot,
+                       reduceMotion: Bool) -> FinancialNumberChange {
+        guard !reduceMotion, previous.contextID == next.contextID, previous.text != next.text,
+              let old = previous.value, let new = next.value,
+              !old.isNaN, !new.isNaN, old != new else { return .replace }
+        return .numeric(countsDown: new < old)
+    }
+}
+
+/// Exact text with one finite native glyph transition on a genuine same-context value change.
+/// Include company/mode/version/metric/unit/scale/period/basis in contextID. Context changes,
+/// first mounting and reopening render the final string immediately. Apply font/color outside.
+struct FinancialNumberText: View {
+    let text: String
+    let value: Decimal?
+    let contextID: String
+
+    var body: some View {
+        FinancialNumberRenderer(target: .init(text: text, value: value, contextID: contextID))
+            // State belongs to the keyed child. A new brief/company/version cannot briefly
+            // display the old context while waiting for an onChange callback.
+            .id(contextID)
+            .transition(.identity)
+            .accessibilityLabel(Text(text))
+    }
+}
+
+private struct FinancialNumberRenderer: View {
+    let target: FinancialNumberSnapshot
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    #if DEBUG
+    @Environment(\.financialNumberReduceMotionOverride) private var debugReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || debugReduceMotion }
+    #else
+    private var reduceMotion: Bool { systemReduceMotion }
+    #endif
+    @State private var rendered: FinancialNumberSnapshot
+    @State private var change = FinancialNumberChange.replace
+
+    init(target: FinancialNumberSnapshot) {
+        self.target = target
+        _rendered = State(initialValue: target)
+    }
+
+    var body: some View {
+        Text(rendered.text)
+            .monospacedDigit()
+            .contentTransition(contentTransition)
+            // Rebuilding this text layer cancels an in-flight glyph transition when the
+            // preference changes. The replacement still starts at the final exact string.
+            .id(reduceMotion)
+            .transition(.identity)
+            .transaction { transaction in
+                if reduceMotion {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
+            .onChange(of: target) { _, next in apply(next) }
+            .onChange(of: reduceMotion) { _, _ in replace(target) }
+    }
+
+    private var contentTransition: ContentTransition {
+        guard !reduceMotion, case .numeric(let countsDown) = change else { return .identity }
+        return .numericText(countsDown: countsDown)
+    }
+
+    private func apply(_ next: FinancialNumberSnapshot) {
+        let nextChange = FinancialNumberMotionPolicy.change(from: rendered, to: next, reduceMotion: reduceMotion)
+        switch nextChange {
+        case .replace:
+            replace(next)
+        case .numeric:
+            // Synchronous replacement, not a counter/timer: interruptions retarget to the
+            // newest exact text instead of queuing fabricated or stale numeric observations.
+            withAnimation(Motion.financialNumber) {
+                change = nextChange
+                rendered = next
+            }
+        }
+    }
+
+    private func replace(_ next: FinancialNumberSnapshot) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            change = .replace
+            rendered = next
+        }
+    }
+}
+
+#if DEBUG
+private struct FinancialNumberReduceMotionOverrideKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var financialNumberReduceMotionOverride: Bool {
+        get { self[FinancialNumberReduceMotionOverrideKey.self] }
+        set { self[FinancialNumberReduceMotionOverrideKey.self] = newValue }
+    }
+}
+
+/// Isolated local animation QA. Root may expose this in Debug settings; never a Release flow.
+/// No stores, samples, requests, market data or application settings are read or mutated.
+struct FinancialNumberMotionPreview: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var value = Decimal(string: "1250.05")!
+    @State private var alternateContext = false
+    @State private var localReduceMotion = false
+    @State private var redraws = 0
+
+    private var text: String { NSDecimalNumber(decimal: value).stringValue }
+    private var period: String { alternateContext ? "Fictional year" : "Fictional quarter" }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Fictional number motion").font(.title2.weight(.semibold))
+                Text("Local animation check only. This is never a market quote or company result.")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                Text(period).font(.caption).foregroundStyle(Palette.muted)
+                FinancialNumberText(text: text, value: value, contextID: "debug-\(alternateContext)")
+                    .font(.system(.largeTitle, weight: .light))
+                    .foregroundStyle(Palette.ink)
+                    .environment(\.financialNumberReduceMotionOverride, localReduceMotion)
+                Text("Illustrative units").font(.caption).foregroundStyle(Palette.muted)
+                VStack(alignment: .leading, spacing: 12) {
+                    Button("Increase by 100.01") { value += Decimal(string: "100.01")! }
+                    Button("Decrease by 100.01") { value -= Decimal(string: "100.01")! }
+                    Button("Replace period and value") {
+                        alternateContext.toggle()
+                        value = Decimal(string: alternateContext ? "2098.04" : "1250.05")!
+                    }
+                    Button("Unchanged refresh") { redraws += 1 }
+                    Button("Negative / zero / long precision") {
+                        value = value == 0 ? Decimal(string: "9007199254740993.01")! : (value < 0 ? 0 : Decimal(string: "-12.75")!)
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Toggle("Local Reduce Motion", isOn: $localReduceMotion)
+                Text(systemReduceMotion ? "System Reduce Motion is on." : "System Reduce Motion is off.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                Text("Unchanged refreshes: \(redraws). Scroll away and return; the value should not replay.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            .padding(20)
+        }
+        .canvasBackground()
+        .navigationTitle("Number motion QA")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+#endif
 
 /// `withAnimation` that follows the Reduce Motion setting.
 @discardableResult
