@@ -1,0 +1,60 @@
+{
+  "status": "actual_source_only_explicit_currency_found_exact_starts_not_established_no_packet_change",
+  "source": {
+    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+    "published_at": "2026-11-19T11:05:50.000Z",
+    "retrieved_at": "2026-11-19T21:36:05Z",
+    "raw_sha256": "207ffea192e8b2198ea65b22b3163c96205e6d563e1a5825298fcf52e5de63c0",
+    "normalized_sha256": "5217212201015b1d7f90757943087d55477574d2f4f2007b7c5ec892ae34248c",
+    "normalized_characters": 1619254,
+    "accepted_raw_bytes": 14400530,
+    "parser_version": "sec-visible-html/1.0.0"
+  },
+  "limits": {
+    "raw_bytes": 16000000,
+    "normalized_characters": 3000000,
+    "socket_seconds": 5,
+    "stream_seconds": 30,
+    "inline_contexts_and_units_each": 1000,
+    "selected_inline_facts": 12,
+    "examples_per_term": 3
+  },
+  "permissions": {
+    "model_use": false,
+    "excerpt_display": false,
+    "derivative_display": false
+  },
+  "reporting_currency_evidence": {
+    "exact_quote": "we report our results of operations and revenue in U.S. dollars",
+    "normalized_start": 525109,
+    "normalized_end": 525172,
+    "interpretation": "Explicitly supports U.S. dollars for reported results of operations and revenue; not a statement that every transaction/instrument is denominated in USD."
+  },
+  "annual_interim_labels": {
+    "prior_retained_source_retrieved_at": "2026-11-19T20:18:10Z",
+    "header_start": 102015,
+    "header_end": 102156,
+    "same_full_raw_and_normalized_hash_as_new_inspection": true,
+    "annual_end_month_day": "12-31",
+    "annual_column_labels": [
+      "2023",
+      "2024",
+      "2025"
+    ],
+    "interim_duration_label": "Nine months",
+    "interim_end_month_day": "09-30",
+    "interim_column_labels": [
+      "2025",
+      "2026"
+    ],
+    "iso_period_starts": null,
+    "limitation": "End/duration labels are explicit; exact ISO period starts were not established and were not inferred. Retained earlier table clock is not restamped as a new extraction."
+  },
+  "standard_inline_tag_counts": {},
+  "selected_inline_units": {},
+  "selected_inline_contexts": {},
+  "raw_and_full_normalized_body_persisted": false,
+  "finite_inspection_path": "/tmp/investment-ant-currency19/inspection.json",
+  "script_path": "/tmp/investment-ant-currency19.py",
+  "limits_of_search": "Currency/date terms were searched with at most three finite contexts retained per term; date-start absence is not an exhaustive claim about every statement in the prospectus. Inspected January1 examples concerned pro-forma/tax assumptions, not proof of actual fiscal starts."
+}
