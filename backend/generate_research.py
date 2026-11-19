@@ -16,7 +16,8 @@ from .documents import DocumentClient, MAX_DOCUMENT_BYTES
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .model_provider import OpenAIResearchProvider, RateCard
 from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
-from .research_api import COMPANY_BY_SYMBOL, ResearchService, SECClient, validate_user_agent
+from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
+from .source_selection import RecentFilingService
 from .storage import PilotStore
 
 CONFIG_SCHEMA = "operator-generation-v1"
@@ -277,7 +278,8 @@ def main(argv=None, *, out=None, err=None, environment=None) -> int:
         documents = DocumentClient(contact, throttle=sec.throttle)
         with PilotStore(args.research_db) as store, PilotBudgetLedger(args.cost_db, period_start=config.period_start,
                  period_end=config.period_end, cap_usd=config.cap_usd) as budget:
-            result = generate(config, metadata_service=ResearchService(sec), document_client=documents,
+            filing_ids = (config.filing_id,) + ((config.baseline_source.filing_id,) if config.baseline_source is not None else ())
+            result = generate(config, metadata_service=RecentFilingService(sec, filing_ids), document_client=documents,
                               provider=provider, budget=budget, store=store)
         print("Generation state: " + result.state, file=out)
         if result.version_id:

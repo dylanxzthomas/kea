@@ -208,7 +208,7 @@ class CLITests(unittest.TestCase):
             bad = brief()
             bad.pop(field)
             out, err, documents = io.StringIO(), io.StringIO(), Mock()
-            with self.subTest(field=field), patch.object(p, "ResearchService", return_value=metadata([bad])), patch.object(p, "DocumentClient", return_value=documents):
+            with self.subTest(field=field), patch.object(p, "RecentFilingService", return_value=metadata([bad])), patch.object(p, "DocumentClient", return_value=documents):
                 status = p.main(self.args()+["--fetch"], environment={"SEC_USER_AGENT": CONTACT}, out=out, err=err)
             self.assertEqual(status, 1)
             self.assertEqual(out.getvalue(), "")

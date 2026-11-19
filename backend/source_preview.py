@@ -11,7 +11,8 @@ import sys
 from .documents import DocumentClient, ExtractedDocument, MAX_DOCUMENT_BYTES, PARSER_VERSION
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .research import SourcePermissions
-from .research_api import COMPANY_BY_SYMBOL, ResearchService, SECClient, validate_user_agent
+from .research_api import COMPANY_BY_SYMBOL, SECClient, validate_user_agent
+from .source_selection import RecentFilingService
 
 
 class PreviewError(ValueError):
@@ -133,7 +134,7 @@ def main(argv=None, *, out=None, err=None, environment=None) -> int:
         env = os.environ if environment is None else environment
         contact = validate_user_agent(env.get("SEC_USER_AGENT", ""))
         sec = SECClient(user_agent=contact)
-        result = preview(config, metadata_service=ResearchService(sec),
+        result = preview(config, metadata_service=RecentFilingService(sec, (config.filing_id,)),
                          document_client=DocumentClient(contact, throttle=sec.throttle))
         # JSON escapes source control characters and separates data from labels.
         print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2), file=out)

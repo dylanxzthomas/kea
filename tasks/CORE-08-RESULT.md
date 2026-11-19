@@ -23,3 +23,18 @@ This enables a draft to inspect earlier disclosed context alongside current cont
 - Presence-only named environment check: neither `SEC_USER_AGENT` nor `OPENAI_API_KEY` configured in worker shell. No values searched or printed.
 
 No live SEC/model calls, paid provider enablement, real corpus publication, UI changes, device tests or release occurred. Structural tests are not semantic research or source-rights verification. Baseline must still be in the existing latest-three metadata window, a known usability limit addressed only by a separate future discovery change.
+
+## Follow-up: exact recent-submissions resolution
+
+The lead approved a second bounded slice to remove the latest-three limitation for operator source selection. `backend/source_selection.py` now lists up to 100 supported metadata descriptors or resolves 1–2 exact IDs across one issuer's recent-submissions JSON (at most 5,000 aligned rows). Generation and source-preview CLI compose this shared operator resolver; their injected core seams remain compatible. `backend/research_api.py`, public feed limits, routes and v1 payloads are unchanged.
+
+Exact selection refuses missing/duplicate requested IDs, malformed/unsupported matching rows and mismatched issuers; it does not guess a prior period or load archives. Model-free listing remains dry-run by default and only `--fetch` reads the named SEC identity/uses the existing metadata cache. No primary documents, model, budget or publication are involved in listing. Preview still acquires one explicitly selected bounded primary document only when separately requested. Fiscal-period comparability remains an operator review task.
+
+Additional changed files: `backend/source_selection.py`, `backend/source_preview.py`, `tests/test_source_selection.py`, `tests/test_source_preview.py`, `docs/RECENT-FILING-SELECTION.md`; generation CLI composition and the new two-source doc updated. Twelve new tests include a baseline outside public top3 through source preview and unpublished two-source generation, malformed/duplicate arrays, list/row bounds and dry-run/SEC-only configuration behavior.
+
+- Focused generation/preview/selection suite: **52 passed**.
+- Full Python suite after follow-up: **280 passed**.
+- Reader v1 fixtures: **6 passed**.
+- `git diff --check`: clean.
+
+No live requests, paid model calls, real corpus, actual fiscal comparison, UI/device tests or release were performed. This supersedes only the earlier latest-three operator limit recorded above; the public reader remains latest-three metadata.
