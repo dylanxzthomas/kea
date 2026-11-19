@@ -137,7 +137,7 @@ enum ResearchFeedValidator {
               ["metadata_only", "source_excerpt", "illustrative"].contains(brief.coverage),
               ["filing", "earnings", "company_update"].contains(brief.kind),
               (brief.coverage == "illustrative") == brief.isDemo,
-              brief.coverage != "metadata_only" || (brief.bullCase.isEmpty && brief.bearCase.isEmpty && brief.analysis.isEmpty),
+              brief.coverage != "metadata_only" || (brief.bullCase.isEmpty && brief.bearCase.isEmpty && brief.analysis.isEmpty && brief.comparisons.isEmpty),
               brief.analysis.count <= 8, brief.analysis.allSatisfy({ $0.text.unicodeScalars.count <= 2_000 }),
               let retrieved = timestamp(brief.retrievedAt), generated.map({ retrieved <= $0 }) ?? true,
               publication(brief.publishedAt, noLaterThan: retrieved),
@@ -156,7 +156,101 @@ enum ResearchFeedValidator {
                   generated.map({ sourceRetrieved <= $0 }) ?? true else { return false }
             return publication($0.publishedAt, noLaterThan: sourceRetrieved)
         }
-        return factsValid && interpretationsValid && claimsValid && linksValid
+        return factsValid && interpretationsValid && claimsValid && linksValid && validComparisons(brief)
+    }
+
+    private static func validComparisons(_ brief: ResearchBrief) -> Bool {
+        guard brief.comparisons.count <= 3, Set(brief.comparisons.map(\.id)).count == brief.comparisons.count else { return false }
+        if brief.comparisons.isEmpty { return true }
+        // This bounded slice follows the server's curated issuer universe; a
+        // matching-looking URL alone cannot attach another issuer to a ticker.
+        let issuers = ["NVDA": "0001045810", "MSFT": "0000789019", "AAPL": "0000320193", "AMZN": "0001018724", "GOOGL": "0001652044", "META": "0001326801", "TSLA": "0001318605", "COST": "0000909832"]
+        guard let issuer = issuers[brief.symbol] else { return false }
+        let sources = Dictionary(uniqueKeysWithValues: brief.sources.map { ($0.id, $0) })
+        var figures: [String: Data] = [:]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+
+        func matches(_ value: String, _ pattern: String) -> Bool {
+            value.range(of: pattern, options: .regularExpression) != nil
+        }
+        func bounded(_ value: String) -> Bool { nonempty(value) && value.unicodeScalars.count <= 300 }
+        func number(_ value: String, result: Bool = false) -> Decimal? {
+            let pattern = result ? #"\A-?(?:0|[1-9][0-9]{0,13})\.[0-9]{2}\z"# : #"\A-?(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\z"#
+            guard matches(value, pattern), let parsed = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+                  !(value.hasPrefix("-") && parsed == 0) else { return nil }
+            return parsed
+        }
+        func sourceIssuer(_ value: String) -> UInt64? {
+            let pattern = #"\Ahttps://www\.sec\.gov/Archives/edgar/data/([1-9][0-9]{0,9})/[0-9]{18}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\z"#
+            guard !value.contains(".."), let expression = try? NSRegularExpression(pattern: pattern),
+                  let found = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+                  let range = Range(found.range(at: 1), in: value) else { return nil }
+            return UInt64(value[range])
+        }
+        func quotedValue(_ value: String, occursIn citations: [ResearchComparisonCitation]) -> Bool {
+            guard let expected = number(value), let expression = try? NSRegularExpression(pattern: #"(?<!\w)(?:[$€£])?[-+]?\d[\d,]*(?:\.\d+)?(?:%|\b)"#) else { return false }
+            return citations.contains { citation in
+                expression.matches(in: citation.quote, range: NSRange(citation.quote.startIndex..., in: citation.quote)).contains { match in
+                    guard let range = Range(match.range, in: citation.quote) else { return false }
+                    var token = String(citation.quote[range]).replacingOccurrences(of: ",", with: "")
+                    if token.first.map({ "$€£".contains($0) }) == true { token.removeFirst() }
+                    if token.hasSuffix("%") { token.removeLast() }
+                    return Decimal(string: token, locale: Locale(identifier: "en_US_POSIX")) == expected
+                }
+            }
+        }
+        func validFigure(_ figure: ResearchComparisonFigure) -> Bool {
+            guard [figure.id, figure.metric, figure.definition, figure.fiscalPeriod, figure.scope].allSatisfy(bounded),
+                  figure.entity == issuer, UInt64(figure.entity).map({ $0 > 0 }) == true,
+                  number(figure.value) != nil, ["1", "1000", "1000000", "1000000000"].contains(figure.scale),
+                  ["currency", "count"].contains(figure.unit),
+                  figure.unit == "currency" ? (figure.currency.map { matches($0, #"\A[A-Z]{3}\z"#) } ?? false) : figure.currency == nil,
+                  ["GAAP", "non-GAAP", "IFRS", "not_applicable"].contains(figure.accountingBasis), figure.factKind == "actual",
+                  let start = calendarDate(figure.periodStart), let end = calendarDate(figure.periodEnd), end >= start,
+                  let duration = utcCalendar.dateComponents([.day], from: start, to: end).day,
+                  (figure.periodType == "quarter" && (70...105).contains(duration)) || (figure.periodType == "year" && (350...380).contains(duration)),
+                  (1...4).contains(figure.citations.count), Set(figure.citations).count == figure.citations.count else { return false }
+            for citation in figure.citations {
+                guard bounded(citation.evidenceId), nonempty(citation.quote), citation.quote.unicodeScalars.count <= 12_000,
+                      let source = sources[citation.evidenceId], source.excerpt.range(of: citation.quote, options: .literal) != nil,
+                      sourceIssuer(source.url) == UInt64(issuer),
+                      let sourceDay = calendarDate(source.publishedAt) ?? timestamp(source.publishedAt).map({ utcCalendar.startOfDay(for: $0) }), end <= sourceDay else { return false }
+            }
+            guard quotedValue(figure.value, occursIn: figure.citations) else { return false }
+            guard let content = try? encoder.encode(figure) else { return false }
+            if let previous = figures[figure.id], previous != content { return false }
+            figures[figure.id] = content
+            return true
+        }
+        for comparison in brief.comparisons {
+            let previous = comparison.previous, current = comparison.current
+            guard bounded(comparison.id), comparison.kind == "relative_percent", comparison.comparisonBasis == "year_over_year",
+                  comparison.resultUnit == "percent_change", comparison.formula == "(current - previous) / previous * 100", comparison.rounding == "half_even_2dp",
+                  let supplied = number(comparison.result, result: true), previous.id != current.id,
+                  validFigure(previous), validFigure(current),
+                  let before = number(previous.value), before > 0, let after = number(current.value),
+                  let pstart = calendarDate(previous.periodStart), let pend = calendarDate(previous.periodEnd),
+                  let cstart = calendarDate(current.periodStart), let cend = calendarDate(current.periodEnd), cstart > pend,
+                  let pdays = utcCalendar.dateComponents([.day], from: pstart, to: pend).day,
+                  let cdays = utcCalendar.dateComponents([.day], from: cstart, to: cend).day,
+                  abs(pdays - cdays) <= 7,
+                  let yearDays = utcCalendar.dateComponents([.day], from: pend, to: cend).day, (350...380).contains(yearDays) else { return false }
+            let pIdentity = [previous.entity, previous.metric, previous.definition, previous.unit, previous.currency ?? "", previous.scale, previous.periodType, previous.fiscalPeriod, previous.accountingBasis, previous.scope, previous.factKind]
+            let cIdentity = [current.entity, current.metric, current.definition, current.unit, current.currency ?? "", current.scale, current.periodType, current.fiscalPeriod, current.accountingBasis, current.scope, current.factKind]
+            guard zip(pIdentity, cIdentity).allSatisfy({ $0.utf8.elementsEqual($1.utf8) }) else { return false }
+            // Bounded input precision leaves ample Decimal headroom. Never use
+            // Double for figures, division, display results or saved values.
+            var numerator = (after - before) * 100
+            var denominator = before
+            var quotient = Decimal()
+            let calculation = NSDecimalDivide(&quotient, &numerator, &denominator, .plain)
+            guard calculation == .noError || calculation == .lossOfPrecision else { return false }
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &quotient, 2, .bankers)
+            guard rounded == supplied else { return false }
+        }
+        return true
     }
 
     private static func safeHTTPS(_ value: String, officialSEC: Bool) -> Bool {

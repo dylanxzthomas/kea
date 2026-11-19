@@ -1,0 +1,9 @@
+# Shared comparisons 08 — integration boundary
+
+November 19, 2026. Lead branch `gpt/product-focus-08`; main remains untouched. Adds the approved optional `comparisons` reader field, one explicitly synthetic fixture, regenerated Debug fixture copies and native Foundation models/validation. No current company figures, source acquisition, actual AI output or review approval is represented by this fixture.
+
+The restricted slice supports up to three actual-figure YoY relative-percent comparisons, exact decimal strings, currency/scale, matching fiscal and accounting identity, original archive issuer/source quotes, UTC publication-day bounds and deterministic half-even arithmetic. Both periods may cite the same comparative source table. Calculation backlinks retain the distinct calculated label and complete periods/scale. Missing field remains empty in older responses/snapshots; explicit null, unsupported objects and metadata-only comparisons fail. Count figures preserve required null currency when locally re-encoded.
+
+At this checkpoint, the native reader validator passes **151 offline checks**; canonical/embedded fixture and temporary-file persistence checks pass with all seven fixtures. Exact local comparison snapshots reopen with their reading anchor; corrupted arithmetic is quarantined with original bytes retained. All **314** combined Python tests pass after first projection/context integration. Independent code review subsequently found two normalization edge cases (canonical source URL parity and ambient Decimal precision); the backend owner is fixing them before the final combined check.
+
+Native presentation and simulator QA for the new section are next; the Foundation model is not a visible completed feature yet. This report does not count a fixture/build as actual research, participant activation, retention, payment, live service or App Store readiness. The existing source/model operating configuration is still absent.

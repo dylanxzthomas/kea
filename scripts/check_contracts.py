@@ -111,7 +111,7 @@ def published_by(pub: date | datetime, retrieved: datetime, path: str) -> None:
 
 def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brief") -> None:
     required = {"id", "symbol", "company_name", "title", "published_at", "retrieved_at", "kind", "summary", "facts", "bull_case", "bear_case", "watch_next", "sources", "coverage", "is_demo"}
-    brief = object_fields(value, required, {"filing_url", "analysis"}, path)
+    brief = object_fields(value, required, {"filing_url", "analysis", "comparisons"}, path)
     for name in ("id", "symbol", "company_name", "title", "summary"):
         text(brief[name], f"{path}.{name}")
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,14}", brief["symbol"]):
@@ -173,6 +173,23 @@ def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brie
             if not set(citations) <= evidence_ids:
                 fail(f"{at}.evidence_ids", "references unknown evidence in this brief")
     string_list(brief["watch_next"], f"{path}.watch_next")
+    comparisons = brief.get("comparisons", [])
+    if not isinstance(comparisons, list) or (brief["coverage"] == "metadata_only" and comparisons):
+        fail(f"{path}.comparisons", "expected an array; metadata-only coverage cannot contain financial comparisons")
+    if comparisons:
+        # Shared pure Decimal/source validator. No model, source request or
+        # database is created by these imports or by contract checking.
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from backend.financial_comparisons import ComparisonError, validate_comparisons
+        from backend.research_api import COMPANY_BY_SYMBOL
+        issuer = COMPANY_BY_SYMBOL.get(brief["symbol"])
+        if issuer is None:
+            fail(f"{path}.comparisons", "comparisons require a supported company identity")
+        try:
+            validate_comparisons(comparisons, brief["sources"], company_id=issuer["cik"])
+        except ComparisonError:
+            fail(f"{path}.comparisons", "financial identities, source passages or Decimal calculation are invalid")
 
 
 def validate_response(payload) -> None:

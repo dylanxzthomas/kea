@@ -242,6 +242,13 @@
               }
             ]
           }
+        },
+        "comparisons": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/financialComparison"
+          }
         }
       },
       "required": [
@@ -280,6 +287,9 @@
                 "maxItems": 0
               },
               "analysis": {
+                "maxItems": 0
+              },
+              "comparisons": {
                 "maxItems": 0
               }
             }
@@ -448,6 +458,196 @@
         "status"
       ],
       "additionalProperties": false
+    },
+    "comparisonDecimal": {
+      "type": "string",
+      "pattern": "^-?(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,4})?$",
+      "description": "Bounded exact decimal, no exponent or negative zero; semantic checker verifies canonical value."
+    },
+    "comparisonCitation": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        }
+      },
+      "required": [
+        "evidence_id",
+        "quote"
+      ],
+      "additionalProperties": false
+    },
+    "comparisonFigure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "definition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "fiscal_period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "entity": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$"
+        },
+        "value": {
+          "$ref": "#/$defs/comparisonDecimal"
+        },
+        "unit": {
+          "enum": [
+            "currency",
+            "count"
+          ]
+        },
+        "currency": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scale": {
+          "enum": [
+            "1",
+            "1000",
+            "1000000",
+            "1000000000"
+          ]
+        },
+        "period_start": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "period_end": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "period_type": {
+          "enum": [
+            "quarter",
+            "year"
+          ]
+        },
+        "accounting_basis": {
+          "enum": [
+            "GAAP",
+            "non-GAAP",
+            "IFRS",
+            "not_applicable"
+          ]
+        },
+        "fact_kind": {
+          "const": "actual"
+        },
+        "citations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/comparisonCitation"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "metric",
+        "definition",
+        "fiscal_period",
+        "scope",
+        "entity",
+        "value",
+        "unit",
+        "currency",
+        "scale",
+        "period_start",
+        "period_end",
+        "period_type",
+        "accounting_basis",
+        "fact_kind",
+        "citations"
+      ],
+      "additionalProperties": false
+    },
+    "financialComparison": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "const": "relative_percent"
+        },
+        "comparison_basis": {
+          "const": "year_over_year"
+        },
+        "result": {
+          "type": "string",
+          "pattern": "^-?(?:0|[1-9][0-9]{0,13})\\.[0-9]{2}$"
+        },
+        "result_unit": {
+          "const": "percent_change"
+        },
+        "formula": {
+          "const": "(current - previous) / previous * 100"
+        },
+        "rounding": {
+          "const": "half_even_2dp"
+        },
+        "previous": {
+          "$ref": "#/$defs/comparisonFigure"
+        },
+        "current": {
+          "$ref": "#/$defs/comparisonFigure"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "comparison_basis",
+        "result",
+        "result_unit",
+        "formula",
+        "rounding",
+        "previous",
+        "current"
+      ],
+      "additionalProperties": false,
+      "description": "Only reviewed, deterministic selected YoY relative-percent calculations. Semantic rules recheck identity, fiscal duration, exact citations, issuer and Decimal result; shape alone does not verify financial meaning."
     }
   }
 }

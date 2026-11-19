@@ -51,6 +51,7 @@ struct NativeFixtureCheck {
         if let excerpt = envelopes["source_excerpt.json"]?.payload {
             check(excerpt.items.allSatisfy { $0.coverageValue == .sourceExcerpt && !$0.isDemo }, "source_excerpt payload decodes with its coverage")
         }
+        let comparisonBrief = envelopes["reviewed_comparison.json"]!.payload.items[0]
 
         print("Embedded Debug gallery copies")
         let embedded = Dictionary(uniqueKeysWithValues: ContractFixture.all.map { ($0.name, $0.json) })
@@ -95,6 +96,15 @@ struct NativeFixtureCheck {
         defer { try? FileManager.default.removeItem(at: temp) }
         let files = ResearchFileStore(directory: temp)
         if case .missing = files.load(ResearchLocalState.self, from: "reading-state.json") { check(true, "missing state loads as missing") } else { check(false, "missing state loads as missing") }
+        var comparisonState = ResearchLocalState()
+        comparisonState.mode = .live
+        comparisonState.saved = [SavedSnapshot(brief: comparisonBrief, savedAt: Date(timeIntervalSince1970: 1_795_000_000))]
+        comparisonState.reads[comparisonBrief.id] = ReadRecord(firstOpenedAt: .distantPast, lastOpenedAt: .distantPast, anchor: "comparisons", viewedEvidence: ["E1"])
+        let comparisonDirectory = temp.appendingPathComponent("comparison-reopen")
+        try ResearchFileStore(directory: comparisonDirectory).save(comparisonState, to: "reading-state.json")
+        if case .loaded(let reopened) = ResearchFileStore(directory: comparisonDirectory).load(ResearchLocalState.self, from: "reading-state.json") {
+            check(reopened == comparisonState, "Reopened local file retains exact comparison/source version and reading anchor")
+        } else { check(false, "Comparison local state reopens with validation") }
 
         // v1 format: bare briefs, default (camelCase) keys, no dates.
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -125,6 +135,9 @@ struct NativeFixtureCheck {
             } else { check(false, "\(folder) is quarantined") }
         }
         var state = ResearchLocalState()
+        var invalidComparison = comparisonState
+        invalidComparison.saved[0].brief.comparisons[0].result = "99.00"
+        try quarantines(ResearchLocalState.self, data: ResearchFileStore.encoder.encode(invalidComparison), folder: "invalid-saved-calculation", name: "reading-state.json")
         state.saved = [.init(brief: samples[0], savedAt: nil)]
         var stateObject = try JSONSerialization.jsonObject(with: ResearchFileStore.encoder.encode(state)) as! [String: Any]
         stateObject["version"] = 99

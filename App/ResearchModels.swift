@@ -56,6 +56,136 @@ struct ResearchEvidence: Codable, Identifiable, Hashable {
     }
 }
 
+// Selected comparisons retain exact decimal strings and source identities. They are
+// calculated from reviewed figures, never reconstructed from AI prose or Double.
+struct ResearchComparisonCitation: Codable, Hashable {
+    var evidenceId: String
+    var quote: String
+
+    private enum CodingKeys: String, CodingKey { case evidenceId, quote }
+    init(from decoder: Decoder) throws {
+        try comparisonFields(decoder, ["evidenceId", "quote"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        evidenceId = try values.decode(String.self, forKey: .evidenceId)
+        quote = try values.decode(String.self, forKey: .quote)
+    }
+}
+
+struct ResearchComparisonFigure: Codable, Hashable {
+    var id: String
+    var entity: String
+    var metric: String
+    var definition: String
+    var value: String
+    var unit: String
+    var currency: String?
+    var scale: String
+    var periodStart: String
+    var periodEnd: String
+    var periodType: String
+    var fiscalPeriod: String
+    var accountingBasis: String
+    var scope: String
+    var factKind: String
+    var citations: [ResearchComparisonCitation]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, entity, metric, definition, value, unit, currency, scale
+        case periodStart, periodEnd, periodType, fiscalPeriod, accountingBasis, scope, factKind, citations
+    }
+    init(from decoder: Decoder) throws {
+        try comparisonFields(decoder, ["id", "entity", "metric", "definition", "value", "unit", "currency", "scale", "periodStart", "periodEnd", "periodType", "fiscalPeriod", "accountingBasis", "scope", "factKind", "citations"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        entity = try values.decode(String.self, forKey: .entity)
+        metric = try values.decode(String.self, forKey: .metric)
+        definition = try values.decode(String.self, forKey: .definition)
+        value = try values.decode(String.self, forKey: .value)
+        unit = try values.decode(String.self, forKey: .unit)
+        currency = try values.decodeIfPresent(String.self, forKey: .currency)
+        scale = try values.decode(String.self, forKey: .scale)
+        periodStart = try values.decode(String.self, forKey: .periodStart)
+        periodEnd = try values.decode(String.self, forKey: .periodEnd)
+        periodType = try values.decode(String.self, forKey: .periodType)
+        fiscalPeriod = try values.decode(String.self, forKey: .fiscalPeriod)
+        accountingBasis = try values.decode(String.self, forKey: .accountingBasis)
+        scope = try values.decode(String.self, forKey: .scope)
+        factKind = try values.decode(String.self, forKey: .factKind)
+        citations = try values.decode([ResearchComparisonCitation].self, forKey: .citations)
+    }
+
+    // Synthesized Optional encoding omits nil. This field is required and must
+    // remain explicit null for count figures in local saved/exported snapshots.
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id); try values.encode(entity, forKey: .entity)
+        try values.encode(metric, forKey: .metric); try values.encode(definition, forKey: .definition)
+        try values.encode(value, forKey: .value); try values.encode(unit, forKey: .unit)
+        try values.encode(currency, forKey: .currency); try values.encode(scale, forKey: .scale)
+        try values.encode(periodStart, forKey: .periodStart); try values.encode(periodEnd, forKey: .periodEnd)
+        try values.encode(periodType, forKey: .periodType); try values.encode(fiscalPeriod, forKey: .fiscalPeriod)
+        try values.encode(accountingBasis, forKey: .accountingBasis); try values.encode(scope, forKey: .scope)
+        try values.encode(factKind, forKey: .factKind); try values.encode(citations, forKey: .citations)
+    }
+
+    var scaleLabel: String {
+        let amount = ["1": "", "1000": "thousands", "1000000": "millions", "1000000000": "billions"][scale] ?? "× \(scale)"
+        return [currency ?? "count", amount].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
+struct ResearchComparison: Codable, Identifiable, Hashable {
+    var id: String
+    var kind: String
+    var comparisonBasis: String
+    var result: String
+    var resultUnit: String
+    var formula: String
+    var rounding: String
+    var previous: ResearchComparisonFigure
+    var current: ResearchComparisonFigure
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, comparisonBasis, result, resultUnit, formula, rounding, previous, current
+    }
+    init(from decoder: Decoder) throws {
+        try comparisonFields(decoder, ["id", "kind", "comparisonBasis", "result", "resultUnit", "formula", "rounding", "previous", "current"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        kind = try values.decode(String.self, forKey: .kind)
+        comparisonBasis = try values.decode(String.self, forKey: .comparisonBasis)
+        result = try values.decode(String.self, forKey: .result)
+        resultUnit = try values.decode(String.self, forKey: .resultUnit)
+        formula = try values.decode(String.self, forKey: .formula)
+        rounding = try values.decode(String.self, forKey: .rounding)
+        previous = try values.decode(ResearchComparisonFigure.self, forKey: .previous)
+        current = try values.decode(ResearchComparisonFigure.self, forKey: .current)
+    }
+
+    var evidenceIds: [String] {
+        var seen = Set<String>()
+        return (previous.citations + current.citations).map(\.evidenceId).filter { seen.insert($0).inserted }
+    }
+    var signedResult: String { result == "0.00" || result.hasPrefix("-") ? result : "+" + result }
+    var explanation: String {
+        "Calculated \(current.metric): \(signedResult)% year over year. \(previous.value) \(previous.scaleLabel), \(previous.periodStart)–\(previous.periodEnd), to \(current.value) \(current.scaleLabel), \(current.periodStart)–\(current.periodEnd). \(current.accountingBasis)."
+    }
+}
+
+private struct ComparisonCodingKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+private func comparisonFields(_ decoder: Decoder, _ names: Set<String>) throws {
+    let container = try decoder.container(keyedBy: ComparisonCodingKey.self)
+    guard Set(container.allKeys.map(\.stringValue)) == names else {
+        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "A complete supported comparison object is required."))
+    }
+}
+
 enum ResearchCoverage: String {
     case metadataOnly = "metadata_only"
     case sourceExcerpt = "source_excerpt"
@@ -88,10 +218,12 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
     /// Optional additive v1 field. Legacy payloads/snapshots retain an empty analysis;
     /// reviewed interpretations are never inferred from constructive/cautious groups.
     var analysis: [ResearchClaim] = []
+    /// Optional additive v1 data; absent on legacy saved versions and metadata.
+    var comparisons: [ResearchComparison] = []
 
     private enum CodingKeys: String, CodingKey {
         case id, symbol, companyName, title, publishedAt, retrievedAt, kind, summary
-        case facts, bullCase, bearCase, watchNext, sources, coverage, isDemo, filingUrl, analysis
+        case facts, bullCase, bearCase, watchNext, sources, coverage, isDemo, filingUrl, analysis, comparisons
     }
 
     var coverageValue: ResearchCoverage? { ResearchCoverage(rawValue: coverage) }
@@ -148,7 +280,11 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
     /// Claims that cite a given evidence ID, in reading order.
     func claims(citing evidenceID: String) -> [(section: String, claim: ResearchClaim)] {
         let groups: [(String, [ResearchClaim])] = [("What the source says", facts), ("Our analysis", analysis), ("Constructive reading", bullCase), ("Cautious reading", bearCase)]
-        return groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0) } }
+        let citedClaims = groups.flatMap { name, claims in claims.filter { $0.evidenceIds.contains(evidenceID) }.map { (name, $0) } }
+        let citedCalculations = comparisons.filter { $0.evidenceIds.contains(evidenceID) }.map {
+            ("Financial comparison · Calculated", ResearchClaim(text: $0.explanation, evidenceIds: $0.evidenceIds, type: "calculation"))
+        }
+        return citedClaims + citedCalculations
     }
 }
 
@@ -173,6 +309,7 @@ extension ResearchBrief {
         filingUrl = try values.decodeIfPresent(String.self, forKey: .filingUrl)
         // Absence is legacy; explicit null or an incompatible shape is invalid.
         analysis = values.contains(.analysis) ? try values.decode([ResearchClaim].self, forKey: .analysis) : []
+        comparisons = values.contains(.comparisons) ? try values.decode([ResearchComparison].self, forKey: .comparisons) : []
     }
 }
 

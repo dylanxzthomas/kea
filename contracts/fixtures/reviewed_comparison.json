@@ -1,0 +1,106 @@
+{
+  "fixture_description": "Synthetic reviewed-comparison wire-contract test; not actual SEC data. Invented comparative table, accession, figures and review state exercise exact Decimal YoY calculations. No acquisition, AI output or human approval is claimed. Never load as live app content.",
+  "payload": {
+    "mode": "live",
+    "generated_at": "2026-11-18T20:00:00Z",
+    "items": [
+      {
+        "id": "test:synthetic-reviewed-comparison:NVDA:1",
+        "symbol": "NVDA",
+        "company_name": "NVIDIA",
+        "title": "Synthetic year-over-year comparison wire-state test",
+        "published_at": "2026-11-01T20:30:00Z",
+        "retrieved_at": "2026-11-18T19:55:00Z",
+        "kind": "earnings",
+        "summary": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure.",
+        "facts": [
+          {
+            "text": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure.",
+            "evidence_ids": [
+              "E1"
+            ],
+            "type": "fact"
+          }
+        ],
+        "bull_case": [],
+        "bear_case": [],
+        "watch_next": [
+          "Inspect the definitions, periods and units before interpreting a real comparison."
+        ],
+        "sources": [
+          {
+            "id": "E1",
+            "title": "Synthetic comparative source table only",
+            "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999991/fictional-comparison.htm",
+            "published_at": "2026-11-01T20:30:00Z",
+            "retrieved_at": "2026-11-18T19:55:00Z",
+            "excerpt": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure."
+          }
+        ],
+        "coverage": "source_excerpt",
+        "is_demo": false,
+        "analysis": [],
+        "comparisons": [
+          {
+            "id": "calc:synthetic-revenue-yoy",
+            "kind": "relative_percent",
+            "comparison_basis": "year_over_year",
+            "result": "12.00",
+            "result_unit": "percent_change",
+            "formula": "(current - previous) / previous * 100",
+            "rounding": "half_even_2dp",
+            "previous": {
+              "entity": "0001045810",
+              "metric": "Revenue",
+              "definition": "Consolidated revenue",
+              "unit": "currency",
+              "currency": "USD",
+              "scale": "1000000",
+              "period_type": "quarter",
+              "fiscal_period": "Q3",
+              "accounting_basis": "GAAP",
+              "scope": "consolidated",
+              "fact_kind": "actual",
+              "citations": [
+                {
+                  "evidence_id": "E1",
+                  "quote": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure."
+                }
+              ],
+              "id": "fact:synthetic-revenue-2025",
+              "value": "100",
+              "period_start": "2025-07-01",
+              "period_end": "2025-09-30"
+            },
+            "current": {
+              "entity": "0001045810",
+              "metric": "Revenue",
+              "definition": "Consolidated revenue",
+              "unit": "currency",
+              "currency": "USD",
+              "scale": "1000000",
+              "period_type": "quarter",
+              "fiscal_period": "Q3",
+              "accounting_basis": "GAAP",
+              "scope": "consolidated",
+              "fact_kind": "actual",
+              "citations": [
+                {
+                  "evidence_id": "E1",
+                  "quote": "SYNTHETIC TEST TEXT: Consolidated GAAP revenue in USD millions was 112 for July 1 to September 30, 2026, and 100 for July 1 to September 30, 2025. This is not an actual company disclosure."
+                }
+              ],
+              "id": "fact:synthetic-revenue-2026",
+              "value": "112",
+              "period_start": "2026-07-01",
+              "period_end": "2026-09-30"
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [
+      "SYNTHETIC CONTRACT TEST ONLY: invented source figures and review state, not published company research."
+    ]
+  }
+}

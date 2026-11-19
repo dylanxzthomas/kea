@@ -35,7 +35,7 @@ class ContractTests(unittest.TestCase):
 
     def test_all_committed_fixture_wrappers_are_explicitly_synthetic(self):
         paths = sorted((ROOT / "contracts" / "fixtures").glob("*.json"))
-        self.assertEqual(len(paths), 6)
+        self.assertEqual(len(paths), 7)
         for path in paths:
             with self.subTest(path=path.name):
                 wrapper = json.loads(path.read_text())
@@ -50,15 +50,38 @@ class ContractTests(unittest.TestCase):
         definitions = schema["$defs"]
         self.assertEqual(set(definitions["feed"]["required"]), {"mode", "generated_at", "items", "warnings"})
         brief_keys = set(fixture()["items"][0])
-        self.assertEqual(set(definitions["brief"]["properties"]), brief_keys | {"analysis"})
+        self.assertEqual(set(definitions["brief"]["properties"]), brief_keys | {"analysis", "comparisons"})
         self.assertNotIn("filing_url", definitions["brief"]["required"])
         self.assertNotIn("analysis", definitions["brief"]["required"])
+        self.assertNotIn("comparisons", definitions["brief"]["required"])
+        self.assertEqual(definitions["brief"]["properties"]["comparisons"]["maxItems"], 3)
+        self.assertEqual(definitions["brief"]["allOf"][0]["then"]["properties"]["comparisons"], {"maxItems": 0})
         analysis = definitions["brief"]["properties"]["analysis"]
         self.assertEqual(analysis["type"], "array")
         self.assertEqual(analysis["maxItems"], 8)
         self.assertEqual(analysis["items"]["allOf"][1]["properties"], {"type": {"const": "interpretation"}, "text": {"maxLength": 2000}})
         self.assertEqual(definitions["brief"]["allOf"][0]["then"]["properties"]["analysis"], {"maxItems": 0})
         self.assertEqual(set(definitions["brief"]["properties"]["coverage"]["enum"]), {"metadata_only", "source_excerpt", "illustrative"})
+
+    def test_comparison_semantics_are_wired_into_the_actual_reader_contract(self):
+        data = fixture("reviewed_comparison")
+        contracts.validate_response(data)
+        for invalid in (None, {}, "comparison"):
+            changed = copy.deepcopy(data)
+            changed["items"][0]["comparisons"] = invalid
+            self.reject(changed, "comparisons")
+        changed = copy.deepcopy(data)
+        changed["items"][0]["comparisons"][0]["result"] = "99.00"
+        self.reject(changed, "comparisons")
+        changed = copy.deepcopy(data)
+        changed["items"][0]["coverage"] = "metadata_only"
+        self.reject(changed, "comparisons")
+        changed = copy.deepcopy(data)
+        changed["items"][0]["symbol"] = "MSFT"
+        self.reject(changed, "comparisons")
+        # Existing snapshots/responses without the new field remain valid.
+        data["items"][0].pop("comparisons")
+        contracts.validate_response(data)
 
     def test_actual_backend_normalization_conforms_without_network(self):
         # Fake accessions/filenames deliberately cannot be mistaken for a test

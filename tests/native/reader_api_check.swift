@@ -18,7 +18,7 @@ struct ReaderAPICheck {
             let data = try Data(contentsOf: root.appendingPathComponent("contracts/fixtures/\(name).json"))
             return try ResearchJSON.decoder.decode(ResearchFixtureEnvelope.self, from: data).payload
         }
-        let names = ["demo_illustrative", "live_metadata", "live_partial_errors", "live_empty_error", "source_excerpt", "reviewed_analysis"]
+        let names = ["demo_illustrative", "live_metadata", "live_partial_errors", "live_empty_error", "source_excerpt", "reviewed_analysis", "reviewed_comparison"]
         for name in names { check(accepted(try fixture(name)), "Canonical v1 fixture \(name)") }
 
         let company = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
@@ -44,6 +44,82 @@ struct ReaderAPICheck {
         check(ResearchCompanyValidator.validSymbol("BRK.B"), "Valid dotted ticker")
 
         let base = try fixture("source_excerpt")
+        let comparisonResponse = try fixture("reviewed_comparison")
+        check(base.items[0].comparisons.isEmpty, "Legacy responses acquire no invented comparisons")
+        let comparison = comparisonResponse.items[0].comparisons[0]
+        check(comparison.result == "12.00" && comparison.current.scaleLabel == "USD millions", "Exact result retains scale and currency")
+        check(comparison.previous.citations[0].evidenceId == comparison.current.citations[0].evidenceId, "Both comparative periods may cite the same acquired table")
+        check(comparisonResponse.items[0].claims(citing: "E1").contains { $0.section == "Financial comparison · Calculated" && $0.claim.text.contains("USD millions") }, "Calculated source backlinks retain periods and units")
+        let savedComparison = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(comparisonResponse.items[0]))
+        check(savedComparison == comparisonResponse.items[0], "Local snapshot encoding retains every comparison field")
+        func rejectedComparison(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {
+            var changed = comparisonResponse
+            mutate(&changed.items[0])
+            check(!accepted(changed), label)
+        }
+        rejectedComparison("Wrong arithmetic rejected") { $0.comparisons[0].result = "11.99" }
+        rejectedComparison("Metadata cannot carry calculated company figures") { $0.coverage = "metadata_only" }
+        rejectedComparison("Duplicate comparison identity rejected") { $0.comparisons.append($0.comparisons[0]) }
+        rejectedComparison("More than three comparisons rejected") { brief in
+            brief.comparisons = (0..<4).map { index in var item = comparison; item.id += "-\(index)"; return item }
+        }
+        rejectedComparison("Generic period change cannot be called YoY") { $0.comparisons[0].comparisonBasis = "period_over_period" }
+        rejectedComparison("Unsupported formula rejected") { $0.comparisons[0].formula = "current / previous" }
+        rejectedComparison("Unsupported rounding rejected") { $0.comparisons[0].rounding = "half_up" }
+        rejectedComparison("Scale identity mismatch rejected") { $0.comparisons[0].current.scale = "1" }
+        rejectedComparison("Currency identity mismatch rejected") { $0.comparisons[0].current.currency = "EUR" }
+        rejectedComparison("Accounting basis mismatch rejected") { $0.comparisons[0].current.accountingBasis = "non-GAAP" }
+        rejectedComparison("Fiscal labels must match for YoY") { $0.comparisons[0].current.fiscalPeriod = "Q4" }
+        rejectedComparison("Guidance cannot masquerade as actual") { $0.comparisons[0].current.factKind = "guidance" }
+        rejectedComparison("Missing source passage rejected") { $0.comparisons[0].current.citations[0].quote = "Absent from the source" }
+        rejectedComparison("Typed value must occur in its supporting passage") { $0.comparisons[0].current.value = "113"; $0.comparisons[0].result = "13.00" }
+        rejectedComparison("Cross-issuer source link rejected") { $0.sources[0].url = "https://www.sec.gov/Archives/edgar/data/789019/000119312526999991/fictional.htm" }
+        rejectedComparison("Ticker cannot adopt another issuer's comparison") { $0.symbol = "MSFT" }
+        rejectedComparison("Comparisons need original archive identity") { $0.sources[0].url = "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json" }
+        rejectedComparison("Period cannot end after its source publication") { $0.sources[0].publishedAt = "2026-09-29" }
+        rejectedComparison("Publication day uses UTC for timestamp offsets") { $0.sources[0].publishedAt = "2026-09-30T00:30:00+14:00" }
+        rejectedComparison("Impossible calendar date rejected") { $0.comparisons[0].current.periodEnd = "2026-09-31" }
+        rejectedComparison("Overlapping periods rejected") { $0.comparisons[0].previous.periodStart = "2026-07-01"; $0.comparisons[0].previous.periodEnd = "2026-09-30" }
+        rejectedComparison("Nonadjacent years cannot be called YoY") { $0.comparisons[0].previous.periodStart = "2024-07-01"; $0.comparisons[0].previous.periodEnd = "2024-09-30" }
+        rejectedComparison("Same fact identity cannot represent two periods") { $0.comparisons[0].current.id = $0.comparisons[0].previous.id }
+        for invalid in ["NaN", "1e3", "-0", "00", "+112", "112.00000", "999999999999999", "-0.0000"] {
+            rejectedComparison("Noncanonical or oversized decimal rejected") { $0.comparisons[0].current.value = invalid }
+        }
+        for invalid in ["-0.00", "12", "012.00", "12.000", "NaN"] {
+            rejectedComparison("Noncanonical calculated result rejected") { $0.comparisons[0].result = invalid }
+        }
+        func withFigures(_ previous: String, _ current: String, _ result: String) -> ResearchFeedResponse {
+            var response = comparisonResponse
+            response.items[0].comparisons[0].previous.value = previous
+            response.items[0].comparisons[0].current.value = current
+            response.items[0].comparisons[0].result = result
+            let text = "SYNTHETIC TEST TEXT: GAAP USD millions were \(previous) for July–September 2025 and \(current) for July–September 2026. Not an actual disclosure."
+            response.items[0].sources[0].excerpt = text
+            response.items[0].comparisons[0].previous.citations[0].quote = text
+            response.items[0].comparisons[0].current.citations[0].quote = text
+            return response
+        }
+        for (value, result) in [("100.005", "0.00"), ("100.015", "0.02"), ("99.995", "0.00"), ("99.985", "-0.02"), ("-12", "-112.00")] {
+            check(accepted(withFigures("100", value, result)), "Decimal half-even result \(value) → \(result)")
+        }
+        check(!accepted(withFigures("0", "112", "0.00")), "Zero baseline rejected")
+        check(!accepted(withFigures("-100", "112", "-212.00")), "Negative baseline rejected")
+        var countComparison = comparisonResponse
+        countComparison.items[0].comparisons[0].previous.unit = "count"
+        countComparison.items[0].comparisons[0].current.unit = "count"
+        countComparison.items[0].comparisons[0].previous.currency = nil
+        countComparison.items[0].comparisons[0].current.currency = nil
+        check(accepted(countComparison), "Count comparison has explicit null currency")
+        let countRoundtrip = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(countComparison.items[0]))
+        check(countRoundtrip == countComparison.items[0], "Count snapshot preserves required null currency")
+        var comparisonObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(comparisonResponse.items[0])) as! [String: Any]
+        for invalid: Any in [NSNull(), "comparison", ["wrong": true]] {
+            comparisonObject["comparisons"] = invalid
+            check((try? JSONDecoder().decode(ResearchBrief.self, from: JSONSerialization.data(withJSONObject: comparisonObject))) == nil, "Explicit null/incompatible comparison shape rejected")
+        }
+        comparisonObject.removeValue(forKey: "comparisons")
+        let legacyComparison = try JSONDecoder().decode(ResearchBrief.self, from: JSONSerialization.data(withJSONObject: comparisonObject))
+        check(legacyComparison.comparisons.isEmpty, "Legacy saved snapshot has empty comparisons")
         let interpretation = ResearchClaim(text: "Possible interpretation, not a forecast. This fictional disclosure could warrant examining costs.", evidenceIds: ["E1"], type: "interpretation")
         check(base.items[0].analysis.isEmpty, "Legacy wire payload has no invented analysis")
         var analysisResponse = base
