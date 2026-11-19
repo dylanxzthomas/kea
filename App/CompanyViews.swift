@@ -306,12 +306,12 @@ struct CompanyHub: View {
             SectionStatusView(status: .empty, title: "No research source chosen", message: "Choose sample data or a server in Settings.")
             Button("Choose a research source") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
         } else if !store.isFollowing(company.symbol) {
-            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) to bring its research into Today and here.")
-            FollowButton(isFollowing: false, name: company.name) { store.toggleCompany(company) }
+            // The header already carries Follow; a second identical button here was redundant.
+            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
         } else if store.isLoading {
             SkeletonCard()
         } else if case .failed(let message) = store.phase {
-            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as no new filings.")
+            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as having nothing new.")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
                 VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
@@ -329,7 +329,7 @@ struct CompanyHub: View {
             SectionHeader(title: "Where readings disagree", detail: "Interpretations, not forecasts. Each links to its brief.")
             if bull.isEmpty && bear.isEmpty {
                 SectionStatusView(status: .empty, title: "No interpretations yet",
-                                  message: "Filing notices don't carry arguments. An empty list doesn't mean there are no opportunities or risks.")
+                                  message: "No interpretation is shown for this company yet. An empty list doesn't mean there are no opportunities or risks.")
             } else {
                 AggregatedReadings(title: "Constructive", symbol: "arrow.up.right", tint: Palette.ink, items: bull)
                 AggregatedReadings(title: "Cautious", symbol: "arrow.down.right", tint: Palette.ink, items: bear)

@@ -311,13 +311,17 @@ struct SectionStatusView: View {
 // MARK: - Controls
 
 struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
     func makeBody(configuration: Configuration) -> some View {
+        // A capsule clips wrapped labels at accessibility sizes; use a rounded rectangle there.
+        let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 20 : 25, style: .continuous)
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, 20)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Palette.accent, in: Capsule())
+            .background(Palette.accent, in: shape)
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -340,16 +344,19 @@ struct FollowButton: View {
     let name: String
     var compact = false
     let action: () -> Void
+    /// Circle and glyph scale together (capped) so the glyph never outgrows its circle at AX sizes.
+    @ScaledMetric(relativeTo: .subheadline) private var circle: CGFloat = 34
     var body: some View {
         Button(action: action) {
             Group {
                 if compact {
+                    let side = min(circle, 56)
                     Image(systemName: isFollowing ? "checkmark" : "plus")
-                        .font(.subheadline.weight(.bold))
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: side * 0.42, weight: .bold))
+                        .frame(width: side, height: side)
                         .background(isFollowing ? Palette.raised : Palette.accent, in: Circle())
                         .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
-                        .frame(width: 44, height: 44)
+                        .frame(width: max(44, side + 10), height: max(44, side + 10))
                 } else {
                     Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
                         .font(.subheadline.weight(.semibold))
@@ -374,8 +381,11 @@ struct TextTabs<Value: Hashable>: View {
     @Binding var selection: Value
     @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes the row is wider than the screen; keep the selected tab visible.
+        ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 22) {
                 ForEach(options, id: \.value) { option in
@@ -400,8 +410,16 @@ struct TextTabs<Value: Hashable>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+                    .id(option.value)
                 }
             }
+        }
+        .onChange(of: selection) { _, value in
+            if reduceMotion { proxy.scrollTo(value, anchor: .center) }
+            else { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(value, anchor: .center) } }
+        }
+        .onAppear { proxy.scrollTo(selection, anchor: .center) }
+        .onChange(of: typeSize) { _, _ in proxy.scrollTo(selection, anchor: .center) }
         }
         .overlay(alignment: .bottom) { Hairline() }
     }
@@ -480,11 +498,13 @@ struct SkeletonCard: View {
 /// Original mark: a solid square with a cut corner (a page / ledger tab) beside a plain sans
 /// wordmark. No ornament; renders in black or white.
 struct Wordmark: View {
+    /// The mark scales with the word so the pair stays proportional at every text size.
+    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 18
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: mark * 0.44) {
             ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.ink).frame(width: 18, height: 18)
-                Rectangle().fill(Palette.canvas).frame(width: 7, height: 7)
+                RoundedRectangle(cornerRadius: mark * 0.22, style: .continuous).fill(Palette.ink).frame(width: mark, height: mark)
+                Rectangle().fill(Palette.canvas).frame(width: mark * 0.39, height: mark * 0.39)
             }
             Text("Research").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
         }
