@@ -162,10 +162,6 @@ struct OwnerDraftReader: View {
     @State private var figureArrived = false
     /// Comparisons after the first open on demand; the first is always shown in full.
     @State private var expandedComparisons: Set<String> = []
-    /// A row to bring to the top after it changes height. The reader keeps the following
-    /// section pinned while content above it grows, which would otherwise put a newly opened
-    /// comparison above the visible area.
-    @State private var scrollRequest: String?
     @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
     @State private var saveFailure: String?
     @State private var anchorSave: Task<Void, Never>?
@@ -188,7 +184,12 @@ struct OwnerDraftReader: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 30) {
                     header.id("top")
-                    if !draft.comparisons.isEmpty { comparisonSection.id("comparisons") }
+                    // Each comparison is its own scroll target. The reader keeps the target at the
+                    // top fixed while content changes height, so a row that opens grows downward
+                    // from where it was tapped instead of pushing itself off the top.
+                    ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
+                        comparisonItem(index, comparison).id(index == 0 ? "comparisons" : "comparison-\(index)")
+                    }
                     // Reading position is tracked per top-level section.
                     factsSection.id("facts")
                     interpretationSection.id("interpretation")
@@ -205,11 +206,6 @@ struct OwnerDraftReader: View {
                 .readableWidth(680)
             }
             .scrollPosition(id: $anchor, anchor: .top)
-            .onChange(of: scrollRequest) { _, id in
-                guard let id else { return }
-                withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(id, anchor: .top) }
-                scrollRequest = nil
-            }
             .overlay(alignment: .bottom) {
                 if showResumed {
                     Button {
@@ -402,50 +398,39 @@ struct OwnerDraftReader: View {
     // MARK: Sections
 
     /// Exact supplied strings only. Arithmetic that validates is still not a reviewed figure.
-    private var comparisonSection: some View {
+    /// The first comparison carries the section heading and is always shown in full; each later
+    /// one is a compact row with its exact result that opens in place.
+    @ViewBuilder private func comparisonItem(_ index: Int, _ comparison: ResearchComparison) -> some View {
+        let opensEvidence: (String) -> Void = { id in
+            open(id, quotes: (comparison.previous.citations + comparison.current.citations).filter { $0.evidenceId == id }.map(\.quote))
+        }
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(kicker: "Calculated from source figures · not reviewed", title: "Financial comparison",
-                          detail: draft.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
-                                                                 : "Selected year-over-year comparisons, not complete financial coverage.")
-            ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
-                let opensEvidence: (String) -> Void = { id in
-                    open(id, quotes: (comparison.previous.citations + comparison.current.citations).filter { $0.evidenceId == id }.map(\.quote))
+            if index == 0 {
+                SectionHeader(kicker: "Calculated from source figures · not reviewed", title: "Financial comparison",
+                              detail: draft.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
+                                                                     : "Selected year-over-year comparisons, not complete financial coverage.")
+            }
+            if index == 0 || expandedComparisons.contains(comparison.id) {
+                ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"), open: opensEvidence)
+                if index > 0 {
+                    Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
-                Group {
-                    if index == 0 || expandedComparisons.contains(comparison.id) {
-                        ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"), open: opensEvidence)
-                        if index > 0 {
-                            Button("Show less") { setExpanded(false, comparison.id, row: index) }
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
-                        }
-                    } else {
-                        // Every result stays on screen; its inputs, sources and method are one tap away.
-                        compactComparison(comparison, row: index)
-                    }
-                }
-                .id("comparison-\(index)")
-                // Arrival of the same exact amount shown on the company page: position and
-                // opacity only. The digits are the final supplied string from the first frame.
-                .opacity(index > 0 || figureArrived ? 1 : 0)
-                .offset(y: index > 0 || figureArrived ? 0 : 14)
-                if index < draft.comparisons.count - 1 { Hairline() }
+            } else {
+                compactComparison(comparison)
             }
         }
+        // Later rows sit close under the one before, separated by a rule, not a section gap.
+        .padding(.top, index == 0 ? 0 : -18)
+        .overlay(alignment: .top) { if index > 0 { Hairline().offset(y: -18) } }
+        // Arrival of the same exact amount shown on the desk or company page: position and
+        // opacity only. The digits are the final supplied string from the first frame.
+        .opacity(index > 0 || figureArrived ? 1 : 0)
+        .offset(y: index > 0 || figureArrived ? 0 : 14)
     }
 
-    /// Opens or folds one comparison, then brings that row to the top once it has its new height.
-    private func setExpanded(_ expanded: Bool, _ id: String, row: Int) {
-        withMotion(Motion.disclose, reduceMotion: reduceMotion) {
-            if expanded { expandedComparisons.insert(id) } else { expandedComparisons.remove(id) }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(80))
-            scrollRequest = "comparison-\(row)"
-        }
-    }
-
-    private func compactComparison(_ comparison: ResearchComparison, row: Int) -> some View {
-        Button { setExpanded(true, comparison.id, row: row) } label: {
+    private func compactComparison(_ comparison: ResearchComparison) -> some View {
+        Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.insert(comparison.id) } } label: {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
