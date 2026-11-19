@@ -323,6 +323,25 @@ class DocumentClient:
                                       retrieved_at=retrieved_at, start_character=w.start_character,
                                       max_characters=w.maximum_characters, generic=True) for w in windows)
 
+    def discover(self, filing_url: str, *, published_at: str, query: str,
+                 maximum_matches: int = 5, snippet_characters: int = 1200):
+        """Acquire/normalize once; return only bounded literal-match snippets.
+
+        The operator discovery wrapper binds the canonical URL to exact company
+        and filing metadata. Existing fetch/window APIs and limits are unchanged.
+        """
+        from .source_discovery import DiscoveredDocument, locate_passages, validate_discovery
+        validate_discovery(query, maximum_matches, snippet_characters)
+        url = validate_filing_url(filing_url)
+        response, retrieved_at = self._acquire(url, published_at=published_at)
+        _validate_dates(published_at, retrieved_at)
+        text, raw_digest = _normalize_snapshot(response.body, response.content_type)
+        matches, has_more = locate_passages(text, query, maximum_matches=maximum_matches,
+                                           snippet_characters=snippet_characters)
+        return DiscoveredDocument(url, published_at, retrieved_at, raw_digest,
+                                  sha256(text.encode("utf-8")).hexdigest(), len(text),
+                                  PARSER_VERSION, query, matches, has_more)
+
     def fetch_index(self, filing, selection):
         from .source_documents import FilingIdentity, ExhibitSelection, MAX_INDEX_BYTES, bind_exhibit
         if not isinstance(filing, FilingIdentity) or not isinstance(selection, ExhibitSelection):

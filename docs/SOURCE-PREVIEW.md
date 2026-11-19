@@ -2,6 +2,8 @@
 
 `backend/source_preview.py` provides a bounded local operator preview before AI spending. It resolves an explicitly selected supported company's canonical filing ID using the bounded operator recent-submissions resolver, acquires that primary HTML document once through `DocumentClient`, and prints the chosen normalized text plus separately labeled surrounding context. No model, API key, budget, research database, review receipt or publication is involved.
 
+If the starting offset is unknown, use [literal passage discovery](SOURCE-DISCOVERY.md) to locate a bounded heading/phrase and inspect its snapshot hashes first. Discovery does not select financial periods or change preview/generation limits.
+
 ## Dry-run first
 
 Use the same supported symbol, exact canonical filing ID and selection start/maximum intended for generation. Values below are placeholders, not an acquired or usable filing descriptor:
