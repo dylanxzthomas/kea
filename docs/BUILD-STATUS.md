@@ -2,9 +2,19 @@
 
 Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 
-## Current integrated work — research and motion pass
+## Latest integration 06 — source selection and analysis QA
 
-November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d00c` motion/accessibility pass are integrated with GPT reader-state/API validation, transport-policy checks and the additive neutral-analysis contract. The lead GPT completed the pending analysis presentation after desktop input stopped accepting Claude's follow-up task. The failed analysis-reader-05 follow-up was superseded: actual Claude is now executing `CLAUDE-06-RESEARCH-QA.md` on `claude/research-qa-06`, observed Running with the correct prompt and new analysis body at runtime. Its final report/build remains pending. No GPT work is called Claude work.
+GPT `c8eb7b6` and actual Claude `8a81eee` are integrated. Backend source selection now supports a validated explicit normalized-text window, including passages beyond the former 12,000-character prefix, with exact range plus full raw/normalized hashes retained in the evidence receipt. Old zero-offset configuration works; invalid/outside/blank selection fails without model cost or prefix fallback. The reviewed branch passed **246** offline Python tests and all six contract fixtures. This does not discover exhibits/prior periods, prove that a passage is useful or implement the remaining source-only preview command.
+
+Claude observed Our analysis -> evidence -> Cited by -> return at the same position in the synthetic Debug preview, with saving/tracking/external links disabled. It verified legacy no-analysis behavior and AX5 analysis wrapping, then fixed summary labeling, scaled number columns and FlowLayout width proposals. The exact previously overflowing Source statement label was not re-captured after the FlowLayout fix; narrow-phone analysis, VoiceOver, Reduce Motion runtime, haptics and physical devices remain open. See CLAUDE-06-RESULT.md for the exact frames/builds.
+
+Root added an explicit AI-assisted label to the evidence backlink and the integrated generic unsigned Release build passed. No Foundation/store/API fields changed after their prior verification. The newest live configuration check found neither SEC_USER_AGENT nor OPENAI_API_KEY present; no secret values were printed or searched. No live source/model request or real corpus publication was performed. Final privacy/support identity, HTTPS hosting and Apple distribution remain open.
+
+GitHub is private with code and separate working branches pushed. The first main CI run passed; later integrated-head status must be read from GitHub rather than inferred. No recurring heartbeat was registered. The old analyst worktree remains separate.
+
+## Previous integrated work — research and motion pass
+
+November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d00c` motion/accessibility pass are integrated with GPT reader-state/API validation, transport-policy checks and the additive neutral-analysis contract. The lead GPT completed the pending analysis presentation after desktop input stopped accepting Claude's follow-up task. The failed analysis-reader-05 follow-up was superseded: actual Claude is now executing `CLAUDE-06-RESEARCH-QA.md` on `claude/research-qa-06`, observed Running with the correct prompt and new analysis body at runtime. It subsequently completed `8a81eee`; see the latest integration above. No GPT work is called Claude work.
 
 - Backend: **237 offline tests** pass on the coordinated analysis branch; all **6** synthetic contract fixtures pass. No real SEC/model call or published real research corpus is established.
 - Native: combined fixture/state, **43** data-control, **15** asynchronous lifecycle, **96** response-boundary and **10** shipping-policy/in-memory transport checks pass. The transport stub does not prove normal HTTP cookie/cache behavior.

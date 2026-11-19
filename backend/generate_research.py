@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import json
@@ -12,7 +12,7 @@ import re
 import sys
 
 from .budget import PilotBudgetLedger
-from .documents import DocumentClient
+from .documents import DocumentClient, MAX_DOCUMENT_BYTES
 from .evidence_adapter import VerifiedSourceMetadata, adapt_document
 from .model_provider import OpenAIResearchProvider, RateCard
 from .research import ExecutionLimits, ResearchPacket, SourcePermissions, run_research
@@ -58,8 +58,8 @@ def _stamp(value):
         raise GenerationError("Budget date is invalid.") from None
 
 
-def _shape(value, expected):
-    if not isinstance(value, dict) or set(value) != set(expected):
+def _shape(value, expected, optional=()):
+    if not isinstance(value, dict) or set(expected) - value.keys() or value.keys() - set(expected) - set(optional):
         raise GenerationError("Configuration has missing, duplicate or unknown fields.")
     return value
 
@@ -87,6 +87,7 @@ class GenerationConfig:
     period_end: str
     cap_usd: Decimal
     maximum_excerpt_characters: int
+    start_character: int = 0
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -104,10 +105,12 @@ class GenerationConfig:
             raise GenerationError("An ordered budget period and adequate positive cap are required.")
         if type(self.maximum_excerpt_characters) is not int or not 200 <= self.maximum_excerpt_characters <= 6_000:
             raise GenerationError("Choose a primary excerpt bound from 200 to 6,000 characters.")
+        if type(self.start_character) is not int or not 0 <= self.start_character < MAX_DOCUMENT_BYTES:
+            raise GenerationError("Choose an integer primary excerpt start from 0 to 2,999,999.")
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
     permissions = SourcePermissions(**_shape(value["source_permissions"], {f.name for f in fields(SourcePermissions)}))
@@ -120,7 +123,7 @@ def parse_config(value) -> GenerationConfig:
     budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd"})
     return GenerationConfig(value["company_symbol"], value["filing_id"], value["call_id"], permissions, value["storage_basis"], value["model"],
                             RateCard(model=value["model"], **rates), ExecutionLimits(**limits), budget["period_start"], budget["period_end"],
-                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"])
+                            _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0))
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -165,11 +168,10 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
         if brief.get("symbol") != config.company_symbol or brief.get("is_demo") is not False or brief.get("kind") != "filing" or brief.get("coverage") != "metadata_only":
             raise GenerationError("The filing descriptor has incompatible company, mode or coverage.")
         metadata = VerifiedSourceMetadata(config.filing_id, brief["title"], config.company_symbol, brief["filing_url"], brief["published_at"], False)
-        document = document_client.fetch_brief(brief)
+        document = document_client.fetch_brief(brief, start_character=config.start_character,
+                                               max_characters=config.maximum_excerpt_characters)
         if len(document.text) > config.maximum_excerpt_characters:
-            limitation = f"Generation uses only the first {config.maximum_excerpt_characters} characters of normalized primary-document text; remaining text was not reviewed by the model."
-            document = replace(document, text=document.text[:config.maximum_excerpt_characters], truncated=True,
-                               limitations=(*document.limitations, limitation))
+            raise GenerationError("The source client exceeded the explicitly selected excerpt bound.")
         adapted = adapt_document(document, metadata=metadata, permissions=config.source_permissions)
         unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")
         packet = ResearchPacket(adapted.company_cik, adapted.filing_id, (adapted.evidence,), unknowns=unknowns,

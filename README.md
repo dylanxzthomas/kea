@@ -22,7 +22,7 @@ python3 scripts/check_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 237-test backend suite, native checks, unsigned Release build and actual Claude simulator evidence. [GitHub checks passed on the first pushed main commit](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209). Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
+[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 246-test backend suite, native checks, unsigned Release build and actual Claude simulator evidence. [GitHub checks passed on the first pushed main commit](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209). Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
 
 ## Research and collaboration
 

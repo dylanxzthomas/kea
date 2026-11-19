@@ -33,6 +33,12 @@ _ARCHIVE_URL = re.compile(
     r"[1-9][0-9]{0,9}/[0-9]{18}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}",
     flags=re.ASCII,
 )
+_EXTRACTION_LIMITATIONS = (
+    "Only this primary document was acquired; linked exhibits, attachments and other filings were not fetched.",
+    "An 8-K primary document may be a cover page; this does not establish access to an earnings release or transcript.",
+    "Visibility uses HTML attributes and selected inline styles, not a browser or external CSS.",
+    "Text and table whitespace is normalized; this is not byte-exact HTML or a complete filing audit.",
+)
 
 
 class DocumentError(ResearchError):
@@ -49,12 +55,7 @@ class ExtractedDocument:
     parser_version: str
     truncated: bool
     coverage: str = "source_excerpt"
-    limitations: tuple[str, ...] = (
-        "Only this primary document was acquired; linked exhibits, attachments and other filings were not fetched.",
-        "An 8-K primary document may be a cover page; this does not establish access to an earnings release or transcript.",
-        "Visibility uses HTML attributes and selected inline styles, not a browser or external CSS.",
-        "Text and table whitespace is normalized; this is not byte-exact HTML or a complete filing audit.",
-    )
+    limitations: tuple[str, ...] = _EXTRACTION_LIMITATIONS
 
 
 @dataclass(frozen=True)
@@ -208,12 +209,12 @@ def _reject_block_page(html: str, visible: str) -> None:
 def extract_document(
     body: bytes, *, source_url: str, published_at: str, retrieved_at: str,
     content_type: str = "text/html", max_characters: int = MAX_EXCERPT_CHARACTERS,
+    start_character: int = 0,
 ) -> ExtractedDocument:
-    """Extract a bounded normalized source excerpt; accepts only explicit bytes."""
+    """Select a zero-based code-point window after bounded HTML normalization."""
     validate_filing_url(source_url)
     _validate_dates(published_at, retrieved_at)
-    if not isinstance(max_characters, int) or isinstance(max_characters, bool) or not 1 <= max_characters <= MAX_EXCERPT_CHARACTERS:
-        raise DocumentError("The requested excerpt limit must be between 1 and 12,000 characters.")
+    _validate_selection(start_character, max_characters)
     if not isinstance(body, bytes) or not body or len(body) > MAX_DOCUMENT_BYTES:
         raise DocumentError("The SEC document is empty, invalid or exceeds the 3 MB limit.")
     if not isinstance(content_type, str):
@@ -231,11 +232,32 @@ def extract_document(
     _reject_block_page(html, text)
     if not text:
         raise DocumentError("The SEC document contains no supported visible text.")
+    if start_character >= len(text):
+        raise DocumentError("The requested excerpt starts outside the normalized primary document.")
+    end_character = min(start_character + max_characters, len(text))
+    selected = text[start_character:end_character]
+    if not selected.strip():
+        raise DocumentError("The requested excerpt contains no non-whitespace visible text.")
+    raw_digest = sha256(body).hexdigest()
+    selection = (
+        f"Selected normalized primary-document character range [{start_character},{end_character}) "
+        f"of {len(text)} characters (zero-based Unicode code points); text outside this range was not included. "
+        f"Full normalized-text SHA-256 (UTF-8): {sha256(text.encode('utf-8')).hexdigest()}. "
+        f"Full acquired-byte SHA-256: {raw_digest}."
+    )
     return ExtractedDocument(
         source_url=source_url, published_at=published_at, retrieved_at=retrieved_at,
-        raw_sha256=sha256(body).hexdigest(), text=text[:max_characters],
-        parser_version=PARSER_VERSION, truncated=len(text) > max_characters,
+        raw_sha256=raw_digest, text=selected,
+        parser_version=PARSER_VERSION, truncated=start_character > 0 or end_character < len(text),
+        limitations=(*_EXTRACTION_LIMITATIONS, selection),
     )
+
+
+def _validate_selection(start_character: int, max_characters: int) -> None:
+    if type(start_character) is not int or not 0 <= start_character < MAX_DOCUMENT_BYTES:
+        raise DocumentError("The excerpt start must be an integer from 0 to 2,999,999 characters.")
+    if type(max_characters) is not int or not 1 <= max_characters <= MAX_EXCERPT_CHARACTERS:
+        raise DocumentError("The requested excerpt limit must be between 1 and 12,000 characters.")
 
 
 class DocumentClient:
@@ -256,14 +278,18 @@ class DocumentClient:
         self.now = now
         self.monotonic = monotonic
 
-    def fetch_brief(self, brief: Mapping[str, object]) -> ExtractedDocument:
+    def fetch_brief(self, brief: Mapping[str, object], *, start_character: int = 0,
+                    max_characters: int = MAX_EXCERPT_CHARACTERS) -> ExtractedDocument:
         """Caller verifies company/metadata identity before handing off a brief."""
         if not isinstance(brief, Mapping) or brief.get("is_demo") is not False:
             raise DocumentError("Only verified non-demo filing metadata can request a document.")
-        return self.fetch(brief.get("filing_url"), published_at=brief.get("published_at"))
+        return self.fetch(brief.get("filing_url"), published_at=brief.get("published_at"),
+                          start_character=start_character, max_characters=max_characters)
 
-    def fetch(self, filing_url: str, *, published_at: str) -> ExtractedDocument:
+    def fetch(self, filing_url: str, *, published_at: str, start_character: int = 0,
+              max_characters: int = MAX_EXCERPT_CHARACTERS) -> ExtractedDocument:
         url = validate_filing_url(filing_url)
+        _validate_selection(start_character, max_characters)
         if not (valid_filing_date(published_at) or valid_iso_timestamp(published_at)):
             raise DocumentError("A valid source publication date or timestamp is required.")
         # Use only an explicitly supplied operator identity, never a guessed
@@ -303,6 +329,7 @@ class DocumentClient:
         return extract_document(
             response.body, source_url=url, published_at=published_at,
             retrieved_at=retrieved_at, content_type=response.content_type,
+            start_character=start_character, max_characters=max_characters,
         )
 
     def _network_fetch(self, req: request.Request, *, timeout: float, max_bytes: int) -> FetchResponse:
