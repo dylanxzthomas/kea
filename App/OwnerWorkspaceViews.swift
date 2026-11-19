@@ -136,6 +136,16 @@ struct OwnerDeskView: View {
         }
     }
 
+    /// When the lists on screen were read from the owner server, to the second, so a refresh
+    /// that worked is visible and one that failed leaves the earlier time standing.
+    private var readLine: String? {
+        let times = prioritySymbols.compactMap { owner.listings[$0]?.inspectedAt }.compactMap { ResearchDate.parse($0) }
+        guard let oldest = times.min(), let newest = times.max() else { return nil }
+        let clock: (Date) -> String = { $0.formatted(date: .omitted, time: .standard) }
+        let checking = prioritySymbols.contains { owner.loadingSymbols.contains($0) } ? " Checking again…" : ""
+        return (newest.timeIntervalSince(oldest) < 2 ? "Stored drafts read \(clock(newest))." : "Stored drafts read between \(clock(oldest)) and \(clock(newest)).") + checking
+    }
+
     /// A refresh that failed is stated once, above the rows it affects. What is shown is what
     /// was read earlier, with that time; nothing is retried or substituted.
     @ViewBuilder private var refreshFailureNotice: some View {
@@ -156,8 +166,15 @@ struct OwnerDeskView: View {
     @ViewBuilder private var connectionLine: some View {
         switch owner.connection {
         case .connected:
-            Text("Connected to \(owner.server). Reads stored drafts only: nothing is generated, fetched or refreshed. Pull down to check again.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                // The original read time of what is on screen. It changes only when a read succeeds.
+                if let readLine {
+                    Text(readLine).font(.caption.weight(.medium)).foregroundStyle(Palette.ink).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Connected to \(owner.server). Reads stored drafts only: nothing is generated, fetched or refreshed. Pull down to check again.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
         case .connecting:
             Label("Connecting to the owner server…", systemImage: "arrow.triangle.2.circlepath")
                 .font(.footnote).foregroundStyle(Palette.muted)
