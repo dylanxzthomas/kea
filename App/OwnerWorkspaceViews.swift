@@ -617,9 +617,13 @@ struct OwnerLeadFigure: View {
     private func input(_ role: String, _ figure: ResearchComparisonFigure) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
-            Text("\(role) · \(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
-                .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(role).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                // The named period is part of the number.
+                Text("\(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
+                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             // Scale stays beside the value: 5052 at scale 1,000,000 is not 5,052 dollars.
             (Text(figure.value).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -628,6 +632,8 @@ struct OwnerLeadFigure: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(role): \(figure.value) \(figure.scaleLabel), \(ResearchDate.display(figure.periodStart)) to \(ResearchDate.display(figure.periodEnd))")
     }
 }
 
