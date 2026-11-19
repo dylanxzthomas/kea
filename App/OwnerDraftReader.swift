@@ -148,6 +148,10 @@ struct OwnerDraftReader: View {
     @State private var figureArrived = false
     /// Comparisons after the first open on demand; the first is always shown in full.
     @State private var expandedComparisons: Set<String> = []
+    /// A row to bring to the top after it changes height. The reader keeps the following
+    /// section pinned while content above it grows, which would otherwise put a newly opened
+    /// comparison above the visible area.
+    @State private var scrollRequest: String?
     @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
     @State private var saveFailure: String?
     @State private var anchorSave: Task<Void, Never>?
@@ -187,6 +191,11 @@ struct OwnerDraftReader: View {
                 .readableWidth(680)
             }
             .scrollPosition(id: $anchor, anchor: .top)
+            .onChange(of: scrollRequest) { _, id in
+                guard let id else { return }
+                withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(id, anchor: .top) }
+                scrollRequest = nil
+            }
             .overlay(alignment: .bottom) {
                 if showResumed {
                     Button {
@@ -392,12 +401,12 @@ struct OwnerDraftReader: View {
                     if index == 0 || expandedComparisons.contains(comparison.id) {
                         ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"), open: opensEvidence)
                         if index > 0 {
-                            Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
+                            Button("Show less") { setExpanded(false, comparison.id, row: index) }
                                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
                         }
                     } else {
                         // Every result stays on screen; its inputs, sources and method are one tap away.
-                        compactComparison(comparison)
+                        compactComparison(comparison, row: index)
                     }
                 }
                 .id("comparison-\(index)")
@@ -410,8 +419,19 @@ struct OwnerDraftReader: View {
         }
     }
 
-    private func compactComparison(_ comparison: ResearchComparison) -> some View {
-        Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.insert(comparison.id) } } label: {
+    /// Opens or folds one comparison, then brings that row to the top once it has its new height.
+    private func setExpanded(_ expanded: Bool, _ id: String, row: Int) {
+        withMotion(Motion.disclose, reduceMotion: reduceMotion) {
+            if expanded { expandedComparisons.insert(id) } else { expandedComparisons.remove(id) }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            scrollRequest = "comparison-\(row)"
+        }
+    }
+
+    private func compactComparison(_ comparison: ResearchComparison, row: Int) -> some View {
+        Button { setExpanded(true, comparison.id, row: row) } label: {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
