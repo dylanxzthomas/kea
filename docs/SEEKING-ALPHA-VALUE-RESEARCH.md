@@ -110,11 +110,17 @@ Separate what the issuer states, what a publisher independently reports, what co
 
 One contracted news feed can add coverage between filings. Benzinga advertises embeddable news and separate AI datasets; Seeking Alpha offers direct licensing; FMP requires commercial display permission. A retail subscription does not establish our storage, model-processing or redistribution rights. Exact applicable commercial prices remain unverified; no license was purchased. See NEWS-DATA-OPTIONS.md. [D1–D3]
 
+## Free mobile benchmark: Quartr
+
+Rechecked directly on November 18. Quartr's [mobile page](https://quartr.com/products/mobile-app) and [pricing page](https://quartr.com/pricing/overview) advertise free mobile calls, transcripts and AI chat over first-party IR material. Treat this as a mandatory pilot alternative, not evidence that our narrower assistant cannot work.
+
+The [US App Store page](https://apps.apple.com/us/app/quartr-financial-research/id1552412128) displayed 4.7 from 501 ratings. Four unique featured written reviews praised consolidated access, design, Q&A navigation or improved reliability/support. One also raised privacy concerns; that is an allegation, not evidence of data sales. Featured reviews are selected examples, not a representative sample, and are not added to the 150 Seeking Alpha reviews. No installed-app hands-on comparison or current AI accuracy assessment was performed. Our guided research/continuity advantage remains a hypothesis to test against this free option.
+
 ## Current implementation and next engineering gate
 
 The separate native app now supports follow/company/brief/evidence/saved workflows, explicit samples, reliable local state, source-linked neutral AI analysis projection, export/reset and refined motion. Actual Claude runtime work covered onboarding, reading continuity, Undo and missing-route recovery. Claude subsequently verified the analysis body, evidence backlinks, return context and AX5 reading in its synthetic Debug preview; company analysis with actual published content and physical-device checks remain open. Generic Release and GitHub offline checks passed for main commit `46188d4`.
 
-The product is **not ready for public release**. The first real content loop still needs acquired evidence, suitable passage/exhibit selection, a configured bounded model, semantic evaluation and review. The generator now accepts an explicitly selected primary-document window with retained range/hashes; a source-only preview/selection-review command, earnings exhibits and prior-period evidence remain gaps. It cannot yet establish a complete earnings comparison. Real financial overviews, the hosted HTTPS service, final support/privacy identity, physical-device QA and Apple signing/submission remain open.
+The product is **not ready for public release**. The first real content loop still needs acquired evidence, suitable passage/exhibit selection, a configured bounded model, semantic evaluation and review. The generator accepts an explicitly selected primary-document window with retained range/hashes; a separate model-free source-preview command now supports operator inspection before generation. Automatic useful-section selection, earnings exhibits and acquired prior-period evidence remain gaps. It cannot yet establish a complete earnings comparison. Real financial overviews, the hosted HTTPS service, final support/privacy identity, physical-device QA and Apple signing/submission remain open.
 
 The next substantive gate is one useful real company research package through that loop. More cosmetic features, extra sources without usable rights, or an invented rating will not close it.
 

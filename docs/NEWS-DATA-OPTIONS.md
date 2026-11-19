@@ -24,6 +24,12 @@ These are vendor statements and unresolved procurement questions. A product page
 
 Finnhub's readable official terms require written approval before sharing data **or derived results**, state personal plans are not business-use plans absent approval, and require deletion when the relevant subscription ends. Its officially indexed enterprise page advertises commercial redistribution and contact-sales pricing, but opening that page returned no readable body. Thus a potentially viable fourth inquiry exists; no AI or full-article republication rights were established. A summarized app response can still be a derived result. [H1, H2]
 
+### Quartr API: primary IR supply, separate from its free app
+
+The [official API page](https://quartr.com/products/quartr-api), opened directly November 18, describes live/historical calls and transcripts, filings/reports and slides, with raw files or parsed markdown. It explicitly markets to AI builders and research platforms. The [pricing page](https://quartr.com/pricing/overview) directs API prospects to sales; no numeric app-specific quote was established. This is a candidate for the calls/IR layer, not a general newswire.
+
+Its free consumer app is a competitor, not a free commercial API license. Confirm our exact model-processing, consumer display, excerpt, caching, offline-save and derived-output rights in the actual agreement. Coverage and integration quality remain untested. No inquiry, account, trial or purchase was made.
+
 ## Why Yahoo / syndication is a separate question
 
 An article appearing on Yahoo does not establish that Yahoo can license that article to our app for reuse or AI processing. Identify the underlying rights holder and request the appropriate agreement. A Yahoo subscription, an unofficial Yahoo Finance client or a working HTTP endpoint is not a redistribution license.

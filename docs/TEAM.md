@@ -4,10 +4,11 @@ This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-res
 
 ## Current source-control and work status
 
-The separate **private** GitHub repository now exists at https://github.com/dylanxzthomas/investment-research-app. `main` commit `46188d4` and the GPT/Claude working branches were pushed and verified with remote refs. GitHub Offline checks passed: https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209 . The old analyst repository remains separate and untouched.
+The separate **private** GitHub repository exists at https://github.com/dylanxzthomas/investment-research-app. Integrated main `7a605fd` and GPT/Claude working branches were pushed. Its GitHub Offline checks passed: https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310 . This is implementation verification, not live-source or research-quality validation. The old analyst repository remains separate and untouched.
 
-- Lead GPT is on `gpt/research-value-06` in the product-05 worktree: current review evidence, feature priorities and integration.
-- Actual Claude is on `claude/research-qa-06` in its dedicated worktree, task `CLAUDE-06-RESEARCH-QA.md`. Its desktop session was observed Running with the correct prompt, then completed `8a81eee`: analysis/evidence/return-context QA and scoped accessibility fixes, now integrated. Do not mistake the earlier failed follow-up attempt for its current status; check again before claiming it is still active.
+- Lead GPT is on `gpt/mvp-validation-07` in the product-05 worktree: focused real-company evaluation protocol, current feature boundaries and integration.
+- Actual Claude completed `8a81eee`: analysis/evidence/return-context QA and scoped accessibility fixes, now integrated. Its next branch `claude/accessibility-qa-07` and task `CLAUDE-07-ACCESSIBILITY-QA.md` are prepared at main `7a605fd`, but the Mac is locked and execution could not be started. Do not call a prepared task an active worker.
+- GPT completed `02431dd` on `gpt/source-preview-07` in `/Users/dylanszeto/Projects/investment-research-source-preview-07`: explicit bounded model-free source inspection, 259 offline Python tests and six fixtures. Lead reviewed/integrated it and reran focused tests. No live/model call ran. This is operator evidence inspection, not a completed company-research product.
 - GPT source-selection `c8eb7b6` completed separately with 246 offline tests; the integration includes explicit relevant excerpt selection and retained source receipts. No live source/model request or actual corpus was fabricated.
 - The research lanes completed 150 unique Apple written reviews with reproducible coding and targeted self-described subscription examples. Evidence is in research/reviews and SEEKING-ALPHA-VALUE-RESEARCH.md. No need to keep crawling indefinitely instead of building the supported research loop.
 - Another desktop heartbeat registration failed; no recurring automation is confirmed. Do not claim unattended continuation.
@@ -37,7 +38,7 @@ Agents in different worktrees never edit the same checkout. GPT workers implemen
 
 No recurring wake-up was successfully registered. A desktop heartbeat request failed; the remaining scheduler supports at most hourly checks and cannot supply the requested 15–30 minute cadence. Do not claim background continuation or a timer is active.
 
-GitHub's CLI could not connect from the execution host; the browser new-repository flow was interrupted before creation. A remote URL is not asserted until returned by a successful creation or read. The local repository and worktrees are already usable independently.
+Earlier GitHub creation/connectivity failures were resolved. CLI reads/pushes and latest main CI succeeded; historical task reports below retain their original time-specific limitations.
 
 ## Start each session
 
