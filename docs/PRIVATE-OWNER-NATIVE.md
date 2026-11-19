@@ -44,8 +44,8 @@ exact-byte validation-cache regressions also have one offline entry point:
 python3 scripts/check_owner_native.py
 ```
 
-It compiles the five Foundation runners, then creates fresh authored expiry fixtures in a
-temporary directory, runs all 259 checks and removes that directory. It reads no operator
+It compiles the six Foundation runners, then creates fresh authored expiry fixtures in a
+temporary directory, runs all 281 checks and removes that directory. It reads no operator
 database, session file or provider credential and makes no source/model/network request.
 The same command runs in the macOS CI job; its success is separate from actual HTTP or UI acceptance.
 

@@ -23,3 +23,11 @@ Root independently reran67native model/transport,61Store/persistence,16current-a
 Combined Release and normal simulator Debug builds passed through the prose/table correction, with the required bundled UserDefaults privacy reason and no test-only Files-sharing flag in Release. Returning-owner/vertical-cell layout changes and the minor table-excerpt labels are a subsequent integration and require the next combined build. The last backend snapshot passed444offline tests and seven public fixtures; the new source-discovery addition is evaluated separately.
 
 The private draft PR remains open; main and the old analyst repository are unchanged. Physical-device/VoiceOver verification, reachable HTTPS/distribution, payment/retention and broad research quality remain unestablished. No paid-source purchase, broker connection, human approval or public deployment occurred.
+
+## Follow-up through the refresh integration
+
+Root independently passes465backend checks and281native owner checks after the coalesced refresh helper and owner-only request capacity. Actual temporary loopback acceptance passes36capacity/status/no-store/read-only checks: legacy12 rejects the13threquest, owner32 accepts the modeled31-request envelope and32nd, then rejects33rd. This does not yet establish the real operator process was restarted; root coordinates that controlled outage with Fable.
+
+Fable's later real-tap pass covers fresh/existing private owners quitting without Close, unused-desk cancellation, ordinary sample entry, explicit Close, private remove/reset controls, the corrected table wrapping, the deeper Close button and sample-label placement. The rebuilt-root desk/source/save/resume pass also uses the independent desk-read helper. Its current awaited pull gesture succeeds on the live server. See the latest FABLE-13-STATUS.md; motion and controlled failure recovery remain separate.
+
+Root also verified the actual source-discovery module command against the index-bound NVIDIA release at22:45:38Z: three Data Center matches,3600snippetcharacters, original raw hash unchanged, false downstream rights and zero model calls. The earlier imported-function test at22:39:28Z is not conflated with the actual module entry; the identity bug was reproduced and fixed before this command passed.

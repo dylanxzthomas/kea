@@ -12,7 +12,7 @@ SOURCES = (
     "App/OwnerResearchModels.swift", "App/OwnerResearchAPIClient.swift",
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift",
 )
-CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache")
+CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh")
 
 
 def main() -> int:
