@@ -60,6 +60,24 @@ The desk's sequential figure reads were exercised only against the synthetic loa
 
 On root's integrated build against root's live owner server: session-file connect, connected desk with all five priority companies and real figures, open the Apple draft, source and return, save, terminate, relaunch, resume. All passed. Step-by-step record, caveats and the one defect it exposed are in `tasks/FABLE-13-STATUS.md` under 2:10 PM. This supersedes "the real owner server" and "the session-file importer" in the not-verified list below; the manual token path remains unexercised.
 
+## FABLE-15 refresh and motion (2:57 PM onward)
+
+Commits `8f48668` … `c12b707`. Full log in `tasks/FABLE-13-STATUS.md`.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Number continuity, desk row → reader | The row's exact figure zooms into the reader's content; the reader's lead figure eases in by opacity and about six points. Only the final supplied strings are ever rendered. | Real recording, 81 frames across about 0.9 s, real Apple draft over live HTTP. Private, not committed. |
+| No-figure draft | First exact source statement eases in instead. | Real recording, 92 frames, real ANT draft. Private. |
+| Placeholder mid-transition | Found in the first recording; fixed in `c2bb2d6` by sharing the draft the row already holds. | Second recording shows no placeholder. |
+| Reduce Motion | Final static figure in the first frame after the tap; app reported "System Reduce Motion is on". | Real tap, stills only. The instant of transition was not captured. |
+| Compact comparison rows | Render, expand in place and in view, source → Done returns to the same position with the row open. | Real taps on the real MSFT draft. The in-view fix took two attempts (`a9618ce` did not work; `09a67f0` does). |
+| Pull to refresh, service up | The pull runs `refreshDrafts`; read time on screen advanced. | Real gesture, synthetic loaders. Not yet repeated against the live server on the build that shows the time. |
+| Pull to refresh, failing | Spinner for the duration of the reads, rows and figure retained, one notice with the earlier read time. | Real gesture, scratch-only loader that fails on the second read. |
+| Pull to refresh, **real outage** | **Inconclusive.** Rows and figures were retained; no spinner or failure note was seen. | Three real pulls during root's outage on an earlier build. A second pass is pending. |
+| Client behaviour on a dead port | `offline` in under 0.1 s. | Real `OwnerResearchAPIClient` built for macOS against an unused loopback port with a dummy token. Not the simulator, not root's service. |
+
+Not done under FABLE-15: AX5 on the new screens, the company-card → reader path on real data in a recording, VoiceOver.
+
 ## FABLE-14 returning owner (2:25–2:45 PM), real taps
 
 Implemented in `631b840` and accepted in five cases by real gestures against root's live owner server: quit from inside the desk as an existing owner, look-and-close, true first use with connect and save, ordinary sample entry, and close-after-use. All passed. Details in `tasks/FABLE-13-STATUS.md` under 2:45 PM, with two further defects found and fixed on the way (`16207bf`, `81dea6a`).
