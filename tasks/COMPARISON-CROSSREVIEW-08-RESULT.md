@@ -30,3 +30,9 @@ The independently inspected precision/range behavior uses bounded Decimal inputs
 All inspection of the integration worktree was read-only. Temporary scripts/response files/executables under `/tmp/core08_*` are local review aids, not project/runtime dependencies. No user databases, app container, portfolio data, secrets or real source/model provider were used. No simulator, physical device, paid operation, live research publication or release was exercised.
 
 Actual source semantics remain outside structural testing: quoted number occurrence cannot establish table header, metric, period, scale or accounting meaning. Final full-suite/native/build evidence and the stabilized shared commit belong to the integration owner. The scoped normalization fixes passed 66 focused tests; the subsequent Unicode policy regression passed all 20 financial-context tests.
+
+## Stable integration replay: `9a8382d`
+
+Recompiled the actual `App/ResearchModels.swift` + `App/ResearchAPI.swift` from integration HEAD `9a8382d67178426db62b9960dcb86e35c3ffa94f` and replayed the exported ASCII, fullwidth-digit and NFC/NFD-distinct figure-ID responses. **All three accepted.** Root's exact UTF-8 figure-ID comparison and Data-keyed conflict map resolve the reported figure identity mismatch without changing source text or collapsing distinct wire identities.
+
+Re-ran all four independent combined generate→temporary SQLite→review gate→close/reopen→export→actual contract-validation cases at that stable HEAD. **All four passed.** No remaining confirmed issue was observed in these specific exercised paths. This does not claim every Unicode identity/citation combination, real source/model quality, UI rendering, device persistence or production operation was tested.
