@@ -14,7 +14,7 @@ Instantiate `OpenAIResearchProvider(api_key=..., model=..., rates=...)` and pass
 
 The adapter posts only to `https://api.openai.com/v1/responses`, with redirects and environment proxies disabled. It requests strict structured JSON, no tools, no streaming/background execution, no automatic input truncation, standard service tier and `store:false`. These settings do not constitute a claim of zero provider retention. Fixed instructions are outside the JSON-serialized untrusted source data; a quoted instruction does not become a developer instruction or a tool call.
 
-Schema enums bind the draft to the exact packet fingerprint and known evidence IDs/versions. The existing core still validates actual citation relationships, exact excerpts, labels and review eligibility. Structured output does not prove financial interpretation accuracy, defeat all prompt injection or eliminate human source review.
+The provider now requests the explicit [extractive-draft-v2 selection shape](EXTRACTIVE-DRAFT-V2.md): citation-only facts and a bounded summary fact index remove independently generated duplicate fact/summary prose. Closed per-source citation branches pair exact evidence IDs/versions, and the packet fingerprint remains an enum. The core still validates actual source membership, exact excerpts, labels and review eligibility under versioned replay policies. A provider cannot downgrade the requested wire schema to v1; verified usage is retained on rejection. Structured output does not prove financial interpretation accuracy, defeat all prompt injection or eliminate human source review.
 
 ## Bounds and accounting
 

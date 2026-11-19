@@ -24,8 +24,8 @@ def packet():
 
 def draft(p):
     quote = "Revenue was $12 million."
-    return {"schema": r.SCHEMA_VERSION, "packet_hash": p.fingerprint, "title": "Fictional revenue disclosure", "summary": quote,
-            "facts": [{"text": quote, "citations": [{"evidence_id": "E1", "source_version": "test-version", "quote": quote}]}],
+    return {"schema": r.SELECTION_SCHEMA_VERSION, "packet_hash": p.fingerprint, "title": "Fictional revenue disclosure", "summary_fact_index": 0,
+            "facts": [{"citations": [{"evidence_id": "E1", "source_version": "test-version", "quote": quote}]}],
             "interpretations": [], "questions": ["What explains the revenue?"]}
 
 

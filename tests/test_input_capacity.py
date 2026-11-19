@@ -44,8 +44,8 @@ def enriched_packet():
 def provider_for(packet):
     evidence = packet.evidence[0]
     quote = packet.facts[0].citations[0].quote
-    draft = {"schema": r.SCHEMA_VERSION, "packet_hash": packet.fingerprint, "title": "Authored synthetic disclosure",
-             "summary": quote, "facts": [{"text": quote, "citations": [{"evidence_id": evidence.id,
+    draft = {"schema": r.SELECTION_SCHEMA_VERSION, "packet_hash": packet.fingerprint, "title": "Authored synthetic disclosure",
+             "summary_fact_index": 0, "facts": [{"citations": [{"evidence_id": evidence.id,
                  "source_version": evidence.source_version, "quote": quote}]}], "interpretations": [], "questions": []}
     response = {"status": "completed", "model": MODEL, "service_tier": "default", "error": None, "incomplete_details": None,
                 "output": [{"type": "message", "role": "assistant", "status": "completed",

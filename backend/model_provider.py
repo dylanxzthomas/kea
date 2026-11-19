@@ -6,7 +6,7 @@ import re
 import time
 from urllib import error, request
 
-from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, SCHEMA_VERSION, _safe_provider_failure
+from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, SELECTION_SCHEMA_VERSION, _safe_provider_failure
 
 ENDPOINT = "https://api.openai.com/v1/responses"
 MAX_RESPONSE_BYTES = 128_000
@@ -154,14 +154,19 @@ def _schema(packet):
     string = lambda maximum: {"type": "string", "maxLength": maximum}
     obj = lambda props: {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     array = lambda item, maximum: {"type": "array", "items": item, "maxItems": maximum}
-    cite = obj({"evidence_id": {"type": "string", "enum": [e.id for e in packet.evidence]},
-                "source_version": {"type": "string", "enum": list(dict.fromkeys(e.source_version for e in packet.evidence))}, "quote": string(2_000)})
+    # Keep each evidence ID paired with its own source version rather than
+    # permitting the cross product of independent enums. The core still checks
+    # every quote byte-for-byte against that exact source after generation.
+    cite = {"anyOf": [obj({"evidence_id": {"type": "string", "enum": [e.id]},
+                           "source_version": {"type": "string", "enum": [e.source_version]},
+                           "quote": {**string(2_000), "minLength": 1}}) for e in packet.evidence]}
     citations = {**array(cite, 8), "minItems": 1}
-    fact = obj({"text": string(2_000), "citations": citations})
+    fact = obj({"citations": citations})
     interpretation = obj({"text": string(2_000), "citations": citations,
                           "qualifier": {"type": "string", "enum": ["Possible interpretation, not a forecast."]}})
-    return obj({"schema": {"type": "string", "enum": [SCHEMA_VERSION]},
-                "packet_hash": {"type": "string", "enum": [packet.fingerprint]}, "title": string(160), "summary": string(2_000),
+    return obj({"schema": {"type": "string", "enum": [SELECTION_SCHEMA_VERSION]},
+                "packet_hash": {"type": "string", "enum": [packet.fingerprint]}, "title": string(160),
+                "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": 11},
                 "facts": {**array(fact, 12), "minItems": 1}, "interpretations": array(interpretation, 8), "questions": array(string(500), 8)})
 
 
@@ -243,7 +248,10 @@ class OpenAIResearchProvider:
                         if isinstance(answer, str) and len(answer) <= limits.maximum_output_characters:
                             try:
                                 candidate = _decode(answer)
-                                if isinstance(candidate, dict):
+                                # This adapter requested v2, so a provider
+                                # cannot downgrade it to an older accepted
+                                # callback/replay shape. Keep measured usage.
+                                if isinstance(candidate, dict) and candidate.get("schema") == SELECTION_SCHEMA_VERSION:
                                     draft = candidate
                             except ModelProviderError:
                                 pass
