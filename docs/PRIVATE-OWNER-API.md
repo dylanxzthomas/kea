@@ -1,0 +1,67 @@
+# Private owner draft inspection
+
+Local prototype interface, November 19, 2026. This is independent of reviewed reader API v1. It inspects retained unpublished `ResearchVersion` records; it does not run AI, fetch sources, approve research or publish content. Human review is **not verified**. An owner-inspection grant is not a public content-display license.
+
+## Start the opt-in local service
+
+An operator first initializes/populates the local pilot database with the existing explicit operator/generation tools. Use an existing database, a separate **session** token in `OWNER_RESEARCH_TOKEN` (exactly 64 ASCII hexadecimal characters), and the explicit private-inspection assertion:
+
+```sh
+python3 -m backend.owner_api --database /absolute/path/to/existing-pilot.sqlite3 --owner-inspection --host 127.0.0.1 --port 8788
+```
+
+Provision the token securely outside this command. Never reuse an OpenAI/provider credential, commit the token, put it in a URL or copy it into a research snapshot. The server does not print it. The native development client must supply exactly one `Authorization: Bearer <session-token>` header; query/cookie authentication is unavailable. Each route requires authentication. Token expiry/rotation is process-scoped: stopping the service and changing its environment invalidates the prior session. This is privileged local operator access, not a hosted account system or multiuser tenant service. Other processes with access to the database/token remain within that local trust boundary.
+
+Only `127.0.0.1` / `localhost` binds and matching Host/Origin are allowed. No CORS. Existing per-peer/global rates, eight workers, bounded backlog and 10-second connection timeout apply. JSON responses have no-store/nosniff/connection-close headers and a 2,000,000-byte cap; oversized responses fail safely. No request logging, bodies, proxy-header identity or redirects. Reads open a separate SQLite `mode=ro` connection and do not initialize/migrate it. The server has no model/source/ledger/review writer capability; reconnecting never spends money. Existing generation single-attempt/cost/permission gates and all public publication/export gates are unchanged.
+
+## Closed request and response shapes
+
+Only these three GET routes exist. All query values are singular; unknown/duplicate parameters, unsupported registry symbols, non-origin paths and URLs longer than 512 characters are rejected. Version IDs are literal `research:` plus 64 lowercase ASCII hexadecimal characters, percent-encoded in the query. No public `/v1/feed`, generation or review route is served here.
+
+`GET /owner/v1/companies` (no query)
+
+Exactly `{schema_version,companies}` with literal `schema_version: owner-companies-v1` and the existing bounded static company registry; each company has exactly `{symbol,name,cik}`. This enables company selection without another server and does **not** assert source acquisition, generated drafts, publication or research coverage for a listed company. It requires the same owner authentication and request guards. Adding a registry entry does not invent research for it.
+
+`GET /owner/v1/drafts?symbol=NVDA`
+
+Exactly `{schema_version, inspected_at, symbol, items, has_more, warnings}`:
+
+- `schema_version`: `owner-drafts-v1`; `inspected_at`: actual UTC read timestamp; `symbol`: requested registry symbol.
+- `items`: at most three objects, exactly `{version_id, event_id, title, generated_at, state}`. `state` is `review_required`; `generated_at` is stored generation completion. Ordered newest **stored** first, not a claim of latest company coverage. An expired source's derived title is replaced with the static `Private draft unavailable`; no excerpt or interpretation is returned by listing.
+- `has_more`: boolean from a fourth bounded identity row; `warnings`: fixed private AI/limited-context/no-monitoring warnings. An empty list is missing stored coverage, never a fictional fallback.
+
+`GET /owner/v1/draft?symbol=NVDA&version_id=research%3A<64-lowercase-hex>`
+
+Exactly these top-level fields:
+
+| Field | Shape |
+|---|---|
+| `schema_version` | Literal `owner-draft-v1` |
+| `inspected_at` | Actual UTC read timestamp; not refreshed source/generation time |
+| `access` | Literal `private_owner` |
+| `state` | Literal immutable `review_required` |
+| `review_status` | Literal `not_verified`; does not claim a person never examined it |
+| `publication_status` | Literal `unpublished`; publication-table absence checked in the read transaction |
+| `version_id`, `event_id`, `packet_hash` | Exact saved version/event identity and packet fingerprint |
+| `company` | Exactly `{symbol,name,cik}` from the server registry, bound to the packet |
+| `draft` | Exactly `{title,summary,facts,interpretations,questions}`. Title/summary are original stored strings. `facts`/`interpretations` contain exactly `{text,citations,qualifier}`. Facts have empty qualifier; interpretations retain the separate original qualifier. Each citation is exactly `{evidence_id,source_version,quote}`; do not replace exact quote with an invented source anchor. Questions are original strings. |
+| `sources` | Exactly `{id,source_version,title,url,published_at,retrieved_at,excerpt,acquisition,permissions}` per acquired source. `acquisition` is `source_excerpt`. `permissions` is exactly `{basis,model_use,excerpt_display,derivative_display,expires_at}`, with original booleans and explicit nullable expiry; private inspection does not turn false display flags true. |
+| `comparisons` | Existing closed typed YoY/relative-percent comparison projection, maximum three; figures/citations/formula/rounding and exact decimal strings follow `docs/BRIEF-COMPARISONS.md`. These figures are **not human-reviewed** merely because arithmetic validates. |
+| `unknowns` | Every original packet unknown, unchanged |
+| `provenance` | Exactly `{provider,model,policy_version,packet_hash,started_at,completed_at,input_tokens,output_tokens,measured_cost_usd}`. Cost is an exact decimal string; clocks/token counts are original, not fabricated estimates. |
+| `warnings` | Fixed AI/unverified-review, excerpt/context and no-new-fetch/no-monitoring limitations. If any legacy calculation is outside the supported projection scope, a fixed omission warning is added. |
+
+The detail refuses demo/test provenance, metadata-only evidence, wrong-company/noncanonical source URLs, invalid stored identity/output, inconsistent clocks and corrupt supported comparison arithmetic. Unsupported legacy comparison scope remains omitted with a warning. Source URLs bind to this issuer's canonical SEC archive path. Source retrieval must precede generation; generation completion must not follow read time. Every source expiry is checked at read time; expired full text is unavailable. Listing still has safe identity/clocks metadata, and detail's unavailable response supplies the company-sources action.
+
+Neither response contains raw provider JSON, storage basis, review receipt/author, database paths or credentials. The historical immutable `state=review_required` alone does not prove unpublished status: even published versions retain that state, so actual publication storage is checked independently. A retained rejected/pending review receipt is not presented as an approved publication.
+
+## Errors and native handling
+
+- 400: `{error}` with static invalid-request text.
+- 401: `{error}` with static private-authentication text; no echoed token/header.
+- 404 unavailable: exactly `{error,action}`, where action is `open_company_sources`; same response for absent, wrong-company, published or expired exact IDs. Unknown routes return static `{error}`.
+- 403/417/429/503: existing origin/body/rate/capacity guards or static read-verification failure, no raw exception. POST returns 405 after admission/authentication; no mutation occurs.
+
+Native must decode into an independent owner-draft wrapper, preserve its private/unreviewed status and exact version through saves/restart, and never put it into the reviewed v1 cache. Reusing visual components does not confer reviewed status. Do not export/share it through an ordinary reviewed-brief path that drops its wrapper. Keep original read/source/model clocks; reopening is not a refresh. A newer version is distinct, and a failed refresh must not erase an existing saved version. Owner credentials never enter saved/exported snapshots. Native integration and lifecycle acceptance remain separate work from this backend service.
+
+The bounded repository loads at most three full hash-verified snapshots plus one identity for `has_more`, filtered by company and actual publication absence. Corrupt selected records fail the list honestly; it does not silently replace them with older drafts or samples. No source/model/ledger read or paid request is needed for this interface.
