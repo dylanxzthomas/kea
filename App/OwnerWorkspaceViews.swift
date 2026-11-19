@@ -157,7 +157,8 @@ struct OwnerDeskView: View {
             }()
             let retained = failed.compactMap { owner.listings[$0]?.inspectedAt }.min()
             let scope = failed.count == prioritySymbols.count ? "your companies" : failed.joined(separator: ", ")
-            let kept = retained.map { " Showing what was read \(ownerClock($0))." } ?? " Nothing had been read for \(failed.count == 1 ? "it" : "them") yet."
+            let kept = retained.flatMap { ResearchDate.parse($0) }.map { " Showing what was read at \($0.formatted(date: .omitted, time: .standard))." }
+                ?? " Nothing had been read for \(failed.count == 1 ? "it" : "them") yet."
             NoticeView(text: "Couldn't refresh \(scope).\(kept) \(messages.joined(separator: " ")) Pull down to try again.",
                        symbol: "exclamationmark.triangle", tone: .caution)
         }
@@ -401,16 +402,16 @@ struct OwnerDeskRow: View {
 
     private var status: String {
         switch coverage {
-        case .stored(let summary, let more, let inspectedAt, let refreshError):
+        case .stored(let summary, let more, _, _):
+            // A failed refresh is stated once above the rows, with the time of what is shown.
             let saved = owner.isSaved(summary.versionId) ? " · saved privately" : ""
             let extra = more > 0 ? " · \(more) more stored" : ""
-            let stale = refreshError == nil ? "" : " · not rechecked since \(ownerClock(inspectedAt))"
-            return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)\(stale)"
+            return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)"
         case .savedOnly(let snapshot, let serverHasNone):
             guard item.savedReadable else { return "Saved copy unavailable · original filings" }
             return "Saved privately \(ResearchDate.age(snapshot.savedAt))" + (serverHasNone ? " · none stored on the server now" : "")
-        case .none(let inspectedAt, let refreshError):
-            return "No stored draft · original filings" + (refreshError == nil ? "" : " · not rechecked since \(ownerClock(inspectedAt))")
+        case .none:
+            return "No stored draft · original filings"
         case .checking: return "Checking stored drafts…"
         case .notChecked: return "Not checked yet · original filings"
         case .notConnected: return "Not checked · original filings"
