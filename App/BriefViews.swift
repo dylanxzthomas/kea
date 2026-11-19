@@ -456,6 +456,16 @@ struct ClaimRow: View {
     }
 }
 
+extension ResearchComparisonFigure {
+    /// Display form of the metric. A machine identifier such as `operating_income` is shown as
+    /// "Operating income"; anything already written for people is left exactly as supplied.
+    var metricLabel: String {
+        guard metric.range(of: #"\A[a-z0-9]+(_[a-z0-9]+)+\z"#, options: .regularExpression) != nil else { return metric }
+        let words = metric.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+}
+
 /// One calculated year-over-year comparison: metric and signed result first, then both source
 /// figures with their own period, scale and citations, and the method one disclosure away.
 struct ComparisonRow: View {
@@ -472,7 +482,7 @@ struct ComparisonRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(comparison.current.metric) · year over year")
+                Text("\(comparison.current.metricLabel) · year over year")
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 // The supplied string, whole and exact; it wraps at large sizes rather than shrinking.
@@ -484,7 +494,7 @@ struct ComparisonRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(comparison.current.metric): \(spokenResult) year over year. Calculated from the source figures below.")
+            .accessibilityLabel("\(comparison.current.metricLabel): \(spokenResult) year over year. Calculated from the source figures below.")
             .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 0) {

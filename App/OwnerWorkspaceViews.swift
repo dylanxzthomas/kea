@@ -552,10 +552,12 @@ struct OwnerDraftHero: View {
                     OwnerLeadFigure(comparison: comparison, context: draft.numberContext(saved == nil ? "hero" : "hero-saved"))
                     Hairline()
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                    Text(draft.draft.summary).font(.subheadline).foregroundStyle(Palette.ink).lineSpacing(2)
-                        .multilineTextAlignment(.leading).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                // With a figure above, a quoted table row would only repeat its inputs.
+                if draft.comparisons.isEmpty || !OwnerQuotedText.isTableRow(draft.draft.summary) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
+                    }
                 }
                 metaLine(meta).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -602,7 +604,7 @@ struct OwnerLeadFigure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(comparison.current.metric) · year over year")
+                Text("\(comparison.current.metricLabel) · year over year")
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
@@ -632,11 +634,12 @@ struct OwnerLeadFigure: View {
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            // Scale stays beside the value: 5052 at scale 1,000,000 is not 5,052 dollars.
-            (Text(figure.value).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-             + Text(" \(figure.scaleLabel)").font(.caption).foregroundStyle(Palette.muted))
-                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
-                .fixedSize(horizontal: false, vertical: true)
+            // Scale stays with the value: 5052 at scale 1,000,000 is not 5,052 dollars.
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
+                Text(figure.value).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(figure.scaleLabel).font(.caption).foregroundStyle(Palette.muted)
+            }
+            .fixedSize()
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
