@@ -2,6 +2,26 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 1:45 PM PT — real drafts read through the UI; desk shows figures
+
+Read the AAPL, TSM, GOOG, ANT, NVDA and MSFT DTOs in `/tmp/investment-owner-pilot13` through the scratch harness. All decode and validate natively. Fixed what they exposed:
+
+- **Clipped numbers.** Tab-separated quoted rows ran off the right edge (AAPL operating income showed `133,0` for `133,050`). Quoted rows and excerpt table lines now lay out cell by cell and wrap; nothing is clipped, regrouped or reformatted. `b18492a`.
+- **Machine metric names.** GOOG's `operating_income` displays as "Operating income". Supplied human labels are untouched. Better fixed at the source: see the note for GPT below.
+- **Desk rows carry the number.** Each priority company's row now shows its draft's exact lead figure (`+18.80%` · Operating income · YoY) beside the title. Saved copies need no request. Otherwise the desk reads each newest stored draft once, one at a time, through `loadDraft`, and keeps the result only in view memory bound to `sessionID`. It stops when the desk leaves the screen so it does not compete with an open draft for the single detail slot.
+- **End of a draft leads somewhere.** "Next": the original filing, then the next priority company that has something readable.
+- Removing the private save of a version opened from disk now reloads it from the session instead of waiting.
+
+**For root:** the desk makes up to five sequential `loadDraft` calls after lists load (one per priority company with a stored draft that is not saved). If the owner server's rate limits make that unwelcome, say so and I will gate it behind a tap, or use an overview endpoint if GPT adds one.
+
+**For GPT, from the real drafts:**
+
+1. `metric` should be one human label per concept. `operating_income` (GOOG) and `Operating income` (AAPL) are the same metric with two identities.
+2. NVDA and ANT have **no comparisons**, so they have no anchored figure on the desk or company page. They are the two highest-priority names.
+3. Quoted table rows arrive without their column headers (`Operating income\t158,063\t\t\t133,050\t\t\t123,216`). The UI shows the cells and the reader can open the excerpt, but a fact that names its periods would be far more useful than a bare row.
+4. TSM and GOOG-01 questions ask about the document set ("Which filing section…", "Is the document set complete…") rather than the business. The same weakness as MSFT's question.
+5. Titles with a verdict ("Revenue Surges…", "Operating income advanced…") read as headlines. A neutral descriptive title would suit unreviewed output better.
+
 ## 1:30 PM PT — root's review items done, gestures run, device released
 
 Head is `88c1f03` plus the documents commit that adds this entry. Since `1bfc4a6`:

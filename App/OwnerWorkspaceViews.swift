@@ -15,6 +15,7 @@ struct OwnerDeskView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var showConnection: Bool
     @State private var showRegistry = false
+    @StateObject private var figures = OwnerDeskFigures()
 
     private var priority: [ResearchCompany] { owner.priorityCompanies }
     private var prioritySymbols: [String] { priority.map(\.symbol) }
@@ -47,7 +48,7 @@ struct OwnerDeskView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(priority + savedElsewhere) { company in
-                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol))
+                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol), figure: leadFigure(company.symbol))
                         Hairline(inset: 54)
                     }
                     if priority.isEmpty && savedElsewhere.isEmpty {
@@ -77,6 +78,58 @@ struct OwnerDeskView: View {
         }
         .refreshable { prioritySymbols.forEach(owner.loadDrafts) }
         .task(id: "\(owner.isConnected)|\(prioritySymbols.joined(separator: ","))") { owner.loadMissingLists(prioritySymbols) }
+        .task(id: figureKey) { await loadFigures() }
+        .onChange(of: owner.sessionID) { _, session in figures.reset(session) }
+    }
+
+    // MARK: Lead figures on the desk
+
+    /// The newest stored version per priority company, in order: changes as lists arrive.
+    private var figureKey: String {
+        "\(owner.sessionID)|" + priority.map { owner.listings[$0.symbol]?.items.first?.versionId ?? "-" }.joined(separator: ",")
+    }
+
+    /// The exact lead comparison for a company's newest available draft, if it has one.
+    /// A saved copy needs no request; otherwise this session's read, revalidated on every use.
+    private func leadFigure(_ symbol: String) -> (comparison: ResearchComparison, context: String)? {
+        let id: String
+        switch owner.coverage(symbol) {
+        case .stored(let summary, _, _, _): id = summary.versionId
+        case .savedOnly(let snapshot, _): id = snapshot.id
+        default: return nil
+        }
+        let transient = figures.session == owner.sessionID && owner.isConnected ? figures.drafts[id] : nil
+        guard let draft = owner.availableSavedDraft(id) ?? owner.availableDraft(transient),
+              let comparison = draft.comparisons.first else { return nil }
+        return (comparison, draft.numberContext("desk"))
+    }
+
+    /// Reads each priority company's newest stored draft once, one at a time, so its row can show
+    /// the same exact figure the company page leads with. Reads stored drafts only. It stops
+    /// when the desk leaves the screen, so it never competes with an open draft for the store's
+    /// single detail slot, and everything it holds is dropped when the session changes.
+    private func loadFigures() async {
+        guard owner.isConnected else { return }
+        let session = owner.sessionID
+        if figures.session != session { figures.reset(session) }
+        for company in priority {
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            guard let id = owner.listings[company.symbol]?.items.first?.versionId,
+                  figures.drafts[id] == nil, !figures.unavailable.contains(id), owner.availableSavedDraft(id) == nil else { continue }
+            owner.loadDraft(symbol: company.symbol, versionID: id)
+            var polls = 0
+            while !Task.isCancelled, owner.sessionID == session, owner.requestedDraftID == id, owner.detailPhase == .loading, polls < 200 {
+                try? await Task.sleep(for: .milliseconds(100))
+                polls += 1
+            }
+            guard !Task.isCancelled, owner.sessionID == session, owner.requestedDraftID == id else { return }
+            if owner.detailPhase == .loaded, let draft = owner.availableDraft(owner.selectedDraft), draft.versionId == id {
+                figures.drafts[id] = draft
+            } else {
+                // A failed read is not retried in a loop; the row simply shows no figure.
+                figures.unavailable.insert(id)
+            }
+        }
     }
 
     @ViewBuilder private var connectionLine: some View {
@@ -123,7 +176,7 @@ struct OwnerDeskView: View {
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 4)
                     ForEach(others.filter { company in !savedElsewhere.contains { $0.symbol == company.symbol } }) { company in
-                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol))
+                        OwnerDeskRow(company: company, coverage: owner.coverage(company.symbol), figure: nil)
                         Hairline(inset: 54)
                     }
                 }
@@ -164,12 +217,29 @@ struct OwnerResumeRow: View {
     }
 }
 
+/// Drafts read for the desk's lead figures in one session. View-lifetime memory only.
+@MainActor
+final class OwnerDeskFigures: ObservableObject {
+    @Published var drafts: [String: OwnerDraft] = [:]
+    var unavailable: Set<String> = []
+    private(set) var session: UUID?
+
+    func reset(_ session: UUID) {
+        self.session = session
+        drafts = [:]
+        unavailable = []
+    }
+}
+
 /// A company on the desk. Opens its newest available private draft directly, else its page.
 struct OwnerDeskRow: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
     let coverage: OwnerCoverage
+    /// The draft's exact lead comparison, when it has one and has been read.
+    let figure: (comparison: ResearchComparison, context: String)?
+    @ScaledMetric(relativeTo: .title2) private var figureSize: CGFloat = 24
 
     var body: some View {
         NavigationLink(value: destination) {
@@ -187,10 +257,16 @@ struct OwnerDeskRow: View {
                     Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
-                if !typeSize.isAccessibilitySize {
+                if typeSize.isAccessibilitySize {
+                    if let figure { figureView(figure, alignment: .leading) }
+                } else {
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
-                        .padding(.top, 12).accessibilityHidden(true)
+                    if let figure {
+                        figureView(figure, alignment: .trailing)
+                    } else {
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                            .padding(.top, 12).accessibilityHidden(true)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -199,8 +275,24 @@ struct OwnerDeskRow: View {
         }
         .buttonStyle(RowPressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private draft, not reviewed: \($0)" }, status].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private draft, not reviewed: \($0)" },
+                             figure.map { "Calculated, not reviewed. \($0.comparison.explanation)" }, status].compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint(headline == nil ? "Opens this company's private drafts and original filings" : "Opens the private draft")
+    }
+
+    /// The exact signed result with its metric and comparison named beside it. Monochrome:
+    /// the sign is in the string, and nothing is colored as good or bad.
+    private func figureView(_ figure: (comparison: ResearchComparison, context: String), alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            FinancialNumberText(text: "\(figure.comparison.signedResult)%", value: Decimal(string: figure.comparison.result),
+                                contextID: "\(figure.context)|\(figure.comparison.id)|result")
+                .font(.system(size: min(figureSize, 44), weight: .light)).foregroundStyle(Palette.ink)
+            Text("\(figure.comparison.current.metricLabel) · YoY").font(.caption).foregroundStyle(Palette.muted)
+                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: alignment == .trailing ? 132 : .infinity, alignment: alignment == .trailing ? .trailing : .leading)
+        .padding(.top, 2)
     }
 
     private var destination: OwnerRoute {

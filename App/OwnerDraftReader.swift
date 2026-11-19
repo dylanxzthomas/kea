@@ -72,6 +72,9 @@ struct OwnerDraftRouteView: View {
         .task(id: "\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
         .onChange(of: loadedHere) { _, draft in if let draft { pinned = (draft, owner.sessionID) } }
         .onChange(of: owner.sessionID) { _, _ in pinned = nil }
+        // Removing the private save of a version that was opened from disk leaves nothing loaded:
+        // read it from the server if a session is open, rather than waiting indefinitely.
+        .onChange(of: owner.isSaved(versionID)) { _, saved in if !saved { loadIfNeeded() } }
         .onAppear { if let loadedHere { pinned = (loadedHere, owner.sessionID) } }
     }
 
@@ -115,6 +118,7 @@ struct OwnerDraftReader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.ownerSyntheticFixture) private var fixture
     let draft: OwnerDraft
     /// Non-nil when this is the copy saved on this device.
     let snapshot: OwnerSavedSnapshot?
@@ -158,6 +162,7 @@ struct OwnerDraftReader: View {
                     interpretationSection.id("interpretation")
                     if !draft.draft.questions.isEmpty { questionsSection.id("questions") }
                     sourcesSection.id("sources")
+                    nextSection.id("next")
                     // The long technical record comes last and stays folded.
                     recordSection.id("record")
                     Text("A private draft frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
@@ -382,6 +387,9 @@ struct OwnerDraftReader: View {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
                     claimRow(claim, index: index + 1, kind: "Source statement", spoken: "Source statement, exact quote")
                         .id("fact-\(index)")
+                        // With no calculated figure, the first exact statement is what arrives.
+                        .opacity(index > 0 || !draft.comparisons.isEmpty || figureArrived ? 1 : 0)
+                        .offset(y: index > 0 || !draft.comparisons.isEmpty || figureArrived ? 0 : 14)
                     if index < shown.count - 1 { Hairline(inset: 30) }
                 }
             }
@@ -463,6 +471,34 @@ struct OwnerDraftReader: View {
                     .id("source-\(source.id)")
                     .accessibilityHint("Opens the evidence sheet")
                     if source.id != draft.sources.last?.id { Hairline() }
+                }
+            }
+        }
+    }
+
+    /// The end of a draft leads somewhere real: its original filing, then the next company
+    /// on the desk that has something to read.
+    @ViewBuilder private var nextSection: some View {
+        let original = fixture == nil ? draft.sources.first?.originalURL : nil
+        let next = owner.nextDeskDraft(after: draft.company.symbol)
+        if original != nil || next != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Next")
+                if let original {
+                    SafariLinkButton(title: "Read the original filing", url: original, prominent: false)
+                }
+                if let next {
+                    NavigationLink(value: next.route) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Next on your desk · \(next.company.symbol)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                            Text(next.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityLabel("Next on your desk: \(next.company.name). \(next.title). Private draft, not reviewed.")
                 }
             }
         }
