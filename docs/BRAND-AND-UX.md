@@ -10,26 +10,26 @@ Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected
 
 | Role | Light | Dark |
 |---|---|---|
-| Canvas | #F7F8FA | #0C0D10 |
-| Surface | #FFFFFF | #14161A |
-| Primary text | #111418 | #F2F3F5 |
-| Secondary text | #606773 | #A0A6B0 |
-| Primary action | #171A21 | #F0F2F5 |
-| Source focus | #395C9E | #A1B5E2 |
-| Sample text | #555D69 | #B2B8C2 |
+| Canvas | #FFFFFF | #000000 |
+| Surface | #F5F5F7 | #111113 |
+| Primary text | #0B0B0C | #F5F5F7 |
+| Secondary text | #6E6E73 | #8E8E93 |
+| Primary action | #0B0B0C | #F5F5F7 |
+| Source focus | #2F5BEA | #8AA6FF |
+| Sample text | #45454A | #C2C2C7 |
 
 Primary actions are monochrome. Source links get a restrained cool focus accent; caution has a contextual muted treatment. Fictional status is always textual, without violet panels competing with research. Dark remains the initial presentation; Light and Match system remain available. System sans headings and normal body copy replace ornamental serif headings; monospaced type is reserved mainly for identifiers/numbers. Surfaces have quieter borders/corners and controls maintain 44pt targets.
 
-Calculated text contrast: primary 16.31:1 dark / 18.47:1 light; secondary 7.40:1 / 5.70:1; sample 8.38:1 / 5.93:1; source focus 7.37:1 / 5.70:1. These are token calculations, not a completed Accessibility Inspector audit.
+Root independently calculated current token contrast: primary/canvas 19.29:1 dark / 19.67:1 light; secondary/canvas 6.44:1 / 5.07:1; secondary/surface 5.78:1 / 4.66:1; source focus/canvas 8.98:1 / 5.52:1. These are specific token calculations, not a completed Accessibility Inspector audit. The superseded GPT intermediate palette is not the current source.
 
 ## First-use and reading flow
 
 One welcome → explicitly fictional sample brief → evidence inspection. Company selection and a connected service are optional setup. No signup, payment or permission prompt is added before that first read. A paid offer requires continuing useful research and explicit paid/free/renewal terms later; no paywall exists now.
 
-Today prioritizes company and research, not date ornament. Company pages lead with available research/business context; coverage details expand. The reader places its summary and exact source matches before expandable coverage details. Source statements, interpretations and uncertainty stay distinct. Source visits, saved snapshots and reading anchors preserve context.
+Today uses flat company/research rows and pinned text tabs. Company home has Overview, Research, Financials and Sources tabs; large figures appear only for actual supported values or explicitly fictional learning examples. The reader provides source access beside its lead; exact source tokens require an actual text match. Source statements, interpretations and uncertainty stay distinct. Saved snapshots preserve their own content; reading anchors support return.
 
 Empty/failure states offer a next action such as retry, Saved, Companies or original filings; they never fabricate an update or substitute samples for live data. Offline help explains dates, evidence and reading-data controls. Dynamic Type, VoiceOver labels, contrast and motion behavior remain requirements.
 
 ## Validation state
 
-The new code compiles; core contrast is calculated. The Mac lock blocks fresh native rendering and confirmation of a new Claude run. Earlier CLAUDE-01 screenshots show the superseded palette and are historical evidence only. See tasks/COSMOS-02-GPT-RESULT.md for actual checks and pending simulator/physical-device work. Do not claim this direction has demonstrated better retention/comprehension until user tasks establish it.
+Actual Claude's COSMOS-02 redesign was simulator-reviewed and integrated. Its CLAUDE-03 pass is now running against the combined first-read/local-data/accessibility slice; the branch/report must establish which final states were actually tested. Earlier CLAUDE-01 screenshots show the superseded palette and are historical evidence only. Compilation and contrast checks do not establish physical-device/VoiceOver behavior or better retention/comprehension; user tasks remain necessary.
