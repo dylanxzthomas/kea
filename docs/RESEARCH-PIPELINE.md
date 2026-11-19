@@ -15,6 +15,12 @@ Implemented in `backend/research.py`, tested by `tests/test_research.py`. This i
 
 ## Provider and budget contracts
 
+### Private model use and downstream display
+
+`SourcePermissions.permits_model(at)` requires explicit `model_use` and unexpired permission for generation. Both the operator preflight and core check it before any provider call; the core checks every acquired source. A private evaluation may therefore retain `excerpt_display=False` and `derivative_display=False` without inventing display rights. Generation still returns only `review_required`, and saving requires a separately reviewed `storage_basis`. Model permission alone grants neither retention nor distribution.
+
+The existing combined `permits(at)` remains unchanged: publication and public-reader selection require model, excerpt-display and derivative-display flags plus valid expiry. Review, source/version binding, current export-time checks and public serving remain separate gates. An approving receipt or a forged publication wrapper cannot publish/export a model-only private draft. Permissions remain immutable packet content; flipping flags afterward cannot reuse its original packet/version/provenance/review bindings. Local operator inspection of an authorized stored draft is distinct from public reader display.
+
 An injected provider exposes immutable `ProviderIdentity(provider, model, is_test=False)` and `synthesize(packet, limits) -> dict`. `CallbackProvider(identity, callback)` is a convenience wrapper; it supplies no network implementation or credentials. `is_test=True` forces generated versions to remain synthetic even if a caller marks the input live.
 
 The response has exactly two fields:

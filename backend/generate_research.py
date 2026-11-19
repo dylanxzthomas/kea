@@ -192,8 +192,8 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
     """Compose explicitly injected dependencies; never infer rights or publish."""
     if provider is None or budget is None or store is None:
         return GenerationOutcome("blocked", reasons=("Explicit provider, durable budget and existing research store are required.",))
-    if not config.source_permissions.permits(now()):
-        return GenerationOutcome("blocked", reasons=("Source use/display permissions are missing or expired.",))
+    if not config.source_permissions.permits_model(now()):
+        return GenerationOutcome("blocked", reasons=("Source model-use permission is missing or expired.",))
     if getattr(getattr(provider, "identity", None), "model", None) != config.model:
         return GenerationOutcome("blocked", reasons=("Injected provider does not match the explicitly configured model.",))
     try:

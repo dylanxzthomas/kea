@@ -16,6 +16,8 @@ Only a later authorized operator invocation with `--execute` performs SEC reques
 
 The research database must already exist with the supported schema. The cost database has a separate explicit path and may be created on execution with the configured period/cap. Resolved-path, symlink and existing hard-link aliases to the research database are rejected. Keep reusing the same canonical cost database for the authorization; choosing new copies is not permission for repeated spending. Schema/cap conflicts are refused by the underlying ledger.
 
+Private evaluation requires an explicit unexpired `model_use` grant; `excerpt_display` and `derivative_display` can remain false when public display is not authorized. These flags are retained unchanged in the source packet and stored unpublished version. The separate `storage_basis` still governs retention. A model-only generation cannot be published or exported to the public reader, even with an approving receipt: those operations retain the stricter combined display-permission checks and substantive version-bound review. This separation does not authorize a model request, storage, new paid provider or broader audience by itself.
+
 ## Strict operator configuration
 
 The required base shape is shown below; optional `baseline_source` and `financial_context` are described after it. **Placeholder strings are deliberately not executable configuration.** Replace model/rates/periods/identifiers with verified explicit values, and set permission flags only after reviewing the intended uses. No credential belongs in this JSON. Unknown/missing/duplicate fields, numeric rather than exact-string prices, oversized values and files over 16 KB are rejected.

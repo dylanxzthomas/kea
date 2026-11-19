@@ -104,6 +104,11 @@ class SourcePermissions:
         if self.expires_at is not None:
             _instant(self.expires_at)
 
+    def permits_model(self, at: str):
+        """Permit private processing only; no storage or display grant implied."""
+        return self.model_use and (
+            self.expires_at is None or _instant(at) < _instant(self.expires_at))
+
     def permits(self, at: str):
         return self.model_use and self.excerpt_display and self.derivative_display and (
             self.expires_at is None or _instant(at) < _instant(self.expires_at))
@@ -527,8 +532,8 @@ def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, l
     identity = getattr(provider, "identity", None)
     if not isinstance(identity, ProviderIdentity):
         return PipelineResult("blocked", ("Provider identity is not explicitly configured.",))
-    if any(e.acquisition != "source_excerpt" or not e.permissions.permits(started) for e in packet.evidence):
-        return PipelineResult("blocked", ("Acquired excerpts and permitted model/excerpt/derivative use are required; metadata is insufficient.",))
+    if any(e.acquisition != "source_excerpt" or not e.permissions.permits_model(started) for e in packet.evidence):
+        return PipelineResult("blocked", ("Acquired excerpts and valid model-use permission are required; metadata is insufficient.",))
     if any(_instant(e.retrieved_at) > _instant(started) for e in packet.evidence):
         return PipelineResult("blocked", ("Source retrieval cannot postdate generation.",))
     payload = _json(packet.model_payload())
