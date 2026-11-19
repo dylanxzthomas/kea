@@ -41,3 +41,25 @@ The acquired table also shows other income/expense moving from a 3,660-million e
 The three source figures and rounded growth rates agree with the existing unpublished MSFT ledger. That agreement does not supply its separately discussed non-GAAP/OpenAI reconciliation: the relevant reconciliation passages were not acquired in these windows, so their figures/cause are not reused as newly verified evidence. Current-file comparative columns are not a separate acquisition of the prior filing or a restatement-history audit.
 
 This is selected statement/accounting/unit context, not a complete XBRL parser or context/completeness audit, full company research, an audit of issuer truth, a forecast, a consensus beat/miss, a stock-price explanation, a valuation, demonstrated outperformance or a recommendation. Note 1's surrounding context also cautions against treating interim results as necessarily indicative of a full year. Source, semantic/context and permitted-use review remain necessary before publication; this AI QA note cannot replace them.
+
+## Unchanged input-cap feasibility
+
+Independently reconstructed the typed packet in root's local source-only evaluation, preserving its immutable source, six normalized figures and three calculations. Its fingerprint reproduces `9fc7f6218da3fe333d42528529b0526c6c67c76e2fa6f6d666bd725dc659e787`. The exact compact model-payload serialization is **14,005 characters** (14,021 UTF-8 bytes), above the unchanged 12,000-character limit. This is an internal arithmetic/source check, not an eligible model request.
+
+Each candidate below changes **only** the selected facts/calculations and its resulting packet hash. All retain the exact same 6,000-character acquired window, evidence identity, source/permission fields, event, company, scope and all nine provenance/limitation unknowns. No source text, header, Note 1 context or receipt was shortened, dropped or silently truncated.
+
+| Typed calculation selection | Facts | Characters | UTF-8 bytes | Headroom under 12,000 |
+|---|---:|---:|---:|---:|
+| Revenue only | 2 | 10,957 | 10,973 | 1,043 |
+| **Operating income only — recommended first pilot** | **2** | **10,987** | **11,003** | **1,013** |
+| Net income only | 2 | 10,963 | 10,979 | 1,037 |
+| Revenue + operating income | 4 | 12,493 | 12,509 | −493 |
+| Revenue + net income | 4 | 12,469 | 12,485 | −469 |
+| Operating income + net income | 4 | 12,499 | 12,515 | −499 |
+| All three | 6 | 14,005 | 14,021 | −2,005 |
+
+The smallest useful typed pilot therefore selects **O25, O26 and their one existing year-over-year operating-income calculation**: 37,961 → 45,915 USD millions, **20.95%**. Its reduced packet fingerprint is `c2ff3a89cb21a9b6d7f08c3acde6527e4082ff60419014a58fa35cbf09bd8bd6`. It provides one verifiable operating-growth finding while retaining the acquired unit/period/accounting context. No two-calculation selection fits this exact unchanged snapshot.
+
+The tradeoff is deliberate: the reduced packet contains no typed revenue or net-income comparison. It must not present a narrative comparison between their growth rates as though those deterministic results were included. Original revenue/net-income source statements remain available in the unmodified acquired window; quoting them is separate from producing their calculated growth. The broader candidate discussion above remains an unpublished internal QA finding over the larger evaluation, not output authorized by the smaller typed packet.
+
+Measurements include the complete `model_payload()` envelope, instructions and packet, serialized with sorted keys, compact separators and unescaped Unicode, matching the research core. They apply to this exact snapshot/policy, not every future edit. All model/excerpt/derivative permission flags remain false. Fitting the size limit supplies no model/API authorization, provider execution, human approval, publication or real-user activation.
