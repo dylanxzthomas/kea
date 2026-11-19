@@ -2,6 +2,19 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 2:25 PM PT — two more code-only commits
+
+**Head for root: `96780c0`** plus this note. Still code-only; the simulator is root's.
+
+| Commit | What |
+|---|---|
+| `49c2be8` | Reader: comparisons after the first are compact rows (metric, period, exact signed result) that expand in place to the full figures, sources and method. The first stays in full. MSFT's three comparisons no longer put three screens ahead of the source statements. |
+| `96780c0` | Each desk row's draft and the company page's lead are validated once per render and passed down, following root's 1–2 ms per validation measurement. Worst case on the desk drops from several validations per row to at most two. |
+
+Root's prefetch race review (`GPT-20`) is addressed by `7286103` and `b86dbad`: neither the desk nor the company page calls `loadDraft` any more, and the reader re-requests if it is in front with nothing to show and the slot moves.
+
+**Not verified on a device** (all since root took the simulator): source line in the reader header and company card, "Rests on" lines under an interpretation, period under desk figures, compact comparison rows and their expansion, the Next section with more than one company, the company page's own read, the reader's re-request, and all of these at AX5. They build for the simulator; that is all I can claim. When root releases the device, or in root's own pass, the things most worth looking at are the compact comparison row at AX5 and the "Rests on" block on a real draft.
+
 ## 2:10 PM PT — code-only while root holds the simulator
 
 **Head for root: `b86dbad`** (this entry is committed on top of it; see `git log -1`). Nothing below has been run on a device.

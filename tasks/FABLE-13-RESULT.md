@@ -56,6 +56,10 @@ Commits `b18492a`, `2311f38`, `3f5a6e8`, `eaf18d1` and the one that adds this se
 
 The desk's sequential figure reads were exercised only against the synthetic loaders (one company with a draft). Five real companies in a row against the real server is untested.
 
+## Added while root held the simulator (after 1:50 PM) — built, not run
+
+`5dd6e22`, `7286103`, `b86dbad`, `49c2be8`, `96780c0`. Listed with their dependency on root's `readDraftForDesk` helper in `tasks/FABLE-13-STATUS.md`. None of these has been seen on a device; the "Verified" table above does not cover them.
+
 ## Not verified
 
 - **No motion clip.** `simctl recordVideo` dropped every intermediate frame on this Mac, and single screenshots take about 1.5 s. The evidence for motion is one real mid-transition frame, not a recording.
