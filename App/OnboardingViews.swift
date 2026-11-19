@@ -7,6 +7,7 @@ struct OnboardingView: View {
     @EnvironmentObject private var router: AppRouter
     @State private var showCompanies = false
     @State private var showConnection = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -28,6 +29,11 @@ struct OnboardingView: View {
                     }
 
                     readingPreview
+
+                    // At accessibility sizes only the primary action stays pinned; the optional
+                    // actions and note scroll with the content so the welcome stays readable
+                    // on narrow phones (the full inset covered ~80% of an iPhone 17e at AX5).
+                    if typeSize.isAccessibilitySize { secondaryActions }
 
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "arrow.up.right")
@@ -105,20 +111,11 @@ struct OnboardingView: View {
             .accessibilityIdentifier("onboarding.exploreSampleResearch")
             .accessibilityHint("Opens a fictional research brief immediately. No setup is required.")
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) { optionalActions }.fixedSize(horizontal: true, vertical: false)
-                VStack(spacing: 0) { optionalActions }
-            }
-
-            Text("Fictional examples. No account or connection needed.")
-                .font(.caption2)
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize { secondaryActions }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
+        .padding(.top, typeSize.isAccessibilitySize ? 10 : 18)
+        .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 12)
         .readableWidth(600)
         .background(Palette.canvas)
         .overlay(alignment: .top) {
@@ -126,14 +123,33 @@ struct OnboardingView: View {
         }
     }
 
+    private var secondaryActions: some View {
+        VStack(spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { optionalActions }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 0) { optionalActions }
+            }
+            Text("Fictional examples. No account or connection needed.")
+                .font(.caption2)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     @ViewBuilder
     private var optionalActions: some View {
-        Button("Choose companies") { showCompanies = true }
+        Button { showCompanies = true } label: {
+            Text("Choose companies").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.muted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.chooseCompanies")
-        Button("Connect research") { showConnection = true }
+        Button { showConnection = true } label: {
+            Text("Connect research").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.muted)
             .frame(minHeight: 44)

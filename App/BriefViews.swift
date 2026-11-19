@@ -46,6 +46,7 @@ struct BriefReader: View {
     @State private var showAllFacts = false
     @State private var showAllSources = false
     @State private var showCoverage = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let factLimit = 4
     private let sourceLimit = 3
@@ -78,8 +79,8 @@ struct BriefReader: View {
             .overlay(alignment: .bottom) {
                 if showResumed {
                     Button {
-                        withAnimation { proxy.scrollTo("top", anchor: .top) }
-                        showResumed = false
+                        withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("top", anchor: .top) }
+                        withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
                     } label: {
                         Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
                             .font(.footnote.weight(.semibold))
@@ -99,10 +100,13 @@ struct BriefReader: View {
         .toolbar {
             if !context.isPreview {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { store.toggleSaved(brief) } label: {
-                        Image(systemName: store.isSaved(brief.id) ? "bookmark.fill" : "bookmark").frame(minWidth: 44, minHeight: 44)
+                    Button(action: toggleSave) {
+                        Image(systemName: store.isSaved(brief.id) ? "bookmark.fill" : "bookmark")
+                            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(store.isSaved(brief.id) ? "Remove from Saved" : "Save this version")
+                    .sensoryFeedback(trigger: store.isSaved(brief.id)) { _, saved in saved ? .success : .selection }
                 }
             }
         }
@@ -117,6 +121,13 @@ struct BriefReader: View {
             store.setAnchor(newValue == "top" ? nil : newValue, for: brief.id)
             if newValue == "top" { showResumed = false }
         }
+    }
+
+    /// Save is acknowledged three ways: the bookmark symbol, a haptic, and a VoiceOver announcement.
+    private func toggleSave() {
+        let saving = !store.isSaved(brief.id)
+        withMotion(reduceMotion: reduceMotion) { store.toggleSaved(brief) }
+        AccessibilityNotification.Announcement(saving ? "Saved this version to this device" : "Removed from Saved").post()
     }
 
     private func appear() {
@@ -134,7 +145,7 @@ struct BriefReader: View {
                 showResumed = true
                 restored = true
                 try? await Task.sleep(for: .seconds(5))
-                withAnimation { showResumed = false }
+                withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
             }
         } else {
             restored = true
@@ -182,11 +193,13 @@ struct BriefReader: View {
     /// Coverage explained on demand rather than as a permanent panel.
     private var coverageDisclosure: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { showCoverage.toggle() } } label: {
+            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showCoverage.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: brief.coverageSymbol).foregroundStyle(Palette.muted).accessibilityHidden(true)
                     Text("What this covers").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: showCoverage ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .rotationEffect(.degrees(showCoverage ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -195,6 +208,7 @@ struct BriefReader: View {
             .accessibilityValue(showCoverage ? "Expanded" : "Collapsed")
             if showCoverage {
                 Text(brief.coverageExplanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
         .overlay(alignment: .top) { Hairline() }
@@ -260,7 +274,7 @@ struct BriefReader: View {
             }
         }
         if brief.facts.count > factLimit && !showAllFacts {
-            Button("Show all \(brief.facts.count) facts") { showAllFacts = true }.buttonStyle(SecondaryButtonStyle())
+            Button("Show all \(brief.facts.count) facts") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllFacts = true } }.buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -338,7 +352,7 @@ struct BriefReader: View {
             }
         }
         if brief.sources.count > sourceLimit && !showAllSources {
-            Button("Show all \(brief.sources.count) sources") { showAllSources = true }.buttonStyle(SecondaryButtonStyle())
+            Button("Show all \(brief.sources.count) sources") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllSources = true } }.buttonStyle(SecondaryButtonStyle())
         }
     }
 }
