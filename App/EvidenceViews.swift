@@ -95,7 +95,8 @@ struct EvidenceSheet: View {
                 SectionHeader(kicker: "How it's used", title: "Cited by")
                 ForEach(Array(citing.enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: 4) {
-                        Kicker(text: item.section, tint: item.claim.isFact ? Palette.ink : Palette.accent)
+                        Kicker(text: item.section == "Our analysis" ? "Our analysis · AI-assisted interpretation" : item.section,
+                               tint: item.claim.isFact ? Palette.ink : Palette.accent)
                         Text(item.claim.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, 12)
