@@ -2,6 +2,46 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 2:45 PM PT — FABLE-14 returning owner: implemented and accepted by real taps
+
+**Head for root: `81dea6a`** plus this note. Code commits since `7e365dd`: `631b840` (return flow), `16207bf` (quoted-table rows), `81dea6a` (Close on deeper screens, Today order).
+
+### The fix (`631b840`, `App/OnboardingViews.swift` only)
+
+Onboarding used to finish only in the desk cover's `onDismiss`. Now, once a desk opened from Welcome has actually been used (a session connected, or a private save exists), a plain `@AppStorage` flag `owner.finishOnboardingAtNextStart` is set. Closing the desk finishes onboarding at that moment. If the app is quit from inside the desk, the next start finishes it **before Welcome is shown** and lands on Today, where the private entry and its Continue row are. The flag is read once when the screen is created, so setting it mid-run cannot replace the Welcome that is presenting the desk and tear down the reader. It is cleared when consumed. It holds no token, address or source content. `ResearchApp.swift`, the stores and persistence are untouched.
+
+A desk that was only opened and closed leaves the user on Welcome. Sample entry is unchanged.
+
+### Acceptance, all by real taps on `Fable13 iPhone 17e`
+
+Build: root's working tree at about 2:25 PM with this branch laid over it, launched normally (no `-ownerQA`), with root's two test-only Files plist flags added to the product so the staged session file is selectable. Server: root's owner server on `127.0.0.1:8788`. The session file was selected in the picker and never opened, previewed or logged.
+
+| Case | Steps | Result |
+|---|---|---|
+| A. Existing owner | Welcome → Private desk (two private saves present) → `simctl terminate` without closing → launch | **Today**, no Welcome. Continue row for the TSM draft; tapping it resumed at "What the source says". |
+| B. Looked, did not use | (after removing saves and resetting) Welcome → Private desk, not connected, nothing saved → Close | **Welcome** again. |
+| C. True first use | Welcome → Private desk → Connect → Choose session file → connected desk → NVIDIA → scroll → save → terminate without closing → launch | **Today**, no Welcome. Continue row for the NVDA draft; tapping it resumed at "Possible interpretation" with the pill. Session did not survive (desk said not connected). |
+| D. Ordinary sample | (after reset) Welcome → Explore sample research | Fictional sample brief opened with its Sample banner, as before. |
+| E. Used, then Close | (after reset, one private save present) Welcome → Private desk → Close | **Today** with the private entry. |
+
+Also exercised by tap for the first time in these runs: Settings › Private owner workspace (section renders; "2 of 20"), Privately saved → Remove all → confirm (list emptied), Settings › Reset (Welcome returned each time), the Today Continue row, and Close from inside a draft.
+
+### Retest on root's rebuilt product (2:18–2:23 PM)
+
+`/tmp/investment-root-owner-ui/…/Research.app` installed over the existing app; staged file and the Apple save survived. Connect by session file → desk (figures with their periods, read through `readDraftForDesk`) → TSM draft → E1 evidence → Done → scroll → save → terminate → launch → Welcome → Private desk → Continue → resumed at the saved section. All passed. That build predated the return-flow fix, which is why it still showed Welcome.
+
+### Found during these runs
+
+- **Fixed, `16207bf`:** my row-preserving change from `7e365dd` showed the real TSM table one cell per line, because extraction had put many cells on their own lines. Lines with several tab-separated cells stay rows; runs of single-cell lines flow together. Seen correct on device afterwards.
+- **Fixed, `81dea6a`:** leaving a draft opened from Today's Continue row took three taps (back, back, Close). Company and draft screens now have Close. One tap confirmed on device.
+- **Fixed, `81dea6a`, not yet seen on device:** in sample mode Today showed the private card directly under "Sample data · fictional". The private entry now comes before the status lines.
+- **For root to decide:** Settings › Reset leaves private saves in place (as root specified), so after a reset a returning owner with saves sees Welcome once and is back on Today as soon as they open and close the desk. That is consistent, but worth knowing.
+- The Mac was under heavy load throughout (load average 11–35). Taps registered 2–15 seconds late. One early double-tap landed on the wrong screen; after that I confirmed each screen before the next tap.
+
+### Device state now
+
+My scratch build (`81dea6a` over root's tree, test plist flags, inert harness code) is installed. Onboarding complete, no reviewed source chosen, not connected, **one real private save (NVDA)**. The staged session file is still in the app's Documents. Reviewed reading state was reset during the tests. Real-content screenshots are in my scratch directory (`J-*`, `K-*`), not committed.
+
 ## 2:10 PM PT — real authenticated flow verified by real taps; one defect fixed
 
 **Head for root: `7e365dd`** plus this note.

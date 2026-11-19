@@ -60,6 +60,10 @@ The desk's sequential figure reads were exercised only against the synthetic loa
 
 On root's integrated build against root's live owner server: session-file connect, connected desk with all five priority companies and real figures, open the Apple draft, source and return, save, terminate, relaunch, resume. All passed. Step-by-step record, caveats and the one defect it exposed are in `tasks/FABLE-13-STATUS.md` under 2:10 PM. This supersedes "the real owner server" and "the session-file importer" in the not-verified list below; the manual token path remains unexercised.
 
+## FABLE-14 returning owner (2:25–2:45 PM), real taps
+
+Implemented in `631b840` and accepted in five cases by real gestures against root's live owner server: quit from inside the desk as an existing owner, look-and-close, true first use with connect and save, ordinary sample entry, and close-after-use. All passed. Details in `tasks/FABLE-13-STATUS.md` under 2:45 PM, with two further defects found and fixed on the way (`16207bf`, `81dea6a`).
+
 ## Added while root held the simulator (after 1:48 PM) — built, not run
 
 `5dd6e22`, `7286103`, `b86dbad`, `49c2be8`, `96780c0`. Listed with their dependency on root's `readDraftForDesk` helper in `tasks/FABLE-13-STATUS.md`. None of these has been seen on a device; the "Verified" table above does not cover them.
