@@ -36,7 +36,11 @@ class PilotRoundtripTests(unittest.TestCase):
                 'title': 'Fictional test disclosure', 'summary': quote,
                 'facts': [{'text': quote, 'citations': [{'evidence_id': binding.evidence.id,
                     'source_version': binding.evidence.source_version, 'quote': quote}]}],
-                'interpretations': [], 'questions': ['What explains this fictional disclosure?']},
+                'interpretations': [{'text': 'Revenue could affect future spending capacity.',
+                    'citations': [{'evidence_id': binding.evidence.id,
+                        'source_version': binding.evidence.source_version, 'quote': quote}],
+                    'qualifier': 'Possible interpretation, not a forecast.'}],
+                'questions': ['What explains this fictional disclosure?']},
                 'usage': {'provider': 'offline-roundtrip-double', 'model': 'fixture',
                     'input_tokens': 100, 'output_tokens': 100, 'cost_usd': '0'}}
         generated = r.run_research(packet, provider=r.CallbackProvider(
@@ -68,3 +72,5 @@ class PilotRoundtripTests(unittest.TestCase):
             self.assertEqual(item['coverage'], 'source_excerpt')
             self.assertEqual(item['bull_case'], [])
             self.assertEqual(item['bear_case'], [])
+            self.assertEqual(item['analysis'], [{'text': 'Revenue could affect future spending capacity. Possible interpretation, not a forecast.',
+                'evidence_ids': [binding.evidence.id], 'type': 'interpretation'}])

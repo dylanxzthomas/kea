@@ -220,6 +220,28 @@
         },
         "filing_url": {
           "$ref": "#/$defs/httpsURL"
+        },
+        "analysis": {
+          "description": "Optional qualified, reviewed interpretations without an inferred bull/bear stance. Omission means no analysis; null is invalid.",
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/claim"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "interpretation"
+                  },
+                  "text": {
+                    "maxLength": 2000
+                  }
+                }
+              }
+            ]
+          }
         }
       },
       "required": [
@@ -255,6 +277,9 @@
                 "maxItems": 0
               },
               "bear_case": {
+                "maxItems": 0
+              },
+              "analysis": {
                 "maxItems": 0
               }
             }

@@ -111,7 +111,7 @@ def published_by(pub: date | datetime, retrieved: datetime, path: str) -> None:
 
 def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brief") -> None:
     required = {"id", "symbol", "company_name", "title", "published_at", "retrieved_at", "kind", "summary", "facts", "bull_case", "bear_case", "watch_next", "sources", "coverage", "is_demo"}
-    brief = object_fields(value, required, {"filing_url"}, path)
+    brief = object_fields(value, required, {"filing_url", "analysis"}, path)
     for name in ("id", "symbol", "company_name", "title", "summary"):
         text(brief[name], f"{path}.{name}")
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,14}", brief["symbol"]):
@@ -151,16 +151,20 @@ def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brie
         if source_retrieved > generated:
             fail(f"{at}.retrieved_at", "retrieval is later than feed generation")
         published_by(publication(source["published_at"], f"{at}.published_at"), source_retrieved, f"{at}.published_at")
-    for field, kind in (("facts", "fact"), ("bull_case", "interpretation"), ("bear_case", "interpretation")):
-        claims = brief[field]
+    for field, kind in (("facts", "fact"), ("bull_case", "interpretation"), ("bear_case", "interpretation"), ("analysis", "interpretation")):
+        claims = brief.get(field, [])
         if not isinstance(claims, list):
             fail(f"{path}.{field}", "expected an array")
+        if field == "analysis" and len(claims) > 8:
+            fail(f"{path}.{field}", "expected at most 8 analysis claims")
         if brief["coverage"] == "metadata_only" and field != "facts" and claims:
             fail(f"{path}.{field}", "metadata-only coverage cannot contain company-performance interpretations")
         for index, item in enumerate(claims):
             at = f"{path}.{field}[{index}]"
             claim = object_fields(item, {"text", "evidence_ids", "type"}, set(), at)
             text(claim["text"], f"{at}.text")
+            if field == "analysis" and len(claim["text"]) > 2000:
+                fail(f"{at}.text", "analysis text exceeds 2000 characters")
             if claim["type"] != kind:
                 fail(f"{at}.type", f"{field} requires type={kind}")
             citations = string_list(claim["evidence_ids"], f"{at}.evidence_ids", nonempty=True)
