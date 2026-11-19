@@ -2,6 +2,20 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 2:10 PM PT — code-only while root holds the simulator
+
+**Head for root: `b86dbad`** (this entry is committed on top of it; see `git log -1`). Nothing below has been run on a device.
+
+| Commit | What | Needs from root |
+|---|---|---|
+| `5dd6e22` | Reader header and company card lead with the filing the draft is built from; desk figures name their period; each interpretation lists the exact quoted lines it rests on. | Nothing new. |
+| `7286103` | Desk figures use `try await owner.readDraftForDesk(symbol:versionID:)`. No polling, no `loadDraft`, session and cancellation checks kept, no retry. | **`OwnerResearchStore.readDraftForDesk(symbol: String, versionID: String) async throws -> OwnerDraft`.** Does not build without it. |
+| `b86dbad` | The company page's lead figure also uses `readDraftForDesk`, into its own session-bound state. **The reader is now the only caller of `loadDraft`.** If the reader is in front with nothing to show and `requestedDraftID` moves to another version, it requests again. | Same helper. Tell me if you would rather the company page not use a helper named for the desk; the read it needs is identical (validated, session-bound, cancellable, no foreground mutation). |
+
+What I expect of the helper, so we agree: throws `CancellationError` on task cancellation; throws on a session change rather than returning a draft from the old session; returns a draft already validated for the requested symbol and version. The views still check `sessionID` and `versionId` after the await and pass anything they hold through `availableDraft` before showing it.
+
+The simulator is root's. I left it on a fresh install of my scratch build, launched normally, with the private desk open from Welcome and the Connection sheet showing; not connected, no private saves. Real taps I completed before handing over: Welcome → Private desk, and desk → Connect. Both opened the expected screens.
+
 ## 1:45 PM PT — real drafts read through the UI; desk shows figures
 
 Read the AAPL, TSM, GOOG, ANT, NVDA and MSFT DTOs in `/tmp/investment-owner-pilot13` through the scratch harness. All decode and validate natively. Fixed what they exposed:
