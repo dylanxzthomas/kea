@@ -18,6 +18,8 @@ Schema enums bind the draft to the exact packet fingerprint and known evidence I
 
 ## Bounds and accounting
 
+`ExecutionLimits.maximum_input_characters` still defaults to **12,000**; an operator can explicitly configure up to **16,000** for a reviewed enriched packet. Source/raw/normalized/excerpt/output/call limits do not expand with this setting. The complete packet and existing request-byte price preflight must both pass the same per-attempt authorization and aggregate ledger; a larger input setting does not authorize more spending or discard source context.
+
 One `synthesize` call makes at most one HTTP attempt, without SDK/transport retries. Requests use the supplied deadline; response bodies are capped at 128 KB, with socket timeout and elapsed-time checks while reading. The existing core discards late results even if an external request finishes later. Neither layer can guarantee cancellation of already-running remote inference. Operators must limit worker concurrency and reconcile unknown charges.
 
 A preflight bound prices request UTF-8 bytes plus a conservative framing allowance and the maximum output tokens, without assuming a cached discount. It refuses an insufficient call allowance or unsupported configured context range before transport. This is a conservative implementation check, not a tokenizer certificate or platform spending guarantee. If a preflight refusal occurs inside `run_research`, its current generic failure interface retains the reservation conservatively; the operator can reconcile the unsent attempt rather than treating it as spent. No budget interface is changed in this slice.

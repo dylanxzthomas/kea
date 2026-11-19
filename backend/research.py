@@ -321,7 +321,7 @@ class ExecutionLimits:
             raise ResearchValidationError("A positive explicit cost ceiling is required.")
         if type(self.deadline_seconds) not in (int, float) or not 0 < self.deadline_seconds <= 30:
             raise ResearchValidationError("Deadline must be finite and at most 30 seconds.")
-        for value, cap in ((self.maximum_input_characters, 12_000), (self.maximum_output_characters, 8_000), (self.maximum_output_tokens, 4_000)):
+        for value, cap in ((self.maximum_input_characters, 16_000), (self.maximum_output_characters, 8_000), (self.maximum_output_tokens, 4_000)):
             if type(value) is not int or not 1 <= value <= cap:
                 raise ResearchValidationError("Invalid execution size limit.")
         if self.maximum_calls != 1 or type(self.maximum_calls) is not int:

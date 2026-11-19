@@ -306,7 +306,7 @@ class ResearchTests(unittest.TestCase):
 
     def test_invalid_limits_nonfinite_facts_and_mutable_inputs(self):
         for kwargs in ({"maximum_cost_usd": Decimal("NaN")}, {"maximum_cost_usd": Decimal(0)}, {"maximum_cost_usd": Decimal("0.1"), "maximum_calls": 2},
-                       {"maximum_cost_usd": Decimal("0.1"), "deadline_seconds": float("inf")}, {"maximum_cost_usd": Decimal("0.1"), "maximum_input_characters": 12001}):
+                       {"maximum_cost_usd": Decimal("0.1"), "deadline_seconds": float("inf")}, {"maximum_cost_usd": Decimal("0.1"), "maximum_input_characters": 16001}):
             with self.assertRaises(r.ResearchValidationError):
                 r.ExecutionLimits(**kwargs)
         with self.assertRaises(r.ResearchValidationError):
