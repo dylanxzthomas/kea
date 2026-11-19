@@ -1,0 +1,11 @@
+# Indexed real-draft evaluation
+
+November 19, 2026, private operator evaluation. No human approval or publication. Actual source acquisition, provider usage receipts and raw indexed selections are retained in Git-ignored operator artifacts; no credential is committed.
+
+ANT05 was the first actual indexed-v3/policy-v4 attempt. Resolution preserved exact source bytes, but numeric validation rejected its interpretation because its own selected range omitted named date headers. The separate fact had those headers; that did not rescue the interpretation. Its $0.005202 usage settled, and no version was saved. See GPT-20-ANT05-REJECTION-QA.md.
+
+The next prompt makes the first fact/summary a business-delivery quotation when an overview exists and requires each interpretation's own citations to include all relevant headers/metrics. It prefers qualitative prose with an explicit comparable fiscal duration. Source windows, frozen segmentation/protocol, validators, source rights, execution limits and historical replay are unchanged. The compact prompt retains the existing capacity fixture without reducing its real source/facts/unknowns. All444 offline tests pass.
+
+ANT06 used one actual gpt-5.4-mini-2026-03-17 call, explicit low reasoning/4000 output-token maximum, 8000 response characters, 16000 input characters, 30 seconds and $0.05. Actual settled cost was $0.00759975. It saved research:bf003aa519ac7f665cdb6a2761c93f4ad343c14e9250a96d2cccc785c30349a8 with private owner projection verified. Independent QA found the business delivery quotation and matching interim operating-loss/revenue analysis supported by each claim's own headers/rows. It still flags clipped quote boundaries and issuer superlatives as editorial limitations. This is a meaningful private draft, not a verified recommendation or an approved public brief.
+
+Through ANT06, the new ledger has settled $0.105021 plus the old unresolved $0.05 hold, within the user's $20 hard total cap. The prior hold remains reserved; no refund is assumed. Read-only native access makes no model calls. TSM02 is the next explicitly bounded evaluation using a shorter independently inspected source selection that preserves all typed figures, accounting qualifications and unknowns.
