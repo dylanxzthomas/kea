@@ -484,11 +484,70 @@ class ResearchVersion:
 
 
 @dataclass(frozen=True)
+class ProviderFailure:
+    """Only whitelisted diagnostics may cross the provider/core boundary."""
+    category: str
+    http_status: int | None = None
+
+    def __post_init__(self):
+        if type(self.category) is not str or self.category not in _PROVIDER_FAILURE_TEXT:
+            raise ResearchValidationError("Unsupported provider failure category.")
+        if self.http_status is not None and (type(self.http_status) is not int or _HTTP_FAILURE_CATEGORY.get(self.http_status) != self.category):
+            raise ResearchValidationError("Unsupported provider failure status.")
+
+    @property
+    def message(self):
+        status = f" (HTTP {self.http_status})" if self.http_status is not None else ""
+        return _PROVIDER_FAILURE_TEXT[self.category] + status + "."
+
+    @classmethod
+    def from_http(cls, status):
+        if type(status) is int and status in _HTTP_FAILURE_CATEGORY:
+            return cls(_HTTP_FAILURE_CATEGORY[status], status)
+        return cls("http_error")
+
+
+_PROVIDER_FAILURE_TEXT = {
+    "authentication_rejected": "Provider rejected authentication; verify the server-side API credential",
+    "access_rejected": "Provider rejected access; verify model and project permissions",
+    "rate_or_quota_rejected": "Provider rejected the rate or quota allowance",
+    "request_rejected": "Provider rejected the request; verify model, schema and configuration",
+    "not_found": "Provider request target was not found; verify model and access",
+    "service_error": "Provider service returned an error",
+    "http_error": "Provider HTTP request failed with an unclassified status",
+    "timeout": "Provider did not complete within its time bound",
+    "transport_error": "Provider transport failed without a verified response",
+    "response_invalid": "Provider response format or endpoint could not be verified",
+    "response_limit": "Provider response exceeded its configured size bound",
+    "preflight_refused": "Provider request was refused by the configured input or cost preflight",
+    "provider_error": "Provider failed without a verified diagnostic",
+}
+_HTTP_FAILURE_CATEGORY = {
+    400: "request_rejected", 401: "authentication_rejected", 403: "access_rejected", 404: "not_found",
+    408: "timeout", 409: "request_rejected", 413: "request_rejected", 422: "request_rejected",
+    429: "rate_or_quota_rejected", 500: "service_error", 502: "service_error", 503: "service_error", 504: "timeout",
+}
+
+
+def _safe_provider_failure(exc):
+    # Never stringify an exception or trust an arbitrary provider's message,
+    # headers, body, request, key, category or status without this closed check.
+    try:
+        failure = getattr(exc, "failure", None)
+        if type(failure) is ProviderFailure:
+            return ProviderFailure(failure.category, failure.http_status)
+    except Exception:
+        pass
+    return ProviderFailure("provider_error")
+
+
+@dataclass(frozen=True)
 class PipelineResult:
     state: str
     reasons: tuple[str, ...] = ()
     version: ResearchVersion | None = None
     reservation_id: str | None = None
+    provider_failure: ProviderFailure | None = None
 
 
 def _now():
@@ -507,18 +566,19 @@ def _provider_call(provider, packet, limits):
             for piece in json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":")).iterencode(response):
                 size += len(piece)
                 if size > limits.maximum_output_characters + 2_000:
-                    raise ResearchValidationError("Provider output exceeded its bound.")
+                    result.put((False, ProviderFailure("response_limit")))
+                    return
                 pieces.append(piece)
             result.put((True, "".join(pieces)))
-        except Exception:
-            result.put((False, None))
+        except Exception as exc:
+            result.put((False, _safe_provider_failure(exc)))
     thread = threading.Thread(target=work, daemon=True, name="bounded-research-provider")
     thread.start()
     try:
         ok, serialized = result.get(timeout=limits.deadline_seconds)
     except queue.Empty:
-        return None
-    return serialized if ok else None
+        return ProviderFailure("timeout")
+    return serialized
 
 
 def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, limits: ExecutionLimits,
@@ -545,12 +605,13 @@ def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, l
     except Exception:
         return PipelineResult("blocked", ("Budget reservation was refused; nothing was sent.",))
     serialized = _provider_call(provider, packet, limits)
-    if serialized is None:
+    if serialized is None or isinstance(serialized, ProviderFailure):
+        failure = serialized if isinstance(serialized, ProviderFailure) else ProviderFailure("provider_error")
         try:
             budget.retain_unknown(reservation)
         except Exception:
-            return PipelineResult("failed", ("Provider did not complete within its bound; budget reconciliation also failed.",), reservation_id=reservation)
-        return PipelineResult("failed", ("Provider failed, timed out or exceeded bounds; cost remains reserved and late output cannot publish.",), reservation_id=reservation)
+            return PipelineResult("failed", (failure.message + " Budget reconciliation also failed; publication remains blocked.",), reservation_id=reservation, provider_failure=failure)
+        return PipelineResult("failed", (failure.message + " Cost remains reserved; no retry was made and late output cannot publish.",), reservation_id=reservation, provider_failure=failure)
     response = json.loads(serialized)
     try:
         if not isinstance(response, dict) or set(response) != {"draft", "usage"} or not isinstance(response["usage"], dict):

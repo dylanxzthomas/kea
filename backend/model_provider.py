@@ -6,7 +6,7 @@ import re
 import time
 from urllib import error, request
 
-from .research import ExecutionLimits, ProviderIdentity, ResearchPacket, SCHEMA_VERSION
+from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, SCHEMA_VERSION, _safe_provider_failure
 
 ENDPOINT = "https://api.openai.com/v1/responses"
 MAX_RESPONSE_BYTES = 128_000
@@ -14,6 +14,10 @@ MAX_RESPONSE_BYTES = 128_000
 
 class ModelProviderError(ValueError):
     """Sanitized failure; never includes keys, provider messages or source text."""
+
+    def __init__(self, message, *, failure=None):
+        self.failure = failure if type(failure) is ProviderFailure else ProviderFailure("provider_error")
+        super().__init__(message)
 
 
 def _integer(value):
@@ -110,23 +114,40 @@ def _post(body, api_key, timeout, maximum_bytes):
         # Ignore environment proxy settings; the endpoint/host is not caller input.
         with request.build_opener(request.ProxyHandler({}), _NoRedirect()).open(req, timeout=timeout) as response:
             if response.geturl() != ENDPOINT or response.status != 200 or response.headers.get("Content-Encoding", "identity") != "identity":
-                raise ModelProviderError("Unexpected provider HTTP response.")
+                failure = ProviderFailure.from_http(response.status) if response.status != 200 else ProviderFailure("response_invalid")
+                raise ModelProviderError(failure.message, failure=failure)
             content = bytearray()
             while len(content) <= maximum_bytes:
                 if time.monotonic()-started >= timeout:
-                    raise ModelProviderError("Provider request exceeded its deadline.")
+                    failure = ProviderFailure("timeout")
+                    raise ModelProviderError(failure.message, failure=failure)
                 chunk = response.read1(min(8_192, maximum_bytes + 1-len(content)))
                 if time.monotonic()-started >= timeout:
-                    raise ModelProviderError("Provider request exceeded its deadline.")
+                    failure = ProviderFailure("timeout")
+                    raise ModelProviderError(failure.message, failure=failure)
                 if not chunk:
                     break
                 content.extend(chunk)
             return HTTPResponse(response.status, bytes(content), response.geturl())
     except error.HTTPError as exc:
-        exc.close()
-        raise ModelProviderError("Provider HTTP request failed; no retry was made.") from None
+        failure = ProviderFailure.from_http(exc.code)
+        try:
+            exc.close()
+        except Exception:
+            pass
+        raise ModelProviderError(failure.message, failure=failure) from None
+    except ModelProviderError as exc:
+        failure = _safe_provider_failure(exc)
+        raise ModelProviderError(failure.message, failure=failure) from None
+    except TimeoutError:
+        failure = ProviderFailure("timeout")
+        raise ModelProviderError(failure.message, failure=failure) from None
+    except error.URLError as exc:
+        failure = ProviderFailure("timeout" if isinstance(exc.reason, TimeoutError) else "transport_error")
+        raise ModelProviderError(failure.message, failure=failure) from None
     except Exception:
-        raise ModelProviderError("Provider HTTP request failed; no retry was made.") from None
+        failure = ProviderFailure("transport_error")
+        raise ModelProviderError(failure.message, failure=failure) from None
 
 
 def _schema(packet):
@@ -166,7 +187,8 @@ class OpenAIResearchProvider:
         source_data = {key: value for key, value in payload.items() if key != "system_instructions"}
         text = json.dumps(source_data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(text) + len(payload["system_instructions"]) > limits.maximum_input_characters:
-            raise ModelProviderError("Source packet exceeds the input bound.")
+            failure = ProviderFailure("preflight_refused")
+            raise ModelProviderError(failure.message, failure=failure)
         body = json.dumps({"model": self.model, "instructions": payload["system_instructions"], "input": text,
                            "text": {"format": {"type": "json_schema", "name": "research_draft", "strict": True, "schema": _schema(packet)}},
                            "max_output_tokens": limits.maximum_output_tokens, "store": False, "stream": False,
@@ -180,16 +202,31 @@ class OpenAIResearchProvider:
             context.rounding = ROUND_CEILING
             cost_bound = (token_bound*rate_bound + limits.maximum_output_tokens*self.rates.output_per_million)/1_000_000
         if token_bound > self.rates.maximum_input_tokens or cost_bound > limits.maximum_cost_usd:
-            raise ModelProviderError("Configured price/input bound exceeds this call's authorization.")
+            failure = ProviderFailure("preflight_refused")
+            raise ModelProviderError(failure.message, failure=failure)
         try:
             started = time.monotonic()
             response = (self.transport or _post)(body, self.api_key, limits.deadline_seconds, MAX_RESPONSE_BYTES)
             if time.monotonic()-started >= limits.deadline_seconds:
-                raise ModelProviderError("Provider transport exceeded its deadline.")
+                failure = ProviderFailure("timeout")
+                raise ModelProviderError(failure.message, failure=failure)
+        except ModelProviderError as exc:
+            failure = _safe_provider_failure(exc)
+            raise ModelProviderError(failure.message, failure=failure) from None
+        except TimeoutError:
+            failure = ProviderFailure("timeout")
+            raise ModelProviderError(failure.message, failure=failure) from None
         except Exception:
-            raise ModelProviderError("Provider transport failed; cost may require reconciliation.") from None
+            failure = ProviderFailure("transport_error")
+            raise ModelProviderError(failure.message, failure=failure) from None
         if not isinstance(response, HTTPResponse) or response.status != 200 or response.final_url != ENDPOINT or not isinstance(response.body, bytes) or len(response.body) > MAX_RESPONSE_BYTES:
-            raise ModelProviderError("Unexpected or oversized provider response.")
+            if isinstance(response, HTTPResponse) and response.status != 200:
+                failure = ProviderFailure.from_http(response.status)
+            elif isinstance(response, HTTPResponse) and isinstance(response.body, bytes) and len(response.body) > MAX_RESPONSE_BYTES:
+                failure = ProviderFailure("response_limit")
+            else:
+                failure = ProviderFailure("response_invalid")
+            raise ModelProviderError(failure.message, failure=failure)
         data = _decode(response.body)
         if not isinstance(data, dict):
             raise ModelProviderError("Provider response is not an object.")
