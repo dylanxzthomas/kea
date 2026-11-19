@@ -1,0 +1,115 @@
+{
+  "status": "offline_in_memory_actual_handler_proof_no_network_db_or_real_credentials",
+  "clock_for_burst_scenarios_seconds": 0,
+  "scenarios": [
+    {
+      "peer_burst": 12,
+      "scenario": "nominal_desk_then_company_hero_and_reader",
+      "attempted_requests": 13,
+      "accepted": 12,
+      "rate_limited": 1,
+      "first_429_request_number": 13,
+      "service_reads": 12,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 12,
+      "scenario": "nominal_desk_then_five_list_refresh",
+      "attempted_requests": 16,
+      "accepted": 12,
+      "rate_limited": 4,
+      "first_429_request_number": 13,
+      "service_reads": 12,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 12,
+      "scenario": "pessimistic_figure_restart_then_refresh_hero_reader",
+      "attempted_requests": 22,
+      "accepted": 12,
+      "rate_limited": 10,
+      "first_429_request_number": 13,
+      "service_reads": 12,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 12,
+      "scenario": "pessimistic_cold_new_versions_refresh_hero_reader",
+      "attempted_requests": 31,
+      "accepted": 12,
+      "rate_limited": 19,
+      "first_429_request_number": 13,
+      "service_reads": 12,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 32,
+      "scenario": "nominal_desk_then_company_hero_and_reader",
+      "attempted_requests": 13,
+      "accepted": 13,
+      "rate_limited": 0,
+      "first_429_request_number": null,
+      "service_reads": 13,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 32,
+      "scenario": "nominal_desk_then_five_list_refresh",
+      "attempted_requests": 16,
+      "accepted": 16,
+      "rate_limited": 0,
+      "first_429_request_number": null,
+      "service_reads": 16,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 32,
+      "scenario": "pessimistic_figure_restart_then_refresh_hero_reader",
+      "attempted_requests": 22,
+      "accepted": 22,
+      "rate_limited": 0,
+      "first_429_request_number": null,
+      "service_reads": 22,
+      "all_responses_no_store": true
+    },
+    {
+      "peer_burst": 32,
+      "scenario": "pessimistic_cold_new_versions_refresh_hero_reader",
+      "attempted_requests": 31,
+      "accepted": 31,
+      "rate_limited": 0,
+      "first_429_request_number": null,
+      "service_reads": 31,
+      "all_responses_no_store": true
+    }
+  ],
+  "candidate_32_boundary": {
+    "first_32_allowed": true,
+    "request_33_status": 429,
+    "retry_after": "1",
+    "at_half_second_status": 429,
+    "at_one_second_status": 200,
+    "immediate_repeat_status": 429
+  },
+  "global_48_boundary_two_peers_preserved": true,
+  "public_default_12_boundary_preserved": true,
+  "candidate_auth_origin_body_and_read_only": {
+    "bad_auth": 401,
+    "nonzero_body": 400,
+    "foreign_origin": 403,
+    "read_only_post": 405
+  },
+  "unchanged_controls": {
+    "owner_peer_refill_per_second": 1,
+    "global_burst": 48,
+    "global_refill_per_second": 8,
+    "default_workers": 8,
+    "maximum_tracked_peers": 256,
+    "idle_expiry_seconds": 300
+  },
+  "limits": [
+    "Candidate32 is explicitly injected into existing real owner handler in this proof; not a production edit or claim about unmerged core code.",
+    "Same-time frozen-clock burst is deterministic capacity proof, not runtime timing or reproduction of SwiftUI cancellation interleavings.",
+    "Static UI15-request pessimistic case assumes up to4 already-admitted canceled figure reads; actual count depends on scheduling and network timings."
+  ]
+}
