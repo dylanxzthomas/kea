@@ -27,6 +27,14 @@ final class ResearchStore: ObservableObject {
         var reason: Reason
     }
 
+    /// Notes belong to one successful response, not to a later failed request.
+    /// Kept in memory (or derived from the existing validated cache), never a new history file.
+    struct ResponseNotes: Equatable {
+        let notes: [String]
+        let fetchedAt: Date
+        let requestedSymbols: Set<String>
+    }
+
     enum DirectoryState: Equatable { case bundled, loading, loaded(Date), failed(String) }
 
     @Published private(set) var companies = ResearchCompany.initial
@@ -54,6 +62,7 @@ final class ResearchStore: ObservableObject {
     private var pendingSave: Task<Void, Never>?
     private var persistenceBlocked = false
     private var cachePersistenceBlocked = false
+    private var lastResponseNotes: ResponseNotes?
     private let files: ResearchFileStore
     private let loaders: ResearchLoaders
     private static let stateFile = "reading-state.json"
@@ -77,7 +86,10 @@ final class ResearchStore: ObservableObject {
             switch files.load(ResearchFeedCache.self, from: Self.cacheFile) {
             case .loaded(let cache) where cache.server == server:
                 items = cache.response.items.filter { symbols.contains($0.symbol) }
-                warnings = cache.response.warnings
+                // Cached notes are dated previous-response context, never current warnings.
+                if Set(cache.symbols) == symbols, !cache.response.warnings.isEmpty {
+                    lastResponseNotes = ResponseNotes(notes: cache.response.warnings, fetchedAt: cache.fetchedAt, requestedSymbols: symbols)
+                }
                 generatedAt = cache.response.generatedAt
                 lastSuccessAt = cache.fetchedAt
                 retained = RetainedFeed(fetchedAt: cache.fetchedAt, reason: .savedCopy)
@@ -122,7 +134,7 @@ final class ResearchStore: ObservableObject {
         onboardingComplete = true
         if changedDataset {
             // Never mix datasets across modes/servers.
-            items = []; warnings = []; generatedAt = nil; retained = nil; lastSuccessAt = nil
+            items = []; warnings = []; generatedAt = nil; retained = nil; lastSuccessAt = nil; lastResponseNotes = nil
             phase = .idle
             if !cachePersistenceBlocked { files.remove(Self.cacheFile) }
             if newMode == .demo { companies = ResearchCompany.initial; directoryState = .bundled }
@@ -158,7 +170,7 @@ final class ResearchStore: ObservableObject {
         companies = ResearchCompany.initial
         directoryState = .bundled
         items = []; warnings = []; phase = .idle
-        generatedAt = nil; lastSuccessAt = nil; retained = nil
+        generatedAt = nil; lastSuccessAt = nil; retained = nil; lastResponseNotes = nil
         recentlyRemoved = nil
         do {
             try files.resetLocalReadingData()
@@ -268,13 +280,22 @@ final class ResearchStore: ObservableObject {
 
     // MARK: Feed
 
+    /// Exact follow-set matching is deliberate: free-text server notes cannot safely be
+    /// attributed to a subset of the original requested companies. A later success replaces
+    /// this snapshot, including clearing it when that response has no notes.
+    var previousResponseNotes: ResponseNotes? {
+        guard mode == .live, !symbols.isEmpty, let notes = lastResponseNotes, notes.requestedSymbols == symbols else { return nil }
+        if case .failed = phase { return notes }
+        return retained?.reason == .savedCopy ? notes : nil
+    }
+
     func refresh() {
         request?.cancel()
         let currentID = UUID()
         requestID = currentID
         guard let mode else { phase = .idle; return }
         guard !symbols.isEmpty else {
-            items = []; warnings = []; generatedAt = nil; retained = nil
+            items = []; warnings = []; generatedAt = nil; retained = nil; lastResponseNotes = nil
             phase = .loaded
             return
         }
@@ -283,11 +304,14 @@ final class ResearchStore: ObservableObject {
             warnings = []
             generatedAt = nil
             retained = nil
+            lastResponseNotes = nil
             phase = .loaded
             return
         }
         let requestedSymbols = Array(symbols)
         let address = server
+        if lastResponseNotes?.requestedSymbols != symbols { lastResponseNotes = nil }
+        warnings = []
         // Keep only earlier connected items for still-followed companies; they are labeled
         // as retained if this refresh fails, and replaced on success.
         items = items.filter { symbols.contains($0.symbol) && !$0.isDemo }
@@ -300,25 +324,26 @@ final class ResearchStore: ObservableObject {
                 try Task.checkCancellation()
                 try ResearchFeedValidator.validate(response, requestedMode: .live, requestedSymbols: Set(requestedSymbols))
                 guard let self, self.requestID == currentID else { return }
+                let fetchedAt = Date.now
+                self.lastResponseNotes = response.warnings.isEmpty ? nil
+                    : ResponseNotes(notes: response.warnings, fetchedAt: fetchedAt, requestedSymbols: Set(requestedSymbols))
                 self.items = response.items
                 self.warnings = response.warnings
                 self.generatedAt = response.generatedAt
-                self.lastSuccessAt = .now
+                self.lastSuccessAt = fetchedAt
                 self.retained = nil
                 self.phase = .loaded
                 if !self.cachePersistenceBlocked {
-                    try? self.files.save(ResearchFeedCache(server: address, symbols: requestedSymbols.sorted(), response: response, fetchedAt: .now), to: Self.cacheFile)
+                    try? self.files.save(ResearchFeedCache(server: address, symbols: requestedSymbols.sorted(), response: response, fetchedAt: fetchedAt), to: Self.cacheFile)
                 }
             } catch is CancellationError {
                 guard let self, self.requestID == currentID else { return }
                 self.phase = self.items.isEmpty ? .idle : .loaded
             } catch {
                 guard let self, self.requestID == currentID else { return }
+                self.warnings = []
                 self.phase = .failed(error.localizedDescription)
-                if self.items.isEmpty {
-                    // Those warnings described an earlier response, not this failure.
-                    self.warnings = []
-                } else {
+                if !self.items.isEmpty {
                     self.retained = RetainedFeed(fetchedAt: self.lastSuccessAt ?? self.retained?.fetchedAt ?? .now, reason: .refreshFailed)
                 }
             }

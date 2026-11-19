@@ -56,6 +56,9 @@ struct TodayView: View {
                 Section {
                     Group { content }
                         .animation(Motion.animation(.easeOut(duration: 0.25), reduceMotion: reduceMotion), value: contentState)
+                    if store.items.isEmpty, let notes = store.previousResponseNotes {
+                        PreviousResponseNotes(notes: notes)
+                    }
                     footer
                 } header: {
                     if !store.items.isEmpty {
@@ -105,6 +108,9 @@ struct TodayView: View {
         }
         if let retained = store.retained, !store.items.isEmpty {
             RetainedNotice(retained: retained)
+        }
+        if !store.items.isEmpty, let notes = store.previousResponseNotes {
+            PreviousResponseNotes(notes: notes)
         }
         // When the server answered with nothing, the notes are the explanation: they move below the
         // empty state's actions (unfolded) so the way forward stays on the first screen at large sizes.
@@ -276,6 +282,24 @@ struct SourceNotes: View {
                 .frame(minHeight: 44)
             }
         }
+    }
+}
+
+/// Clearly historical source context, after the failure/cache recovery actions.
+/// The ticker scope matters: these are whole-response notes, not company-specific diagnoses.
+struct PreviousResponseNotes: View {
+    let notes: ResearchStore.ResponseNotes
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Notes from previous response").font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text("Received \(notes.fetchedAt.formatted(date: .abbreviated, time: .shortened)) · \(notes.requestedSymbols.sorted().joined(separator: ", "))")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("These describe that earlier response, not the latest refresh or the companies' current condition.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            SourceNotes(notes: notes.notes, showAll: true)
+        }
+        .padding(.vertical, 12)
     }
 }
 

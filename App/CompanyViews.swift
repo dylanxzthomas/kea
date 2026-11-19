@@ -297,6 +297,9 @@ struct CompanyHub: View {
             if briefs.isEmpty {
                 researchEmpty
             } else {
+                if store.mode == .live, store.isFollowing(company.symbol), case .failed(let message) = store.phase {
+                    researchRefreshFailure(message)
+                }
                 let shown = limit.map { Array(briefs.prefix($0)) } ?? briefs
                 ForEach(shown) { brief in
                     VStack(spacing: 0) {
@@ -326,11 +329,7 @@ struct CompanyHub: View {
         } else if store.isLoading {
             SkeletonCard()
         } else if case .failed(let message) = store.phase {
-            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as having nothing new.")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
-                VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
-            }
+            researchRefreshFailure(message)
         } else if store.mode == .live {
             // A successful empty response can still carry source/storage errors;
             // describe only local coverage, without diagnosing the server.
@@ -341,9 +340,27 @@ struct CompanyHub: View {
                 VStack(alignment: .leading, spacing: 10) { edgarLink(prominent: true); checkAgainButton }
             }
             if !store.warnings.isEmpty { SourceNotes(notes: store.warnings, showAll: true) }
+            previousResponseNotes
         } else {
             SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "The last refresh returned no items for this company.")
             Button("Refresh research") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private func researchRefreshFailure(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionStatusView(status: .unavailable, title: "Couldn't refresh research", message: "\(message) This isn't the same as having nothing new.")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
+                VStack(alignment: .leading, spacing: 10) { Button("Try again") { store.refresh() }.buttonStyle(SecondaryButtonStyle()); edgarButton }
+            }
+            previousResponseNotes
+        }
+    }
+
+    @ViewBuilder private var previousResponseNotes: some View {
+        if let notes = store.previousResponseNotes, notes.requestedSymbols.contains(company.symbol) {
+            PreviousResponseNotes(notes: notes)
         }
     }
 
