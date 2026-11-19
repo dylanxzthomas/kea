@@ -5,6 +5,7 @@ struct SavedView: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -76,7 +77,7 @@ struct SavedView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .safeAreaInset(edge: .bottom, spacing: 0) { undoBar }
-        .animation(.default, value: store.recentlyRemoved?.id)
+        .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: store.recentlyRemoved?.id)
     }
 
     private func hasDifferentVersion(_ snapshot: SavedSnapshot) -> Bool {
@@ -91,7 +92,10 @@ struct SavedView: View {
                 Text("Removed “\(removed.brief.title)”").font(.footnote).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button("Undo") { store.undoRemove() }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
+                    Button("Undo") {
+                        withMotion(reduceMotion: reduceMotion) { store.undoRemove() }
+                        AccessibilityNotification.Announcement("Restored to Saved").post()
+                    }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
                     Button { store.dismissUndo() } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }
                         .accessibilityLabel("Dismiss removal notice")
                 }
@@ -99,7 +103,7 @@ struct SavedView: View {
             .padding(.horizontal, 16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 16).padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             .task(id: "\(removed.id)-\(voiceOverEnabled)") {
                 guard !voiceOverEnabled else { return }
                 try? await Task.sleep(for: .seconds(8))
