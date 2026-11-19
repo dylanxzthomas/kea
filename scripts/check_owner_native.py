@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Run the private-owner Foundation regressions with authored data only."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = (
+    "App/ResearchModels.swift", "App/ResearchAPI.swift", "App/ResearchPersistence.swift",
+    "App/OwnerResearchModels.swift", "App/OwnerResearchAPIClient.swift",
+    "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift",
+)
+CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(prefix="research-owner-checks-") as directory:
+        temporary = Path(directory)
+        for name in CHECKS:
+            subprocess.run(
+                ["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
+                 f"tests/native/{name}_check.swift", "-o", str(temporary / name)],
+                cwd=ROOT, check=True, timeout=240,
+            )
+        # The fictional expiry fixtures must be fresh after all compilation.
+        fixtures = temporary / "fixtures"
+        subprocess.run(
+            [sys.executable, "-m", "tests.native.write_owner_fixtures", str(fixtures)],
+            cwd=ROOT, check=True, timeout=30,
+        )
+        for name in CHECKS:
+            subprocess.run([str(temporary / name), str(fixtures)], cwd=ROOT, check=True, timeout=60)
+    print("Private-owner Foundation checks passed; authored fixtures, no source/model/network calls.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -31,6 +31,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
       - name: Check native contracts and local persistence
         run: |
           xcrun swiftc -D DEBUG -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/ResearchSamples.swift App/ContractFixtures.swift tests/native/native_fixture_check.swift -o "$RUNNER_TEMP/native-fixture-check"
@@ -51,6 +54,8 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/transport_privacy_check.swift -o "$RUNNER_TEMP/transport-privacy-check"
           "$RUNNER_TEMP/transport-privacy-check" "$GITHUB_WORKSPACE"
+      - name: Check private owner models, persistence, expiry and request ownership
+        run: python3 scripts/check_owner_native.py
       - name: Build unsigned iOS app
         run: >-
           xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp

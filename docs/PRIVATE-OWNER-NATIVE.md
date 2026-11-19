@@ -37,6 +37,18 @@ The client accepts only an HTTP/HTTPS loopback root URL and a separate 64-hex se
 
 ## Offline Foundation checks
 
+The integrated model/transport, Store/persistence, current-access, independent desk-read and
+exact-byte validation-cache regressions also have one offline entry point:
+
+```sh
+python3 scripts/check_owner_native.py
+```
+
+It compiles the five Foundation runners, then creates fresh authored expiry fixtures in a
+temporary directory, runs all 259 checks and removes that directory. It reads no operator
+database, session file or provider credential and makes no source/model/network request.
+The same command runs in the macOS CI job; its success is separate from actual HTTP or UI acceptance.
+
 From the repository root, write authored test fixtures to a temporary directory, compile and run:
 
 ```sh

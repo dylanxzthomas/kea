@@ -700,7 +700,7 @@ struct OwnerDraftHero: View {
                         OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
                         if OwnerQuotedText.isTableRow(draft.draft.summary) {
                             // A bare row has no periods or units of its own; say where they are.
-                            Text("A table row as quoted. Its column headings and units are in the source excerpt.")
+                            Text("A quoted table excerpt. Check its column headings and units in the source.")
                                 .font(.caption).foregroundStyle(Palette.muted)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
