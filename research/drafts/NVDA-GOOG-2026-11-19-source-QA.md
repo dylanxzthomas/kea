@@ -4,6 +4,8 @@ November 19, 2026; implementation baseline `c5d711d`. Actual public SEC metadata
 
 **Freshness decision: hold the NVIDIA July-quarter candidate for paid generation.** It is the newest 10-Q in the inspected recent snapshot, but newer November 17 8-K `0001045810-26-000088` has SEC metadata items **2.02,9.01**, indicating a newer results disclosure requiring cover/index/exhibit inspection. The July proof below remains a valid older source reference; it must not be presented as the latest important financial development. That newer disclosure is not silently replaced with the older 10-Q. Alphabet's September-quarter 10-Q remains the selected periodic statement; its newer November 5 8-K has items 8.01,9.01 and was not analyzed here.
 
+Follow-up: the [actual November 17 results-exhibit QA](NVDA-2026-11-19-latest-results-source-QA.md) now supplies the fresher NVIDIA candidate. It preserves exact issuer statements without forcing inferred typed currency/start dates. The older July proof below remains historical source QA, not the current generation choice.
+
 ## Verified bounded figures
 
 All values below are **USD millions**, consolidated, actual and unaudited. GAAP basis comes from the separately acquired accounting passage, not an assumption from the table's appearance. USD normalization is supported by selected inline markup from a matching full-raw-hash snapshot: unit `iso4217:USD`, scale `6`, correct issuer and duration contexts. The visible statement uses a dollar sign and a millions label. This is selected markup inspection, not a full XBRL parser or completeness audit.
