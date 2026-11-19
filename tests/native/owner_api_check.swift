@@ -1,0 +1,154 @@
+import Foundation
+
+// This runner uses authored Python owner fixtures and an in-memory URLProtocol.
+// No source/model network, real token, operator file or app persistence is used.
+private final class OwnerOfflineHTTP: URLProtocol {
+    static var data = Data()
+    static var status = 200
+    static var mime = "application/json"
+    static var responseURL: URL?
+    static var captured: [URLRequest] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.captured.append(request)
+        let response = HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": Self.mime, "Set-Cookie": "discard=private; Path=/", "Cache-Control": "public, max-age=3600"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
+        client?.urlProtocol(self, didLoad: Self.data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@main struct OwnerAPICheck {
+    static func main() async throws {
+        let directory = URL(fileURLWithPath: CommandLine.arguments[1])
+        let original = try Data(contentsOf: directory.appendingPathComponent("draft.json"))
+        let list = try Data(contentsOf: directory.appendingPathComponent("drafts.json"))
+        let catalog = try Data(contentsOf: directory.appendingPathComponent("companies.json"))
+        let clock = Date()
+        var count = 0
+        func check(_ condition: Bool, _ label: String) { precondition(condition, label); count += 1 }
+        func decode(_ data: Data) throws -> OwnerDraft { try ResearchJSON.decoder.decode(OwnerDraft.self, from: data) }
+        func accepted(_ data: Data) -> Bool {
+            guard let draft = try? decode(data) else { return false }
+            return (try? OwnerResearchValidator.validate(draft, now: clock)) != nil
+        }
+        func changed(_ label: String, _ mutation: (inout [String: Any]) -> Void) throws {
+            var json = try JSONSerialization.jsonObject(with: original) as! [String: Any]
+            mutation(&json)
+            check(!accepted(try JSONSerialization.data(withJSONObject: json)), label)
+        }
+        let value = try decode(original)
+        check(accepted(original), "Python saved/reopened owner fixture accepts")
+        check(value.reviewStatus == "not_verified" && value.publicationStatus == "unpublished" && value.access == "private_owner", "Independent private statuses retained")
+        check(!value.sources[0].permissions.excerptDisplay && !value.sources[0].permissions.derivativeDisplay, "No public display grants invented")
+        check(value.comparisons[0].result == "20.00" && value.comparisons[0].current.scale == "1000000", "Exact arithmetic and scale")
+        check(value.draft.facts[0].citations[0].sourceVersion == value.sources[0].sourceVersion && !value.unknowns.isEmpty, "Citations/unknowns preserved")
+        let local = try JSONEncoder().encode(value)
+        let restored = try JSONDecoder().decode(OwnerDraft.self, from: local)
+        try OwnerResearchValidator.validate(restored, expectedSymbol: value.company.symbol, expectedVersionID: value.versionId, now: clock)
+        check(restored == value, "Independent owner Codable roundtrip retains status, null expiry, full source and comparisons")
+        check(!String(decoding: local, as: UTF8.self).contains("sessionToken"), "No token field in saved DTO")
+        check((try? OwnerResearchValidator.validate(value, expectedSymbol: "MSFT", now: clock)) == nil, "Wrong requested symbol refuses")
+        check((try? OwnerResearchValidator.validate(value, expectedVersionID: "research:"+String(repeating:"0", count:64), now: clock)) == nil, "Wrong requested version refuses")
+        try changed("Unknown top-level field rejects") { $0["reviewer"] = "invented" }
+        try changed("Missing status rejects") { $0.removeValue(forKey: "review_status") }
+        try changed("Published identity cannot enter private draft decoder") { $0["publication_status"] = "published" }
+        try changed("Claimed review refuses") { $0["review_status"] = "approved" }
+        try changed("Future server clock refuses") { $0["inspected_at"] = "2030-11-19T20:00:00Z" }
+        try changed("Invalid clock calendar refuses") { $0["inspected_at"] = "2026-11-31T20:00:00Z" }
+        try changed("Clock fraction cannot exceed timestamp bound") { $0["inspected_at"] = "2026-11-19T19:00:00." + String(repeating: "0", count:100) + "Z" }
+        try changed("Packet/provenance hash mismatch refuses") { $0["packet_hash"] = String(repeating:"0", count:64) }
+        try changed("Source expiry must remain explicit") {
+            var sources = $0["sources"] as! [[String:Any]]; var permission = sources[0]["permissions"] as! [String:Any]
+            permission.removeValue(forKey:"expires_at"); sources[0]["permissions"] = permission; $0["sources"] = sources
+        }
+        try changed("Expired source refuses cached fulltext") {
+            var sources = $0["sources"] as! [[String:Any]]; var permission = sources[0]["permissions"] as! [String:Any]
+            permission["expires_at"] = "2026-11-19T00:00:00Z"; sources[0]["permissions"] = permission; $0["sources"] = sources
+        }
+        try changed("Unknown nested permission rejects") {
+            var sources = $0["sources"] as! [[String:Any]]; var permission = sources[0]["permissions"] as! [String:Any]
+            permission["public_license"] = true; sources[0]["permissions"] = permission; $0["sources"] = sources
+        }
+        try changed("Foreign source issuer refuses") {
+            var sources = $0["sources"] as! [[String:Any]]
+            sources[0]["url"] = "https://www.sec.gov/Archives/edgar/data/789019/000104581026999999/fictional.htm"; $0["sources"] = sources
+        }
+        try changed("Unknown company fields reject") { var company = $0["company"] as! [String:Any]; company["price"] = 1; $0["company"] = company }
+        try changed("Metadata cannot impersonate acquired source") { var sources = $0["sources"] as! [[String:Any]]; sources[0]["acquisition"] = "metadata_only"; $0["sources"] = sources }
+        try changed("Missing citation source version refuses") {
+            var draft = $0["draft"] as! [String:Any]; var facts = draft["facts"] as! [[String:Any]]; var citations = facts[0]["citations"] as! [[String:Any]]
+            citations[0]["source_version"] = "other-version"; facts[0]["citations"] = citations; draft["facts"] = facts; $0["draft"] = draft
+        }
+        try changed("Absent exact quote refuses") {
+            var draft = $0["draft"] as! [String:Any]; var facts = draft["facts"] as! [[String:Any]]; var citations = facts[0]["citations"] as! [[String:Any]]
+            citations[0]["quote"] = "Not in the source"; facts[0]["citations"] = citations; draft["facts"] = facts; $0["draft"] = draft
+        }
+        try changed("Summary must be exact extractive fact") { var draft = $0["draft"] as! [String:Any]; draft["summary"] = "Invented summary"; $0["draft"] = draft }
+        try changed("Qualifiers cannot disappear") {
+            var draft = $0["draft"] as! [String:Any]; var interpretations = draft["interpretations"] as! [[String:Any]]
+            interpretations[0]["qualifier"] = ""; draft["interpretations"] = interpretations; $0["draft"] = draft
+        }
+        for (key, invalid) in [("result", "19.99"), ("result", "20"), ("result", "-0.00"), ("formula", "invented"), ("rounding", "half_up")] {
+            try changed("Comparison \(key) \(invalid) refuses") { var values = $0["comparisons"] as! [[String:Any]]; values[0][key] = invalid; $0["comparisons"] = values }
+        }
+        for invalid in ["1e3", "+120", "120.00000", "-0", "999999999999999"] {
+            try changed("Figure invalid exact token refuses") {
+                var values = $0["comparisons"] as! [[String:Any]]; var current = values[0]["current"] as! [String:Any]
+                current["value"] = invalid; values[0]["current"] = current; $0["comparisons"] = values
+            }
+        }
+        try changed("UTC source publication day controls fiscal period") {
+            var sources = $0["sources"] as! [[String:Any]]; sources[0]["published_at"] = "2026-09-30T00:30:00+14:00"; $0["sources"] = sources
+        }
+        // Company CIK comes from the closed DTO; no eight-ticker whitelist.
+        for symbol in ["GOOG", "TSM", "ANT"] {
+            var json = try JSONSerialization.jsonObject(with: original) as! [String: Any]
+            var company = json["company"] as! [String:Any]; company["symbol"] = symbol; json["company"] = company
+            check(accepted(try JSONSerialization.data(withJSONObject: json)), "Dynamic registry symbol accepts with bound issuer data")
+        }
+        let listed = try ResearchJSON.decoder.decode(OwnerDraftListResponse.self, from: list)
+        try OwnerResearchValidator.validate(listed, expectedSymbol: "NVDA", now: clock)
+        check(listed.items[0].versionId == value.versionId, "List binds exact saved version")
+        let companies = try ResearchJSON.decoder.decode(OwnerCompaniesResponse.self, from: catalog)
+        try OwnerResearchValidator.validate(companies)
+        check(companies.companies.contains { $0.symbol == "NVDA" }, "Catalog independently decodes")
+
+        let session = OwnerResearchTransport.makeSession(protocolClasses: [OwnerOfflineHTTP.self])
+        let configuration = session.configuration
+        check(configuration.httpCookieStorage == nil && !configuration.httpShouldSetCookies && configuration.urlCredentialStorage == nil && configuration.urlCache == nil && configuration.requestCachePolicy == .reloadIgnoringLocalCacheData, "Shipping private transport has no cookie/credential/cache store")
+        check(configuration.timeoutIntervalForRequest == 15 && configuration.timeoutIntervalForResource == 20, "Private request and total resource deadlines are bounded")
+        let token = String(repeating: "b", count:64) // Authored fixture token only.
+        let api = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: token, session: session)
+        OwnerOfflineHTTP.data = original
+        let received = try await api.draft(symbol: "NVDA", versionID: value.versionId)
+        check(received == value, "Production owner API decodes and validates actual Python projection")
+        OwnerOfflineHTTP.data = list
+        _ = try await api.drafts(symbol: "NVDA")
+        OwnerOfflineHTTP.data = catalog
+        _ = try await api.companies()
+        check(OwnerOfflineHTTP.captured.count == 3 && OwnerOfflineHTTP.captured.allSatisfy { $0.value(forHTTPHeaderField:"Authorization") == "Bearer "+token && $0.value(forHTTPHeaderField:"Cookie") == nil && $0.url?.absoluteString.contains(token) == false }, "Token is header-only on scoped requests; no cookies")
+        for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {
+            OwnerOfflineHTTP.status = status; OwnerOfflineHTTP.data = Data("secret-provider-body-must-not-leak".utf8)
+            do { _ = try await api.companies(); preconditionFailure("Status accepted") }
+            catch let error as OwnerResearchError { check(error == expected && !error.localizedDescription.contains("secret-provider"), "Status mapping is sanitized") }
+        }
+        OwnerOfflineHTTP.status = 200; OwnerOfflineHTTP.mime = "text/html"
+        do { _ = try await api.companies(); preconditionFailure("HTML accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
+        OwnerOfflineHTTP.mime = "application/json"; OwnerOfflineHTTP.data = Data(repeating:120, count:2_000_001)
+        do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
+        let delegate = OwnerResearchTransport()
+        let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
+        let task = session.dataTask(with: target)
+        var redirected = true
+        delegate.urlSession(session, task:task, willPerformHTTPRedirection: HTTPURLResponse(url:target.url!, statusCode:302, httpVersion:nil, headerFields:nil)!, newRequest:target) { redirected = $0 != nil }
+        check(!redirected && session.delegate is OwnerResearchTransport, "Shipping delegate refuses bearer-token redirects")
+        task.cancel()
+        for address in ["http://attacker.invalid", "https://reader.invalid", "http://localhost:8788/path", "http://user@localhost:8788", "http://localhost:8788?token=bad", "http://127.0.0.1:0", "http://localhost:8788\n"] {
+            check((try? OwnerResearchAPIClient(address:address, sessionToken:token)) == nil, "Invalid/private remote connection refuses before request")
+        }
+        print("PASS: \(count) private-owner model/clock/evidence/Decimal/transport checks; no network or paid calls.")
+    }
+}

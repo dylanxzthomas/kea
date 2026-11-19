@@ -1,0 +1,459 @@
+import Foundation
+
+// Independent private-owner DTOs. They never convert to reviewed ResearchBrief.
+// Decode with ResearchJSON.decoder (wire snake_case) or JSONDecoder (local camelCase),
+// then call OwnerResearchValidator before presenting or restoring a snapshot.
+private struct OwnerFieldKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+private func ownerFields(_ decoder: Decoder, _ fields: Set<String>) throws {
+    let values = try decoder.container(keyedBy: OwnerFieldKey.self)
+    guard Set(values.allKeys.map(\.stringValue)) == fields else {
+        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "A complete closed private owner record is required."))
+    }
+}
+
+struct OwnerDraftCitation: Codable, Hashable {
+    let evidenceId: String
+    let sourceVersion: String
+    let quote: String
+    private enum CodingKeys: String, CodingKey { case evidenceId, sourceVersion, quote }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["evidenceId", "sourceVersion", "quote"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        evidenceId = try values.decode(String.self, forKey: .evidenceId)
+        sourceVersion = try values.decode(String.self, forKey: .sourceVersion)
+        quote = try values.decode(String.self, forKey: .quote)
+    }
+}
+
+struct OwnerDraftClaim: Codable, Hashable {
+    let text: String
+    let citations: [OwnerDraftCitation]
+    let qualifier: String
+    private enum CodingKeys: String, CodingKey { case text, citations, qualifier }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["text", "citations", "qualifier"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        text = try values.decode(String.self, forKey: .text)
+        citations = try values.decode([OwnerDraftCitation].self, forKey: .citations)
+        qualifier = try values.decode(String.self, forKey: .qualifier)
+    }
+}
+
+struct OwnerSourcePermissions: Codable, Hashable {
+    let basis: String
+    let modelUse: Bool
+    let excerptDisplay: Bool
+    let derivativeDisplay: Bool
+    let expiresAt: String?
+    private enum CodingKeys: String, CodingKey { case basis, modelUse, excerptDisplay, derivativeDisplay, expiresAt }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["basis", "modelUse", "excerptDisplay", "derivativeDisplay", "expiresAt"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        basis = try values.decode(String.self, forKey: .basis)
+        modelUse = try values.decode(Bool.self, forKey: .modelUse)
+        excerptDisplay = try values.decode(Bool.self, forKey: .excerptDisplay)
+        derivativeDisplay = try values.decode(Bool.self, forKey: .derivativeDisplay)
+        expiresAt = try values.decodeIfPresent(String.self, forKey: .expiresAt)
+    }
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(basis, forKey: .basis)
+        try values.encode(modelUse, forKey: .modelUse)
+        try values.encode(excerptDisplay, forKey: .excerptDisplay)
+        try values.encode(derivativeDisplay, forKey: .derivativeDisplay)
+        try values.encode(expiresAt, forKey: .expiresAt)
+    }
+}
+
+struct OwnerDraftSource: Codable, Hashable, Identifiable {
+    let id: String
+    let sourceVersion: String
+    let title: String
+    let url: String
+    let publishedAt: String
+    let retrievedAt: String
+    let excerpt: String
+    let acquisition: String
+    let permissions: OwnerSourcePermissions
+    private enum CodingKeys: String, CodingKey { case id, sourceVersion, title, url, publishedAt, retrievedAt, excerpt, acquisition, permissions }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["id", "sourceVersion", "title", "url", "publishedAt", "retrievedAt", "excerpt", "acquisition", "permissions"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        sourceVersion = try values.decode(String.self, forKey: .sourceVersion)
+        title = try values.decode(String.self, forKey: .title)
+        url = try values.decode(String.self, forKey: .url)
+        publishedAt = try values.decode(String.self, forKey: .publishedAt)
+        retrievedAt = try values.decode(String.self, forKey: .retrievedAt)
+        excerpt = try values.decode(String.self, forKey: .excerpt)
+        acquisition = try values.decode(String.self, forKey: .acquisition)
+        permissions = try values.decode(OwnerSourcePermissions.self, forKey: .permissions)
+    }
+}
+
+struct OwnerGenerationProvenance: Codable, Hashable {
+    let provider: String
+    let model: String
+    let policyVersion: String
+    let packetHash: String
+    let startedAt: String
+    let completedAt: String
+    let inputTokens: Int
+    let outputTokens: Int
+    let measuredCostUsd: String
+    private enum CodingKeys: String, CodingKey { case provider, model, policyVersion, packetHash, startedAt, completedAt, inputTokens, outputTokens, measuredCostUsd }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["provider", "model", "policyVersion", "packetHash", "startedAt", "completedAt", "inputTokens", "outputTokens", "measuredCostUsd"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decode(String.self, forKey: .provider)
+        model = try values.decode(String.self, forKey: .model)
+        policyVersion = try values.decode(String.self, forKey: .policyVersion)
+        packetHash = try values.decode(String.self, forKey: .packetHash)
+        startedAt = try values.decode(String.self, forKey: .startedAt)
+        completedAt = try values.decode(String.self, forKey: .completedAt)
+        inputTokens = try values.decode(Int.self, forKey: .inputTokens)
+        outputTokens = try values.decode(Int.self, forKey: .outputTokens)
+        measuredCostUsd = try values.decode(String.self, forKey: .measuredCostUsd)
+    }
+}
+
+struct OwnerDraftContent: Codable, Hashable {
+    let title: String
+    let summary: String
+    let facts: [OwnerDraftClaim]
+    let interpretations: [OwnerDraftClaim]
+    let questions: [String]
+    private enum CodingKeys: String, CodingKey { case title, summary, facts, interpretations, questions }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["title", "summary", "facts", "interpretations", "questions"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        summary = try values.decode(String.self, forKey: .summary)
+        facts = try values.decode([OwnerDraftClaim].self, forKey: .facts)
+        interpretations = try values.decode([OwnerDraftClaim].self, forKey: .interpretations)
+        questions = try values.decode([String].self, forKey: .questions)
+    }
+}
+
+struct OwnerDraft: Codable, Hashable, Identifiable {
+    let schemaVersion: String
+    let inspectedAt: String
+    let access: String
+    let state: String
+    let reviewStatus: String
+    let publicationStatus: String
+    let versionId: String
+    let eventId: String
+    let packetHash: String
+    let company: OwnerResearchCompany
+    let draft: OwnerDraftContent
+    let sources: [OwnerDraftSource]
+    let comparisons: [ResearchComparison]
+    let unknowns: [String]
+    let provenance: OwnerGenerationProvenance
+    let warnings: [String]
+    var id: String { versionId }
+    private enum CodingKeys: String, CodingKey { case schemaVersion, inspectedAt, access, state, reviewStatus, publicationStatus, versionId, eventId, packetHash, company, draft, sources, comparisons, unknowns, provenance, warnings }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["schemaVersion", "inspectedAt", "access", "state", "reviewStatus", "publicationStatus", "versionId", "eventId", "packetHash", "company", "draft", "sources", "comparisons", "unknowns", "provenance", "warnings"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(String.self, forKey: .schemaVersion)
+        inspectedAt = try values.decode(String.self, forKey: .inspectedAt)
+        access = try values.decode(String.self, forKey: .access)
+        state = try values.decode(String.self, forKey: .state)
+        reviewStatus = try values.decode(String.self, forKey: .reviewStatus)
+        publicationStatus = try values.decode(String.self, forKey: .publicationStatus)
+        versionId = try values.decode(String.self, forKey: .versionId)
+        eventId = try values.decode(String.self, forKey: .eventId)
+        packetHash = try values.decode(String.self, forKey: .packetHash)
+        company = try values.decode(OwnerResearchCompany.self, forKey: .company)
+        draft = try values.decode(OwnerDraftContent.self, forKey: .draft)
+        sources = try values.decode([OwnerDraftSource].self, forKey: .sources)
+        comparisons = try values.decode([ResearchComparison].self, forKey: .comparisons)
+        unknowns = try values.decode([String].self, forKey: .unknowns)
+        provenance = try values.decode(OwnerGenerationProvenance.self, forKey: .provenance)
+        warnings = try values.decode([String].self, forKey: .warnings)
+    }
+}
+
+struct OwnerDraftSummary: Codable, Hashable, Identifiable {
+    let versionId: String
+    let eventId: String
+    let title: String
+    let generatedAt: String
+    let state: String
+    var id: String { versionId }
+    private enum CodingKeys: String, CodingKey { case versionId, eventId, title, generatedAt, state }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["versionId", "eventId", "title", "generatedAt", "state"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        versionId = try values.decode(String.self, forKey: .versionId)
+        eventId = try values.decode(String.self, forKey: .eventId)
+        title = try values.decode(String.self, forKey: .title)
+        generatedAt = try values.decode(String.self, forKey: .generatedAt)
+        state = try values.decode(String.self, forKey: .state)
+    }
+}
+
+struct OwnerDraftListResponse: Codable, Hashable {
+    let schemaVersion: String
+    let inspectedAt: String
+    let symbol: String
+    let items: [OwnerDraftSummary]
+    let hasMore: Bool
+    let warnings: [String]
+    private enum CodingKeys: String, CodingKey { case schemaVersion, inspectedAt, symbol, items, hasMore, warnings }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["schemaVersion", "inspectedAt", "symbol", "items", "hasMore", "warnings"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(String.self, forKey: .schemaVersion)
+        inspectedAt = try values.decode(String.self, forKey: .inspectedAt)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        items = try values.decode([OwnerDraftSummary].self, forKey: .items)
+        hasMore = try values.decode(Bool.self, forKey: .hasMore)
+        warnings = try values.decode([String].self, forKey: .warnings)
+    }
+}
+
+struct OwnerCompaniesResponse: Codable, Hashable {
+    let schemaVersion: String
+    let companies: [OwnerResearchCompany]
+    private enum CodingKeys: String, CodingKey { case schemaVersion, companies }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["schemaVersion", "companies"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(String.self, forKey: .schemaVersion)
+        companies = try values.decode([OwnerResearchCompany].self, forKey: .companies)
+    }
+}
+
+struct OwnerResearchCompany: Codable, Hashable, Identifiable {
+    let symbol: String
+    let name: String
+    let cik: String
+    var id: String { symbol }
+    var researchCompany: ResearchCompany { ResearchCompany(symbol: symbol, name: name, cik: cik) }
+    var edgarURL: URL? { researchCompany.edgarURL }
+    private enum CodingKeys: String, CodingKey { case symbol, name, cik }
+    init(from decoder: Decoder) throws {
+        try ownerFields(decoder, ["symbol", "name", "cik"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        name = try values.decode(String.self, forKey: .name)
+        cik = try values.decode(String.self, forKey: .cik)
+    }
+}
+
+// Reusable native boundary for both network responses and independently saved
+// owner snapshots. This does not prove semantic entailment or hash the omitted
+// complete generation packet; it verifies the transmitted identity bindings.
+enum OwnerResearchValidator {
+    static func versionID(_ value: String) -> Bool { matches(value, #"\Aresearch:[0-9a-f]{64}\z"#) }
+    private static func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
+    private static func nonempty(_ value: String) -> Bool { !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private static func text(_ value: String, _ maximum: Int = 300) -> Bool { nonempty(value) && value.unicodeScalars.count <= maximum }
+    private static func exact(_ left: String, _ right: String) -> Bool { left.utf8.elementsEqual(right.utf8) }
+    private static func warnings(_ values: [String]) -> Bool { (1...20).contains(values.count) && values.allSatisfy { text($0, 2_000) } }
+    private static func validCompany(_ company: OwnerResearchCompany) -> Bool {
+        ResearchCompanyValidator.validSymbol(company.symbol) && text(company.name) && matches(company.cik, #"\A[0-9]{10}\z"#) && UInt64(company.cik).map { $0 > 0 } == true
+    }
+    static func validate(_ response: OwnerCompaniesResponse) throws {
+        guard response.schemaVersion == "owner-companies-v1", (1...100).contains(response.companies.count),
+              response.companies.allSatisfy(validCompany), Set(response.companies.map(\.symbol)).count == response.companies.count else {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+    static func validate(_ response: OwnerDraftListResponse, expectedSymbol: String? = nil, now: Date = Date()) throws {
+        guard response.schemaVersion == "owner-drafts-v1", ResearchCompanyValidator.validSymbol(response.symbol),
+              expectedSymbol.map({ $0 == response.symbol }) ?? true, let inspected = timestamp(response.inspectedAt), inspected <= now,
+              response.items.count <= 3, (!response.hasMore || response.items.count == 3), warnings(response.warnings),
+              Set(response.items.map(\.versionId)).count == response.items.count,
+              response.items.allSatisfy({ versionID($0.versionId) && text($0.eventId) && text($0.title, 160) && $0.state == "review_required" && timestamp($0.generatedAt).map { $0 <= inspected } == true }) else {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+    static func validate(_ value: OwnerDraft, expectedSymbol: String? = nil, expectedVersionID: String? = nil, now: Date = Date()) throws {
+        guard value.schemaVersion == "owner-draft-v1", value.access == "private_owner", value.state == "review_required",
+              value.reviewStatus == "not_verified", value.publicationStatus == "unpublished", versionID(value.versionId),
+              expectedVersionID.map({ exact($0, value.versionId) }) ?? true,
+              expectedSymbol.map({ $0 == value.company.symbol }) ?? true, validCompany(value.company), text(value.eventId),
+              matches(value.packetHash, #"\A[0-9a-f]{64}\z"#), exact(value.packetHash, value.provenance.packetHash),
+              let inspected = timestamp(value.inspectedAt), inspected <= now,
+              let started = timestamp(value.provenance.startedAt), let completed = timestamp(value.provenance.completedAt), started <= completed, completed <= inspected,
+              text(value.provenance.provider), text(value.provenance.model), ["research-core-v1", "research-core-v2", "research-core-v3"].contains(value.provenance.policyVersion),
+              (0...1_000_000).contains(value.provenance.inputTokens), (0...1_000_000).contains(value.provenance.outputTokens),
+              value.provenance.measuredCostUsd.count <= 80, matches(value.provenance.measuredCostUsd, #"\A-?[0-9]+(?:\.[0-9]+)?(?:[Ee][+\-]?[0-9]+)?\z"#),
+              Decimal(string: value.provenance.measuredCostUsd, locale: Locale(identifier: "en_US_POSIX")).map({ !$0.isNaN && $0 >= 0 }) == true,
+              (1...20).contains(value.sources.count), Set(value.sources.map { Data($0.id.utf8) }).count == value.sources.count,
+              value.unknowns.count <= 20, value.unknowns.allSatisfy({ text($0, 500) }), warnings(value.warnings) else { throw OwnerResearchError.invalidResponse }
+        for source in value.sources {
+            guard text(source.id), text(source.sourceVersion), text(source.title), text(source.excerpt, 12_000), source.acquisition == "source_excerpt",
+                  sourceIssuer(source.url) == UInt64(value.company.cik), text(source.permissions.basis, 500),
+                  let retrieved = timestamp(source.retrievedAt), retrieved <= started,
+                  (calendarDate(source.publishedAt).map { $0 <= utcCalendar.startOfDay(for: retrieved) } ?? timestamp(source.publishedAt).map { $0 <= retrieved }) == true,
+                  source.permissions.expiresAt.map({ timestamp($0).map { inspected < $0 && now < $0 } ?? false }) ?? true else {
+                throw OwnerResearchError.invalidResponse
+            }
+        }
+        let sources = Dictionary(uniqueKeysWithValues: value.sources.map { (Data($0.id.utf8), $0) })
+        func validClaim(_ claim: OwnerDraftClaim, fact: Bool) -> Bool {
+            guard text(claim.text, 2_000), (1...8).contains(claim.citations.count),
+                  fact ? claim.qualifier.isEmpty : (claim.qualifier == "Possible interpretation, not a forecast." && matches(claim.text, #"(?i)\b(may|could|might|possible)\b"#)) else { return false }
+            for citation in claim.citations {
+                guard text(citation.evidenceId), text(citation.sourceVersion), text(citation.quote, 12_000),
+                      let source = sources[Data(citation.evidenceId.utf8)], exact(citation.sourceVersion, source.sourceVersion),
+                      source.excerpt.range(of: citation.quote, options: .literal) != nil else { return false }
+            }
+            return !fact || claim.citations.contains { exact(claim.text, $0.quote) }
+        }
+        guard text(value.draft.title, 160), text(value.draft.summary, 2_000), (1...12).contains(value.draft.facts.count),
+              value.draft.interpretations.count <= 8, value.draft.questions.count <= 8,
+              value.draft.facts.allSatisfy({ validClaim($0, fact: true) }), value.draft.interpretations.allSatisfy({ validClaim($0, fact: false) }),
+              value.draft.facts.contains(where: { exact($0.text, value.draft.summary) }),
+              value.draft.questions.allSatisfy({ text($0, 500) && $0.hasSuffix("?") }),
+              validComparisons(value.comparisons, sources: value.sources, companyID: value.company.cik) else { throw OwnerResearchError.invalidResponse }
+    }
+    private static func sourceIssuer(_ value: String) -> UInt64? {
+        let pattern = #"\Ahttps://www\.sec\.gov/Archives/edgar/data/([1-9][0-9]{0,9})/[0-9]{18}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\z"#
+        guard !value.contains(".."), let expression = try? NSRegularExpression(pattern: pattern),
+              let found = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let range = Range(found.range(at: 1), in: value) else { return nil }
+        return UInt64(value[range])
+    }
+    private static func validComparisons(_ comparisons: [ResearchComparison], sources sourceValues: [OwnerDraftSource], companyID issuer: String) -> Bool {
+        guard comparisons.count <= 3, Set(comparisons.map { Data($0.id.utf8) }).count == comparisons.count else { return false }
+        if comparisons.isEmpty { return true }
+        guard let issuerNumber = UInt64(issuer), issuerNumber > 0 else { return false }
+        let sources = Dictionary(uniqueKeysWithValues: sourceValues.map { (Data($0.id.utf8), $0) })
+        var figures: [Data: Data] = [:]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+
+        func matches(_ value: String, _ pattern: String) -> Bool {
+            value.range(of: pattern, options: .regularExpression) != nil
+        }
+        func bounded(_ value: String) -> Bool { nonempty(value) && value.unicodeScalars.count <= 300 }
+        func number(_ value: String, result: Bool = false) -> Decimal? {
+            let pattern = result ? #"\A-?(?:0|[1-9][0-9]{0,13})\.[0-9]{2}\z"# : #"\A-?(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\z"#
+            guard matches(value, pattern), let parsed = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+                  !(value.hasPrefix("-") && parsed == 0) else { return nil }
+            return parsed
+        }
+        func sourceIssuer(_ value: String) -> UInt64? {
+            let pattern = #"\Ahttps://www\.sec\.gov/Archives/edgar/data/([1-9][0-9]{0,9})/[0-9]{18}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\z"#
+            guard !value.contains(".."), let expression = try? NSRegularExpression(pattern: pattern),
+                  let found = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+                  let range = Range(found.range(at: 1), in: value) else { return nil }
+            return UInt64(value[range])
+        }
+        func quotedValue(_ value: String, occursIn citations: [ResearchComparisonCitation]) -> Bool {
+            guard let expected = number(value), let expression = try? NSRegularExpression(pattern: #"(?<!\w)(?:[$€£])?[-+]?\d[\d,]*(?:\.\d+)?(?:%|\b)"#) else { return false }
+            return citations.contains { citation in
+                expression.matches(in: citation.quote, range: NSRange(citation.quote.startIndex..., in: citation.quote)).contains { match in
+                    guard let range = Range(match.range, in: citation.quote) else { return false }
+                    var token = String(citation.quote[range]).replacingOccurrences(of: ",", with: "")
+                    if token.first.map({ "$€£".contains($0) }) == true { token.removeFirst() }
+                    if token.hasSuffix("%") { token.removeLast() }
+                    // Python Decimal accepts Unicode decimal digits from the
+                    // exact source token. Foundation Decimal expects ASCII;
+                    // normalize the parsed token only, never the cited quote.
+                    token = token.map { character in character.wholeNumberValue.map(String.init) ?? String(character) }.joined()
+                    return Decimal(string: token, locale: Locale(identifier: "en_US_POSIX")) == expected
+                }
+            }
+        }
+        func validFigure(_ figure: ResearchComparisonFigure) -> Bool {
+            guard [figure.id, figure.metric, figure.definition, figure.fiscalPeriod, figure.scope].allSatisfy(bounded),
+                  figure.entity == issuer, UInt64(figure.entity).map({ $0 > 0 }) == true,
+                  number(figure.value) != nil, ["1", "1000", "1000000", "1000000000"].contains(figure.scale),
+                  ["currency", "count"].contains(figure.unit),
+                  figure.unit == "currency" ? (figure.currency.map { matches($0, #"\A[A-Z]{3}\z"#) } ?? false) : figure.currency == nil,
+                  ["GAAP", "non-GAAP", "IFRS", "not_applicable"].contains(figure.accountingBasis), figure.factKind == "actual",
+                  let start = calendarDate(figure.periodStart), let end = calendarDate(figure.periodEnd), end >= start,
+                  let duration = utcCalendar.dateComponents([.day], from: start, to: end).day,
+                  (figure.periodType == "quarter" && (70...105).contains(duration)) || (figure.periodType == "year" && (350...380).contains(duration)),
+                  (1...4).contains(figure.citations.count), Set(figure.citations).count == figure.citations.count else { return false }
+            for citation in figure.citations {
+                guard bounded(citation.evidenceId), nonempty(citation.quote), citation.quote.unicodeScalars.count <= 12_000,
+                      let source = sources[Data(citation.evidenceId.utf8)], source.excerpt.range(of: citation.quote, options: .literal) != nil,
+                      sourceIssuer(source.url) == UInt64(issuer),
+                      let sourceDay = calendarDate(source.publishedAt) ?? timestamp(source.publishedAt).map({ utcCalendar.startOfDay(for: $0) }), end <= sourceDay else { return false }
+            }
+            guard quotedValue(figure.value, occursIn: figure.citations) else { return false }
+            guard let content = try? encoder.encode(figure) else { return false }
+            let identity = Data(figure.id.utf8)
+            if let previous = figures[identity], previous != content { return false }
+            figures[identity] = content
+            return true
+        }
+        for comparison in comparisons {
+            let previous = comparison.previous, current = comparison.current
+            guard bounded(comparison.id), comparison.kind == "relative_percent", comparison.comparisonBasis == "year_over_year",
+                  comparison.resultUnit == "percent_change", comparison.formula == "(current - previous) / previous * 100", comparison.rounding == "half_even_2dp",
+                  let supplied = number(comparison.result, result: true), !previous.id.utf8.elementsEqual(current.id.utf8),
+                  validFigure(previous), validFigure(current),
+                  let before = number(previous.value), before > 0, let after = number(current.value),
+                  let pstart = calendarDate(previous.periodStart), let pend = calendarDate(previous.periodEnd),
+                  let cstart = calendarDate(current.periodStart), let cend = calendarDate(current.periodEnd), cstart > pend,
+                  let pdays = utcCalendar.dateComponents([.day], from: pstart, to: pend).day,
+                  let cdays = utcCalendar.dateComponents([.day], from: cstart, to: cend).day,
+                  abs(pdays - cdays) <= 7,
+                  let yearDays = utcCalendar.dateComponents([.day], from: pend, to: cend).day, (350...380).contains(yearDays) else { return false }
+            let pIdentity = [previous.entity, previous.metric, previous.definition, previous.unit, previous.currency ?? "", previous.scale, previous.periodType, previous.fiscalPeriod, previous.accountingBasis, previous.scope, previous.factKind]
+            let cIdentity = [current.entity, current.metric, current.definition, current.unit, current.currency ?? "", current.scale, current.periodType, current.fiscalPeriod, current.accountingBasis, current.scope, current.factKind]
+            guard zip(pIdentity, cIdentity).allSatisfy({ $0.utf8.elementsEqual($1.utf8) }) else { return false }
+            // Bounded input precision leaves ample Decimal headroom. Never use
+            // Double for figures, division, display results or saved values.
+            var numerator = (after - before) * 100
+            var denominator = before
+            var quotient = Decimal()
+            let calculation = NSDecimalDivide(&quotient, &numerator, &denominator, .plain)
+            guard calculation == .noError || calculation == .lossOfPrecision else { return false }
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &quotient, 2, .bankers)
+            guard rounded == supplied else { return false }
+        }
+        return true
+    }
+
+    private static var utcCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    private static func calendarDate(_ value: String) -> Date? {
+        guard value.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil else { return nil }
+        let pieces = value.split(separator: "-").compactMap { Int($0) }
+        guard pieces.count == 3, pieces[0] >= 1,
+              let date = utcCalendar.date(from: DateComponents(year: pieces[0], month: pieces[1], day: pieces[2])) else { return nil }
+        let checked = utcCalendar.dateComponents([.year, .month, .day], from: date)
+        guard checked.year == pieces[0], checked.month == pieces[1], checked.day == pieces[2] else { return nil }
+        return date
+    }
+
+    private static func timestamp(_ value: String) -> Date? {
+        guard value.utf8.count <= 40,
+              value.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+\-][0-9]{2}:[0-9]{2})\z"#, options: .regularExpression) != nil,
+              let day = calendarDate(String(value.prefix(10))) else { return nil }
+        let time = value.dropFirst(11).prefix(8).split(separator: ":").compactMap { Int($0) }
+        guard time.count == 3, time[0] < 24, time[1] < 60, time[2] < 60 else { return nil }
+        let suffix = value.dropFirst(19)
+        let fraction = suffix.prefix(while: { $0 != "Z" && $0 != "+" && $0 != "-" })
+        let seconds = fraction.isEmpty ? 0 : (Double("0" + String(fraction.prefix(17))) ?? 0)
+        var offset = 0
+        if !value.hasSuffix("Z") {
+            let zone = value.suffix(6)
+            let hours = Int(zone.dropFirst().prefix(2))!, minutes = Int(zone.suffix(2))!
+            guard hours < 24, minutes < 60 else { return nil }
+            offset = (hours * 3600 + minutes * 60) * (zone.first == "+" ? 1 : -1)
+        }
+        return day.addingTimeInterval(Double(time[0] * 3600 + time[1] * 60 + time[2] - offset) + seconds)
+    }
+
+}

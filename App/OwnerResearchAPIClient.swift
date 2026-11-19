@@ -1,0 +1,120 @@
+import Foundation
+
+enum OwnerResearchError: LocalizedError, Equatable {
+    case invalidConnection, authenticationRequired, draftUnavailable, invalidResponse, offline, timedOut, serverStatus(Int)
+    var errorDescription: String? {
+        switch self {
+        case .invalidConnection: "Use a loopback owner server and its separate session token."
+        case .authenticationRequired: "Reconnect the private owner workspace with its session token."
+        case .draftUnavailable: "This private draft is unavailable. Open the company's original sources."
+        case .invalidResponse: "The private draft could not be verified. No replacement content was loaded."
+        case .offline: "The private owner server is unavailable. Saved research remains separate."
+        case .timedOut: "Private research inspection timed out. No generation was requested."
+        case .serverStatus(let status): "The private owner server returned an error (\(status))."
+        }
+    }
+}
+
+/// No cookies, shared credentials, HTTP cache or redirects. A server redirect
+/// must never forward the private bearer token to another path or authority.
+final class OwnerResearchTransport: NSObject, URLSessionTaskDelegate {
+    static func makeSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 20
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
+        return URLSession(configuration: configuration, delegate: OwnerResearchTransport(), delegateQueue: nil)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// Memory-only session capability: not Codable, not a cache or persistence key.
+/// Drop the client on disconnect. Tokens never enter URL/query/DTO/error output.
+final class OwnerResearchAPIClient {
+    private let baseURL: URL
+    private let sessionToken: String
+    private let session: URLSession
+
+    init(address: String, sessionToken: String, session: URLSession? = nil) throws {
+        guard sessionToken.range(of: #"\A[0-9a-fA-F]{64}\z"#, options: .regularExpression) != nil,
+              !address.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }),
+              let url = URL(string: address), ["http", "https"].contains(url.scheme ?? ""),
+              ["127.0.0.1", "localhost"].contains(url.host ?? ""),
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/", url.port.map({ (1...65535).contains($0) }) ?? true else {
+            throw OwnerResearchError.invalidConnection
+        }
+        self.baseURL = url
+        self.sessionToken = sessionToken
+        self.session = session ?? OwnerResearchTransport.makeSession()
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    func companies() async throws -> [ResearchCompany] {
+        let response: OwnerCompaniesResponse = try await get(path: "owner/v1/companies")
+        try OwnerResearchValidator.validate(response)
+        return response.companies.map(\.researchCompany)
+    }
+
+    func drafts(symbol: String) async throws -> OwnerDraftListResponse {
+        guard ResearchCompanyValidator.validSymbol(symbol) else { throw OwnerResearchError.invalidResponse }
+        let response: OwnerDraftListResponse = try await get(path: "owner/v1/drafts", query: [.init(name: "symbol", value: symbol)])
+        try OwnerResearchValidator.validate(response, expectedSymbol: symbol)
+        return response
+    }
+
+    func draft(symbol: String, versionID: String) async throws -> OwnerDraft {
+        guard ResearchCompanyValidator.validSymbol(symbol), OwnerResearchValidator.versionID(versionID) else { throw OwnerResearchError.invalidResponse }
+        let response: OwnerDraft = try await get(path: "owner/v1/draft", query: [.init(name: "symbol", value: symbol), .init(name: "version_id", value: versionID)])
+        try OwnerResearchValidator.validate(response, expectedSymbol: symbol, expectedVersionID: versionID)
+        return response
+    }
+
+    private func get<T: Decodable>(path: String, query: [URLQueryItem] = []) async throws -> T {
+        guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else { throw OwnerResearchError.invalidConnection }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer " + sessionToken, forHTTPHeaderField: "Authorization")
+        let data: Data
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse, http.url == url else { throw OwnerResearchError.invalidResponse }
+            switch http.statusCode {
+            case 200: break
+            case 401: throw OwnerResearchError.authenticationRequired
+            case 404: throw OwnerResearchError.draftUnavailable
+            default: throw OwnerResearchError.serverStatus(http.statusCode)
+            }
+            guard http.mimeType?.lowercased() == "application/json", response.expectedContentLength <= 2_000_000 else { throw OwnerResearchError.invalidResponse }
+            var bounded = Data()
+            for try await byte in bytes {
+                guard bounded.count < 2_000_000 else { throw OwnerResearchError.invalidResponse }
+                bounded.append(byte)
+            }
+            data = bounded
+        }
+        catch is CancellationError { throw CancellationError() }
+        catch let error as OwnerResearchError { throw error }
+        catch let error as URLError {
+            switch error.code {
+            case .cancelled: throw CancellationError()
+            case .timedOut: throw OwnerResearchError.timedOut
+            default: throw OwnerResearchError.offline
+            }
+        } catch { throw OwnerResearchError.invalidResponse }
+        do { return try ResearchJSON.decoder.decode(T.self, from: data) }
+        catch { throw OwnerResearchError.invalidResponse }
+    }
+}
