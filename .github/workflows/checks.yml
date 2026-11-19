@@ -43,6 +43,10 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/ResearchSamples.swift App/ResearchStore.swift tests/native/async_store_check.swift -o "$RUNNER_TEMP/async-store-check"
           "$RUNNER_TEMP/async-store-check" "$GITHUB_WORKSPACE"
+      - name: Check native reader response boundaries
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift tests/native/reader_api_check.swift -o "$RUNNER_TEMP/reader-api-check"
+          "$RUNNER_TEMP/reader-api-check" "$GITHUB_WORKSPACE"
       - name: Build unsigned iOS app
         run: >-
           xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp
