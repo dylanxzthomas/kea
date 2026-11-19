@@ -1,6 +1,7 @@
 """Offline operator composition; every disclosure/provider/contact is a fixture."""
 from dataclasses import asdict, replace
 from decimal import Decimal
+from hashlib import sha256
 import io
 import json
 import os
@@ -170,8 +171,69 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(outcome.state, "review_required")
         packet = self.store.get_version(outcome.version_id).packet
         self.assertEqual(len(packet.evidence[0].excerpt), 200)
-        self.assertTrue(any("first 200 characters" in item for item in packet.unknowns))
+        self.assertTrue(any("range [0,200)" in item for item in packet.unknowns))
         self.assertTrue(any("Primary filing excerpt only" in item for item in packet.unknowns))
+
+    def test_selected_later_primary_window_reaches_model_and_persisted_evidence(self):
+        prefix = "Cover-page context. " * 800
+        source = "<p>" + prefix + "</p><p>" + QUOTE + " More detail.</p>"
+        start = len(prefix.rstrip()) + 1
+        def fetch(req, **bounds):
+            return FetchResponse(200, source.encode(), req.full_url)
+        documents = DocumentClient("Offline fixture fixture@unit.invalid", fetcher=fetch, throttle=self.throttle,
+                                   now=lambda: "2026-11-18T19:00:00Z")
+        outcome = self.generate(config=replace(self.config, start_character=start), document_client=documents)
+        self.assertEqual(outcome.state, "review_required")
+        self.assertGreater(start, 12000)
+        packet = self.store.get_version(outcome.version_id).packet
+        self.assertEqual(packet.evidence[0].excerpt, QUOTE + " More detail.")
+        self.assertEqual(self.provider.packet.evidence, packet.evidence)
+        self.assertTrue(any(f"range [{start},{start + len(QUOTE + ' More detail.')})" in item for item in packet.unknowns))
+        self.assertTrue(any("SHA-256" in item for item in packet.unknowns))
+        self.assertTrue(any("Full acquired-byte SHA-256: " + sha256(source.encode()).hexdigest() in item for item in packet.unknowns))
+        self.assertEqual(self.provider.calls, 1)
+        self.assertIsNone(self.store.get_published(outcome.version_id, at=NOW))
+
+    def test_same_text_at_different_offsets_has_different_source_version(self):
+        def fetch(req, **bounds):
+            return FetchResponse(200, ("<p>"+QUOTE+"</p><p>"+QUOTE+"</p>").encode(), req.full_url)
+        documents = DocumentClient("Offline fixture fixture@unit.invalid", fetcher=fetch, throttle=self.throttle,
+                                   now=lambda: "2026-11-18T19:00:00Z")
+        from backend.evidence_adapter import VerifiedSourceMetadata, adapt_document
+        item = brief()
+        metadata = VerifiedSourceMetadata(FILING, item["title"], "NVDA", item["filing_url"], item["published_at"], False)
+        first = documents.fetch_brief(item, start_character=0, max_characters=len(QUOTE))
+        second = documents.fetch_brief(item, start_character=len(QUOTE)+1, max_characters=len(QUOTE))
+        self.assertEqual(first.text, second.text)
+        self.assertEqual(first.raw_sha256, second.raw_sha256)
+        self.assertNotEqual(adapt_document(first, metadata=metadata, permissions=self.config.source_permissions).evidence.source_version,
+                            adapt_document(second, metadata=metadata, permissions=self.config.source_permissions).evidence.source_version)
+
+    def test_outside_selection_never_calls_model_reserves_budget_or_saves(self):
+        result = self.generate(config=replace(self.config, start_character=5000))
+        self.assertEqual(result.state, "failed")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
+        self.assertEqual(self.store.connection.execute("SELECT COUNT(*) FROM research").fetchone()[0], 0)
+
+    def test_optional_start_legacy_default_and_strict_config_bounds(self):
+        self.assertEqual(g.parse_config(config_value()).start_character, 0)
+        self.assertEqual(g.parse_config(config_value() | {"start_character": 12500}).start_character, 12500)
+        for start in (None, True, False, 1.0, "1", -1, 3_000_000, 10**100):
+            with self.subTest(start=start), self.assertRaises(g.GenerationError):
+                g.parse_config(config_value() | {"start_character": start})
+
+    def test_injected_client_cannot_exceed_configured_window_size(self):
+        from backend.documents import extract_document
+        item = brief()
+        class OversizedClient:
+            def fetch_brief(self, descriptor, **selection):
+                return extract_document(("<p>"+QUOTE+" More context."*100+"</p>").encode(),
+                    source_url=item["filing_url"], published_at=item["published_at"], retrieved_at="2026-11-18T19:00:00Z")
+        result = self.generate(config=replace(self.config, maximum_excerpt_characters=200), document_client=OversizedClient())
+        self.assertEqual(result.state, "failed")
+        self.assertEqual(self.provider.calls, 0)
+        self.assertEqual(self.budget.snapshot()["committed_usd"], 0)
 
     def test_unknown_provider_cost_remains_reserved_and_no_version_is_saved(self):
         outcome = self.generate(provider=Provider(fail=True))

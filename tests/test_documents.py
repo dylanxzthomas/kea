@@ -135,6 +135,41 @@ class ExtractionTests(unittest.TestCase):
             with self.subTest(bound=bound), self.assertRaises(doc.DocumentError):
                 extract("<p>Content</p>", max_characters=bound)
 
+    def test_window_beyond_old_prefix_preserves_full_hash_and_exact_range(self):
+        prefix = "Cover page. " * 1100
+        normalized = prefix.rstrip() + "\nRevenue\t$12 million\nTrailing context."
+        body = ("<p>" + prefix + "</p><table><tr><td>Revenue</td><td>$12 million</td></tr></table><p>Trailing context.</p>").encode()
+        start = normalized.index("Revenue")
+        result = extract(body, start_character=start, max_characters=len("Revenue\t$12 million"))
+        self.assertGreater(start, 12000)
+        self.assertEqual(result.text, "Revenue\t$12 million")
+        self.assertEqual(result.raw_sha256, sha256(body).hexdigest())
+        self.assertTrue(result.truncated)
+        receipt = result.limitations[-1]
+        self.assertIn(f"[{start},{start + len(result.text)}) of {len(normalized)}", receipt)
+        self.assertIn(sha256(normalized.encode()).hexdigest(), receipt)
+        self.assertIn("Full acquired-byte SHA-256: " + result.raw_sha256, receipt)
+
+    def test_window_uses_codepoints_not_bytes_or_graphemes_and_tail_is_bounded(self):
+        result = extract("<p>é東京e\u0301 tail</p>", start_character=3, max_characters=2)
+        self.assertEqual(result.text, "e\u0301")
+        self.assertIn("[3,5)", result.limitations[-1])
+        tail = extract("<p>Alpha\nBeta</p>", start_character=6, max_characters=12)
+        self.assertEqual(tail.text, "Beta")
+        self.assertTrue(tail.truncated)  # omitted prefix even when the tail fits
+        self.assertEqual(extract("<p>Alpha</p>").text, extract("<p>Alpha</p>", start_character=0).text)
+        self.assertFalse(extract("<p>Alpha</p>", start_character=0).truncated)
+
+    def test_bad_outside_or_whitespace_only_windows_fail_without_prefix_fallback(self):
+        for start in (-1, True, False, 1.0, "1", None, doc.MAX_DOCUMENT_BYTES, 10**100):
+            with self.subTest(start=start), self.assertRaises(doc.DocumentError):
+                extract("<p>Alpha</p>", start_character=start)
+        for start in (5, 6):
+            with self.subTest(start=start), self.assertRaisesRegex(doc.DocumentError, "outside"):
+                extract("<p>Alpha</p>", start_character=start)
+        with self.assertRaisesRegex(doc.DocumentError, "non-whitespace"):
+            extract("<p>Alpha</p><p>Beta</p>", start_character=5, max_characters=1)
+
     def test_bot_block_pages_are_not_source_evidence(self):
         for html in (
             "<html><title>SEC.gov | Your Request Originates from an Undeclared Automated Tool</title><p>More information</p></html>",
@@ -202,6 +237,20 @@ class ClientTests(unittest.TestCase):
             with self.subTest(brief=brief), self.assertRaises(doc.DocumentError):
                 self.client(fetcher).fetch_brief(brief)
         fetcher.assert_not_called()
+
+    def test_client_selection_passes_through_and_bad_bounds_precede_transport(self):
+        fetcher = Mock(return_value=doc.FetchResponse(200, b"<p>Cover</p><p>Actual excerpt.</p>", URL))
+        client = self.client(fetcher)
+        result = client.fetch_brief({"is_demo": False, "filing_url": URL, "published_at": PUBLISHED},
+                                   start_character=6, max_characters=6)
+        self.assertEqual(result.text, "Actual")
+        self.assertEqual(client.throttle.calls, 1)
+        fetcher.reset_mock()
+        for values in ({"start_character": True}, {"start_character": -1}, {"max_characters": 12001}):
+            with self.subTest(values=values), self.assertRaises(doc.DocumentError):
+                client.fetch(URL, published_at=PUBLISHED, **values)
+        fetcher.assert_not_called()
+        self.assertEqual(client.throttle.calls, 1)
 
     def test_invalid_url_or_date_never_reaches_transport(self):
         fetcher = Mock()
