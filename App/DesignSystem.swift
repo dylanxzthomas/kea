@@ -485,14 +485,16 @@ struct EvidenceToken: View {
 
 /// One motion vocabulary for the app. Motion confirms a real state change (press, follow, save,
 /// filter, disclosure, loading to content); it never decorates idle content or loops.
-/// With Reduce Motion, movement becomes a short cross-fade and press scaling is off.
+/// With Reduce Motion, layout/scroll interpolation is disabled and press scaling is off.
 enum Motion {
     static let press = Animation.snappy(duration: 0.16)
     static let select = Animation.snappy(duration: 0.24)
     static let disclose = Animation.easeInOut(duration: 0.22)
     static let fade = Animation.easeInOut(duration: 0.18)
 
-    static func animation(_ base: Animation, reduceMotion: Bool) -> Animation { reduceMotion ? fade : base }
+    // An easeInOut curve alone does not turn scroll/rotation/matched-geometry movement
+    // into a cross-fade. Disable the interpolation for reduced-motion transactions.
+    static func animation(_ base: Animation, reduceMotion: Bool) -> Animation? { reduceMotion ? nil : base }
 
     /// Content that expands in place: slides from its header and fades; fades only with Reduce Motion.
     static func disclosure(reduceMotion: Bool) -> AnyTransition {
