@@ -334,11 +334,11 @@ struct CompanyHub: View {
             // describe only local coverage, without diagnosing the server.
             SectionStatusView(status: .empty, title: "No research loaded for \(company.symbol)",
                               message: "No items loaded for \(company.name). This says nothing about the company itself. You can open its SEC filings page or check again.")
-            if !store.warnings.isEmpty { SourceNotes(notes: store.warnings, showAll: true) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { edgarLink(prominent: true).fixedSize(); checkAgainButton }
                 VStack(alignment: .leading, spacing: 10) { edgarLink(prominent: true); checkAgainButton }
             }
+            if !store.warnings.isEmpty { SourceNotes(notes: store.warnings, showAll: true) }
         } else {
             SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "The last refresh returned no items for this company.")
             Button("Refresh research") { store.refresh() }.buttonStyle(SecondaryButtonStyle())
