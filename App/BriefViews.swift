@@ -46,6 +46,8 @@ struct BriefReader: View {
     @State private var showAllFacts = false
     @State private var showAllSources = false
     @State private var showCoverage = false
+    /// Watch-next number column grows with Dynamic Type, matching ClaimRow.
+    @ScaledMetric(relativeTo: .footnote) private var questionIndexWidth: CGFloat = 16
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let factLimit = 4
@@ -236,9 +238,15 @@ struct BriefReader: View {
 
     private var lead: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // A lead that quotes a cited fact is labeled as such. A paraphrased lead (legacy
+            // payloads) is labeled "Summary" so it is never mistaken for a quotation or for
+            // AI interpretation. Samples already carry the Sample banner directly above.
             if brief.facts.contains(where: { $0.text == brief.summary }) {
                 Text(brief.isMetadataOnly ? "Filing field" : "Source statement")
                     .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            } else if !brief.isDemo {
+                Text("Summary").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    .accessibilityHint("Summary of this brief. Source statements are listed below with their citations.")
             }
             Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -331,7 +339,7 @@ struct BriefReader: View {
             SectionHeader(title: "What to watch next")
             ForEach(Array(brief.watchNext.enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("\(index + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 16).accessibilityHidden(true)
+                    Text("\(index + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(minWidth: questionIndexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
                     Text(text).font(.body).foregroundStyle(Palette.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 10)
@@ -385,13 +393,15 @@ struct ClaimRow: View {
     /// Visible kind for source-backed claims. A cited claim is what the source states,
     /// not a fact the app independently verified.
     var factLabel = "Source statement"
+    /// Number column grows with Dynamic Type (a fixed 18 pt pressed the number into the text at AX5).
+    @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
     let viewed: Set<String>
     let open: (String) -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             if let index {
-                Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 18, alignment: .leading).accessibilityHidden(true)
+                Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
