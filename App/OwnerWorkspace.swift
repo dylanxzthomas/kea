@@ -47,6 +47,7 @@ struct OwnerWorkspaceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [OwnerRoute]
     @State private var showConnection = false
+    @Namespace private var hero
 
     init(start: OwnerWorkspaceStart = .desk) {
         // Opening at a draft keeps its company underneath, so Back always leads somewhere real.
@@ -65,6 +66,7 @@ struct OwnerWorkspaceView: View {
                     case .company(let symbol): OwnerCompanyPage(symbol: symbol, showConnection: $showConnection)
                     case .draft(let symbol, let versionID, let preferSaved):
                         OwnerDraftRouteView(symbol: symbol, versionID: versionID, preferSaved: preferSaved, showConnection: $showConnection)
+                            .ownerHeroDestination(versionID, in: hero)
                     }
                 }
                 .toolbar {
@@ -74,8 +76,47 @@ struct OwnerWorkspaceView: View {
                 }
         }
         .tint(Palette.accent)
+        .environment(\.ownerHeroNamespace, hero)
         .sheet(isPresented: $showConnection) {
             NavigationStack { OwnerConnectionView() }
+        }
+    }
+}
+
+// MARK: - Hero-to-reader continuity
+
+private struct OwnerHeroNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+
+extension EnvironmentValues {
+    var ownerHeroNamespace: Namespace.ID? {
+        get { self[OwnerHeroNamespaceKey.self] }
+        set { self[OwnerHeroNamespaceKey.self] = newValue }
+    }
+}
+
+private struct OwnerHeroSource: ViewModifier {
+    @Environment(\.ownerHeroNamespace) private var namespace
+    let id: String
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let namespace {
+            content.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// The company page's figure card opens into its draft with the system zoom transition, so
+    /// the same exact amount carries from the card to the reader. The system substitutes a
+    /// cross-fade under Reduce Motion; before iOS 18 it is an ordinary push.
+    func ownerHeroSource(_ id: String) -> some View { modifier(OwnerHeroSource(id: id)) }
+
+    @ViewBuilder func ownerHeroDestination(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
         }
     }
 }

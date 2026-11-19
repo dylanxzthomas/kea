@@ -264,7 +264,7 @@ struct OwnerCompanyPage: View {
     private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
         if let newest = stored.first {
             if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
-            if owner.requestedDraftID == newest.versionId, owner.detailPhase == .loaded, let draft = owner.selectedDraft { return (draft, nil) }
+            if owner.requestedDraftID == newest.versionId, owner.detailPhase == .loaded, let draft = owner.availableDraft(owner.selectedDraft) { return (draft, nil) }
             return nil
         }
         for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
@@ -569,6 +569,7 @@ struct OwnerDraftHero: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        .ownerHeroSource(draft.versionId)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityHint("Opens the full private draft with its sources")

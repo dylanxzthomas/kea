@@ -24,12 +24,13 @@ struct OwnerDraftRouteView: View {
 
     private var pinnedHere: OwnerDraft? {
         guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID else { return nil }
-        return pinned.draft
+        return owner.availableDraft(pinned.draft)
     }
 
     private var loadedHere: OwnerDraft? {
         guard owner.requestedDraftID == versionID, owner.detailPhase == .loaded, let draft = owner.selectedDraft, draft.versionId == versionID else { return nil }
-        return draft
+        // Revalidated on every use: source access can expire while a draft is open.
+        return owner.availableDraft(draft)
     }
 
     var body: some View {
@@ -119,6 +120,9 @@ struct OwnerDraftReader: View {
     @State private var showStatus = false
     @State private var showProvenance = false
     @State private var showLimits = false
+    /// Reader-level, so the lead figure arrives once per opening and never replays on scroll,
+    /// on return from a sheet, or on refresh.
+    @State private var figureArrived = false
     @State private var saveFailure: String?
     @State private var anchorSave: Task<Void, Never>?
     @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
@@ -249,6 +253,11 @@ struct OwnerDraftReader: View {
 
     private func appear() {
         guard !restored else { return }
+        if reduceMotion || (snapshot?.anchor ?? "top") != "top" {
+            figureArrived = true
+        } else {
+            withAnimation(Motion.financialNumber.delay(0.18)) { figureArrived = true }
+        }
         if let saved = snapshot?.anchor, saved != "top" {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
@@ -282,7 +291,9 @@ struct OwnerDraftReader: View {
     }
 
     private func open(_ evidenceID: String, quotes: [String]) {
-        evidence = .init(evidenceID: evidenceID, quotes: quotes)
+        // Previous and current figures often cite the same row: one passage, shown once.
+        var seen = Set<String>()
+        evidence = .init(evidenceID: evidenceID, quotes: quotes.filter { seen.insert($0).inserted })
     }
 
     // MARK: Header
@@ -338,6 +349,10 @@ struct OwnerDraftReader: View {
                     open(id, quotes: (comparison.previous.citations + comparison.current.citations).filter { $0.evidenceId == id }.map(\.quote))
                 }
                 .id("comparison-\(index)")
+                // Arrival of the same exact amount shown on the company page: position and
+                // opacity only. The digits are the final supplied string from the first frame.
+                .opacity(index > 0 || figureArrived ? 1 : 0)
+                .offset(y: index > 0 || figureArrived ? 0 : 14)
                 if index < draft.comparisons.count - 1 { Hairline() }
             }
         }
@@ -608,14 +623,13 @@ struct OwnerDraftStatusSheet: View {
 struct OwnerEvidenceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ownerSyntheticFixture) private var fixture
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var owner: OwnerResearchStore
     let draft: OwnerDraft
     let startID: String
     let focusQuotes: [String]
     let onViewed: (String) -> Void
 
     @State private var selectedID = ""
-    @State private var showFullExcerpt = false
 
     private var source: OwnerDraftSource? { draft.source(selectedID) }
     /// The tapped claim's quotes on its own source; every quote the draft uses on any other.
@@ -625,8 +639,13 @@ struct OwnerEvidenceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if draft.sources.count > 1 { picker }
-                    if let source {
+                    if owner.availableDraft(draft) == nil {
+                        // Source access ended while this sheet was open: the text is no longer shown.
+                        SectionStatusView(status: .unavailable, title: "This source text is no longer available",
+                                          message: "Access to the acquired excerpt has ended. Nothing was deleted from your private saves. Open the original filing instead.")
+                        Button("Back to the draft") { dismiss() }.buttonStyle(SecondaryButtonStyle())
+                    } else if let source {
+                        if draft.sources.count > 1 { picker }
                         content(source)
                     } else {
                         SectionStatusView(status: .unavailable, title: "This citation isn't in this draft", message: "The citation doesn't match an acquired source. No replacement was shown.")
@@ -645,7 +664,6 @@ struct OwnerEvidenceSheet: View {
         .presentationDragIndicator(.visible)
         .onAppear { if selectedID.isEmpty { selectedID = startID } }
         .onChange(of: selectedID) { _, id in
-            showFullExcerpt = false
             if draft.source(id) != nil { onViewed(id) }
         }
     }
@@ -674,39 +692,8 @@ struct OwnerEvidenceSheet: View {
                 .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         }
 
-        if !quotes.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(kicker: "Exact text match in the acquired excerpt", title: quotes.count == 1 ? "Quoted passage" : "Quoted passages")
-                ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
-                    OwnerQuoteContext(excerpt: source.excerpt, quote: quote, selectable: source.permissions.excerptDisplay)
-                }
-            }
-        }
-
-        VStack(alignment: .leading, spacing: 10) {
-            Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showFullExcerpt.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Text(showFullExcerpt ? "Hide the full acquired excerpt" : "Show the full acquired excerpt (\(source.excerpt.count.formatted()) characters)")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
-                        .rotationEffect(.degrees(showFullExcerpt ? 180 : 0)).accessibilityHidden(true)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(showFullExcerpt ? "Expanded" : "Collapsed")
-            if showFullExcerpt {
-                OwnerExcerptText(text: OwnerQuoteHighlight.attributed(source.excerpt, quotes: draft.quotes(from: source.id)), selectable: source.permissions.excerptDisplay)
-                    .padding(.leading, 14)
-                    .overlay(alignment: .leading) { Rectangle().fill(Palette.accent).frame(width: 3) }
-                    .surface()
-                    .transition(Motion.disclosure(reduceMotion: reduceMotion))
-            }
-            Text("Excerpt only, with whitespace normalized by extraction. Open the original for full context. No page locator is available.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-        }
+        OwnerExcerptView(excerpt: source.excerpt, focus: quotes, others: draft.quotes(from: source.id),
+                         selectable: source.permissions.excerptDisplay)
 
         let backlinks = draft.backlinks(citing: source.id)
         if !backlinks.isEmpty {
@@ -780,71 +767,166 @@ struct OwnerEvidenceSheet: View {
     }
 }
 
-/// Excerpt text. Copying is offered only when the source's recorded permissions allow excerpt display.
-struct OwnerExcerptText: View {
-    let text: AttributedString
-    let selectable: Bool
-    var body: some View {
-        if selectable {
-            Text(text).font(.body).foregroundStyle(Palette.ink).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-        } else {
-            Text(text).font(.body).foregroundStyle(Palette.ink).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-/// One exact quote shown inside a window of the excerpt around its first occurrence.
-struct OwnerQuoteContext: View {
+/// The whole acquired excerpt, line by line, with every exact quote highlighted in place so a
+/// table row keeps its period, unit and column headers. Literal matching only: the excerpt and
+/// quotes are never altered. Long excerpts sit in a bounded box that opens at the first match.
+struct OwnerExcerptView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let excerpt: String
-    let quote: String
+    /// The quotes the tapped claim or figure uses.
+    let focus: [String]
+    /// Every quote this draft takes from the source.
+    let others: [String]
+    /// Copying is offered only when the source's recorded permissions allow excerpt display.
     let selectable: Bool
+    @State private var step = 0
 
     var body: some View {
-        let window = OwnerQuoteHighlight.window(excerpt, around: quote)
-        VStack(alignment: .leading, spacing: 8) {
-            OwnerExcerptText(text: OwnerQuoteHighlight.attributed(window.text, quotes: [quote]), selectable: selectable)
+        let layout = OwnerExcerptLayout(excerpt: excerpt, focus: focus, others: others)
+        let boxed = excerpt.count > 2_400
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(kicker: "As acquired, with whitespace normalized by extraction", title: "Acquired excerpt")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(summary(layout)).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                ForEach(layout.warnings, id: \.self) {
+                    Text($0).font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            ScrollViewReader { proxy in
+                Group {
+                    if boxed {
+                        ScrollView { lines(layout) }
+                            .frame(height: typeSize.isAccessibilitySize ? 520 : 360)
+                    } else {
+                        lines(layout)
+                    }
+                }
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) { Rectangle().fill(Palette.accent).frame(width: 3) }
-            if window.occurrences > 1 {
-                Text("This exact text appears \(window.occurrences) times in the excerpt. The draft does not record which occurrence it used; the first is shown.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            } else if window.occurrences == 0 {
-                Text("This quote was not found in the excerpt as supplied.")
-                    .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                .surface()
+                .onAppear { if boxed, let first = layout.focusStarts.first { proxy.scrollTo(first, anchor: .center) } }
+                if boxed, layout.focusStarts.count > 1 {
+                    Button("Next highlighted passage (\(step % layout.focusStarts.count + 1) of \(layout.focusStarts.count))") {
+                        step += 1
+                        withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(layout.focusStarts[step % layout.focusStarts.count], anchor: .center) }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+            Text("Excerpt only. Open the original for everything around it. No page locator is available.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func lines(_ layout: OwnerExcerptLayout) -> some View {
+        LazyVStack(alignment: .leading, spacing: 4) {
+            ForEach(layout.lines) { line in
+                lineText(line)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(line.id)
+                    // Surrounding lines stay readable in order; quoted lines say that they are quoted.
+                    .accessibilityLabel(line.quoted ? "Quoted in the draft: \(line.plain)" : line.plain)
             }
         }
-        .surface()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Quoted passage: \(quote)")
+    }
+
+    @ViewBuilder private func lineText(_ line: OwnerExcerptLayout.Line) -> some View {
+        // Table rows keep their tab-separated columns in a fixed-width face.
+        let text = Text(line.text).font(line.plain.contains("\t") ? .mono(.footnote, weight: .regular) : .body)
+            .foregroundStyle(Palette.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        if selectable { text.textSelection(.enabled) } else { text }
+    }
+
+    private func summary(_ layout: OwnerExcerptLayout) -> String {
+        let count = layout.focusStarts.count
+        if focus.isEmpty { return "No passage from this excerpt is quoted in the draft." }
+        if count == 0 { return "The quoted text was not found in this excerpt as supplied." }
+        return count == 1 ? "The quoted passage is highlighted in place, with the lines around it."
+                          : "\(count) quoted passages are highlighted in place, with the lines around them."
     }
 }
 
-/// Literal matching only. The excerpt and quote are never altered; context outside the window is elided.
-enum OwnerQuoteHighlight {
-    static func attributed(_ text: String, quotes: [String]) -> AttributedString {
-        var result = AttributedString(text)
-        for quote in quotes where !quote.isEmpty {
-            var start = result.startIndex
-            while start < result.endIndex, let range = result[start...].range(of: quote) {
-                result[range].backgroundColor = Palette.focus.opacity(0.22)
-                result[range].font = .body.weight(.semibold)
-                start = range.upperBound
-            }
-        }
-        return result
+/// Line model for an excerpt: which characters are quoted, without changing any of them.
+struct OwnerExcerptLayout {
+    struct Line: Identifiable {
+        let id: Int
+        let text: AttributedString
+        let plain: String
+        let quoted: Bool
     }
 
-    static func window(_ excerpt: String, around quote: String, context: Int = 220) -> (text: String, occurrences: Int) {
-        guard !quote.isEmpty, let first = excerpt.range(of: quote, options: .literal) else { return (quote, 0) }
-        var occurrences = 0
-        var search = excerpt.startIndex
-        while search < excerpt.endIndex, let found = excerpt.range(of: quote, options: .literal, range: search..<excerpt.endIndex) {
-            occurrences += 1
-            search = found.upperBound
+    let lines: [Line]
+    /// Line indices where a focused quote begins, in order.
+    let focusStarts: [Int]
+    let warnings: [String]
+
+    init(excerpt: String, focus: [String], others: [String]) {
+        let characters = Array(excerpt)
+        var strong = [Bool](repeating: false, count: characters.count)
+        var light = [Bool](repeating: false, count: characters.count)
+        var starts: [Int] = []
+        var notes: [String] = []
+
+        func offsets(of quote: String) -> [Range<Int>] {
+            guard !quote.isEmpty else { return [] }
+            var found: [Range<Int>] = []
+            var search = excerpt.startIndex
+            while search < excerpt.endIndex, let range = excerpt.range(of: quote, options: .literal, range: search..<excerpt.endIndex) {
+                let lower = excerpt.distance(from: excerpt.startIndex, to: range.lowerBound)
+                found.append(lower..<(lower + excerpt.distance(from: range.lowerBound, to: range.upperBound)))
+                search = range.upperBound
+            }
+            return found
         }
-        let lower = excerpt.index(first.lowerBound, offsetBy: -context, limitedBy: excerpt.startIndex) ?? excerpt.startIndex
-        let upper = excerpt.index(first.upperBound, offsetBy: context, limitedBy: excerpt.endIndex) ?? excerpt.endIndex
-        let text = (lower > excerpt.startIndex ? "… " : "") + excerpt[lower..<upper] + (upper < excerpt.endIndex ? " …" : "")
-        return (String(text), occurrences)
+        func label(_ quote: String) -> String {
+            let flat = quote.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return flat.count > 48 ? String(flat.prefix(48)) + "…" : flat
+        }
+
+        var seen = Set<String>()
+        for quote in focus where seen.insert(quote).inserted {
+            let ranges = offsets(of: quote)
+            if ranges.isEmpty { notes.append("“\(label(quote))” was not found in this excerpt as supplied.") }
+            if ranges.count > 1 { notes.append("“\(label(quote))” appears \(ranges.count) times. The draft does not record which occurrence it used, so all are highlighted.") }
+            for range in ranges { starts.append(range.lowerBound); for index in range { strong[index] = true } }
+        }
+        for quote in others where seen.insert(quote).inserted {
+            for range in offsets(of: quote) { for index in range where !strong[index] { light[index] = true } }
+        }
+
+        var built: [Line] = []
+        var lineStartOffsets: [Int] = []
+        var cursor = 0
+        while cursor <= characters.count {
+            var end = cursor
+            while end < characters.count, !characters[end].isNewline { end += 1 }
+            var text = AttributedString()
+            var index = cursor, quoted = false
+            while index < end {
+                var run = index
+                while run < end, strong[run] == strong[index], light[run] == light[index] { run += 1 }
+                var piece = AttributedString(String(characters[index..<run]))
+                if strong[index] {
+                    piece.backgroundColor = Palette.focus.opacity(0.24)
+                    piece.inlinePresentationIntent = .stronglyEmphasized
+                    quoted = true
+                } else if light[index] {
+                    piece.backgroundColor = Palette.raised
+                }
+                text.append(piece)
+                index = run
+            }
+            lineStartOffsets.append(cursor)
+            built.append(Line(id: built.count, text: text, plain: String(characters[cursor..<end]), quoted: quoted))
+            if end >= characters.count { break }
+            cursor = end + 1
+        }
+        lines = built
+        warnings = notes
+        // Map each quote's first character to its line.
+        focusStarts = Array(Set(starts.map { offset in (lineStartOffsets.lastIndex { $0 <= offset }) ?? 0 })).sorted()
     }
 }
