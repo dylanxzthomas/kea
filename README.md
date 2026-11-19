@@ -1,38 +1,33 @@
 # Investment Research App
 
-Working project identifier, not a cleared consumer brand. A native iOS research app grounded in a detailed Seeking Alpha workflow teardown, with branding and UX as the primary differentiation strategy.
+A separate, private first-App-Store project: a specialized investing research assistant with an original native iOS reading experience. Working identifier, not a cleared consumer brand.
 
-Start with [docs/SEEKING-ALPHA-BLUEPRINT.md](docs/SEEKING-ALPHA-BLUEPRINT.md) and [docs/BRAND-AND-UX.md](docs/BRAND-AND-UX.md). The product remains broad company research: overview, financial evidence, competing arguments and relevant updates. Change tracking supports that experience; it is not a replacement of company research with a niche journal.
+The product helps someone understand a company, identify what changed, inspect the evidence and keep up without repeating the work. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
 
-## Current source scaffold
+## Implemented
 
-- Native iOS 17+ reader: feed, company following, research detail, source links and locally saved reading.
-- Explicitly fictional example mode; live-source failures never silently become samples.
-- Python standard-library API supporting eight curated US companies and SEC submissions metadata.
-- No implemented AI research engine, completed filing-content analysis, live price feed, active notifications, brokerage connection, paid subscription or prediction-market integration.
-- Existing AI investment analyst repository is unchanged; proposed module extraction is documented, not represented as completed integration.
+- iOS 17+ Today, Companies and Saved; source-linked briefs, neutral AI-assisted analysis, resumable reading and exact local saved versions.
+- Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
+- Bounded SEC document extraction, source/financial evidence types, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
+- Original monochrome design with native press/follow/save/disclosure feedback, Dynamic Type improvements and Reduce Motion handling. No third-party app SDK.
+
+The AI pipeline is implemented and tested offline; a useful real reviewed corpus and public hosted service are not yet established. Current source generation still needs better passage/exhibit selection and actual research evaluation. No live prices, active alerts, brokerage linking, paid entitlements, prediction feed, signed distribution or App Store submission is claimed.
 
 ## Run and verify
 
-Open `ResearchApp.xcodeproj`, select the shared ResearchApp scheme and your own signing team. Local sample mode needs no backend. Connected mode needs the local prototype API or a future hosted HTTPS service.
+Open `ResearchApp.xcodeproj` and the shared ResearchApp scheme. Fictional samples run without a backend. For actual reviewed research, follow [the local pilot instructions](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md); an existing research database, explicit source/operator configuration and bounded model settings are required. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis.
 
 ```sh
-python3 backend/research_api.py
+python3 scripts/check_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-For SEC metadata, configure SEC_USER_AGENT with a real operator contact as described in backend/README.md. No identity, account or secret has been supplied on your behalf. The server binds loopback; do not expose it directly as a production service.
+[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 237-test backend suite, native checks, unsigned Release build and actual Claude simulator evidence. [GitHub checks passed on the first pushed main commit](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44473430209). Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
 
-Verified November 18, 2026: **18 offline backend tests pass; unsigned generic iOS Debug and Release builds pass**, plus a native JSON compatibility check. Simulator/device UI and live network transport were not verified in this host. See docs/BUILD-STATUS.md for commands and exact limitations. No Apple Developer enrollment, signing or App Store submission is complete.
+## Research and collaboration
 
-## Research files
+- [150-review coded index and method](research/reviews/README.md): public US App Store evidence, not 127,000 written reviews or a representative demand survey.
+- [Seeking Alpha workflow blueprint](docs/SEEKING-ALPHA-BLUEPRINT.md), [brand/UX](docs/BRAND-AND-UX.md), [news licensing options](docs/NEWS-DATA-OPTIONS.md).
+- [Team and branch ownership](docs/TEAM.md), [workflows](docs/WORKFLOWS.md), [App Store gates](docs/APP-STORE-READINESS.md).
 
-- `docs/SEEKING-ALPHA-BLUEPRINT.md`: strategy, component elevation, architecture, old-analyst reuse and staged implementation.
-- `docs/BRAND-AND-UX.md`: three visual directions, five screen behaviors and measurable UX hypotheses.
-- `docs/SEEKING-ALPHA-DISCOVERY.md`: onboarding, discovery, company, financial, author, reading and AI workflows.
-- `docs/SEEKING-ALPHA-RETENTION.md`: following, portfolios, notifications, research memory, monetization and distribution.
-- `docs/SEEKING-ALPHA-RESEARCH-ENGINE.md`: quantitative ratings, AI products, editorial mechanisms and provenance.
-- `docs/SEEKING-ALPHA-GAPS.md`: competitor overlap, 23 qualitative observations, evidence boundaries and validation tests.
-- `docs/PRODUCT.md`: audience, initial product scope and pilot.
-
-Research uses public official documentation and a limited public-review sample, not a paid-account teardown. Proposed improvements are testable design decisions, not demonstrated superiority. No proprietary Seeking Alpha content, data, logos or UI assets are incorporated.
+GPT and actual Claude work in separate branches/worktrees; integration reviews completed commits. The old AI investment analyst repository remains untouched and is not a runtime dependency. No proprietary Seeking Alpha articles, ratings, brand assets or full customer-review corpus is incorporated.

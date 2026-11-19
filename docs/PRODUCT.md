@@ -2,6 +2,14 @@
 
 Decision date: **November 18, 2026**. Direction chosen by the user: a research-first investing app inspired by Seeking Alpha, with a possible later prediction-market context feature. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
 
+## Current evidence and first feature priorities
+
+The November 18 review expansion is in [SEEKING-ALPHA-VALUE-RESEARCH.md](SEEKING-ALPHA-VALUE-RESEARCH.md): 150 coded written US App Store reviews, public product/offer inspection and targeted paid-subscriber discussions. The displayed 127K is ratings, not written reviews. These are convenience samples, not proven demand for our app.
+
+The user's current direction is a specialized AI investing research assistant. Prioritize company understanding, a supported change, a testable interpretation and source-backed continuity. Then add questions over the acquired evidence and genuinely relevant monitoring. Keep prediction context, brokerage linking, proprietary picks/ratings and an expert marketplace outside the first research loop. Brand and mobile UX remain central; an empty chat and an AI label do not establish usefulness.
+
+The first useful research activation must involve a real supported company finding; a fast fictional tutorial does not count. Start with one complete evidence-to-reader package, then expand the actual supported universe. The core publication/configuration/hosting gates remain in BUILD-STATUS.md.
+
 ## Product promise
 
 **Seeking Alpha-like company research on a phone people want to use, with our own original brand and a much more deliberate reading experience.** Understand a business, compare the investment arguments, inspect financial evidence, and stay current on the companies you follow.
