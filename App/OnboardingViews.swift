@@ -5,14 +5,48 @@ import SwiftUI
 struct OnboardingView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var owner: OwnerResearchStore
     @State private var showCompanies = false
     @State private var showConnection = false
     @State private var showPrivateDesk = false
     /// Opening the private desk here also keeps its entry on Today afterwards.
     @AppStorage("owner.showOnToday") private var showOwnerDesk = false
+    /// Set once the private desk opened from Welcome has actually been used (a session was
+    /// connected or a private save exists). Finishing onboarding at that moment would replace
+    /// this screen and close the desk under the reader, so it is finished when the desk is
+    /// closed, or at the next start if the app is quit from inside the desk. A plain flag:
+    /// no token, address or source content.
+    @AppStorage(Self.finishAtNextStartKey) private var finishAtNextStart = false
+    /// Read once when this screen is created, so a flag set later in this run cannot
+    /// replace the Welcome that is presenting the desk.
+    @State private var finishesNow = UserDefaults.standard.bool(forKey: Self.finishAtNextStartKey)
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private static let finishAtNextStartKey = "owner.finishOnboardingAtNextStart"
+
     var body: some View {
+        if finishesNow {
+            // A returning owner: no fictional-sample Welcome again. Today carries the
+            // private desk entry and, when there is one, "Continue" for the saved draft.
+            Palette.canvas.ignoresSafeArea().onAppear(perform: finishForOwner)
+        } else {
+            welcome
+        }
+    }
+
+    private func finishForOwner() {
+        finishAtNextStart = false
+        showOwnerDesk = true
+        store.completeOnboarding()
+    }
+
+    private func noteOwnerUse() {
+        guard showPrivateDesk else { return }
+        finishAtNextStart = true
+        showOwnerDesk = true
+    }
+
+    private var welcome: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
@@ -60,11 +94,17 @@ struct OnboardingView: View {
                 NavigationStack { ConnectionView(showCancel: true) }
             }
             // The owner's own unpublished drafts, reached without sample mode or Settings.
-            // Closing it lands on Today, where the private desk keeps its own labeled entry.
+            // Closing a desk that was used lands on Today, where it keeps its own labeled
+            // entry. Closing one that was only looked at returns here, to the ordinary first use.
             .fullScreenCover(isPresented: $showPrivateDesk, onDismiss: {
-                showOwnerDesk = true
-                store.completeOnboarding()
+                if finishAtNextStart { finishForOwner() }
             }) { OwnerWorkspaceView() }
+            .onChange(of: showPrivateDesk) { _, shown in
+                // Someone who already has private saves is a returning owner as soon as they open it.
+                if shown, !owner.saved.isEmpty { noteOwnerUse() }
+            }
+            .onChange(of: owner.isConnected) { _, connected in if connected { noteOwnerUse() } }
+            .onChange(of: owner.saved.count) { _, count in if count > 0 { noteOwnerUse() } }
         }
     }
 
