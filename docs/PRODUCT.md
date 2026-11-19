@@ -1,8 +1,12 @@
 # Investment research app: product definition
 
-Decision date: **November 18, 2026**. Direction chosen by the user: a research-first investing app inspired by Seeking Alpha, with a possible later prediction-market context feature. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
+Decision updated **November 19, 2026**. Direction chosen by the user: a specialized stock-research assistant, using Seeking Alpha as a workflow reference. Focus on demonstrated customer jobs, fast correct understanding and dependable returning use before adding features. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
 
 ## Current evidence and first feature priorities
+
+The [November 19 cross-platform evidence](DEMAND-EVIDENCE-2026-11-19.md) adds a separately indexed public convenience sample from Reddit, Google Play and Trustpilot, with subscriber status and contrary cases retained. Three recurring jobs drive implementation order: understand the business and an important disclosure; inspect the reasoning and valid comparisons; preserve understanding for a relevant return. Screening and delegated picks have paying-user advocates too, but they are different jobs. This ranking is a product judgment, not a measured preference distribution or proof of payment for our app.
+
+Deliver the first correct useful finding before setup or payment. Measure time and correctness together. A missing source, empty filter or quiet company should lead to a relevant existing brief, saved reading, original source or clear recovery action. A fictional tutorial does not count as real research activation; a refresh is not monitoring. Seeking Alpha's existing Ask SA and Quartr's free mobile AI mean that cheaper generation alone is not the differentiation test.
 
 The November 18 review expansion is in [SEEKING-ALPHA-VALUE-RESEARCH.md](SEEKING-ALPHA-VALUE-RESEARCH.md): 150 coded written US App Store reviews, public product/offer inspection and targeted paid-subscriber discussions. The displayed 127K is ratings, not written reviews. These are convenience samples, not proven demand for our app.
 

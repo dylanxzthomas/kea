@@ -4,6 +4,19 @@ This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-res
 
 ## Current source-control and work status
 
+### Active November 19 morning session
+
+User authorized parallel work through **12:00 PM America/Los_Angeles, November 19, 2026**, subject to later steering. Lead GPT works on `gpt/product-focus-08` in `/Users/dylanszeto/Projects/investment-research-focus-08` from integrated main `792de66`; main and the old analyst remain untouched during lane implementation.
+
+- **Actual Claude desktop was observed Running** after receiving `tasks/CLAUDE-08-FIRST-VALUE.md` on `claude/first-value-08` in its dedicated `investment-research-claude` worktree. It owns presentation recovery/first-reading/accessibility fixes and simulator verification. The CLI is signed out; this is the signed-in desktop worker. Initial input trouble resolved. A later completed task is not proof of continuing activity; check its actual state before reporting it.
+- GPT demand evidence lane: `gpt/demand-evidence-08`, worktree `investment-research-demand-08`, first commit `00a5c4d`. A reproducible 30-observation public index is separate from the prior 150 Apple texts. It is expanding negative-case/confidence checks; no interviews or payment results are claimed.
+- GPT backend lane: `gpt/core-research-08`, worktree `investment-research-core-08`, first commit `4ec3001` adds an explicitly selected earlier source with immutable provenance and one bounded generation attempt. It is adding bounded operator recent-filing resolution; the public latest-three feed remains unchanged. Neither named SEC nor model environment setting was present, so no live/provider run is claimed.
+- GPT independent evaluation lane: `gpt/evaluation-08`, worktree `investment-research-evaluation-08`, audits the first real-result path and cross-reviews backend behavior. Frozen-snapshot checks of `4ec3001` passed 27 generation tests and six v1 fixtures. No introduced defect was identified in that pass; absence of live content and typed financial presentation remain product gaps.
+
+The previous section below records the November 18 session and is historical. The task is running in this chat; no recurring automation or unattended wake-up has been registered.
+
+### November 18 handoff (historical)
+
 The separate **private** GitHub repository exists at https://github.com/dylanxzthomas/investment-research-app. Integrated main `7a605fd` and GPT/Claude working branches were pushed. Its GitHub Offline checks passed: https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310 . This is implementation verification, not live-source or research-quality validation. The old analyst repository remains separate and untouched.
 
 - Lead GPT is on `gpt/mvp-validation-07` in the product-05 worktree: focused real-company evaluation protocol, current feature boundaries and integration.
