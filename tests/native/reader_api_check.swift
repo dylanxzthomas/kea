@@ -44,6 +44,37 @@ struct ReaderAPICheck {
         check(ResearchCompanyValidator.validSymbol("BRK.B"), "Valid dotted ticker")
 
         let base = try fixture("source_excerpt")
+        let interpretation = ResearchClaim(text: "Possible interpretation, not a forecast. This fictional disclosure could warrant examining costs.", evidenceIds: ["E1"], type: "interpretation")
+        check(base.items[0].analysis.isEmpty, "Legacy wire payload has no invented analysis")
+        var analysisResponse = base
+        analysisResponse.items[0].analysis = [interpretation]
+        check(accepted(analysisResponse), "Cited neutral analysis accepted without forced bull/bear stance")
+        check(analysisResponse.items[0].claims(citing: "E1").contains { $0.section == "Our analysis" && $0.claim == interpretation }, "Analysis participates in source backlinks")
+        let savedCopy = try JSONDecoder().decode(ResearchBrief.self, from: JSONEncoder().encode(analysisResponse.items[0]))
+        check(savedCopy.analysis == [interpretation], "Saved snapshot retains exact analysis and qualifier")
+        var serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(base.items[0])) as! [String: Any]
+        serialized.removeValue(forKey: "analysis")
+        let legacySnapshot = try JSONDecoder().decode(ResearchBrief.self, from: JSONSerialization.data(withJSONObject: serialized))
+        check(legacySnapshot.analysis.isEmpty, "Legacy saved snapshot remains empty rather than acquiring current analysis")
+        for invalid: Any in [NSNull(), "not an array", ["unexpected": true]] {
+            serialized["analysis"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: serialized)
+            check((try? JSONDecoder().decode(ResearchBrief.self, from: data)) == nil, "Explicit null or incompatible analysis shape rejected")
+        }
+        func rejectedAnalysis(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {
+            var changed = analysisResponse
+            mutate(&changed.items[0])
+            check(!accepted(changed), label)
+        }
+        rejectedAnalysis("Analysis cannot masquerade as a source fact") { $0.analysis[0].type = "fact" }
+        rejectedAnalysis("Analysis requires a known source") { $0.analysis[0].evidenceIds = ["MISSING"] }
+        rejectedAnalysis("Analysis requires nonempty citations") { $0.analysis[0].evidenceIds = [] }
+        rejectedAnalysis("Analysis rejects duplicate citations") { $0.analysis[0].evidenceIds = ["E1", "E1"] }
+        rejectedAnalysis("Analysis rejects empty reasoning") { $0.analysis[0].text = " \n" }
+        rejectedAnalysis("Analysis is limited to eight claims") { $0.analysis = Array(repeating: interpretation, count: 9) }
+        rejectedAnalysis("Analysis text bound includes its qualifier") { $0.analysis[0].text = String(repeating: "x", count: 2_001) }
+        rejectedAnalysis("Analysis bound counts Unicode scalars consistently with the server") { $0.analysis[0].text = String(repeating: "e\u{301}", count: 1_001) }
+        rejectedAnalysis("Metadata-only coverage has no analysis") { $0.coverage = "metadata_only"; $0.bullCase = []; $0.bearCase = [] }
         func rejectedBrief(_ label: String, _ mutate: (inout ResearchBrief) -> Void) {
             var changed = base
             mutate(&changed.items[0])

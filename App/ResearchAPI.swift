@@ -137,7 +137,8 @@ enum ResearchFeedValidator {
               ["metadata_only", "source_excerpt", "illustrative"].contains(brief.coverage),
               ["filing", "earnings", "company_update"].contains(brief.kind),
               (brief.coverage == "illustrative") == brief.isDemo,
-              brief.isDemo || brief.coverage != "metadata_only" || (brief.bullCase.isEmpty && brief.bearCase.isEmpty),
+              brief.coverage != "metadata_only" || (brief.bullCase.isEmpty && brief.bearCase.isEmpty && brief.analysis.isEmpty),
+              brief.analysis.count <= 8, brief.analysis.allSatisfy({ $0.text.unicodeScalars.count <= 2_000 }),
               let retrieved = timestamp(brief.retrievedAt), generated.map({ retrieved <= $0 }) ?? true,
               publication(brief.publishedAt, noLaterThan: retrieved),
               brief.watchNext.allSatisfy(nonempty), !brief.sources.isEmpty else { return false }
@@ -145,8 +146,8 @@ enum ResearchFeedValidator {
         let ids = Set(brief.sources.map(\.id))
         guard ids.count == brief.sources.count, ids.allSatisfy(nonempty) else { return false }
         let factsValid = brief.facts.allSatisfy { $0.type == "fact" }
-        let interpretationsValid = (brief.bullCase + brief.bearCase).allSatisfy { $0.type == "interpretation" }
-        let claimsValid = (brief.facts + brief.bullCase + brief.bearCase).allSatisfy {
+        let interpretationsValid = (brief.bullCase + brief.bearCase + brief.analysis).allSatisfy { $0.type == "interpretation" }
+        let claimsValid = (brief.facts + brief.bullCase + brief.bearCase + brief.analysis).allSatisfy {
             nonempty($0.text) && !$0.evidenceIds.isEmpty && Set($0.evidenceIds).count == $0.evidenceIds.count && $0.evidenceIds.allSatisfy(ids.contains)
         }
         let linksValid = brief.sources.allSatisfy {
