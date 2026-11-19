@@ -145,7 +145,21 @@ class ExtractionTests(unittest.TestCase):
         self.assertFalse(result.truncated)
         self.assertIn("of 28 characters", result.limitations[-1])
 
-    def test_normalized_cap_stays_three_million_even_when_raw_body_cap_is_eight(self):
+    def test_raw_cap_accepts_sixteen_million_markup_bytes_but_not_one_more(self):
+        self.assertEqual(doc.MAX_DOCUMENT_BYTES, 16_000_000)
+        prefix, suffix = b"<p>Synthetic context.</p><!--", b"-->"
+        raw = prefix + b"x" * (16_000_000 - len(prefix) - len(suffix)) + suffix
+        self.assertGreater(len(raw), 8_000_000)
+        result = extract(raw, max_characters=200)
+        self.assertEqual(result.text, "Synthetic context.")
+        self.assertEqual(result.raw_sha256, sha256(raw).hexdigest())
+        self.assertFalse(result.truncated)
+        self.assertEqual(doc.MAX_NORMALIZED_CHARACTERS, 3_000_000)
+        self.assertEqual(doc.MAX_EXCERPT_CHARACTERS, 12_000)
+        with self.assertRaisesRegex(doc.DocumentError, "16 MB limit"):
+            extract(raw + b" ", max_characters=200)
+
+    def test_normalized_cap_stays_three_million_even_when_raw_body_cap_is_sixteen(self):
         normalized = "x" * doc.MAX_NORMALIZED_CHARACTERS
         raw = ("<p>" + normalized + "</p>").encode()
         self.assertLess(len(raw), doc.MAX_DOCUMENT_BYTES)
@@ -248,7 +262,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(req.full_url, URL)
         self.assertEqual(req.get_header("User-agent"), FIXTURE_AGENT)
         self.assertEqual(req.get_header("Accept-encoding"), "identity")
-        self.assertEqual(fetcher.call_args.kwargs, {"timeout": 5.0, "max_bytes": 8_000_000})
+        self.assertEqual(fetcher.call_args.kwargs, {"timeout": 5.0, "max_bytes": 16_000_000})
 
     def test_identity_and_brief_validation_precede_transport(self):
         fetcher = Mock()

@@ -25,12 +25,25 @@ COMPANIES = (
     {"symbol": "AAPL", "name": "Apple", "cik": "0000320193"},
     {"symbol": "AMZN", "name": "Amazon", "cik": "0001018724"},
     {"symbol": "GOOGL", "name": "Alphabet", "cik": "0001652044"},
+    {"symbol": "GOOG", "name": "Alphabet Class C", "cik": "0001652044"},
     {"symbol": "META", "name": "Meta Platforms", "cik": "0001326801"},
     {"symbol": "TSLA", "name": "Tesla", "cik": "0001318605"},
     {"symbol": "COST", "name": "Costco", "cik": "0000909832"},
+    {"symbol": "TSM", "name": "Taiwan Semiconductor Manufacturing Company Limited", "cik": "0001046179"},
+    {"symbol": "ANT", "name": "Anthropic, PBC", "cik": "0002130357"},
 )
 COMPANY_BY_SYMBOL = {company["symbol"]: company for company in COMPANIES}
-FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A"}
+# Share classes retain their requested symbol but share issuer-level SEC filings.
+# First catalog entry is canonical, preserving the existing GOOGL identity.
+COMPANIES_BY_CIK = {
+    cik: tuple(company for company in COMPANIES if company["cik"] == cik)
+    for cik in dict.fromkeys(company["cik"] for company in COMPANIES)
+}
+CANONICAL_COMPANY_BY_CIK = {cik: companies[0] for cik, companies in COMPANIES_BY_CIK.items()}
+# Explicit metadata-notice forms; inclusion does not establish document parsing,
+# financial comparability or a supported generation/publication configuration.
+FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A",
+         "20-F", "6-K", "S-1", "S-1/A", "424B4", "FWP", "8-A12B"}
 MAX_RESPONSE_BYTES = 3_000_000
 MAX_ITEMS_PER_COMPANY = 3
 CACHE_TTL_SECONDS = 300
@@ -275,15 +288,26 @@ class ResearchService:
             items = [demo_brief(COMPANY_BY_SYMBOL[symbol]) for symbol in dict.fromkeys(symbols)]
             warnings.append("DEMO: all cards contain original fictional scenarios. No actual company research or live data is shown.")
         else:
-            warnings.append("Live coverage is SEC filing metadata only, limited to the latest three supported filings per selected company. Filing contents, exhibits, historical archives and investment implications are not analyzed. No alerts are running.")
+            warnings.append("Live coverage is SEC filing metadata only, limited to the latest three supported filings per selected issuer. Filing contents, exhibits, historical archives and investment implications are not analyzed. No alerts are running.")
             # Check once so eight missing-contact errors do not drown the UI.
             try:
                 validate_user_agent(self.sec_client.user_agent)
             except ResearchError as exc:
                 warnings.append(str(exc))
                 return {"mode": mode, "generated_at": utc_now(), "items": [], "warnings": warnings}
+            requested_by_cik = {}
             for symbol in dict.fromkeys(symbols):
+                requested_by_cik.setdefault(COMPANY_BY_SYMBOL[symbol]["cik"], []).append(symbol)
+            for requested in requested_by_cik.values():
+                # One stable SEC filing ID per issuer/accession. Use the first
+                # requested class as the presentation symbol, never rewrite a
+                # GOOG-only request to the legacy canonical GOOGL catalog entry.
+                symbol = requested[0]
                 company = COMPANY_BY_SYMBOL[symbol]
+                aliases = COMPANIES_BY_CIK[company["cik"]]
+                if len(aliases) > 1:
+                    names = ", ".join(entry["symbol"] for entry in aliases)
+                    warnings.append(f"{names} share issuer-level SEC filings (CIK {company['cik']}); filings are shown once under requested symbol {symbol}. No share-class-specific price or performance is supplied.")
                 try:
                     payload, retrieved = self.sec_client.submissions(company)
                     briefs, notes = normalize_submissions(company, payload, retrieved)

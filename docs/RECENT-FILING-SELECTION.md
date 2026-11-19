@@ -1,6 +1,6 @@
 # Bounded recent-filing selection for research operators
 
-`backend/source_selection.py` adds a model-free metadata list and an exact operator resolver over **one known issuer's current recent-submissions JSON**. It removes the latest-three public-feed bottleneck for explicitly chosen primary-document inspection and generation. The public reader API, feed limit and warnings are unchanged. This is not a historical filing archive, automatic baseline finder or financial-data service.
+`backend/source_selection.py` adds a model-free metadata list and an exact operator resolver over **one known issuer's current recent-submissions JSON**. It removes the latest-three public-feed bottleneck for explicitly chosen primary-document inspection and generation. The public reader API shape and feed limit are unchanged. The [source universe](SOURCE-UNIVERSE.md) documents the explicit accepted forms and share-class aliases; operator selection preserves its requested symbol. This is not a historical filing archive, automatic baseline finder or financial-data service.
 
 ## List metadata before selecting a passage
 

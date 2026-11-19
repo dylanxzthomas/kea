@@ -20,7 +20,7 @@ from .research_api import (
 )
 
 
-MAX_DOCUMENT_BYTES = 8_000_000
+MAX_DOCUMENT_BYTES = 16_000_000
 MAX_NORMALIZED_CHARACTERS = 3_000_000
 MAX_EXCERPT_CHARACTERS = 12_000
 SOCKET_TIMEOUT_SECONDS = 5.0
@@ -217,7 +217,7 @@ def extract_document(
     _validate_dates(published_at, retrieved_at)
     _validate_selection(start_character, max_characters)
     if not isinstance(body, bytes) or not body or len(body) > MAX_DOCUMENT_BYTES:
-        raise DocumentError("The SEC document is empty, invalid or exceeds the 8 MB limit.")
+        raise DocumentError("The SEC document is empty, invalid or exceeds the 16 MB limit.")
     if not isinstance(content_type, str):
         raise DocumentError("The SEC response content type is missing or invalid.")
     html = _decode_html(body, content_type)
