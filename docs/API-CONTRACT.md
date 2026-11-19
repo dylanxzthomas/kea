@@ -12,6 +12,10 @@ Brief = {"id":"stable-string","symbol":"NVDA","company_name":"NVIDIA","title":"s
 
 Claim = {"text":"string","evidence_ids":["E1"],"type":"fact|interpretation"}
 
+Brief also accepts optional `analysis: [Claim]`, a neutral analysis section independent of `bull_case` and `bear_case`. Omission is equivalent to an empty array when decoding legacy payloads/data; an explicit `null` is invalid. It contains at most 8 claims, each with `type: "interpretation"`, nonblank text of at most 2000 Unicode code points, and nonempty, unique evidence IDs referring to sources in that brief. Metadata-only coverage permits only empty or omitted analysis. Existing required fields and their meanings are unchanged.
+
+The reviewed-research exporter maps already reviewed interpretations into `analysis` and appends the enforced qualifier `Possible interpretation, not a forecast.` to each text, including it in the 2000-character bound. It rejects oversized output rather than truncating reviewed reasoning. It does not infer a bull/bear stance, generate new analysis, change the quote-based summary/facts, or replace a substantive review. The native section is labeled “Our analysis”; these are qualified interpretations, not established facts or forecasts. The generic wire validator checks structure, bounds and evidence references; it does not prove entailment, authenticate review, or require that every external producer use this exporter's exact qualifier wording.
+
 Evidence = {"id":"E1","title":"string","url":"https://...","published_at":"ISO8601 or YYYY-MM-DD","retrieved_at":"ISO8601","excerpt":"exact source excerpt or clearly labeled fictional text"}
 
 Claims must reference existing evidence IDs. Facts and interpretations have separate labels. Metadata-only filings are never advertised as company-performance research. No generated bull/bear arguments until actual supported source text exists. Empty arrays plus explicit coverage warning are preferable to fabricated content.

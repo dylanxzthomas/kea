@@ -35,7 +35,7 @@ class ContractTests(unittest.TestCase):
 
     def test_all_committed_fixture_wrappers_are_explicitly_synthetic(self):
         paths = sorted((ROOT / "contracts" / "fixtures").glob("*.json"))
-        self.assertEqual(len(paths), 5)
+        self.assertEqual(len(paths), 6)
         for path in paths:
             with self.subTest(path=path.name):
                 wrapper = json.loads(path.read_text())
@@ -50,8 +50,14 @@ class ContractTests(unittest.TestCase):
         definitions = schema["$defs"]
         self.assertEqual(set(definitions["feed"]["required"]), {"mode", "generated_at", "items", "warnings"})
         brief_keys = set(fixture()["items"][0])
-        self.assertEqual(set(definitions["brief"]["properties"]), brief_keys)
+        self.assertEqual(set(definitions["brief"]["properties"]), brief_keys | {"analysis"})
         self.assertNotIn("filing_url", definitions["brief"]["required"])
+        self.assertNotIn("analysis", definitions["brief"]["required"])
+        analysis = definitions["brief"]["properties"]["analysis"]
+        self.assertEqual(analysis["type"], "array")
+        self.assertEqual(analysis["maxItems"], 8)
+        self.assertEqual(analysis["items"]["allOf"][1]["properties"], {"type": {"const": "interpretation"}, "text": {"maxLength": 2000}})
+        self.assertEqual(definitions["brief"]["allOf"][0]["then"]["properties"]["analysis"], {"maxItems": 0})
         self.assertEqual(set(definitions["brief"]["properties"]["coverage"]["enum"]), {"metadata_only", "source_excerpt", "illustrative"})
 
     def test_actual_backend_normalization_conforms_without_network(self):
@@ -120,11 +126,41 @@ class ContractTests(unittest.TestCase):
                 self.reject(data, "requires type=interpretation")
 
     def test_metadata_cannot_contain_bull_or_bear_analysis(self):
-        for field in ("bull_case", "bear_case"):
+        for field in ("bull_case", "bear_case", "analysis"):
             with self.subTest(field=field):
                 data = fixture()
                 data["items"][0][field] = [{"text": "Unsupported interpretation", "evidence_ids": ["E1"], "type": "interpretation"}]
                 self.reject(data, "metadata-only")
+
+    def test_analysis_is_optional_array_and_null_is_invalid(self):
+        data = fixture("reviewed_analysis")
+        contracts.validate_response(data)
+        data["items"][0].pop("analysis")
+        contracts.validate_response(data)
+        data["items"][0]["analysis"] = []
+        contracts.validate_response(data)
+        for invalid in (None, {}, "analysis"):
+            data["items"][0]["analysis"] = invalid
+            self.reject(data, "expected an array")
+        metadata = fixture()
+        metadata["items"][0]["analysis"] = []
+        contracts.validate_response(metadata)
+
+    def test_analysis_bounds_and_claim_bindings(self):
+        data = fixture("reviewed_analysis")
+        claim = data["items"][0]["analysis"][0]
+        claim["text"] = "x" * 2000
+        data["items"][0]["analysis"] = [copy.deepcopy(claim) for _ in range(8)]
+        contracts.validate_response(data)
+        data["items"][0]["analysis"].append(copy.deepcopy(claim))
+        self.reject(data, "at most 8")
+        for changes in ({"text": "x" * 2001}, {"text": "  "}, {"type": "fact"},
+                        {"evidence_ids": []}, {"evidence_ids": ["E1", "E1"]},
+                        {"evidence_ids": ["UNKNOWN"]}, {"evidence_ids": None}):
+            with self.subTest(changes=changes):
+                data = fixture("reviewed_analysis")
+                data["items"][0]["analysis"][0].update(changes)
+                self.reject(data)
 
     def test_live_feed_cannot_silently_contain_demo(self):
         data = fixture()
