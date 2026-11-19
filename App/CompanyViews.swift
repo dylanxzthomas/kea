@@ -325,12 +325,17 @@ struct CompanyHub: View {
     @ViewBuilder private var readings: some View {
         let bull = briefs.flatMap { b in b.bullCase.map { (b, $0) } }
         let bear = briefs.flatMap { b in b.bearCase.map { (b, $0) } }
+        let analysis = briefs.flatMap { b in b.analysis.map { (b, $0) } }
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Where readings disagree", detail: "Interpretations, not forecasts. Each links to its brief.")
-            if bull.isEmpty && bear.isEmpty {
+            SectionHeader(title: analysis.isEmpty ? "Where readings disagree" : "Research interpretations",
+                          detail: "Interpretations, not forecasts. Each links to its brief and evidence.")
+            if !analysis.isEmpty {
+                AggregatedReadings(title: "Our analysis · AI-assisted", symbol: "text.alignleft", tint: Palette.ink, items: analysis)
+            }
+            if bull.isEmpty && bear.isEmpty && analysis.isEmpty {
                 SectionStatusView(status: .empty, title: "No interpretations yet",
                                   message: "No interpretation is shown for this company yet. An empty list doesn't mean there are no opportunities or risks.")
-            } else {
+            } else if !bull.isEmpty || !bear.isEmpty {
                 AggregatedReadings(title: "Constructive", symbol: "arrow.up.right", tint: Palette.ink, items: bull)
                 AggregatedReadings(title: "Cautious", symbol: "arrow.down.right", tint: Palette.ink, items: bear)
             }

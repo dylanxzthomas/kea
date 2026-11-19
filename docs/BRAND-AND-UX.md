@@ -33,3 +33,10 @@ Empty/failure states offer a next action such as retry, Saved, Companies or orig
 ## Validation state
 
 Actual Claude's COSMOS-02 redesign was simulator-reviewed and integrated. Its CLAUDE-03 pass is now running against the combined first-read/local-data/accessibility slice; the branch/report must establish which final states were actually tested. Earlier CLAUDE-01 screenshots show the superseded palette and are historical evidence only. Compilation and contrast checks do not establish physical-device/VoiceOver behavior or better retention/comprehension; user tasks remain necessary.
+
+
+## Native interaction refinement, November 18
+
+Claude's motion pass uses original SwiftUI interactions and system symbols: restrained press feedback, follow/save symbol replacement, haptic/accessible acknowledgment, selected-tab continuity, disclosures and honest loading states. No external animation SDK or reference-board artwork was added. [Apple's motion guidance](https://developer.apple.com/design/human-interface-guidelines/motion) calls for purposeful, brief, optional feedback; [SF Symbols](https://developer.apple.com/sf-symbols/) supplies platform-integrated symbols, with deployment availability checked against iOS 17 rather than assuming the latest symbols exist everywhere.
+
+Root review corrected generic Reduce Motion transactions to use no interpolation: changing an easing curve alone does not remove scrolling/rotation. Press scaling is also off. Actual motion, haptics and accessibility settings still need physical-device/runtime review. Preserve standard NavigationStack back-swipe behavior. Independent animation runtime licensing would not itself grant rights to community assets; no downloaded asset was adopted.

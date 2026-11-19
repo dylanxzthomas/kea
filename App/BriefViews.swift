@@ -62,7 +62,10 @@ struct BriefReader: View {
                     }
                     lead.id("lead")
                     factsSection
-                    readingsSection.id("readings")
+                    if !brief.analysis.isEmpty { analysisSection.id("analysis") }
+                    if brief.analysis.isEmpty || !brief.bullCase.isEmpty || !brief.bearCase.isEmpty {
+                        readingsSection.id("readings")
+                    }
                     if !brief.watchNext.isEmpty { questionsSection.id("questions") }
                     if let url = brief.filingURL, !brief.isDemo { originalFiling(url).id("filing") }
                     sourcesSection.id("sources")
@@ -233,6 +236,10 @@ struct BriefReader: View {
 
     private var lead: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if brief.facts.contains(where: { $0.text == brief.summary }) {
+                Text(brief.isMetadataOnly ? "Filing field" : "Source statement")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            }
             Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
             let sourceIDs = Array(Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))).sorted()
@@ -275,6 +282,20 @@ struct BriefReader: View {
         }
         if brief.facts.count > factLimit && !showAllFacts {
             Button("Show all \(brief.facts.count) facts") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllFacts = true } }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var analysisSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(kicker: "AI-assisted interpretation", title: "Our analysis",
+                          detail: "Reasoning from the cited excerpts. Check the supporting evidence and its limits.")
+            ForEach(Array(brief.analysis.enumerated()), id: \.offset) { index, claim in
+                ClaimRow(claim: claim, label: "Our analysis, AI-assisted interpretation", index: index + 1, viewed: viewed) {
+                    evidence = .init(evidenceID: $0)
+                }
+                .id("analysis-\(index)")
+                if index < brief.analysis.count - 1 { Hairline(inset: 30) }
+            }
         }
     }
 
@@ -375,6 +396,7 @@ struct ClaimRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .accessibilityLabel("\(label): \(claim.text)")
                 FlowLayout(spacing: 6) {
                     Text(claim.isFact ? factLabel : "Interpretation")

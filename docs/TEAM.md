@@ -2,6 +2,17 @@
 
 This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
+## Current integrated lanes — November 18, 2026
+
+- Lead GPT integration: `gpt/product-integration-05`, `/Users/dylanszeto/Projects/investment-research-product-05`; reader state, company/feed validation, transport policy, neutral-analysis native model/presentation and integration review.
+- GPT backend: `gpt/reader-analysis-05`, `/Users/dylanszeto/Projects/investment-research-analysis-05`; `cda3f10`, reviewed qualified neutral analysis projection + shared schema/fixture, 237 offline tests. Integrated and cross-reviewed.
+- GPT news procurement research: `gpt/news-data-options-05`; `2d6a895`, official-source licensing/options report, integrated. No purchase/contact.
+- Actual Claude: `claude/motion-polish-04`, `2c8d00c`, motion/onboarding/recovery fixes with 12 simulator frames, integrated. Root subsequently disabled generic reduced-motion interpolation after code review.
+- Claude follow-up worktree is now `claude/analysis-reader-05` at the reviewed combined base, with `tasks/CLAUDE-05-ANALYSIS.md`. Desktop controls stopped accepting input; follow-up execution is unconfirmed. Root took ownership of its pending BriefViews/CompanyViews implementation so product work did not stall. The remaining Claude task is runtime/cross-review after the updated base is provided; do not assume its branch already contains the root presentation changes.
+- The two models did work simultaneously for the motion/backend passes. There is no promise that an idle desktop session or a prepared branch is still running.
+
+The rows below record earlier lanes and conventions, not current active-worker status.
+
 ## Ownership and independent worktrees
 
 | Lane | Branch | Absolute worktree | Responsibility |

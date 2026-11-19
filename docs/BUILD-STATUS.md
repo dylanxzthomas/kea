@@ -2,7 +2,20 @@
 
 Validated November 18, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 
-## Current refinement — neutral Cosmos system
+## Current integrated work — research and motion pass
+
+November 18, 2026. Actual Claude's `9779dc0` integrated-QA corrections and `2c8d00c` motion/accessibility pass are integrated with GPT reader-state/API validation, transport-policy checks and the additive neutral-analysis contract. The lead GPT completed the pending analysis presentation after desktop input stopped accepting Claude's follow-up task. `claude/analysis-reader-05` and `tasks/CLAUDE-05-ANALYSIS.md` are prepared; execution of that follow-up is **not confirmed**. No GPT work is called Claude work.
+
+- Backend: **237 offline tests** pass on the coordinated analysis branch; all **6** synthetic contract fixtures pass. No real SEC/model call or published real research corpus is established.
+- Native: combined fixture/state, **43** data-control, **15** asynchronous lifecycle, **96** response-boundary and **10** shipping-policy/in-memory transport checks pass. The transport stub does not prove normal HTTP cookie/cache behavior.
+- The integrated unsigned generic iOS Release build passes. Manifest validation is recorded in the integration task report. Compilation does not establish runtime analysis layout, physical-device behavior or source/model quality.
+- The reader now displays optional cited neutral interpretations as **Our analysis**, separately from source statements and explicitly classified constructive/cautious readings. Saved versions preserve their own analysis. Metadata notices have none; legacy omission stays empty. A lead equal to a source claim is labeled as a source statement.
+- Claude verified narrow-phone AX5 onboarding, Undo removal/restoration (with simulator disk trace), missing-route recovery, light AX5 wordmark/date wrapping and selected-tab visibility. See `tasks/CLAUDE-04-RESULT.md`. Static screenshots do not verify motion curves or haptics; VoiceOver/Reduce Motion runtime and physical devices remain unverified.
+- Root corrected a review finding: a short animation curve still animates scroll/rotation; generic Reduce Motion transactions now disable interpolation. Opacity-only state changes may become immediate. The earlier Claude report describes its pre-correction behavior.
+- Real source evidence selection remains a product gap: current operator generation only takes the first bounded primary-document excerpt, with no acquired prior-period/exhibit comparison. A key alone will not make it a useful earnings brief. No document, price, holdings, prediction feed or news license is fabricated to fill the gap.
+- GitHub creation/push remains incomplete. The connector cannot create repositories, terminal network access failed and the controllable browser requires sign-in. Local Git history is separate from the analyst repository. No background wake-up is confirmed.
+
+## Previous refinement — neutral Cosmos system
 
 The user rejected the earlier colors. COSMOS-02 replaces lime/violet/paper with neutral charcoal, cool whites and restrained source focus; headings use system sans-serif. One welcome opens a fictional brief immediately, optional setup follows; reader sources are reachable beside the lead. Settings now has local inspection/export/confirmed reset, and offline help offers recovery actions. The original icon was recolored consistently.
 
@@ -23,7 +36,7 @@ The user rejected the earlier colors. COSMOS-02 replaces lime/violet/paper with 
 - Claude's second simulator pass verified the compact Today/sample label, company/coverage panel, connected failure copy, dark/light and accessibility-XL states. Current screenshots and exact limits are in its task report. GPT's own UI controls were blocked by a locked Mac; the final integrated Release compilation and manifest checks ran independently.
 - CI now includes native contract/state checking and built-manifest verification, but GitHub CI has not run; no remote repository was successfully created from this host.
 
-The product is still a **local pilot/design proof**. Live overview/financial research, hosted HTTPS service and operating configuration, source-rights review, actual model-quality evaluation, physical-device checks, Apple enrollment/signing and App Store submission are unfinished. V1 live research export deliberately omits unclassified interpretations/calculations; it does not invent bull/bear stances. Sample overview/financials are fictional.
+The product is still a **local pilot/design proof**. Live overview/financial research, hosted HTTPS service and operating configuration, source-rights review, actual model-quality evaluation, physical-device checks, Apple enrollment/signing and App Store submission are unfinished. V1 live export now includes qualified neutral interpretations in its optional analysis field; typed calculations remain omitted, and bull/bear stances are not inferred. Sample overview/financials are fictional.
 
 ## Earlier scaffold validation
 
