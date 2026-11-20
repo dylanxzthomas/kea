@@ -8,6 +8,8 @@ Root integrates on `gpt/product-focus-08` through07:00Pacific. GPT core owns the
 
 Five real source/model research jobs, five investor answers and a supported GOOG explanation passed actual source-bound native HTTP checks. Root promoted the verified assistant to8788 with the same existing private session/stores; canonical source/model secrets remain server-side. Phone/HTTPS access and latest gesture checks are still open. Authoritative evidence and costs are in [BUILD-STATUS](BUILD-STATUS.md) and the [live-loop report](../tasks/GPT-48-LIVE-ASSISTANT-LOOP.md). No main merge or public deployment occurred.
 
+At04:47Pacific the final explanation-first/compact-feed native code is installed, both original saves remain byte-identical, and all15 real research/answer results have passed the current native HTTP paths. Root's integrated backend passes726 checks/seven fixtures; the native lane reports1050 assertions and Debug/Release builds. The manual-use allowance helper passed independent review after its future-grant chaining flaw was corrected; real preview and temporary-config staging changed no ledger rows. GPT native lane is conducting a final controlled asynchronous lifecycle audit; actual Claude remains blocked by desktop access, with a fresh read-only acceptance worktree/task prepared in `claude/assistant-final-20`. The07:00 runtime handoff and final CI remain pending.
+
 ## Current source-control and work status
 
 ### Active November19 session through7PM Pacific
