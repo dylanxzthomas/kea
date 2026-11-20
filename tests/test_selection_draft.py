@@ -168,7 +168,8 @@ class SelectionDraftTests(unittest.TestCase):
         self.assertEqual(schema["type"], "object")
         self.assertEqual(schema["properties"]["schema"]["enum"], [r.INDEXED_SCHEMA_VERSION])
         self.assertNotIn("summary", schema["properties"])
-        self.assertEqual(schema["properties"]["summary_fact_index"], {"type": "integer", "minimum": 0, "maximum": 11})
+        self.assertEqual(schema["properties"]["summary_fact_index"],
+                         {"type": "integer", "minimum": 0, "maximum": min(3, len(self.packet.evidence))-1})
         fact = schema["properties"]["facts"]["items"]
         self.assertEqual(set(fact["properties"]), {"citations"})
         branches = fact["properties"]["citations"]["items"]["anyOf"]

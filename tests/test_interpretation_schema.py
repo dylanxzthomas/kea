@@ -10,11 +10,11 @@ from tests.test_model_provider import packet
 class InterpretationSchemaTests(unittest.TestCase):
     def test_label_alone_does_not_satisfy_prose_uncertainty_and_cited_numbers_still_work(self):
         source = packet()
-        # The existing core enforces the wording. Keep it explicit in the prompt
-        # without requiring additional provider regex grammar support.
+        # New inference uses a simple schema pattern; historical core replay
+        # keeps its original uncertainty and cited-number rules below.
         text_schema = m._schema(source)["properties"]["interpretations"]["items"]["properties"]["text"]
-        self.assertNotIn("pattern", text_schema)
-        self.assertIn("prose itself must also express uncertainty", source.model_payload()["system_instructions"])
+        self.assertEqual(text_schema["pattern"], "^[^0-9]* may [^0-9]*$")
+        self.assertIn("literal may between spaces", source.model_payload()["system_instructions"])
         unqualified = "The reported revenue does not establish profitability."
         qualified = "The reported $12 million may provide a starting point, but does not establish profitability."
         response = indexed(source)

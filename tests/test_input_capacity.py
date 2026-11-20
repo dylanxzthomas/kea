@@ -46,8 +46,13 @@ def enriched_packet():
     unknowns = tuple(f"Authored scope note {index}: retained." for index in range(9))
     packet = r.ResearchPacket("0001045810", "synthetic:capacity-event", (evidence,), tuple(facts), tuple(calculations), unknowns, is_demo=True)
     padding = 15_000-len(r._json(packet.model_payload()))
-    assert 0 <= padding <= 500-len(unknowns[0]), "Fixture needs recalibration, not a larger real input cap."
-    return replace(packet, unknowns=(unknowns[0] + "x"*padding, *unknowns[1:]))
+    assert 0 <= padding <= sum(500-len(note) for note in unknowns), "Fixture needs recalibration, not a larger real input cap."
+    padded = []
+    for note in unknowns:
+        count = min(padding, 500-len(note))
+        padded.append(note + "x"*count)
+        padding -= count
+    return replace(packet, unknowns=tuple(padded))
 
 
 def provider_for(packet):

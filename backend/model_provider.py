@@ -166,14 +166,15 @@ def _schema(packet):
                            "end_segment": ({"type": "integer", "enum": [len(catalog_for(e).segments)]} if len(e.excerpt) <= MAX_RESOLVED_QUOTE_CHARACTERS
                                            else {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)})}) for e in packet.evidence]}
     citations = {**array(cite, 8), "minItems": 1}
-    fact = obj({"citations": citations})
-    interpretation = obj({"text": string(2_000), "citations": citations,
+    fact = obj({"citations": {**citations, "maxItems": 1}})
+    fact_limit = min(3, len(packet.evidence))
+    interpretation = obj({"text": {**string(2_000), "pattern": "^[^0-9]* may [^0-9]*$"}, "citations": citations,
                           "qualifier": {"type": "string", "enum": ["Possible interpretation, not a forecast."]}})
     return obj({"schema": {"type": "string", "enum": [INDEXED_SCHEMA_VERSION]},
                 "packet_hash": {"type": "string", "enum": [packet.fingerprint]},
                 "title": {**string(160), "pattern": "^[^0-9]*$"},
-                "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": 11},
-                "facts": {**array(fact, 12), "minItems": 1}, "interpretations": array(interpretation, 8), "questions": array(string(500), 8)})
+                "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": fact_limit-1},
+                "facts": {**array(fact, fact_limit), "minItems": 1}, "interpretations": array(interpretation, 1), "questions": array(string(500), 1)})
 
 
 def _has_complete_short_citations(candidate, packet):
@@ -203,6 +204,27 @@ def _has_complete_short_citations(candidate, packet):
                                             or citation["start_segment"] != 1 or citation["end_segment"] != source[1]):
                     return False
     return True
+
+
+def _has_focused_shape(candidate, packet):
+    """Request-only limits; confirmed malformed output is never truncated."""
+    facts, interpretations, questions = (candidate.get(name) for name in ("facts", "interpretations", "questions"))
+    if (not isinstance(facts, list) or not 1 <= len(facts) <= min(3, len(packet.evidence))
+            or not isinstance(interpretations, list) or len(interpretations) > 1
+            or not isinstance(questions, list) or len(questions) > 1):
+        return False
+    primary_sources = set()
+    for fact in facts:
+        if (not isinstance(fact, dict) or not isinstance(fact.get("citations"), list)
+                or len(fact["citations"]) != 1 or not isinstance(fact["citations"][0], dict)):
+            return False
+        source = fact["citations"][0].get("evidence_id")
+        if not isinstance(source, str) or source in primary_sources:
+            return False
+        primary_sources.add(source)
+    return all(isinstance(point, dict) and isinstance(point.get("text"), str)
+               and re.fullmatch(r"[^0-9]* may [^0-9]*", point["text"]) is not None
+               for point in interpretations)
 
 
 @dataclass(frozen=True)
@@ -292,6 +314,7 @@ class OpenAIResearchProvider:
                                 # cannot downgrade it to an older accepted
                                 # callback/replay shape. Keep measured usage.
                                 if (isinstance(candidate, dict) and candidate.get("schema") == INDEXED_SCHEMA_VERSION
+                                        and _has_focused_shape(candidate, packet)
                                         and _has_complete_short_citations(candidate, packet)):
                                     draft = candidate
                             except ModelProviderError:
