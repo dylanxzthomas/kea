@@ -202,10 +202,11 @@ struct SettingsView: View {
                             .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 40)
+                .padding(.horizontal, 20).padding(.top, 0).padding(.bottom, 40)
                 .readableWidth()
             }
             .canvasBackground()
+            .safeAreaInset(edge: .top, spacing: 0) { backBar }
             .toolbar(.hidden, for: .navigationBar)
             // An alert, not a popover dialog: destructive confirmation keeps an explicit way out.
             .alert("Reset reading data on this device?", isPresented: $confirmReset) {
@@ -229,9 +230,10 @@ struct SettingsView: View {
         .tint(Palette.accent)
     }
 
-    /// The way out is where the panel came from: a back control at the leading edge.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// The way out is where the panel came from: a back control at the leading edge. It stays
+    /// pinned on an opaque bar, so it is always reachable and nothing scrolls under the status bar.
+    private var backBar: some View {
+        HStack {
             Button(action: close) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left").font(.body.weight(.semibold))
@@ -243,9 +245,16 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close Settings")
-            Text("Settings").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 20)
+        .readableWidth()
+        .background(Palette.canvas.ignoresSafeArea(edges: .top))
+    }
+
+    private var header: some View {
+        Text("Settings").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var source: some View {
