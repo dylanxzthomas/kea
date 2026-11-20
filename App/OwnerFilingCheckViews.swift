@@ -29,11 +29,20 @@ struct OwnerFilingCheckSection: View {
                         Text(summary).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    let shared = sharedClock(snapshot)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(snapshot.observations) { observation in
-                            OwnerFilingCompanyRow(observation: observation, company: company(for: observation))
+                            OwnerFilingCompanyRow(observation: observation, company: company(for: observation), showsClock: shared == nil)
                             Hairline()
                         }
+                    }
+                    // Said once, not under every filing.
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let shared {
+                            Text(shared).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text("These are filing notices: form, date and the original. A stored private draft is linked only where it was built from that exact filing.")
+                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     if let receipt = snapshot.latestReceipt {
                         OwnerLimitsDisclosure(title: "What this check covers",
@@ -77,11 +86,18 @@ struct OwnerFilingCheckSection: View {
         let failed = states.filter { $0 == .failed }.count
         func companies(_ count: Int) -> String { count == 1 ? "1 company" : "\(count) companies" }
         var parts: [String] = []
-        if first > 0 { parts.append("First look this session for \(companies(first))") }
+        if first > 0 { parts.append("First look this session for \(companies(first)): recent filings with their own dates, not necessarily new today") }
         if new > 0 { parts.append("\(companies(new)) with filings new since your last check") }
         if quiet > 0 { parts.append("\(companies(quiet)) with nothing new in the checked window") }
         if failed > 0 { parts.append("\(companies(failed)) couldn't be checked") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ") + "."
+    }
+
+    /// The clock line when every company's result has the same one; otherwise each row shows its own.
+    private func sharedClock(_ snapshot: OwnerFilingCheckStore.Snapshot) -> String? {
+        let clocks = snapshot.observations.map { OwnerFilingCompanyRow.clock($0) }
+        guard let first = clocks.first, let value = first, clocks.allSatisfy({ $0 == value }) else { return nil }
+        return value
     }
 
     private func company(for observation: OwnerFilingObservation) -> ResearchCompany? {
@@ -96,10 +112,13 @@ struct OwnerFilingCompanyRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let observation: OwnerFilingObservation
     let company: ResearchCompany?
+    /// False when the section states one clock for every company.
+    var showsClock = true
     @State private var showAll = false
 
-    private let shownLimit = 2
     private let expandedLimit = 10
+    /// Collapsed: the newest one, or up to three that are new since the last check.
+    private var shownLimit: Int { observation.state == .newToLastCheck ? 3 : 1 }
 
     /// The successful record to read filings and clocks from: this check's, or the earlier
     /// successful one when this check failed for the company.
@@ -117,15 +136,18 @@ struct OwnerFilingCompanyRow: View {
     }
 
     var body: some View {
-        let limit = showAll ? expandedLimit : (observation.state == .noNewWithinCheckedWindow ? 1 : shownLimit)
-        VStack(alignment: .leading, spacing: 8) {
+        let limit = showAll ? expandedLimit : shownLimit
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(observation.symbols.joined(separator: " · ")).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text(outcome).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            Text(explanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            // A first look is explained once for the whole section.
+            if observation.state != .firstSnapshot {
+                Text(explanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
 
             if !listed.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -146,8 +168,11 @@ struct OwnerFilingCompanyRow: View {
                 }
             }
 
-            if let clock { Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
-            wayOn
+            if showsClock, let clock = Self.clock(observation) {
+                Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            // Quiet and failed results always lead somewhere; others do when a draft is stored.
+            if observation.state == .noNewWithinCheckedWindow || observation.state == .failed || hasDraft { wayOn }
         }
         .padding(.vertical, 12)
     }
@@ -194,8 +219,9 @@ struct OwnerFilingCompanyRow: View {
     }
 
     /// Source contact, original retrieval and cache reuse are different things and stay apart.
-    private var clock: String? {
-        guard let record else { return nil }
+    /// For a company that failed, this is the earlier successful result's clock.
+    static func clock(_ observation: OwnerFilingObservation) -> String? {
+        guard let record = observation.state == .failed ? observation.previousSuccessful : observation.receipt else { return nil }
         switch record.acquisition {
         case "network":
             return record.sourceCheckedAt.map { "sec.gov contacted \(ownerClock($0))." }
@@ -203,6 +229,15 @@ struct OwnerFilingCompanyRow: View {
             return record.cachedRetrievedAt.map { "From metadata retrieved \(ownerClock($0)), reused from cache. Not a new SEC contact." }
         default:
             return record.metadataRetrievedAt.map { "Metadata retrieved \(ownerClock($0)); how it was obtained isn't recorded." }
+        }
+    }
+
+    private var hasDraft: Bool {
+        guard let symbol = observation.symbols.first else { return false }
+        switch owner.coverage(symbol) {
+        case .stored: return true
+        case .savedOnly(let snapshot, _): return owner.availableSavedDraft(snapshot.id) != nil
+        default: return false
         }
     }
 
@@ -299,12 +334,7 @@ struct OwnerFilingLinkRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            } else {
-                Text("No private draft covers this filing. This is a filing notice, not research.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 6)
             }
         }
-        .overlay(alignment: .top) { Hairline() }
     }
 }
