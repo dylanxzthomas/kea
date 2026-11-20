@@ -13,10 +13,11 @@ A short guide for the personal pilot, as of November 20, 2026. Dylan is the only
 ## Where things stand today
 
 - **App:** a signed build of Research (`603a58f`) is installed on your iPhone, and you report it opens.
-- **Mac:** Tailscale 1.104.7 is connected. Its server name is `desktop`; that is separate from the app's working name, Research. Private HTTPS setup is waiting for browser sign-in/Serve activation.
-- **Not verified yet:** no private HTTPS address for the Mac, and no phone-to-server connection. Until both exist, the phone can show only the versions you have saved on it.
+- **Mac:** Tailscale 1.104.7 is connected. Its server name is `desktop`; that is separate from the app's working name, Research. Private HTTPS is active in the background, with the same authenticated server and API allowance.
+- **iPhone network:** a same-account iOS device is online. The app connection file has been sent through Tailscale as **Research connection.json**.
+- **Not verified yet:** the phone's import/connection and actual research workflow. Until connected, the phone can read only versions already saved on that phone.
 
-The operator will finish private HTTPS setup and provide a session file. The Mac currently sees no other Tailscale devices, so the iPhone's matching account and connection still need verification.
+In Tailscale on the phone, find the received **Research connection.json** and save it to Files on the iPhone. Then import it using the steps below. The file's server address must match the operator's exact private HTTPS node address; do not paste its token into chat or include the file in reading-data exports.
 
 ## Connecting, once the session file exists
 

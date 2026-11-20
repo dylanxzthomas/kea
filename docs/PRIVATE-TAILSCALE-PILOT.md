@@ -4,7 +4,7 @@ November 20, 2026. Research is installed on the confirmed iPhone and the user re
 
 ## Verified connection boundary
 
-- A foreground node Serve mapping forwards private HTTPS port443 at its exact node hostname to HTTP `127.0.0.1:8788`. No public Funnel mapping is present.
+- A user-authorized background node Serve mapping forwards private HTTPS port443 at its exact node hostname to HTTP `127.0.0.1:8788`. No public Funnel mapping is present. The temporary foreground listener fully exited before its replacement was configured.
 - Ordinary system TLS verification succeeds. No trust exception, Host rewrite, localhost-origin bypass or forwarded-identity authentication was added.
 - The runtime allows that one canonical HTTPS origin. Its database paths, owner token, prepared templates, models, per-attempt limits and immutable budget period/cap are preserved. The old process fully exited before its replacement started, with zero queued/running jobs.
 - Unauthenticated requests receive401; the authenticated directory returns200; a mismatched Origin receives403.
@@ -13,9 +13,9 @@ November 20, 2026. Research is installed on the confirmed iPhone and the user re
 
 ## Remaining delivery gates
 
-The prepared session file has a closed three-field app format: schema, exact server address and app bearer token. It contains no model-provider credential. Its transfer to the confirmed iPhone and a persistent background Serve mapping are separately awaiting explicit authorization after automatic approval review rejected those two actions. No file has been sent and the current mapping is foreground-only.
+The session file has a closed three-field app format: schema, exact server address and app bearer token. It contains no model-provider credential. Automatic approval review initially rejected its transfer and a persistent mapping; the user then explicitly authorized both actions. The exact session file was sent successfully over encrypted Taildrop to the single online same-account iOS peer. This establishes sender-side completion, not receipt/import by Research. The background mapping passed the same401/200/403 authentication/origin checks.
 
-After transfer, verify the actual phone imports the file, reviews the exact HTTPS origin, connects, opens a real brief and evidence, and saves/reopens the exact version. Ask/Create are optional explicit paid actions under the original cumulative cap. Do not infer phone acceptance from a local GET, a Mac native replay, a peer-online flag, or a reported app launch. Physical Remember/passcode Keychain behavior remains untested; its default is off.
+Next verify the actual phone imports the file, reviews the exact HTTPS origin, connects, opens a real brief and evidence, and saves/reopens the exact version. Ask/Create are optional explicit paid actions under the original cumulative cap. Do not infer phone acceptance from a local GET, a Mac native replay, a peer-online flag, a completed file send, or a reported app launch. Physical Remember/passcode Keychain behavior remains untested; its default is off.
 
 ## Operating dependencies
 
@@ -23,4 +23,4 @@ This is a personal Mac-hosted pilot. The Mac must remain awake and its research 
 
 The existing successor API period ends at07:00 Pacific November21, with its frozen18.92931100USD cap drawn from the original20USD total grant. Restarting must preserve that exact period/cap and all earlier ledger histories and unknown holds. Do not allocate a fresh20USD budget. Paid work after this period requires a separately reviewed same-grant continuation; server reading and TLS/network lifetime are distinct from API allowance.
 
-Inspect Serve status before changing mappings. The reviewed removal command is `tailscale serve --https=443 off` for a background node mapping; the current foreground listener stops with its owning process. Do not reset unrelated mappings or enable Funnel. The Mac client requires `TAILSCALE_BE_CLI=1` when its app executable is used as the CLI. The operator's private configuration, PID/log and receipts remain Git-ignored; no session file or credential belongs in Git.
+Inspect Serve status before changing mappings. The reviewed removal command is `tailscale serve --https=443 off` for the background node mapping. Do not reset unrelated mappings or enable Funnel. The Mac client requires `TAILSCALE_BE_CLI=1` when its app executable is used as the CLI. The operator's private configuration, PID/log and receipts remain Git-ignored; no session file or credential belongs in Git.
