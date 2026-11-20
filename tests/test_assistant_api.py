@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from decimal import Decimal
 import io
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -126,6 +127,23 @@ class AssistantServiceTests(AssistantFixture):
         with self.assertRaises(AssistantError):self.service.submit_question(self.body())
         self.assertEqual(self.provider.calls,1)
         self.assertIsNone(self.jobs.claim())
+
+    def test_research_receipt_cannot_point_to_another_filing_of_the_same_company(self):
+        result = {"schema_version": "assistant-research-result-v1", "version_id": self.version.id,
+                  "event_id": self.version.packet.event_id, "previous_version_id": None,
+                  "change_kind": "initial_research", "source_checked_at": NOW}
+        for filing, accepted in ((self.version.packet.event_id, True),
+                                 ("sec:0001045810:0001045810-26-999999", False)):
+            job = self.jobs.submit(request_id=str(uuid.uuid4()), kind="research", symbol="NVDA",
+                                   version_id=None, payload={"filing_id": filing, "plan_id": "authored"},
+                                   fingerprint=hashlib.sha256(filing.encode()).hexdigest())
+            self.jobs.claim(job.job_id)
+            self.jobs.finish(job.job_id, state="succeeded", result=result)
+            if accepted:
+                self.assertEqual(self.service.receipt(job.job_id)["result"], result)
+            else:
+                with self.assertRaises(AssistantError):
+                    self.service.receipt(job.job_id)
 
     def test_default_service_has_no_execution_capability(self):
         service=PrivateAssistantService(self.owner,self.jobs)

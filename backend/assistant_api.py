@@ -172,6 +172,7 @@ class PrivateAssistantService:
                 fields = {"schema_version", "version_id", "event_id", "previous_version_id", "change_kind", "source_checked_at"}
                 if (type(result) is not dict or set(result) != fields or result["schema_version"] != "assistant-research-result-v1"
                         or result["previous_version_id"] != job.version_id
+                        or result["event_id"] != job.payload.get("filing_id")
                         or result["change_kind"] not in {"initial_research", "new_filing", "changed_source_snapshot", "same_source_new_draft", "unchanged"}
                         or _instant(result["source_checked_at"]) > _instant(self.now())):
                     raise AssistantError("Stored research result is invalid.")
