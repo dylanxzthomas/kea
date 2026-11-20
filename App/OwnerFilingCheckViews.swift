@@ -204,7 +204,7 @@ struct OwnerFilingCompanyRow: View {
         case .newToLastCheck:
             return "Not in the window at your last check in this session\(previousClock.map { " (\($0))" } ?? "")."
         case .noNewWithinCheckedWindow:
-            return "The same \(observation.receipt.currentFilingIds.count) filings as your last check\(previousClock.map { " (\($0))" } ?? "")."
+            return "This window contains \(observation.receipt.currentFilingIds.count) filings, with none new since your last check\(previousClock.map { " (\($0))" } ?? "")."
         case .failed:
             let reason = switch observation.receipt.errorCode {
             case "check_deadline_exceeded": "The check timed out before a result was available."
