@@ -10,7 +10,7 @@ Deliver the first correct useful finding before setup or payment. Measure time a
 
 The November 18 review expansion is in [SEEKING-ALPHA-VALUE-RESEARCH.md](SEEKING-ALPHA-VALUE-RESEARCH.md): 150 coded written US App Store reviews, public product/offer inspection and targeted paid-subscriber discussions. The displayed 127K is ratings, not written reviews. These are convenience samples, not proven demand for our app.
 
-The user's current direction is a specialized AI investing research assistant. Prioritize company understanding, a supported change, a testable interpretation and source-backed continuity. Then add questions over the acquired evidence and genuinely relevant monitoring. Keep prediction context, brokerage linking, proprietary picks/ratings and an expert marketplace outside the first research loop. Brand and mobile UX remain central; an empty chat and an AI label do not establish usefulness.
+The user's current direction is a specialized AI investing research assistant. Prioritize company understanding, a supported change, a testable interpretation and source-backed continuity. Questions over acquired evidence now work in the personal pilot; genuinely relevant monitoring remains a later capability. Keep prediction context, brokerage linking, proprietary picks/ratings and an expert marketplace outside the first research loop. Brand and mobile UX remain central; an empty chat and an AI label do not establish usefulness.
 
 The first useful research activation must involve a real supported company finding; a fast fictional tutorial does not count. Start with one complete evidence-to-reader package, then expand the actual supported universe. The core publication/configuration/hosting gates remain in BUILD-STATUS.md.
 
