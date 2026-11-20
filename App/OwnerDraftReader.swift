@@ -2,10 +2,11 @@ import SwiftUI
 
 // Private draft reader and its evidence sheet.
 //
-// Reading order is fixed: the calculated figure, what the source says (exact quotes), any
-// possible interpretation with its qualifier attached, open questions, sources, then the
-// folded technical record (every recorded limit verbatim, and how the draft was made). Source text, calculations and
-// AI-written text are labeled separately. There is no share or export control.
+// A comparison brief leads with its calculated figure, then any qualified interpretation,
+// before the supporting exact quotes. Without a comparison, the source's finding comes first.
+// Open questions, sources and the folded technical record follow in both cases. Every
+// recorded limit is retained verbatim. Source text, calculations and AI-written text are
+// labeled separately. There is no share or export control.
 
 // MARK: - Route resolution
 
@@ -178,7 +179,7 @@ struct OwnerDraftReader: View {
     /// Reader-level, so the lead figure arrives once per opening and never replays on scroll,
     /// on return from a sheet, or on refresh.
     @State private var figureArrived = false
-    /// Comparisons after the first open on demand; the first is always shown in full.
+    /// Later comparisons open on demand; each result keeps inputs/method one disclosure away.
     @State private var expandedComparisons: Set<String> = []
     @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
     @State private var saveFailure: String?
@@ -208,9 +209,12 @@ struct OwnerDraftReader: View {
                     ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
                         comparisonItem(index, comparison).id(index == 0 ? "comparisons" : "comparison-\(index)")
                     }
-                    // Reading position is tracked per top-level section.
+                    // Keep stable section targets for saved reading positions. Comparisons
+                    // supply the grounded finding first; their interpretation need not wait
+                    // behind a long quoted table. Business/source briefs still lead with facts.
+                    if !draft.comparisons.isEmpty { interpretationSection.id("interpretation") }
                     factsSection.id("facts")
-                    interpretationSection.id("interpretation")
+                    if draft.comparisons.isEmpty { interpretationSection.id("interpretation") }
                     if !draft.draft.questions.isEmpty { questionsSection.id("questions") }
                     sourcesSection.id("sources")
                     nextSection.id("next")
@@ -416,8 +420,8 @@ struct OwnerDraftReader: View {
     // MARK: Sections
 
     /// Exact supplied strings only. Arithmetic that validates is still not a reviewed figure.
-    /// The first comparison carries the section heading and is always shown in full; each later
-    /// one is a compact row with its exact result that opens in place.
+    /// The first comparison carries the section heading and its exact result. Source figures
+    /// and method open together; later comparisons keep their compact result until opened.
     @ViewBuilder private func comparisonItem(_ index: Int, _ comparison: ResearchComparison) -> some View {
         let opensEvidence: (String) -> Void = { id in
             open(id, quotes: (comparison.previous.citations + comparison.current.citations).filter { $0.evidenceId == id }.map(\.quote))
@@ -429,7 +433,9 @@ struct OwnerDraftReader: View {
                                                                      : "Selected year-over-year comparisons, not complete financial coverage.")
             }
             if index == 0 || expandedComparisons.contains(comparison.id) {
-                ComparisonRow(comparison: comparison, viewed: viewed, versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"), open: opensEvidence)
+                ComparisonRow(comparison: comparison, viewed: viewed,
+                              versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"),
+                              collapsesInputs: true, detailsInitiallyExpanded: index > 0, open: opensEvidence)
                 if index > 0 {
                     Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)

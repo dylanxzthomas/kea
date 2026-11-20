@@ -472,12 +472,22 @@ struct ComparisonRow: View {
     let comparison: ResearchComparison
     let viewed: Set<String>
     var versionContext = ""
+    /// Private briefs can foreground the result; reviewed-reader inputs stay visible by default.
+    var collapsesInputs = false
     let open: (String) -> Void
     @State private var showMethod = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Reference hierarchy: a large, light primary number under a quiet label; figures lighter and smaller.
     @ScaledMetric(relativeTo: .largeTitle) private var resultSize: CGFloat = 52
     @ScaledMetric(relativeTo: .title) private var figureSize: CGFloat = 30
+
+    init(comparison: ResearchComparison, viewed: Set<String>, versionContext: String = "",
+         collapsesInputs: Bool = false, detailsInitiallyExpanded: Bool = false,
+         open: @escaping (String) -> Void) {
+        self.comparison = comparison; self.viewed = viewed; self.versionContext = versionContext
+        self.collapsesInputs = collapsesInputs; self.open = open
+        _showMethod = State(initialValue: detailsInitiallyExpanded)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -490,22 +500,31 @@ struct ComparisonRow: View {
                                     contextID: "\(numberContext)|result|\(comparison.resultUnit)")
                     .font(.system(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Calculated from the two figures below").font(.caption).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if collapsesInputs {
+                    Text("Fiscal \(comparison.current.fiscalPeriod) · \(period(comparison.current))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Compared with \(period(comparison.previous))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Source figures: \(comparison.current.scaleLabel) · \(basisLabel(comparison.current.accountingBasis))")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Calculated from the two figures below").font(.caption).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(comparison.current.metricLabel): \(spokenResult) year over year. Calculated from the source figures below.")
+            .accessibilityLabel(resultAccessibilityLabel)
             .accessibilityAddTraits(.isHeader)
 
-            VStack(alignment: .leading, spacing: 0) {
-                figure("Previous", comparison.previous)
-                Hairline()
-                figure("Current", comparison.current)
-            }
+            if !collapsesInputs { sourceFigures }
 
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showMethod.toggle() } } label: {
                 HStack(spacing: 8) {
-                    Text("Definition and method").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(collapsesInputs ? "Source figures and method" : "Definition and method")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                     Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(showMethod ? 180 : 0)).accessibilityHidden(true)
                 }
@@ -514,21 +533,43 @@ struct ComparisonRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(showMethod ? "Expanded" : "Collapsed")
+            .accessibilityHint(collapsesInputs ? "Shows both source figures, their periods and citations, and the calculation method" : "Shows the definition and calculation method")
             if showMethod {
-                VStack(alignment: .leading, spacing: 10) {
-                    detail("Definition", comparison.current.definition)
-                    detail("Accounting basis", basisLabel(comparison.current.accountingBasis))
-                    detail("Scope", comparison.current.scope)
-                    detail("Unit and scale", "\(comparison.current.scaleLabel), as reported in both periods")
-                    detail("Formula", comparison.formula, mono: true)
-                    detail("Rounding", comparison.rounding == "half_even_2dp" ? "Two decimal places, half-even" : comparison.rounding)
-                    Text("Calculated from the cited figures, not quoted from the source and not AI-written. The sources are the record; check their definitions before comparing elsewhere.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 12) {
+                    if collapsesInputs { sourceFigures }
+                    methodDetails
                 }
                 .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
         .padding(.vertical, 10)
+    }
+
+    private var sourceFigures: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            figure("Previous", comparison.previous)
+            Hairline()
+            figure("Current", comparison.current)
+        }
+    }
+
+    private var methodDetails: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            detail("Definition", comparison.current.definition)
+            detail("Accounting basis", basisLabel(comparison.current.accountingBasis))
+            detail("Scope", comparison.current.scope)
+            detail("Unit and scale", "\(comparison.current.scaleLabel), as reported in both periods")
+            detail("Formula", comparison.formula, mono: true)
+            detail("Rounding", comparison.rounding == "half_even_2dp" ? "Two decimal places, half-even" : comparison.rounding)
+            Text("Calculated from the cited figures, not quoted from the source and not AI-written. The sources are the record; check their definitions before comparing elsewhere.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var resultAccessibilityLabel: String {
+        let result = "\(comparison.current.metricLabel): \(spokenResult) year over year."
+        guard collapsesInputs else { return result + " Calculated from the source figures below." }
+        return result + " Current fiscal \(comparison.current.fiscalPeriod), \(period(comparison.current)). Previous fiscal \(comparison.previous.fiscalPeriod), \(period(comparison.previous)). Source figures in \(comparison.current.scaleLabel), \(basisLabel(comparison.current.accountingBasis)). Calculated, not reviewed."
     }
 
     private func figure(_ role: String, _ figure: ResearchComparisonFigure) -> some View {
