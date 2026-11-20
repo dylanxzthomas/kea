@@ -220,6 +220,7 @@ class QuestionAdapterTests(unittest.TestCase):
         self.assertEqual(body["text"]["format"]["schema"],answer_schema(self.q))
         pattern=answer_schema(self.q)["properties"]["interpretations"]["items"]["properties"]["text"]["pattern"]
         import re
+        self.assertEqual(pattern, r"^[^0-9]* may [^0-9]*$")
         self.assertTrue(re.fullmatch(pattern,"This may explain the supported contrast."))
         self.assertIsNone(re.fullmatch(pattern,"This appears to explain the contrast."))
         self.assertIsNone(re.fullmatch(pattern,"This may explain the September 30 result."))

@@ -109,7 +109,7 @@ INSTRUCTIONS = (
     "when it answers the actual question. Do not restate that operating income rose because income "
     "from operations rose. Explain the supported bridge. Do not add preferred dividends or common-holder "
     "income distinctions unless that is the question; they do not explain a change in net income itself. "
-    "Interpretations are at most 1500 characters, use may/could/might/possible, contain no digits or "
+    "Interpretations are at most 1500 characters, include the literal word may between spaces in a direct explanatory sentence, and contain no digits or "
     "amounts or calendar dates: say the selected quarter or period instead of repeating a date or year. "
     "Retain the exact qualifier Possible interpretation, not a forecast. Attribute "
     "management explanations. Do not invent a causal mechanism or use operating income as proof of cash flow. "
@@ -136,7 +136,7 @@ def answer_schema(question):
         "answer_status": {"type": "string", "enum": ["answered", "insufficient_evidence"]},
         "facts": {"type": "array", "items": obj({"citations": citations}), "maxItems": 1},
         "interpretations": {"type": "array", "maxItems": 1, "items": obj({
-            "text": {"type": "string", "maxLength": 1500, "pattern": r"^[^0-9]*\b(?:[Mm][Aa][Yy]|[Cc][Oo][Uu][Ll][Dd]|[Mm][Ii][Gg][Hh][Tt]|[Pp][Oo][Ss][Ss][Ii][Bb][Ll][Ee])\b[^0-9]*$"}, "citations": citations,
+            "text": {"type": "string", "maxLength": 1500, "pattern": r"^[^0-9]* may [^0-9]*$"}, "citations": citations,
             "qualifier": {"type": "string", "enum": [QUALIFIER]},
         })},
     })
