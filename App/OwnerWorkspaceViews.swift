@@ -840,6 +840,10 @@ struct OwnerDraftHero: View {
     let draft: OwnerDraft
     let saved: OwnerSavedSnapshot?
 
+    private var showsSourceStatement: Bool {
+        draft.comparisons.isEmpty || !OwnerQuotedText.isTableRow(draft.draft.summary)
+    }
+
     var body: some View {
         NavigationLink(value: OwnerRoute.draft(symbol: draft.company.symbol, versionID: draft.versionId, preferSaved: saved != nil)) {
             VStack(alignment: .leading, spacing: 14) {
@@ -850,7 +854,7 @@ struct OwnerDraftHero: View {
                     Hairline()
                 }
                 // With a figure above, a quoted table row would only repeat its inputs.
-                if draft.comparisons.isEmpty || !OwnerQuotedText.isTableRow(draft.draft.summary) {
+                if showsSourceStatement {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
@@ -890,7 +894,7 @@ struct OwnerDraftHero: View {
     private var spoken: String {
         var parts = ["Private AI draft, not reviewed", draft.draft.title]
         if let comparison = draft.comparisons.first { parts.append(comparison.explanation) }
-        parts.append("Source statement: \(draft.draft.summary)")
+        if showsSourceStatement { parts.append("Source statement: \(draft.draft.summary)") }
         parts.append(contentsOf: meta)
         return parts.joined(separator: ". ")
     }
