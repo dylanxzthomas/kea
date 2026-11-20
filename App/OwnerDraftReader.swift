@@ -341,6 +341,9 @@ struct OwnerDraftReader: View {
     private var writtenInterpretations: [OwnerDraftClaim] {
         draft.draft.interpretations.filter { !Self.isOnlyQualifier($0) }
     }
+    /// Source-only briefs offer a useful next step before long quoted tables.
+    /// Grounded comparisons keep their existing first position.
+    private var askNearHeader: Bool { draft.comparisons.isEmpty && writtenInterpretations.isEmpty }
 
     static func isOnlyQualifier(_ claim: OwnerDraftClaim) -> Bool {
         let strip: (String) -> String = { $0.lowercased().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)) }
@@ -357,6 +360,7 @@ struct OwnerDraftReader: View {
                 // the stored section checkpoints: keep both in step and do not rename them.
                 VStack(alignment: .leading, spacing: 30) {
                     header.readingSection("top", layout)
+                    if askNearHeader { askEntry }
                     ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
                         comparisonItem(index, comparison).readingSection(index == 0 ? "comparisons" : "comparison-\(index)", layout)
                     }
@@ -366,11 +370,7 @@ struct OwnerDraftReader: View {
                     factsSection.readingSection("facts", layout)
                     if draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
                     if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
-                    // Not a reading section: it exists only while connected, and a stored
-                    // checkpoint must not name something that can disappear.
-                    if owner.isConnected, owner.questions.hasTransport(for: owner.sessionID) {
-                        OwnerAskEntry(questions: owner.questions, draft: draft) { showAsk = true }
-                    }
+                    if !askNearHeader { askEntry }
                     sourcesSection.readingSection("sources", layout)
                     nextSection.readingSection("next", layout)
                     // The long technical record comes last and stays folded.
@@ -471,6 +471,14 @@ struct OwnerDraftReader: View {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
+        }
+    }
+
+    /// Not a reading section: connection-bound controls must never become saved checkpoints.
+    /// Its two mutually exclusive placements share this exact session/transport gate.
+    @ViewBuilder private var askEntry: some View {
+        if owner.isConnected, owner.questions.hasTransport(for: owner.sessionID) {
+            OwnerAskEntry(questions: owner.questions, draft: draft) { showAsk = true }
         }
     }
 
@@ -698,6 +706,9 @@ struct OwnerDraftReader: View {
             .accessibilityElement(children: .combine)
 
             OwnerSyntheticBanner()
+            if askNearHeader {
+                Kicker(text: "Source statements only · no interpretation")
+            }
 
             if let snapshot {
                 NoticeView(text: "Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)). This is the exact version you saved. Reopening it does not refresh the sources or the draft.", symbol: "archivebox.fill")
