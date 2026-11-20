@@ -15,10 +15,10 @@ import time
 from urllib import error, parse, request
 
 try:
-    from backend.http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
+    from backend.http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RequestLimiter, local_request_allowed
     from backend.sec_receipts import SubmissionsSnapshot
 except ModuleNotFoundError:  # also preserve `python3 backend/research_api.py`
-    from http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
+    from http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RequestLimiter, local_request_allowed
     from sec_receipts import SubmissionsSnapshot
 
 
@@ -416,7 +416,12 @@ class ResearchService:
         return {"mode": mode, "generated_at": utc_now(), "items": items, "warnings": list(dict.fromkeys(warnings))}
 
 
-def make_handler(service: ResearchService, *, limiter=None):
+def make_handler(service: ResearchService, *, limiter=None, request_policy=None, maximum_request_body_bytes=0):
+    if request_policy is not None and not isinstance(request_policy, PrivateHTTPSOriginPolicy):
+        raise ValueError("Select an explicit typed private HTTPS origin policy.")
+    if type(maximum_request_body_bytes) is not int or not 0 <= maximum_request_body_bytes <= 4096:
+        raise ValueError("Configure a bounded request-body allowance from 0 through 4096 bytes.")
+    allowed_origin = local_request_allowed if request_policy is None else request_policy.allows
     limiter = RequestLimiter() if limiter is None else limiter
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -438,11 +443,15 @@ def make_handler(service: ResearchService, *, limiter=None):
                 return False
             if not super().parse_request():
                 return False
-            if not local_request_allowed(self.headers, server_port=getattr(self.server, "server_port", None)):
+            if not allowed_origin(self.headers, server_port=getattr(self.server, "server_port", None)):
                 self.send_json(403, {"error": "This local reader does not permit that request origin."})
                 return False
             lengths = self.headers.get_all("Content-Length", [])
-            if self.headers.get_all("Transfer-Encoding", []) or len(lengths) > 1 or (lengths and (len(lengths[0]) > 10 or not lengths[0].isdigit() or int(lengths[0]) != 0)):
+            if self.headers.get_all("Transfer-Encoding", []) or len(lengths) > 1 or (lengths and re.fullmatch(r"[0-9]{1,10}", lengths[0], re.ASCII) is None):
+                self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
+                return False
+            length = int(lengths[0]) if lengths else 0
+            if length and (length > maximum_request_body_bytes or self.command != "POST" or self.path not in {"/assistant/v1/questions", "/assistant/v1/research"}):
                 self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
                 return False
             return True

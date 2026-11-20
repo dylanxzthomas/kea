@@ -115,10 +115,11 @@ class OwnerResearchService:
         return self.filing_checker.check(symbols)
 
 
-def make_handler(service, *, token, limiter=None):
+def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0):
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         raise ValueError("Configure a dedicated bounded owner session token.")
-    Base = reader_handler(service, limiter=RequestLimiter(OWNER_RATE_LIMITS) if limiter is None else limiter)
+    Base = reader_handler(service, limiter=RequestLimiter(OWNER_RATE_LIMITS) if limiter is None else limiter,
+                          request_policy=request_policy, maximum_request_body_bytes=maximum_request_body_bytes)
     class Handler(Base):
         def parse_request(self):
             if not super().parse_request():
@@ -190,13 +191,14 @@ def make_handler(service, *, token, limiter=None):
     return Handler
 
 
-def make_server(server_address, service, *, token, limiter=None):
+def make_server(server_address, service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0):
     """Shared loopback owner-server construction; no generation/write capability.
 
     A custom limiter remains injectable for deterministic tests/operator bounds.
     Handler authentication, framing and bounded worker defaults are unchanged.
     """
-    return BoundedHTTPServer(server_address, make_handler(service, token=token, limiter=limiter))
+    return BoundedHTTPServer(server_address, make_handler(service, token=token, limiter=limiter,
+                             request_policy=request_policy, maximum_request_body_bytes=maximum_request_body_bytes))
 
 
 def main(argv=None):

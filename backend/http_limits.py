@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 import ipaddress
 import math
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -42,6 +43,63 @@ def local_request_allowed(headers, *, server_port=None):
         return True
     except ValueError:
         return False
+
+
+def _canonical_https_origin(value):
+    """One exact ASCII HTTPS origin; no URL normalization or inferred proxy trust.
+
+    DNS and canonical dotted IPv4 are supported. IPv6, shorthand/octal/hex IPs,
+    encoded hosts, a trailing slash/dot, and an explicit default port are refused.
+    """
+    if not isinstance(value, str) or not value.isascii() or len(value) > 272:
+        raise ValueError("Configure a bounded canonical HTTPS origin.")
+    found = re.fullmatch(r"https://([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?", value, re.ASCII)
+    if found is None:
+        raise ValueError("Configure a canonical HTTPS origin without credentials, path or query.")
+    host, port = found.groups()
+    if len(host) > 253 or any(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label, re.ASCII) is None for label in host.split(".")):
+        raise ValueError("Configure an exact lowercase ASCII hostname or dotted IPv4 address.")
+    if re.fullmatch(r"[0-9.]+", host, re.ASCII):
+        try:
+            if str(ipaddress.IPv4Address(host)) != host:
+                raise ValueError()
+        except ValueError:
+            raise ValueError("Shorthand or noncanonical IP addresses are not supported.") from None
+    elif all(re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", label, re.ASCII) for label in host.split(".")):
+        raise ValueError("Hexadecimal or mixed numeric IP addresses are not supported.")
+    if port is not None and (int(port) > 65535 or int(port) == 443):
+        raise ValueError("Use a canonical nondefault HTTPS port, or omit port 443.")
+    return value
+
+
+@dataclass(frozen=True)
+class PrivateHTTPSOriginPolicy:
+    """Explicit authority policy for a trusted TLS front end on a loopback listener.
+
+    This checks Host/Origin only. It does not prove TLS, authenticate a proxy, or
+    replace owner bearer authentication. The operator must separately enforce
+    TLS/reachability at the front end and preserve its configured external Host.
+    Forwarded headers never select this policy or establish caller identity.
+    """
+    origins: tuple[str, ...]
+
+    def __post_init__(self):
+        if type(self.origins) is not tuple or not 1 <= len(self.origins) <= 8:
+            raise ValueError("Configure one through eight immutable HTTPS origins.")
+        for origin in self.origins:
+            _canonical_https_origin(origin)
+        if len(set(self.origins)) != len(self.origins):
+            raise ValueError("Configured HTTPS origins must be distinct.")
+
+    def allows(self, headers, *, server_port=None):
+        # server_port is the loopback hop, not the public/private TLS authority.
+        hosts, origins = headers.get_all("Host", []), headers.get_all("Origin", [])
+        if len(hosts) != 1 or len(origins) > 1 or not isinstance(hosts[0], str):
+            return False
+        matched = next((origin for origin in self.origins if origin[8:] == hosts[0]), None)
+        if matched is None or (origins and origins[0] != matched):
+            return False
+        return not any(value.strip().lower() == "cross-site" for value in headers.get_all("Sec-Fetch-Site", []))
 
 
 @dataclass(frozen=True)
