@@ -77,7 +77,7 @@ struct OnboardingView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Palette.muted)
                             .accessibilityHidden(true)
-                        Text("Open a sample first. Make it yours whenever you're ready.")
+                        Text("Open a fictional sample to see how a brief works, or your private desk for your own research.")
                             .font(.subheadline)
                             .foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -172,18 +172,20 @@ struct OnboardingView: View {
         }
     }
 
+    /// Real research first: the private desk sits directly under the sample button, then the
+    /// optional public-feed setup, then a caption that names the sample it describes.
     private var secondaryActions: some View {
         VStack(spacing: 12) {
+            privateDeskEntry
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { optionalActions }.fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: 0) { optionalActions }
             }
-            Text("Fictional examples. No account or connection needed.")
+            Text("Sample research is fictional and needs no account or connection. The public feed is separate from your private desk.")
                 .font(.caption2)
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            privateDeskEntry
         }
         .frame(maxWidth: .infinity)
     }
@@ -217,19 +219,21 @@ struct OnboardingView: View {
     @ViewBuilder
     private var optionalActions: some View {
         Button { showCompanies = true } label: {
-            Text("Choose companies").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("Feed companies").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.muted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.chooseCompanies")
+            .accessibilityHint("Chooses companies for the sample and public research feed. Your private desk keeps its own companies.")
         Button { showConnection = true } label: {
-            Text("Connect research").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("Connect public feed").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.muted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.connectResearch")
+            .accessibilityHint("Connects the separate public research feed. To open your own private research, use Private desk.")
     }
 
     private var companyChoices: some View {
