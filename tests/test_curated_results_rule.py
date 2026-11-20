@@ -108,8 +108,8 @@ class CuratedResultsRuleTests(unittest.TestCase):
     def test_scope_and_index_parent_guards_remain_unchanged(self):
         result = plan_passages(authored_snapshot(form='6-K'), authored_rule())
         self.assertEqual(result.reason_code, 'unsupported_scope'); self.assertEqual(result.passages, ())
-        with self.assertRaises(SourcePlanningError): replace(authored_rule(), forms=('424B4',))
-        with self.assertRaises(SourceDocumentError): authored_snapshot(form='424B4')
+        with self.assertRaises(SourcePlanningError): replace(authored_rule(), forms=('20-F',))
+        with self.assertRaises(SourceDocumentError): authored_snapshot(form='S-1')
         source = authored_snapshot()
         primary = replace(source, source_url=source.filing.document_url(source.filing.primary_filename), indexed_document=None)
         self.assertEqual(plan_passages(primary, authored_rule()).reason_code, 'unsupported_scope')

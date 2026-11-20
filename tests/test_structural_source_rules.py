@@ -1,8 +1,9 @@
 """Authored source-layout rules only; no actual issuer bodies or receipts."""
 from dataclasses import replace
+from hashlib import sha256
 import unittest
 
-from backend.source_planner import PassageRule, SelectionRule, plan_passages
+from backend.source_planner import NormalizedSourceSnapshot, PassageRule, SelectionRule, SourcePlanningError, plan_passages
 from tests.test_curated_results_rule import TABLE, authored_rule, authored_snapshot
 
 
@@ -84,19 +85,47 @@ class StructuralSourceRuleTests(unittest.TestCase):
 
     def test_selected_operating_section_retains_full_rows_and_excludes_net_income(self):
         start, end = 'Operating Statement', 'NON-OPERATING INCOME AND EXPENSES'
-        body = (start + '\nIn thousands of authored currency\nQuarter ended September 30\n'
+        unit = '(In Thousands of New Taiwan Dollars, Except Earnings Per Share)'
+        body = (start + '\n' + unit + '\nQuarter ended September 30\n'
                 'Nine months ended September 30\n2042 2041 2042 2041\nAmount % Amount % Amount % Amount %\n'
                 'Revenue 100 100 80 100 280 100 220 100\nCost 40 40 35 44 120 43 100 45\n'
                 'Gross profit 60 60 45 56 160 57 120 55\nOperating expenses 20 20 18 23 60 21 50 23\n'
                 'Other operating income 1 1 0 0 2 1 0 0\nOperating income 41 41 27 34 102 36 70 32\n')
         passage = PassageRule('current', start, end,
                               ('Quarter ended September 30', 'Nine months ended September 30'),
-                              ('In thousands of authored currency',), ('Revenue', 'Cost', 'Gross profit', 'Operating income'))
-        rule = SelectionRule('authored-operating-subsection-v1', 'index_bound_ex99_1', ('8-K',), (passage,))
-        result = plan_passages(authored_snapshot(body + end + '\nNon-operating items\nNet income 32 20 82 52\n'), rule)
+                              (unit,), ('Revenue', 'Cost', 'Gross profit', 'Operating income'))
+        rule = SelectionRule('authored-operating-subsection-v1', 'index_bound_ex99_1', ('6-K',), (passage,))
+        snapshot = authored_snapshot(body + end + '\nNon-operating items\nNet income 32 20 82 52\n', form='6-K')
+        result = plan_passages(snapshot, rule)
         self.assertEqual(result.status, 'ready', result.reason)
         self.assertEqual(result.passages[0].text, body)
         self.assertNotIn('Net income', result.passages[0].text)
+        self.assertIn('2042 2041 2042 2041\nAmount % Amount % Amount % Amount %\n', result.passages[0].text)
+        self.assertIn(unit, result.passages[0].text)
+        self.assertEqual(result.source.indexed_document.filing.form, '6-K')
+        self.assertEqual(result.source.indexed_document.selection.document_type, 'EX-99.1')
+
+    def test_424b4_primary_footer_rule_selects_complete_table_not_short_toc(self):
+        text = 'Statements of Operations\n' + STATEMENT_END + STATEMENT + STATEMENT_END
+        old = authored_snapshot(text)
+        filing = replace(old.filing, form='424B4', primary_filename='authored-prospectus.htm')
+        snapshot = NormalizedSourceSnapshot(filing, filing.document_url(filing.primary_filename), old.retrieved_at,
+                                            old.raw_sha256, old.normalized_sha256, old.parser_version, text)
+        rule = replace(statement_rule(allow_footer=True), document_scope='primary', forms=('424B4',))
+        result = plan_passages(snapshot, rule)
+        self.assertEqual(result.status, 'ready', result.reason)
+        self.assertIsNone(result.source.indexed_document)
+        self.assertEqual(result.passages[0].text.encode(), STATEMENT.encode())
+        self.assertEqual(result.source.filing.form, '424B4')
+        for missing in ('Year Ended December 31,', 'Nine Months Ended\nSeptember 30,', 'In millions, except per share data'):
+            changed = text.replace(missing, 'Missing authored header')
+            bad = replace(snapshot, text=changed, normalized_sha256=sha256(changed.encode()).hexdigest())
+            self.assertNotEqual(plan_passages(bad, rule).status, 'ready')
+
+    def test_scope_extension_does_not_authorize_six_k_primary_or_other_prospectuses(self):
+        for scope, forms in [('primary', ('6-K',)), ('primary', ('S-1',)), ('index_bound_ex99_1', ('424B4',))]:
+            with self.assertRaises(SourcePlanningError):
+                replace(statement_rule(allow_footer=True), document_scope=scope, forms=forms)
 
 
 if __name__ == '__main__':
