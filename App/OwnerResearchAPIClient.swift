@@ -79,6 +79,13 @@ final class OwnerResearchAPIClient {
         return response
     }
 
+    func filingCheck(symbols: [String], companies: [ResearchCompany]) async throws -> OwnerFilingCheckReceipt {
+        _ = try OwnerFilingCheckValidator.groups(symbols: symbols, companies: companies)
+        let response: OwnerFilingCheckReceipt = try await get(path: "owner/v1/filings", query: [.init(name: "symbols", value: symbols.joined(separator: ","))])
+        try OwnerFilingCheckValidator.validate(response, symbols: symbols, companies: companies)
+        return response
+    }
+
     private func get<T: Decodable>(path: String, query: [URLQueryItem] = []) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
         if !query.isEmpty { components.queryItems = query }

@@ -5,17 +5,20 @@ struct OwnerResearchLoaders {
     var companies: () async throws -> [ResearchCompany]
     var drafts: (String) async throws -> OwnerDraftListResponse
     var draft: (String, String) async throws -> OwnerDraft
+    var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
 
     init(client: OwnerResearchAPIClient) {
         companies = { try await client.companies() }
         drafts = { try await client.drafts(symbol: $0) }
         draft = { try await client.draft(symbol: $0, versionID: $1) }
+        filings = { try await client.filingCheck(symbols: $0, companies: $1) }
     }
 
     init(companies: @escaping () async throws -> [ResearchCompany],
          drafts: @escaping (String) async throws -> OwnerDraftListResponse,
-         draft: @escaping (String, String) async throws -> OwnerDraft) {
-        self.companies = companies; self.drafts = drafts; self.draft = draft
+         draft: @escaping (String, String) async throws -> OwnerDraft,
+         filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil) {
+        self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings
     }
 }
 
@@ -261,6 +264,25 @@ final class OwnerResearchStore: ObservableObject {
                 refreshAccess()
             }
         }
+        return response
+    }
+
+    /// Explicit metadata action. Never changes foreground detail, lists, saves or research.
+    func checkFilings(symbols: [String]) async throws -> OwnerFilingCheckReceipt {
+        try Task.checkCancellation()
+        guard isConnected, let check = loaders?.filings else { throw OwnerFilingCheckError.unavailable }
+        let capturedSession = sessionID, registry = companies
+        _ = try OwnerFilingCheckValidator.groups(symbols: symbols, companies: registry)
+        let response: OwnerFilingCheckReceipt
+        do { response = try await check(symbols, registry) }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        try OwnerFilingCheckValidator.validate(response, symbols: symbols, companies: registry, now: now())
         return response
     }
 
