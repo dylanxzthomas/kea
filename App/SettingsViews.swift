@@ -3,17 +3,72 @@ import UniformTypeIdentifiers
 
 // MARK: - Presentation
 
+// BEGIN FOUNDATION SETTINGS LIFECYCLE
+/// The actual panel state. A delayed callback may mutate it only for its own
+/// transition, even when a later close/reopen happens to have the same Boolean.
+private struct SettingsPanelLifecycle {
+    private enum Phase { case hidden, entering, visible, leaving, suspended }
+    private var phase = Phase.hidden
+    private var transition = UUID()
+    private(set) var mounted = false
+    private(set) var arrived = false
+
+    mutating func appear(presented: Bool) {
+        transition = UUID()
+        mounted = presented; arrived = presented
+        phase = presented ? .visible : .hidden
+    }
+
+    mutating func beginEntry() -> UUID {
+        transition = UUID()
+        mounted = true; phase = .entering
+        return transition
+    }
+
+    /// Called inside the entry animation; true grants one panel-focus notification.
+    mutating func arrive(_ identity: UUID, presented: Bool) -> Bool {
+        guard identity == transition, phase == .entering, presented else { return false }
+        arrived = true; phase = .visible
+        return true
+    }
+
+    mutating func beginExit() -> UUID {
+        transition = UUID()
+        phase = mounted ? .leaving : .hidden
+        return transition
+    }
+
+    /// Called inside the exit animation, after its identity has been established.
+    mutating func depart(_ identity: UUID) {
+        guard identity == transition, phase == .leaving else { return }
+        arrived = false
+    }
+
+    /// Only the latest exit can remove the interaction shield or return focus.
+    mutating func completeExit(_ identity: UUID, presented: Bool) -> Bool {
+        guard identity == transition, phase == .leaving, mounted, !presented else { return false }
+        mounted = false; arrived = false; phase = .hidden
+        return true
+    }
+
+    mutating func disappear() {
+        transition = UUID()
+        // A covering presentation can hide the host temporarily. Invalidate its
+        // callbacks without dismantling Settings' own navigation/modal state.
+        phase = .suspended
+    }
+}
+// END FOUNDATION SETTINGS LIFECYCLE
+
 /// Settings enters from the trailing edge as a full-height panel in the app's own visual
 /// language, and leaves the same way. It is not a system sheet. With Reduce Motion it fades.
 /// VoiceOver treats it as modal; the escape gesture closes it.
 private struct SettingsPanel: ViewModifier {
     @Binding var isPresented: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// In the hierarchy. Set before the slide so the panel's first build cannot use up the
-    /// animation: it is placed off the trailing edge, then moved in on the next frame.
-    @State private var mounted = false
-    /// At rest on screen.
-    @State private var arrived = false
+    /// Mount off screen before the slide, retaining the shield until this exit completes.
+    @State private var lifecycle = SettingsPanelLifecycle()
+    @State private var entryTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         ZStack {
@@ -21,52 +76,66 @@ private struct SettingsPanel: ViewModifier {
                 // The screen beneath takes no touches, keys or focus from the first frame of the
                 // entrance to the last frame of the exit. Hiding it from accessibility alone
                 // is not an interaction shield.
-                .allowsHitTesting(!mounted)
-                .disabled(mounted)
-                .accessibilityHidden(mounted)
-            if mounted {
+                .allowsHitTesting(!lifecycle.mounted)
+                .disabled(lifecycle.mounted)
+                .accessibilityHidden(lifecycle.mounted)
+            if lifecycle.mounted {
                 SettingsView(close: { isPresented = false })
                     .background(Palette.canvas.ignoresSafeArea())
                     .overlay(alignment: .leading) {
                         Rectangle().fill(Palette.hairline).frame(width: 1).ignoresSafeArea().accessibilityHidden(true)
                     }
                     // Reduce Motion: no travel, a fade only.
-                    .visualEffect { [arrived, reduceMotion] view, proxy in
+                    .visualEffect { [arrived = lifecycle.arrived, reduceMotion] view, proxy in
                         view.offset(x: arrived || reduceMotion ? 0 : proxy.size.width + 1)
                     }
-                    .opacity(arrived || !reduceMotion ? 1 : 0)
+                    .opacity(lifecycle.arrived || !reduceMotion ? 1 : 0)
                     .zIndex(1)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { isPresented = false }
             }
         }
-        .onAppear { if isPresented { mounted = true; arrived = true } }
+        .onAppear {
+            cancelEntry()
+            lifecycle.appear(presented: isPresented)
+        }
+        .onDisappear {
+            cancelEntry()
+            lifecycle.disappear()
+        }
         .onChange(of: isPresented) { _, shown in shown ? enter() : leave() }
     }
 
     private var motion: Animation { reduceMotion ? Motion.fade : .snappy(duration: 0.32) }
 
     private func enter() {
-        mounted = true
-        Task { @MainActor in
+        cancelEntry()
+        let identity = lifecycle.beginEntry()
+        entryTask = Task { @MainActor in
             // One frame for the panel to be built and laid out off screen.
-            try? await Task.sleep(for: .milliseconds(30))
-            guard isPresented else { return }
-            withAnimation(motion) { arrived = true }
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            guard !Task.isCancelled else { return }
+            let focused = withAnimation(motion) { lifecycle.arrive(identity, presented: isPresented) }
+            guard focused else { return }
+            entryTask = nil
             // Move VoiceOver into the panel.
             AccessibilityNotification.ScreenChanged().post()
         }
     }
 
     private func leave() {
-        withAnimation(motion) { arrived = false } completion: {
-            // A reopen during the exit keeps the panel.
-            if !isPresented {
-                mounted = false
-                // Return VoiceOver to the screen beneath.
-                AccessibilityNotification.ScreenChanged().post()
-            }
+        cancelEntry()
+        let identity = lifecycle.beginExit()
+        withAnimation(motion) { lifecycle.depart(identity) } completion: {
+            guard lifecycle.completeExit(identity, presented: isPresented) else { return }
+            // Return VoiceOver only after this exact exit, never an older one.
+            AccessibilityNotification.ScreenChanged().post()
         }
+    }
+
+    private func cancelEntry() {
+        entryTask?.cancel()
+        entryTask = nil
     }
 }
 
