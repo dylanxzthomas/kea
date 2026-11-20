@@ -1,4 +1,49 @@
 import SwiftUI
+import UIKit
+
+// BEGIN FOUNDATION QUESTION PRESENTATION
+/// Source routes and copy payloads, shared by the view and authored Foundation checks.
+/// An insufficient answer offers exploration routes without inventing answer citations.
+enum OwnerAnswerPresentation {
+    struct SourceRoute {
+        let source: OwnerDraftSource
+        let quotes: [String]
+    }
+
+    static func matches(_ answer: OwnerQuestionAnswer, draft: OwnerDraft) -> Bool {
+        exact(answer.symbol, draft.company.symbol) && exact(answer.versionId, draft.versionId)
+    }
+
+    static func sourceRoutes(_ answer: OwnerQuestionAnswer, draft: OwnerDraft) -> [SourceRoute] {
+        guard matches(answer, draft: draft) else { return [] }
+        let recovery = answer.answerStatus == .insufficientEvidence
+        let ids = recovery ? draft.sources.map(\.id) : answer.citedEvidenceIDs
+        let points = answer.facts + answer.interpretations
+        return ids.compactMap { id in
+            guard let source = draft.sources.first(where: { exact($0.id, id) }) else { return nil }
+            var seen = Set<Data>()
+            let quotes = recovery ? [] : points.flatMap(\.citations).filter {
+                exact($0.evidenceId, id) && exact($0.sourceVersion, source.sourceVersion)
+            }.map(\.quote).filter { seen.insert(Data($0.utf8)).inserted }
+            return SourceRoute(source: source, quotes: quotes)
+        }
+    }
+
+    /// Copy the unchanged quotation with its recorded source and exact-version provenance.
+    /// The caller rechecks live source access when the user actually invokes Copy.
+    static func copyPayload(_ citation: OwnerQuestionCitation, draft: OwnerDraft, hasCurrentAccess: Bool) -> String? {
+        guard hasCurrentAccess, !citation.quote.isEmpty,
+              let source = draft.sources.first(where: { exact($0.id, citation.evidenceId) }),
+              exact(source.sourceVersion, citation.sourceVersion), source.permissions.excerptDisplay,
+              Data(source.excerpt.utf8).range(of: Data(citation.quote.utf8)) != nil else { return nil }
+        return citation.quote + "\n\nSource: " + source.title + "\n" + source.url +
+            "\nPublished: " + source.publishedAt + "\nRetrieved: " + source.retrievedAt +
+            "\nEvidence: " + source.id + "\nSource version: " + source.sourceVersion + "\nResearch version: " + draft.versionId
+    }
+
+    private static func exact(_ left: String, _ right: String) -> Bool { Data(left.utf8) == Data(right.utf8) }
+}
+// END FOUNDATION QUESTION PRESENTATION
 
 // Asking about one exact private research version.
 //
@@ -358,7 +403,10 @@ struct OwnerAnswerView: View {
     @State private var showSourceSupport = false
 
     var body: some View {
-        if owner.availableDraft(draft) == nil {
+        if !OwnerAnswerPresentation.matches(answer, draft: draft) {
+            NoticeView(text: "This answer does not match the open private version. Return to the brief and reopen its question.",
+                       symbol: "xmark.shield", tone: .caution)
+        } else if owner.availableDraft(draft) == nil {
             // Answer text rests on the same source access as the brief.
             NoticeView(text: "Access to this version's sources has ended, so the answer text is no longer shown. Nothing was deleted.",
                        symbol: "lock", tone: .caution)
@@ -433,12 +481,14 @@ struct OwnerAnswerView: View {
                 if showSourceSupport {
                     ForEach(Array(answer.facts.enumerated()), id: \.offset) { index, fact in
                         VStack(alignment: .leading, spacing: 4) {
-                            OwnerQuotedText(text: fact.text, font: .subheadline, spokenPrefix: "Source statement, exact quote")
+                            quotation(fact.text, citation: fact.citations.first, font: .subheadline,
+                                      spokenPrefix: "Source statement, exact quote")
                             chips(fact, kind: "Source statement")
                         }
                         .padding(.vertical, 4)
                         if index < answer.facts.count - 1 { Hairline() }
                     }
+                    copyHint(answer.facts.flatMap(\.citations))
                 }
             }
         }
@@ -483,25 +533,59 @@ struct OwnerAnswerView: View {
                     let from = draft.evidenceLabel(citation.evidenceId) + (viewed.contains(citation.evidenceId) ? " · viewed" : "")
                     VStack(alignment: .leading, spacing: 4) {
                         Text("From \(from)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                        OwnerQuotedText(text: citation.quote, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
+                        quotation(citation.quote, citation: citation, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
                     }
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
                 }
+                copyHint(point.citations)
             }
         }
     }
 
-    private var citedSources: some View {
-        let ids = answer.citedEvidenceIDs
-        let points = answer.facts + answer.interpretations
-        return VStack(alignment: .leading, spacing: 0) {
-            if !ids.isEmpty {
-                Text("Cited from").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 2)
+    @ViewBuilder private func copyHint(_ citations: [OwnerQuestionCitation]) -> some View {
+        if citations.contains(where: { OwnerAnswerPresentation.copyPayload($0, draft: draft, hasCurrentAccess: owner.availableDraft(draft) != nil) != nil }) {
+            Text("Touch and hold a quotation to copy it with its source.")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func quotation(_ text: String, citation: OwnerQuestionCitation?, font: Font, spokenPrefix: String) -> some View {
+        let canCopy = citation.map { Data($0.quote.utf8) == Data(text.utf8) &&
+            OwnerAnswerPresentation.copyPayload($0, draft: draft, hasCurrentAccess: owner.availableDraft(draft) != nil) != nil } ?? false
+        return OwnerQuotedText(text: text, font: font, spokenPrefix: spokenPrefix)
+            .contextMenu {
+                if canCopy, let citation {
+                    Button {
+                        guard let payload = OwnerAnswerPresentation.copyPayload(citation, draft: draft,
+                            hasCurrentAccess: owner.availableDraft(draft) != nil) else { return }
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": payload]], options: [.localOnly: true])
+                    } label: {
+                        Label("Copy quotation with source", systemImage: "doc.on.doc")
+                    }
+                    .accessibilityHint("Copies the exact quotation, original source link, recorded dates and version identifiers. It stays on this device's clipboard.")
+                }
             }
-            ForEach(ids, id: \.self) { id in
-                if let source = draft.source(id) {
-                    Button { openEvidence(id, points.flatMap { $0.quotes(for: id) }) } label: {
+            .accessibilityHint(canCopy ? "Touch and hold to copy the exact quotation with its source" : "Use the source citation to inspect its context and original filing")
+    }
+
+    private var citedSources: some View {
+        let routes = OwnerAnswerPresentation.sourceRoutes(answer, draft: draft)
+        let recovery = answer.answerStatus == .insufficientEvidence
+        return VStack(alignment: .leading, spacing: 0) {
+            if !routes.isEmpty {
+                Text(recovery ? "Explore this brief's excerpts" : "Cited from")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 2)
+                if recovery {
+                    Text("These excerpts did not establish an answer to your question. Open one to inspect its context or original filing. The evidence sheet retains the brief's existing source highlights.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 6)
+                }
+            }
+            ForEach(routes, id: \.source.id) { route in
+                    let source = route.source
+                    let id = source.id
+                    Button { openEvidence(id, route.quotes) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Text(draft.evidenceLabel(id)).font(.mono(.footnote, weight: .semibold))
                                 .foregroundStyle(viewed.contains(id) ? Palette.muted : Palette.focus)
@@ -522,9 +606,9 @@ struct OwnerAnswerView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
-                    .accessibilityHint("Opens the evidence sheet with the quoted lines highlighted")
-                    if id != ids.last { Hairline(inset: 38) }
-                }
+                    .accessibilityHint(recovery ? "Opens an available source excerpt and its original link. This source did not establish an answer."
+                                               : "Opens the evidence sheet with the quoted lines highlighted")
+                    if id != routes.last?.source.id { Hairline(inset: 38) }
             }
         }
     }
