@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from .http_limits import BoundedHTTPServer, RateLimits, RequestLimiter
+from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -207,6 +207,8 @@ def main(argv=None):
     parser.add_argument("--owner-inspection", action="store_true", help="Explicitly enable privileged private owner inspection; grants no public display permission")
     parser.add_argument("--host", choices=["127.0.0.1", "localhost"], default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8788)
+    parser.add_argument("--https-origin", metavar="ORIGIN",
+                        help="Exact external HTTPS origin of an existing private TLS proxy; the server still binds only to loopback")
     parser.add_argument("--enable-filing-checks", action="store_true", help="Explicitly allow manual bounded SEC metadata checks using server-side SEC_USER_AGENT; no source-body or model calls")
     args = parser.parse_args(argv)
     if not args.owner_inspection or not 1 <= args.port <= 65535:
@@ -214,6 +216,10 @@ def main(argv=None):
     token = os.environ.get(TOKEN_ENV, "")
     if not _TOKEN.fullmatch(token):
         parser.error("Set the dedicated OWNER_RESEARCH_TOKEN to 64 hexadecimal characters; never reuse a provider credential.")
+    try:
+        policy = None if args.https_origin is None else PrivateHTTPSOriginPolicy((args.https_origin,))
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         with PilotStore(args.database, read_only=True):
             pass
@@ -229,8 +235,9 @@ def main(argv=None):
         checker = OwnerFilingChecker(SECClient(user_agent=contact),
             source_basis="Explicit operator-configured private SEC filing metadata inspection; no source-body, model or excerpt-display grant.")
     service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True, filing_checker=checker)
-    server = make_server((args.host, args.port), service, token=token)
-    print(f"Private owner inspection listening on http://{args.host}:{args.port}; authenticated read-only drafts, filing checks {'enabled' if checker else 'disabled'}, no generation or publication.", flush=True)
+    server = make_server((args.host, args.port), service, token=token, request_policy=policy)
+    access = "private HTTPS proxy origin required" if policy else "loopback origin required"
+    print(f"Private owner inspection listening on http://{args.host}:{args.port} ({access}); authenticated read-only drafts, filing checks {'enabled' if checker else 'disabled'}, no generation or publication.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

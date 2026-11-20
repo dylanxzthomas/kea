@@ -26,3 +26,15 @@ The verified development provisioning profile expires November27 at18:05:03UTC. 
 The existing successor API period ends at07:00 Pacific November21, with its frozen18.92931100USD cap drawn from the original20USD total grant. Restarting must preserve that exact period/cap and all earlier ledger histories and unknown holds. Do not allocate a fresh20USD budget. Paid work after this period requires a separately reviewed same-grant continuation; server reading and TLS/network lifetime are distinct from API allowance.
 
 Inspect Serve status before changing mappings. The reviewed removal command is `tailscale serve --https=443 off` for the background node mapping. Do not reset unrelated mappings or enable Funnel. The Mac client requires `TAILSCALE_BE_CLI=1` when its app executable is used as the CLI. The operator's private configuration, PID/log and receipts remain Git-ignored; no session file or credential belongs in Git.
+
+## Restart the reader after the AI allowance ends
+
+The running assistant continues to serve existing drafts after its period expires, and new paid jobs are rejected. If the Mac or assistant process restarts before the allowance is renewed, use the private owner reader on the same loopback address, through the existing private Serve mapping. Run it only when the old process has exited and released its port. Supply the existing owner token through `OWNER_RESEARCH_TOKEN` in the process environment. Use the same research database path and the exact approved origin from the operator's runtime manifest.
+
+```sh
+python3 -m backend.owner_api --owner-inspection \
+  --database /absolute/private/research.sqlite3 \
+  --port 8788 --https-origin https://your-exact-private-host
+```
+
+That mode serves the company directory and retained briefs through the existing iPhone connection. Ask and Create are unavailable, and pending or past assistant jobs are preserved for the full runtime. The command starts no job worker and uses neither model credentials nor the AI cost ledger. The TLS proxy continues to supply the certificate and must preserve the configured external Host. The app's session file and local saves need no change. Leave `--enable-filing-checks` off for a stored-research-only restart.

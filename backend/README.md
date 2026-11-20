@@ -6,6 +6,8 @@ Python 3.10+, standard library only. Run from the project root:
 
 The optional private assistant is a **separate explicit entry point**: `python3 scripts/run_private_assistant.py --config /absolute/private/runtime.json`. Default is a configuration-only dry-run; only `--serve` starts the authenticated loopback service and durable worker. It requires existing initialized stores, a bounded authorized period, explicit source policies and server-side credentials. See [runtime assembly](../tasks/ASSISTANT-RUNTIME-20-RESULT.md), [curated layouts](../docs/CURATED-AUTO-RUNTIME.md) and the [closed question/research interface](../docs/PRIVATE-ASSISTANT-API.md). It does not change the metadata-service command below. Actual five-company inference/native-HTTP evidence and remaining device/UI limits are in the [live-loop checkpoint](../tasks/GPT-48-LIVE-ASSISTANT-LOOP.md).
 
+The private owner reader can also restart independently of the AI allowance. Run `python3 -m backend.owner_api --database /absolute/private/research.sqlite3 --owner-inspection` with the existing `OWNER_RESEARCH_TOKEN` in the process environment. Behind an existing private TLS proxy, add `--https-origin https://your-exact-private-host` and bind to the proxy's loopback target port. This serves stored drafts without starting a worker, loading model credentials or opening the cost ledger. [Private pilot recovery](../docs/PRIVATE-TAILSCALE-PILOT.md#restart-the-reader-after-the-ai-allowance-ends).
+
 ```sh
 python3 backend/research_api.py
 ```

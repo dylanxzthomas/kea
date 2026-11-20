@@ -76,8 +76,8 @@ def fixture(*, event="one", symbol="NVDA", expiry=None, display=False,
 
 
 class Connection:
-    def __init__(self, target, *, method="GET", headers=None):
-        values = ["Host: localhost:8788", "Connection: close"] + (["Authorization: Bearer " + TOKEN] if headers is None else headers)
+    def __init__(self, target, *, method="GET", headers=None, host="localhost:8788"):
+        values = [f"Host: {host}", "Connection: close"] + (["Authorization: Bearer " + TOKEN] if headers is None else headers)
         self.input = io.BytesIO((f"{method} {target} HTTP/1.1\r\n" + "\r\n".join(values) + "\r\n\r\n").encode())
         self.output = bytearray()
     def makefile(self, *args): return self.input
@@ -326,6 +326,41 @@ class OwnerAPITests(unittest.TestCase):
             with self.assertRaises(ValueError): api.make_handler(self.service, token=token)
         for limit in (0, 4, True):
             with self.assertRaises(ValueError): self.reader.list_versions("0001045810", limit=limit)
+
+    def test_read_only_proxy_entrypoint_reopens_stored_research_without_assistant(self):
+        version = self.save(fixture())
+        original = self.path.read_bytes()
+        host = "desk.example.invalid"
+        authorization = "Authorization: Bearer " + TOKEN
+        args = ["--database", str(self.path), "--owner-inspection", "--https-origin", "https://" + host]
+
+        with patch.dict("os.environ", {api.TOKEN_ENV: TOKEN}, clear=True), \
+             patch("sys.stdout", new_callable=io.StringIO), patch.object(api, "BoundedHTTPServer") as server:
+            api.main(args)
+            self.assertEqual(server.call_args.args[0], ("127.0.0.1", 8788))
+            server.return_value.server_close.assert_called_once()
+            handler = server.call_args.args[1]
+            for target, method, authority, headers, expected in (
+                (detail_target(version), "GET", host, [authorization], 200),
+                (detail_target(version), "GET", host, [], 401),
+                (detail_target(version), "GET", host, [authorization, "Origin: https://other.example.invalid"], 403),
+                (detail_target(version), "GET", "localhost:8788", [authorization], 403),
+                ("/assistant/v1/capabilities", "GET", host, [authorization], 404),
+                ("/assistant/v1/research", "POST", host, [authorization], 405),
+            ):
+                with self.subTest(method=method, target=target, expected=expected):
+                    connection = Connection(target, method=method, host=authority, headers=headers)
+                    handler(connection, ("127.0.0.1", 123), type("Server", (), {"server_port": 8788})())
+                    head, body = bytes(connection.output).split(b"\r\n\r\n", 1)
+                    self.assertEqual(int(head.split(b" ")[1]), expected)
+                    if expected == 200:
+                        self.assertEqual(json.loads(body)["version_id"], version.id)
+            with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+                api.main(args[:-1] + ["https://" + host + "/"])
+            server.assert_called_once()
+
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
 
 if __name__ == "__main__": unittest.main()
