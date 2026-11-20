@@ -323,6 +323,9 @@ struct OwnerDraftReader: View {
     /// Claims whose full supporting quotes are open, by row key.
     @State private var expandedQuotes: Set<String> = []
     @State private var showStatus = false
+    /// Questions about this exact version, when the owner session offers them.
+    @Environment(\.ownerQuestions) private var questions
+    @State private var showAsk = false
     @State private var showProvenance = false
     @State private var showLimits = false
     /// Reader-level, so the lead figure arrives once per opening and never replays on scroll,
@@ -365,6 +368,11 @@ struct OwnerDraftReader: View {
                     factsSection.readingSection("facts", layout)
                     if draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
                     if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
+                    // Not a reading section: it exists only while connected, and a stored
+                    // checkpoint must not name something that can disappear.
+                    if let questions, questions.hasTransport(for: owner.sessionID), owner.isConnected, fixture == nil || questions.isSynthetic {
+                        OwnerAskEntry(questions: questions, draft: draft) { showAsk = true }
+                    }
                     sourcesSection.readingSection("sources", layout)
                     nextSection.readingSection("next", layout)
                     // The long technical record comes last and stays folded.
@@ -432,6 +440,11 @@ struct OwnerDraftReader: View {
             OwnerEvidenceSheet(draft: draft, startID: selection.evidenceID, focusQuotes: selection.quotes) { viewed.insert($0) }
         }
         .sheet(isPresented: $showStatus) { OwnerDraftStatusSheet(draft: draft, snapshot: snapshot) }
+        .sheet(isPresented: $showAsk) {
+            if let questions {
+                OwnerAskSheet(questions: questions, draft: draft, viewed: viewed) { viewed.insert($0) }
+            }
+        }
         .alert("Private save", isPresented: Binding(get: { saveFailure != nil }, set: { if !$0 { saveFailure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(saveFailure ?? "") }
@@ -449,7 +462,7 @@ struct OwnerDraftReader: View {
             // reader's next scroll.
             layout.changed()
         }
-        .onChange(of: evidence != nil || showStatus) { _, covered in
+        .onChange(of: evidence != nil || showStatus || showAsk) { _, covered in
             layout.covered = covered
             layout.changed()
         }
