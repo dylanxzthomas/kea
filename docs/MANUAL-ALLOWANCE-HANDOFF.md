@@ -38,6 +38,11 @@ clamping of real costs or automatic top-ups. R<=0 or R below any existing attemp
 cap blocks preparation with read-only guidance; no dummy positive cap is created.
 The overall ceiling must be positive and at most20. Successor start is exactly the
 current period end; the explicit successor end is later and at most one day away.
+Preview computes R before expiry but reports `await_current_period_end` and is not
+ready. **Actual preparation requires the current period to have ended on the real
+UTC clock, and the successor end must still be future.** The CLI has no clock
+override. Time is checked again under exclusive ownership before insertion and
+publication. Unspent future periods cannot be copied into further future grants.
 
 ## Explicit preparation
 
@@ -47,6 +52,8 @@ old process exited. A closed port is not that proof. Resolve old queued/running
 jobs separately; this tool refuses either state and never cancels/deletes jobs.
 It requires the existing job worker lock file and holds its exclusive nonblocking
 flock throughout preparation. An active worker/busy lock or missing file refuses.
+Stop and inspect near06:58 if desired, then wait until07:00/current-period expiry
+before preparing and starting. The tool does not preallocate a future parent.
 
 ```sh
 python3 -m backend.assistant_handoff \

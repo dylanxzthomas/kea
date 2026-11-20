@@ -2,6 +2,7 @@
 from contextlib import closing
 from decimal import Decimal
 import fcntl
+from hashlib import sha256
 import io
 import json
 import os
@@ -36,7 +37,7 @@ class HandoffTests(unittest.TestCase):
         self.destination=self.f.root/'successor'
 
     def options(self):
-        return dict(legacy_cost_dbs=(self.legacy,),overall_ceiling=Decimal(20),successor_end=NEXT_END)
+        return dict(legacy_cost_dbs=(self.legacy,),overall_ceiling=Decimal(20),successor_end=NEXT_END,now=lambda:fixture.END)
 
     def prepare(self,**changes):
         options=self.options()|dict(destination=self.destination,writers_stopped=True,old_process_exited=True)|changes
@@ -53,18 +54,21 @@ class HandoffTests(unittest.TestCase):
     def test_default_preview_is_readonly_no_credentials_environment_clients_or_initialization(self):
         key=self.f.root/'never-read-key-file';key.write_text('AUTHORED-SECRET-DO-NOT-READ');key.chmod(0o600)
         self.f.load();before=self.f.tree();original=Path.open
+        original_preview=handoff.preview
         def opened(path,*args,**kwargs):
             if path==key:raise AssertionError('Provider key file was read')
             return original(path,*args,**kwargs)
         with patch.object(Path,'open',opened),patch.object(runtime,'_credentials',side_effect=AssertionError('credentials')), \
              patch.object(runtime,'SECClient',side_effect=AssertionError('source client')), \
-             patch.object(runtime,'OpenAIResearchProvider',side_effect=AssertionError('provider')):
+             patch.object(runtime,'OpenAIResearchProvider',side_effect=AssertionError('provider')), \
+             patch.object(handoff,'preview',side_effect=lambda *args,**kwargs:original_preview(*args,**kwargs,now=lambda:fixture.NOW)):
             out,err=io.StringIO(),io.StringIO()
             status=handoff.main(['--config',str(self.f.path),'--legacy-cost-db',str(self.legacy),
                 '--overall-ceiling','20','--successor-end',NEXT_END],out=out,err=err)
-        self.assertEqual(status,0,err.getvalue())
+        self.assertEqual(status,2,err.getvalue())
         result=json.loads(out.getvalue())
         self.assertEqual(result['known_committed_usd'],'0.05')
+        self.assertEqual(result['reason'],'await_current_period_end')
         self.assertEqual(Decimal(result['successor_cap_usd']),Decimal(1))  # old original grant is not enlarged
         self.assertNotIn('AUTHORED-SECRET',out.getvalue()+err.getvalue())
         self.assertEqual(self.f.tree(),before)
@@ -233,12 +237,74 @@ class HandoffTests(unittest.TestCase):
 
     def test_actual_module_entrypoint_is_default_readonly_preview(self):
         before=self.f.tree()
-        result=subprocess.run([sys.executable,'-m','backend.assistant_handoff','--config',str(self.f.path),
+        # A fresh process runs the actual __main__ parser with a clock patched
+        # before import; production gets no --now flag or environment override.
+        entry="import runpy,sys; import backend.research_api as sec; sec.utc_now=lambda:'"+fixture.NOW+"'; sys.argv=['backend.assistant_handoff',*sys.argv[1:]]; runpy.run_module('backend.assistant_handoff',run_name='__main__')"
+        result=subprocess.run([sys.executable,'-c',entry,'--config',str(self.f.path),
             '--legacy-cost-db',str(self.legacy),'--overall-ceiling','20','--successor-end',NEXT_END],
             capture_output=True,text=True,timeout=5,cwd=Path(handoff.__file__).parent.parent,env={})
-        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.returncode,2,result.stderr)
         self.assertEqual(json.loads(result.stdout)['schema_version'],'assistant-handoff-preview-v1')
+        self.assertEqual(json.loads(result.stdout)['reason'],'await_current_period_end')
         self.assertEqual(self.f.tree(),before)
+
+    def test_future_parent_cannot_be_copied_into_consecutive_unspent_future_grants(self):
+        options=self.options()|{'overall_ceiling':Decimal(1)}
+        future=handoff.preview(self.f.path,**(options|{'now':lambda:fixture.NOW}))
+        self.assertEqual(future['reason'],'await_current_period_end')
+        with self.assertRaises(handoff.HandoffError):self.prepare(overall_ceiling=Decimal(1),now=lambda:fixture.NOW)
+        first=self.prepare(overall_ceiling=Decimal(1))
+        self.assertEqual(Decimal(first['successor_cap_usd']),Decimal('.95'))
+        next_manifest=self.destination/'runtime.json'
+        second_options=options|{'successor_end':'2026-11-24T00:00:00Z'}
+        preview=handoff.preview(next_manifest,**second_options)
+        self.assertEqual(preview['reason'],'await_current_period_end')
+        before=self.rows()
+        with self.assertRaises(handoff.HandoffError):
+            handoff.prepare(next_manifest,**second_options,destination=self.f.root/'second',writers_stopped=True,old_process_exited=True)
+        self.assertEqual(self.rows(),before)
+        with PilotBudgetLedger(self.config.cost_db,period_start=fixture.END,period_end=NEXT_END,
+                cap_usd=Decimal('.95'),now=lambda:fixture.END) as ledger:
+            call=ledger.reserve('authored-entire-successor',Decimal('.95'));ledger.settle(call,Decimal('.95'))
+        at_expiry=handoff.preview(next_manifest,**(second_options|{'now':lambda:NEXT_END}))
+        self.assertEqual(Decimal(at_expiry['successor_cap_usd']),Decimal(0))
+        self.assertFalse(at_expiry['ready'])
+
+    def test_time_is_rechecked_after_staging_and_successor_end_must_be_future(self):
+        before=self.rows();clock=[fixture.END];original=handoff._stage
+        def expired(*args):
+            stage=original(*args);clock[0]=NEXT_END;return stage
+        with patch.object(handoff,'_stage',side_effect=expired),self.assertRaises(handoff.HandoffError):
+            self.prepare(now=lambda:clock[0])
+        self.assertEqual(self.rows(),before)
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(handoff.preview(self.f.path,**(self.options()|{'now':lambda:NEXT_END}))['reason'],'successor_period_has_ended')
+
+    def test_nonnull_unsettled_actual_and_missing_settled_actual_fail_closed(self):
+        with self.current() as ledger:reservation=ledger.reserve('authored-state-check',Decimal('.1'))
+        for state,actual in [('reserved','10'),('unknown','10'),('settled',None)]:
+            with closing(sqlite3.connect(self.config.cost_db)) as db,db:
+                db.execute('UPDATE reservations SET state=?,actual=? WHERE id=?',(state,actual,reservation))
+            with self.subTest(state=state),self.assertRaises(handoff.HandoffError):handoff.preview(self.f.path,**self.options())
+        self.assertEqual(len(self.rows()[0]),1)
+
+    def test_malformed_fixed_types_and_duplicate_cross_period_call_ids_refuse(self):
+        with closing(sqlite3.connect(self.legacy)) as db,db:
+            db.execute('ALTER TABLE reservations RENAME TO previous_reservations')
+            db.execute('CREATE TABLE reservations (id TEXT PRIMARY KEY,call_id TEXT NOT NULL,period_id TEXT NOT NULL,maximum TEXT NOT NULL,actual TEXT,state TEXT NOT NULL)')
+            periods=db.execute('SELECT * FROM periods').fetchall()
+            start,end='2026-11-02T00:00:00Z','2026-11-03T00:00:00Z'
+            second=sha256(f'{start}/{end}'.encode()).hexdigest()
+            db.execute('INSERT INTO periods VALUES (?,?,?,?)',(second,start,end,'20'))
+            for period in (periods[0][0],second):
+                call='authored-duplicate-call'
+                identifier='reservation:'+sha256(f'{period}/{call}'.encode()).hexdigest()
+                db.execute('INSERT INTO reservations VALUES (?,?,?,?,?,?)',(identifier,call,period,'.1',None,'reserved'))
+        with self.assertRaises(handoff.HandoffError):handoff.preview(self.f.path,**self.options())
+        with closing(sqlite3.connect(self.legacy)) as db,db:
+            db.execute('DROP TABLE reservations')
+            db.execute('CREATE TABLE reservations (id INTEGER PRIMARY KEY,call_id TEXT NOT NULL,period_id TEXT NOT NULL,maximum TEXT NOT NULL,actual TEXT,state TEXT NOT NULL)')
+        with self.assertRaises(handoff.HandoffError):handoff.preview(self.f.path,**self.options())
 
 
 if __name__=='__main__':

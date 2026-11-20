@@ -19,6 +19,7 @@ from . import assistant_runtime as runtime
 from .budget import _money, _stamp
 from .generate_research import parse_config
 from .owner_jobs import _COLUMNS, MAX_JOBS
+from .research_api import utc_now
 
 MAX_LEGACY = 16
 MAX_DB_BYTES = 32_000_000
@@ -78,8 +79,10 @@ def _ledger(path, connection=None):
             raise HandoffError('Every explicit cost database must use the existing ledger schema.')
         for table, fields in (('periods', ['id','start','end','cap']),
                               ('reservations', ['id','call_id','period_id','maximum','actual','state'])):
+            info = connection.execute('PRAGMA table_info('+table+')').fetchall()
+            expected = [(name,'TEXT',0 if name in {'id','actual'} else 1,1 if name=='id' else 0) for name in fields]
             if (connection.execute("SELECT type FROM sqlite_master WHERE name=?",(table,)).fetchone() != ('table',)
-                    or [row[1] for row in connection.execute('PRAGMA table_info('+table+')')] != fields):
+                    or [(r[1],r[2],r[3],r[5]) for r in info] != expected):
                 raise HandoffError('An explicit cost database is not the supported ledger.')
         if (connection.execute('SELECT COUNT(*) FROM periods').fetchone()[0] > MAX_PERIODS
                 or connection.execute('SELECT COUNT(*) FROM reservations').fetchone()[0] > MAX_RESERVATIONS):
@@ -95,12 +98,17 @@ def _ledger(path, connection=None):
         ordered = sorted(periods, key=lambda p:p[1])
         if any(a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
             raise HandoffError('Existing ledger periods overlap.')
-        used = Decimal(0)
+        used = Decimal(0); reservation_ids, call_ids = set(), set()
         with localcontext() as context:
             context.prec = 400
             for identifier, call, period, maximum, actual, state in reservations:
-                if period not in ids or state not in {'reserved','unknown','settled'} or not isinstance(call,str) or not call:
+                if (period not in ids or state not in {'reserved','unknown','settled'}
+                        or not isinstance(call,str) or not call.strip() or len(call)>200
+                        or identifier != 'reservation:'+sha256(f'{period}/{call}'.encode()).hexdigest()
+                        or identifier in reservation_ids or call in call_ids
+                        or (state == 'settled') != (actual is not None)):
                     raise HandoffError('An existing reservation is invalid.')
+                reservation_ids.add(identifier); call_ids.add(call)
                 _money(Decimal(maximum), positive=True)
                 used += _money(Decimal(actual if state == 'settled' else maximum))
         return {'periods':periods, 'reservations':reservations, 'used':used,
@@ -187,7 +195,19 @@ def _check_files(inputs):
             raise HandoffError('An explicit configuration changed during handoff; nothing may be recomputed silently.')
 
 
-def _evaluate(inputs, snapshots=None):
+def _time_reason(inputs, now):
+    at = _stamp(now())
+    if at < _stamp(inputs.config.period_end): return 'await_current_period_end'
+    if at >= _stamp(inputs.end): return 'successor_period_has_ended'
+    return None
+
+
+def _require_time(inputs, now):
+    if _time_reason(inputs,now) is not None:
+        raise HandoffError('Preparation requires an ended parent period and a still-future successor end.')
+
+
+def _evaluate(inputs, snapshots=None, *, now=utc_now):
     c = inputs.config
     snapshots = tuple(_ledger(p) for p in inputs.ledgers) if snapshots is None else snapshots
     current = snapshots[0]
@@ -209,15 +229,16 @@ def _evaluate(inputs, snapshots=None):
     elif cap <= 0: reason='no_remaining_allowance'
     elif any(limit>cap for limit in attempts): reason='remaining_below_existing_attempt_limit'
     elif queued or running: reason='pending_jobs_require_operator_review'
+    else: reason=_time_reason(inputs,now)
     return {'schema_version':'assistant-handoff-preview-v1','current_period_start':c.period_start,'current_period_end':c.period_end,
             'successor_start':c.period_end,'successor_end':inputs.end,'overall_ceiling_usd':str(inputs.ceiling),
             'known_committed_usd':str(used),'current_remaining_usd':str(remaining),'successor_cap_usd':str(cap),
             'legacy_ledger_count':len(inputs.ledgers)-1,'queued':queued,'running':running,'ready':reason is None,'reason':reason}, snapshots
 
 
-def preview(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end):
+def preview(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, now=utc_now):
     """Read only explicitly named JSON/schema/history, never keys or environment."""
-    return _evaluate(_inputs(config_path,legacy_cost_dbs,overall_ceiling,successor_end))[0]
+    return _evaluate(_inputs(config_path,legacy_cost_dbs,overall_ceiling,successor_end),now=now)[0]
 
 
 @contextmanager
@@ -281,7 +302,7 @@ def _publish(stage, destination):
 
 
 def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, destination,
-            writers_stopped=False, old_process_exited=False):
+            writers_stopped=False, old_process_exited=False, now=utc_now):
     """Explicit offline allocation only. Acknowledgments do not detect stray writers."""
     if writers_stopped is not True or old_process_exited is not True:
         raise HandoffError('Explicit all-writers-stopped and full-old-process-exit acknowledgments are required.')
@@ -292,7 +313,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
     inputs = _inputs(config_path,legacy_cost_dbs,overall_ceiling,successor_end)
     stage = None; committed = False
     with _worker_lock(inputs.config):
-        summary,snapshots = _evaluate(inputs)
+        summary,snapshots = _evaluate(inputs,now=now)
         if not summary['ready']:
             raise HandoffError('Handoff is unavailable: inspect the preview. Keep read-only access; never create a dummy grant.')
         try:
@@ -308,6 +329,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                             raise HandoffError('An old ledger changed after preview; no remaining grant may be silently recalculated.')
                     if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared during preparation.')
                 unchanged()
+                _require_time(inputs,now)
                 start,end,cap = inputs.config.period_end,inputs.end,summary['successor_cap_usd']
                 if connection.execute('SELECT 1 FROM periods WHERE start<? AND end>?',(end,start)).fetchone():
                     raise HandoffError('A successor period already exists or overlaps; no allocation was changed.')
@@ -323,6 +345,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                         raise HandoffError('An old legacy ledger changed during preparation.')
                 _check_files(inputs)
                 if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared during preparation.')
+                _require_time(inputs,now)
                 try: connection.execute('COMMIT'); committed=True
                 except Exception:
                     committed = not connection.in_transaction
@@ -343,6 +366,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                     raise HandoffError('Old cost history changed after allocation; the retained stage requires review.')
             _check_files(inputs)
             if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared after allocation.')
+            _require_time(inputs,now)
             _publish(stage,destination)
             return {**summary,'schema_version':'assistant-handoff-prepared-v1'}
         except Exception:
