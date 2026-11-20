@@ -43,6 +43,13 @@ final class OwnerQuestionStore: ObservableObject {
         case rejected(String)
 
         var isActive: Bool { self == .sending || self == .queued || self == .running }
+        /// Only a verified terminal receipt permits leaving this request behind.
+        var isKnownTerminal: Bool {
+            switch self {
+            case .answered, .insufficientEvidence, .failed, .blocked: true
+            default: false
+            }
+        }
     }
 
     struct Turn: Identifiable, Equatable {
@@ -59,11 +66,14 @@ final class OwnerQuestionStore: ObservableObject {
     struct Thread: Equatable {
         var text = ""
         var turns: [Turn] = []
+        /// Older verified terminal turns only; memory-only, exact version/session.
+        var history: [Turn] = []
     }
 
-    /// One question and one follow-up per version in a session. Each is its own explicit,
-    /// bounded request; no earlier question or answer is sent with a later one.
+    /// Two explicit questions per cycle. An explicit new cycle archives known
+    /// terminal turns; previous questions/answers are never sent as context.
     static let maxTurns = 2
+    static let maxCompletedTurns = 8
 
     @Published private(set) var availability = Availability.unknown
     /// From the same capabilities read; used by the research action.
@@ -151,10 +161,27 @@ final class OwnerQuestionStore: ObservableObject {
     func submitBlock(symbol: String, versionID: String) -> SubmitBlock? {
         guard case .enabled = availability, transport != nil else { return .unavailable }
         let thread = thread(symbol, versionID)
-        if thread.turns.contains(where: { $0.phase.isActive }) { return .busy }
+        if thread.turns.contains(where: { !$0.phase.isKnownTerminal }) { return .busy }
         if thread.turns.count >= Self.maxTurns { return .limitReached }
         if OwnerQuestionValidator.question(thread.text, limit: limit) == nil { return .invalid }
         return nil
+    }
+
+    func canStartNewQuestion(symbol: String, versionID: String) -> Bool {
+        let turns = thread(symbol, versionID).turns
+        return turns.count == Self.maxTurns && turns.allSatisfy { $0.phase.isKnownTerminal }
+    }
+
+    /// Local navigation only: no transport, new request identity or paid work.
+    @discardableResult func startNewQuestion(symbol: String, versionID: String) -> Bool {
+        let key = ThreadKey(symbol: symbol, versionID: versionID)
+        guard canStartNewQuestion(symbol: symbol, versionID: versionID), var thread = threads[key] else { return false }
+        thread.history.append(contentsOf: thread.turns)
+        thread.turns = []
+        thread.text = ""
+        trimCompletedHistory(&thread)
+        threads[key] = thread
+        return true
     }
 
     /// Sends the thread's text as a new question about this exact version.
@@ -196,21 +223,22 @@ final class OwnerQuestionStore: ObservableObject {
         let key = ThreadKey(symbol: draft.company.symbol, versionID: draft.versionId)
         guard let old = turn(turnID, key), case .failed = old.phase,
               transport != nil, case .enabled = availability,
-              !thread(key.symbol, key.versionID).turns.contains(where: { $0.phase.isActive }) else { return }
+              thread(key.symbol, key.versionID).turns.allSatisfy({ $0.phase.isKnownTerminal }) else { return }
         let replacement = Turn(id: UUID().uuidString.lowercased(), question: old.question, askedAt: now(), phase: .sending)
         guard var thread = threads[key], let index = thread.turns.firstIndex(where: { $0.id == turnID }) else { return }
+        thread.history.append(old)
         thread.turns[index] = replacement
+        trimCompletedHistory(&thread)
         threads[key] = thread
         send(replacement.id, key: key, draft: draft)
     }
 
-    /// Moves a question that wasn't sent back to the text field and drops its turn.
+    /// Copies text for later without dropping a possibly admitted request identity.
     func edit(_ turnID: String, symbol: String, versionID: String) {
         let key = ThreadKey(symbol: symbol, versionID: versionID)
         guard var thread = threads[key], let index = thread.turns.firstIndex(where: { $0.id == turnID }),
               case .notSent = thread.turns[index].phase else { return }
         thread.text = thread.turns[index].question
-        thread.turns.remove(at: index)
         threads[key] = thread
     }
 
@@ -221,7 +249,18 @@ final class OwnerQuestionStore: ObservableObject {
     private func update(_ id: String, _ key: ThreadKey, _ change: (inout Turn) -> Void) {
         guard var thread = threads[key], let index = thread.turns.firstIndex(where: { $0.id == id }) else { return }
         change(&thread.turns[index])
+        trimCompletedHistory(&thread)
         threads[key] = thread
+    }
+
+    private func trimCompletedHistory(_ thread: inout Thread) {
+        let room = max(0, Self.maxCompletedTurns - thread.turns.filter { $0.phase.isKnownTerminal }.count)
+        // Retrying an earlier terminal turn can make current positions differ
+        // from request chronology. Keep the newest requests, with stable ties.
+        let chronological = thread.history.enumerated().sorted {
+            $0.element.askedAt == $1.element.askedAt ? $0.offset < $1.offset : $0.element.askedAt < $1.element.askedAt
+        }
+        thread.history = chronological.suffix(room).map(\.element)
     }
 
     private func send(_ turnID: String, key: ThreadKey, draft: OwnerDraft) {

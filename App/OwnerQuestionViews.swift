@@ -21,7 +21,7 @@ struct OwnerAskEntry: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(kicker: "Private · answers are AI-written and not reviewed", title: "Ask about this brief",
                           detail: "Answers use only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts") and cite them. The brief itself doesn't change.")
-            if let last = thread.turns.last {
+            if let last = thread.turns.last ?? thread.history.last {
                 Button(action: open) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         OwnerQuestionPhaseIcon(phase: last.phase)
@@ -52,7 +52,6 @@ struct OwnerAskEntry: View {
 
 struct OwnerAskSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var owner: OwnerResearchStore
     @ObservedObject var questions: OwnerQuestionStore
     let draft: OwnerDraft
@@ -61,6 +60,7 @@ struct OwnerAskSheet: View {
     let markViewed: (String) -> Void
 
     @State private var evidence: OwnerEvidenceSelection?
+    @State private var showHistory = false
     @FocusState private var editing: Bool
 
     private var key: (symbol: String, version: String) { (draft.company.symbol, draft.versionId) }
@@ -72,6 +72,7 @@ struct OwnerAskSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         scope
+                        history
                         ForEach(thread.turns) { turn in
                             OwnerQuestionTurnView(turn: turn, draft: draft, viewed: viewed,
                                                   openEvidence: { id, quotes in open(id, quotes: quotes) },
@@ -88,8 +89,10 @@ struct OwnerAskSheet: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: thread.turns.count) { _, _ in
-                    guard let last = thread.turns.last else { return }
-                    withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(last.id, anchor: .top) }
+                    // Keep long answer/table layouts out of inherited scroll animation.
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { proxy.scrollTo(thread.turns.last?.id ?? "composer", anchor: .top) }
                 }
             }
             .canvasBackground()
@@ -107,8 +110,8 @@ struct OwnerAskSheet: View {
     }
 
     private func open(_ evidenceID: String, quotes: [String]) {
-        var seen = Set<String>()
-        evidence = .init(evidenceID: evidenceID, quotes: quotes.filter { seen.insert($0).inserted })
+        var seen = Set<Data>()
+        evidence = .init(evidenceID: evidenceID, quotes: quotes.filter { seen.insert(Data($0.utf8)).inserted })
     }
 
     /// Which exact research the answers come from.
@@ -124,7 +127,7 @@ struct OwnerAskSheet: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Text("Answers use only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts"), not the full filing, other versions or the web. Every answer is AI-written, private and not reviewed, and is kept apart from the brief.")
+            Text("Private AI answers · not reviewed. Uses only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts"), without web search or full-filing coverage. The stored brief stays unchanged.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -146,7 +149,22 @@ struct OwnerAskSheet: View {
             }
         case .enabled(let limit):
             if thread.turns.count >= OwnerQuestionStore.maxTurns {
-                NoticeView(text: "One question and one follow-up per brief in a session. Open the evidence above, or the original filing, to go further.", symbol: "checkmark.circle")
+                if questions.canStartNewQuestion(symbol: key.symbol, versionID: key.version) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button("New question") {
+                            if questions.startNewQuestion(symbol: key.symbol, versionID: key.version) {
+                                showHistory = false
+                                editing = true
+                            }
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityHint("Keeps completed answers in session history and opens an empty field. Nothing is sent.")
+                        Text("Earlier completed questions stay in this session's history. Nothing is sent until you tap Ask.")
+                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    NoticeView(text: "An earlier request is unresolved. Keep its identity and use the recovery actions above when available, or return to the brief's sources.", symbol: "clock")
+                }
             } else {
                 editor(limit: limit)
             }
@@ -161,15 +179,15 @@ struct OwnerAskSheet: View {
         let text = Binding(get: { thread.text }, set: { questions.setText($0, symbol: key.symbol, versionID: key.version) })
         let count = thread.text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
         let block = questions.submitBlock(symbol: key.symbol, versionID: key.version)
-        let followUp = !thread.turns.isEmpty
+        let another = !thread.turns.isEmpty || !thread.history.isEmpty
         return VStack(alignment: .leading, spacing: 10) {
-            Text(followUp ? "Follow-up question" : "Your question").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(another ? "Another question" : "Your question").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            if followUp {
+            if another {
                 Text("Sent on its own. The earlier question and answer are not sent with it.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
-            if !followUp, !draft.draft.questions.isEmpty, thread.text.isEmpty {
+            if !another, !draft.draft.questions.isEmpty, thread.text.isEmpty {
                 suggestions
             }
             TextField("Ask about this version's sources", text: text, axis: .vertical)
@@ -186,7 +204,7 @@ struct OwnerAskSheet: View {
                     .foregroundStyle(count > limit ? Palette.caution : Palette.muted)
                 Spacer()
                 if block == .busy {
-                    Text("Waiting for the current answer").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Resolve the request above before asking another").font(.caption).foregroundStyle(Palette.muted)
                 }
             }
             Button {
@@ -224,6 +242,36 @@ struct OwnerAskSheet: View {
             }
         }
     }
+
+    @ViewBuilder private var history: some View {
+        if !thread.history.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { showHistory.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Earlier questions · \(thread.history.count)").font(.subheadline.weight(.semibold))
+                        Image(systemName: showHistory ? "chevron.up" : "chevron.down").font(.caption)
+                    }
+                    .foregroundStyle(Palette.ink).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showHistory ? "Expanded" : "Collapsed")
+                Text("Latest \(OwnerQuestionStore.maxCompletedTurns) completed questions for this version, in memory for this connection only.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if showHistory {
+                    ForEach(thread.history) { turn in
+                        OwnerQuestionTurnView(turn: turn, draft: draft, viewed: viewed,
+                                              openEvidence: { id, quotes in open(id, quotes: quotes) },
+                                              resend: {}, checkAgain: {}, askAgain: {}, edit: {}, isHistorical: true)
+                    }
+                }
+            }
+            .transaction { $0.animation = nil; $0.disablesAnimations = true }
+        }
+    }
 }
 
 // MARK: - One question and its answer
@@ -237,6 +285,7 @@ struct OwnerQuestionTurnView: View {
     let checkAgain: () -> Void
     let askAgain: () -> Void
     let edit: () -> Void
+    var isHistorical = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -267,8 +316,10 @@ struct OwnerQuestionTurnView: View {
             if let answer = turn.answer { OwnerAnswerView(answer: answer, draft: draft, viewed: viewed, openEvidence: openEvidence) }
         case .failed(let text):
             NoticeView(text: text, symbol: "exclamationmark.triangle", tone: .caution)
-            Button("Ask again", action: askAgain).buttonStyle(SecondaryButtonStyle())
-                .accessibilityHint("Sends the same question as a new request. Nothing is retried on its own.")
+            if !isHistorical {
+                Button("Ask again", action: askAgain).buttonStyle(SecondaryButtonStyle())
+                    .accessibilityHint("Sends the same question as a new request. Nothing is retried on its own.")
+            }
         case .blocked(let text):
             NoticeView(text: text, symbol: "hand.raised", tone: .caution)
         case .notSent(let text):
@@ -276,7 +327,8 @@ struct OwnerQuestionTurnView: View {
             HStack(spacing: 10) {
                 Button("Send again", action: resend).buttonStyle(SecondaryButtonStyle())
                     .accessibilityHint("Sends with the same request id, so it can't run twice")
-                Button("Edit", action: edit).buttonStyle(SecondaryButtonStyle())
+                Button("Use text later", action: edit).buttonStyle(SecondaryButtonStyle())
+                    .accessibilityHint("Copies the question to the field. The unresolved request and its identity stay above.")
             }
         case .lostContact(let text):
             NoticeView(text: text + " The question may still be answered.", symbol: "wifi.exclamationmark", tone: .caution)
@@ -292,8 +344,8 @@ struct OwnerQuestionTurnView: View {
     }
 }
 
-/// An answer about one exact version: exact source statements first, then at most two
-/// qualified interpretations with their source chips and their full quotes one tap away, then
+/// An answer about one exact version: qualified interpretations and source chips first,
+/// with complete unchanged source statements and supporting quotes one tap away, then
 /// the server's fixed limitations, the cited sources with their own dates, and how it was made.
 struct OwnerAnswerView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -303,6 +355,7 @@ struct OwnerAnswerView: View {
     let openEvidence: (String, [String]) -> Void
     @State private var openQuotes: Set<Int> = []
     @State private var showRecord = false
+    @State private var showSourceSupport = false
 
     var body: some View {
         if owner.availableDraft(draft) == nil {
@@ -316,23 +369,9 @@ struct OwnerAnswerView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Kicker(text: answer.answerStatus == .answered ? "Answer from this version only · AI-selected, not reviewed"
+            Kicker(text: answer.answerStatus == .answered ? "Answer from this exact version"
                                                           : "These excerpts don't establish an answer",
                    tint: Palette.caution)
-            if !answer.facts.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("What the sources say").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(Array(answer.facts.enumerated()), id: \.offset) { index, fact in
-                        VStack(alignment: .leading, spacing: 4) {
-                            OwnerQuotedText(text: fact.text, font: .subheadline, spokenPrefix: "Source statement, exact quote")
-                            chips(fact, kind: "Source statement")
-                        }
-                        .padding(.vertical, 4)
-                        if index < answer.facts.count - 1 { Hairline() }
-                    }
-                }
-            }
             if !answer.interpretations.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Possible interpretation").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
@@ -352,6 +391,11 @@ struct OwnerAnswerView: View {
                     }
                 }
             }
+            if answer.interpretations.isEmpty, !answer.facts.isEmpty {
+                Text("This answer consists of the quoted source statements below.")
+                    .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            }
+            quotedSourceSupport
             if !answer.limitations.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, line in
@@ -365,6 +409,38 @@ struct OwnerAnswerView: View {
             }
             citedSources
             record
+        }
+        .transaction { $0.animation = nil; $0.disablesAnimations = true }
+    }
+
+    @ViewBuilder private var quotedSourceSupport: some View {
+        if !answer.facts.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { showSourceSupport.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Quoted source support").font(.footnote.weight(.semibold))
+                        Image(systemName: showSourceSupport ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(Palette.ink).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showSourceSupport ? "Expanded" : "Collapsed")
+                .accessibilityHint("Shows every complete source statement and its citation buttons")
+                if showSourceSupport {
+                    ForEach(Array(answer.facts.enumerated()), id: \.offset) { index, fact in
+                        VStack(alignment: .leading, spacing: 4) {
+                            OwnerQuotedText(text: fact.text, font: .subheadline, spokenPrefix: "Source statement, exact quote")
+                            chips(fact, kind: "Source statement")
+                        }
+                        .padding(.vertical, 4)
+                        if index < answer.facts.count - 1 { Hairline() }
+                    }
+                }
+            }
         }
     }
 
@@ -381,9 +457,13 @@ struct OwnerAnswerView: View {
     /// The complete quotes an interpretation rests on, opened in one step like the reader's.
     @ViewBuilder private func supportingQuotes(_ point: OwnerAnswerPoint, index: Int) -> some View {
         let isOpen = openQuotes.contains(index)
-        let lines = point.citations.count == 1 ? "quoted line" : "\(point.citations.count) quoted lines"
+        let lines = point.citations.count == 1 ? "source quotation" : "\(point.citations.count) source quotations"
         Button {
-            if isOpen { openQuotes.remove(index) } else { openQuotes.insert(index) }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                if isOpen { openQuotes.remove(index) } else { openQuotes.insert(index) }
+            }
         } label: {
             HStack(spacing: 8) {
                 Text(isOpen ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on")
@@ -506,7 +586,7 @@ enum OwnerQuestionPhaseText {
         case .insufficientEvidence: "The sources don't settle this"
         case .failed: "Not answered"
         case .blocked: "Not run"
-        case .notSent: "Not sent · tap to retry"
+        case .notSent: "Delivery unconfirmed · tap to resend"
         case .lostContact: "Status unknown · tap to check"
         case .stillPending: "Still waiting · tap to check"
         case .rejected: "Answer not shown: failed verification"

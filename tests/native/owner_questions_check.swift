@@ -341,12 +341,17 @@ private final class AssistantOfflineHTTP: URLProtocol {
         check(second.requestId != first.requestId && second.question == "And the prior year?", "Follow-up is its own request with only its own text")
         turn = store.thread(key.0, key.1).turns[1]
         if case .lostContact = turn.phase { checks += 1 } else { preconditionFailure("Polling failure is lost contact, not failure") }
-        check(store.submitBlock(symbol: key.0, versionID: key.1) == .limitReached, "One question and one follow-up per version")
+        check(store.submitBlock(symbol: key.0, versionID: key.1) == .busy, "Unknown delivery/status blocks another request even at the cycle limit")
+        let unresolvedIDs = store.thread(key.0, key.1).turns.map(\.id)
+        check(!store.startNewQuestion(symbol: key.0, versionID: key.1) && store.thread(key.0, key.1).turns.map(\.id) == unresolvedIDs,
+              "New question cannot archive or forget a lost-contact request")
         let submissionsBefore = controlled.submissions.count
         controlled.pollResults = Array(repeating: .success(job(.running, request: second.requestId)), count: 3)
         store.checkAgain(turn.id, draft: draft); await settle(); await settle(); await settle()
         check(controlled.submissions.count == submissionsBefore, "Check status never resubmits")
         check(store.thread(key.0, key.1).turns[1].phase == .stillPending, "Polling stops at its limit and waits for the person")
+        check(!store.startNewQuestion(symbol: key.0, versionID: key.1) && store.thread(key.0, key.1).turns.map(\.id) == unresolvedIDs,
+              "Still-pending request identity is retained across attempted new question")
 
         // Rejected answers are not kept.
         let rejecting = ControlledAssistant()
@@ -376,6 +381,115 @@ private final class AssistantOfflineHTTP: URLProtocol {
         failStore.askAgain(failed.id, draft: draft); await settle()
         check(failing.submissions.count == 2 && failing.submissions[1].requestId != failing.submissions[0].requestId, "Ask again is a new request")
         check(failStore.thread(key.0, key.1).turns.count == 1 && failStore.thread(key.0, key.1).turns[0].phase == .answered, "Ask again replaces the failed turn")
+        check(failStore.thread(key.0, key.1).history.first?.id == failed.id, "Explicit retry preserves the known failed attempt in bounded history")
+
+        let retryOrder = ControlledAssistant()
+        var requestTime = Date(timeIntervalSince1970: 1_000)
+        let retryOrderStore = OwnerQuestionStore(now: { requestTime }, sleep: { _ in await Task.yield() }, pollDelays: [])
+        retryOrderStore.adopt(sessionID: session, transport: retryOrder.transport)
+        retryOrderStore.prepare(); await settle()
+        for state in [OwnerAssistantJob.State.failed, .succeeded] {
+            retryOrderStore.setText(asked, symbol: key.0, versionID: key.1)
+            retryOrder.submitResults = [.success({ job(state, request: $0.requestId, result: state == .succeeded ? answer() : nil,
+                                                     error: state == .failed ? .init(code: "provider_failed", message: "The attempt failed.") : nil) })]
+            retryOrderStore.submit(draft: draft); await settle(); requestTime.addTimeInterval(1)
+        }
+        let earlierFailure = retryOrderStore.thread(key.0, key.1).turns[0]
+        let secondAnswer = retryOrderStore.thread(key.0, key.1).turns[1]
+        retryOrder.submitResults = [.success({ job(.succeeded, request: $0.requestId, result: answer()) })]
+        retryOrderStore.askAgain(earlierFailure.id, draft: draft); await settle()
+        let latestRetry = retryOrderStore.thread(key.0, key.1).turns[0]
+        check(retryOrderStore.startNewQuestion(symbol: key.0, versionID: key.1), "Known terminal retry can complete its current cycle")
+        check(retryOrderStore.thread(key.0, key.1).history.map(\.id) == [earlierFailure.id, secondAnswer.id, latestRetry.id],
+              "An earlier-position retry is retained in true request chronology, so bounded history keeps newest turns")
+
+        // A new cycle is local navigation after verified terminal receipts only.
+        let cycling = ControlledAssistant()
+        let cycleStore = OwnerQuestionStore(sleep: { _ in await Task.yield() }, pollDelays: [.seconds(1)])
+        cycleStore.adopt(sessionID: session, transport: cycling.transport)
+        cycleStore.prepare(); await settle()
+        var completedIDs: [String] = []
+        for index in 0..<12 {
+            let question = "Authored independent question \(index)?"
+            cycleStore.setText(question, symbol: key.0, versionID: key.1)
+            cycling.submitResults = [.success({ job(.succeeded, request: $0.requestId, result: answer(question: $0.question)) })]
+            cycleStore.submit(draft: draft); await settle()
+            let current = cycleStore.thread(key.0, key.1)
+            let latest = current.turns.last!
+            completedIDs.append(latest.id)
+            check(latest.phase == .answered && latest.answer?.question == question, "Each explicit Ask owns its answer and fresh identity")
+            check(current.history.count + current.turns.filter { $0.phase.isKnownTerminal }.count <= OwnerQuestionStore.maxCompletedTurns,
+                  "Total retained completed turns stay bounded, including current-cycle answers")
+            if current.turns.count == 2 {
+                let reads = (cycling.capabilityCalls, cycling.submissions.count, cycling.polls.count)
+                check(cycleStore.canStartNewQuestion(symbol: key.0, versionID: key.1), "Two known terminal receipts enable New question")
+                check(cycleStore.startNewQuestion(symbol: key.0, versionID: key.1), "Explicit local cycle reset succeeds")
+                let archived = cycleStore.thread(key.0, key.1)
+                check(archived.turns.isEmpty && archived.text.isEmpty && archived.history.map(\.id) == Array(completedIDs.suffix(8)),
+                      "New question retains the latest eight completed identities and opens an empty field")
+                check(archived.history.allSatisfy { $0.answer?.facts.first?.text == quote && $0.answer?.facts.first?.citations == [cited] },
+                      "Archived answers keep exact original quotations and citation identity")
+                check(cycling.capabilityCalls == reads.0 && cycling.submissions.count == reads.1 && cycling.polls.count == reads.2,
+                      "New question reads/sends nothing and cannot cause a charge")
+            }
+        }
+        check(Set(completedIDs).count == 12, "Only explicit Ask creates each independent new UUID")
+        cycleStore.adopt(sessionID: UUID(), transport: nil)
+        check(cycleStore.threads.isEmpty, "Disconnect clears completed session history too")
+
+        // Blocked receipts are known terminal; unanswered uncertainty is not.
+        let blocking = ControlledAssistant()
+        let blockStore = OwnerQuestionStore(sleep: { _ in await Task.yield() }, pollDelays: [])
+        blockStore.adopt(sessionID: session, transport: blocking.transport)
+        blockStore.prepare(); await settle()
+        for _ in 0..<2 {
+            blockStore.setText(asked, symbol: key.0, versionID: key.1)
+            blocking.submitResults = [.success({ job(.blocked, request: $0.requestId, error: .init(code: "budget_exhausted", message: "The allowance is unavailable.")) })]
+            blockStore.submit(draft: draft); await settle()
+        }
+        let blockedSubmissions = blocking.submissions.count
+        check(blockStore.startNewQuestion(symbol: key.0, versionID: key.1) && blockStore.thread(key.0, key.1).history.count == 2,
+              "Two verified blocked receipts allow a new question while retaining their outcomes")
+        check(blocking.submissions.count == blockedSubmissions, "Resetting a blocked cycle does not resubmit it")
+        for phase in [OwnerQuestionStore.Phase.sending, .queued, .running, .notSent("Unknown"), .lostContact("Unknown"), .stillPending, .rejected("Unverified")] {
+            check(!phase.isKnownTerminal, "Uncertain phase is never eligible for archival/reset")
+        }
+
+        for outcome in ["notSent", "rejected", "lostContact", "stillPending"] {
+            let uncertain = ControlledAssistant()
+            let uncertainStore = OwnerQuestionStore(sleep: { _ in await Task.yield() }, pollDelays: [.seconds(1)])
+            uncertainStore.adopt(sessionID: session, transport: uncertain.transport)
+            uncertainStore.prepare(); await settle()
+            uncertainStore.setText(asked, symbol: key.0, versionID: key.1)
+            uncertain.submitResults = [.success({ job(.succeeded, request: $0.requestId, result: answer()) })]
+            uncertainStore.submit(draft: draft); await settle()
+            uncertainStore.setText("Another authored question?", symbol: key.0, versionID: key.1)
+            switch outcome {
+            case "notSent": uncertain.submitResults = [.failure(OwnerResearchError.offline)]
+            case "rejected": uncertain.submitResults = [.success({ job(.succeeded, request: $0.requestId, result: answer(question: $0.question, facts: [.init(text: bad.quote, citations: [bad])])) })]
+            default:
+                uncertain.submitResults = [.success({ submission in
+                    if outcome == "stillPending" { uncertain.pollResults = [.success(job(.running, request: submission.requestId))] }
+                    return job(.queued, request: submission.requestId)
+                })]
+            }
+            uncertainStore.submit(draft: draft); await settle(); await settle()
+            let original = uncertainStore.thread(key.0, key.1).turns
+            check(original.count == 2 && !original[1].phase.isKnownTerminal, "Authored two-turn cycle ends in \(outcome) uncertainty")
+            uncertainStore.setText("Different unsent text", symbol: key.0, versionID: key.1)
+            let reads = (uncertain.submissions.count, uncertain.polls.count)
+            check(!uncertainStore.startNewQuestion(symbol: key.0, versionID: key.1), "New question refuses \(outcome) reset")
+            uncertainStore.submit(draft: draft); uncertainStore.askAgain(original[1].id, draft: draft)
+            if outcome == "notSent" {
+                uncertainStore.edit(original[1].id, symbol: key.0, versionID: key.1)
+                check(uncertainStore.thread(key.0, key.1).text == original[1].question, "Use text later copies only, preserving possibly-admitted identity")
+            }
+            await settle()
+            check(uncertainStore.thread(key.0, key.1).turns == original && uncertainStore.thread(key.0, key.1).history.isEmpty,
+                  "Unresolved \(outcome) retains every original identity/body/status")
+            check(uncertain.submissions.count == reads.0 && uncertain.polls.count == reads.1, "No new calls or retries from blocked \(outcome) actions")
+            uncertainStore.adopt(sessionID: UUID(), transport: nil)
+        }
 
         // Disabled or absent capability: nothing can be sent.
         let disabled = ControlledAssistant()
