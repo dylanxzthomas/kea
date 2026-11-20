@@ -1,6 +1,6 @@
-# Actual investor answers: NVDA and TSM
+# Actual investor answers: NVDA, TSM and ANT
 
-GPT read-only review of the two expressly allowed `nvda-investor-01.result.json` and `tsm-investor-01.result.json` envelopes and corresponding `focused-01.draft.json` records in Root's `.cache/assistant-review20`. No other cache, credentials, network, model request, response repair, prompt/code change, human approval or publication. ANT's result had not yet been authorized/staged for this review.
+GPT read-only review of the expressly allowed `nvda-investor-01.result.json` and `tsm-investor-01.result.json` envelopes and corresponding `focused-01.draft.json` records in Root's `.cache/assistant-review20`. ANT's corresponding result and focused draft were separately authorized and reviewed in the follow-up below. No other cache, credentials, network, model request, response repair, prompt/code change, human approval or publication.
 
 Both envelopes say `succeeded`, with one source fact and one qualified interpretation. Each answer's symbol/version matches its exact focused draft and job. Byte checks confirmed fact-to-quote equality and every citation's exact evidence ID/source version/quote against the bound draft source. These checks establish retained identity and quotation fidelity, not semantic correctness; the substantive assessment follows.
 
@@ -26,6 +26,18 @@ Precision limit: prose says the statement is presented in thousands without sepa
 
 Actual usefulness: the answer prevents a plausible investor mistake—reading a large TWD-thousands operating amount as a dollar or ADR earnings figure—and explains how to read the reported columns. It does not establish valuation, profitability drivers, USD performance or an investment recommendation. No material contradictory or unsupported assertion found within this scope.
 
+## ANT follow-up: useful accounting bridge, cash burn expressly unknown
+
+Exact job and answer both bind to `research:b9f641c85c7cc7440e45eb54ae8fc480ab44fea4b0641035f2f4302e3cfa72dc`. The result is `succeeded`, one fact and one qualified interpretation; all citation/source-version bytes equal the corresponding full1615-character source excerpt. Annual and nine-month column headers, financial/share/per-share units, unaudited-interim marker and original notes/page/TOC footer remain intact.
+
+The interpretation answers the actual question: narrower operating loss can coexist with much larger net loss because the deterioration below operating income exceeds the operating improvement. It correctly names total other expense, identifies the fair-value change line as the chief contribution, notes the larger other-expense line and recognizes higher interest income as an offset. This explains the **accounting bridge**, without inventing a business cause for the fair-value movements or facts from missing financing/accounting notes.
+
+Independent Decimal QA against the two matching nine-month source columns confirmed the direction and relative contribution. In the statement's financial amount units of millions: operating result improves3964; total other result deteriorates82491; tax expense increases405; net result deteriorates78932. The identity is `3964 - 82491 - 405 = -78932`. Within the other-result movement, fair-value change contributes-74217, other income/expense contributes-10394, and interest income offsets2120; these sum to-82491. These are reviewer checks only, not new normalized metrics or text inserted into the saved answer. Annual columns were not substituted for either nine-month column.
+
+The interpretation explicitly says the source does not establish cash flows or whether below-operating losses were cash or noncash. It does **not** equate the much larger net loss with cash burn, declare all fair-value losses noncash, infer settlement/conversion terms, estimate runway or claim improving cash generation. A statement of operations without the cash-flow statement/explanatory notes cannot settle those questions. No fabricated gross-margin calculation or financing valuation appears.
+
+Actual usefulness: this is a clear, source-grounded explanation of why operating performance and headline net loss can send different signals, with the important cash-flow limit stated in the same paragraph. No material unsupported assertion found for this bounded accounting question. The answer does not claim that a changed acquisition snapshot is new company news; this QA likewise establishes no such news. Root's separate GOOG recheck was not inspected as part of this authorized-record review.
+
 ## Review boundary
 
-These two actual answers show relevant, source-backed explanations for two deliberately selected questions. They do not establish general answer quality, independent corroboration, verified human review, retention, payment demand or complete coverage. Original results remain unchanged. No backend/native suite was run for this report-only change; only the authorized-record identity/byte checks and substantive source reading above were performed.
+These three actual answers show relevant, source-backed explanations for three deliberately selected questions. They do not establish general answer quality, independent corroboration, verified human review, retention, payment demand or complete coverage. Original results remain unchanged. No backend/native suite was run for this report-only change; only the authorized-record identity/byte checks, ANT Decimal bridge checks and substantive source reading above were performed.
