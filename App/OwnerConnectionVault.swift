@@ -1,5 +1,5 @@
 import Foundation
-#if os(iOS)
+#if os(iOS) && !targetEnvironment(simulator)
 import Security
 #endif
 
@@ -16,7 +16,7 @@ enum OwnerConnectionVaultError: LocalizedError {
 }
 
 /// One app-private item, never a file, defaults value, URL credential or shared keychain.
-/// Construction performs no I/O. Authored macOS checks must inject a fake to enable it.
+/// Construction performs no I/O. Simulator/non-iOS targets require an injected fake.
 @MainActor
 struct OwnerConnectionVault {
     let isAvailable: Bool
@@ -31,7 +31,7 @@ struct OwnerConnectionVault {
     }
 
     static var device: OwnerConnectionVault {
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(simulator)
         return OwnerConnectionVault(isAvailable: true, read: { try OwnerDeviceConnectionVault.read() },
                                     write: { try OwnerDeviceConnectionVault.write($0) },
                                     remove: { try OwnerDeviceConnectionVault.remove() })
@@ -66,7 +66,7 @@ final class OwnerConnectionRememberingIntent: CustomStringConvertible, CustomDeb
     }
 }
 
-#if os(iOS)
+#if os(iOS) && !targetEnvironment(simulator)
 private enum OwnerDeviceConnectionVault {
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
