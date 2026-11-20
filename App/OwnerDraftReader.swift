@@ -43,8 +43,15 @@ struct OwnerDraftRouteView: View {
         return owner.availableDraft(pinned.draft)
     }
 
+    /// The store's single foreground request is this screen's only when it is for this company
+    /// *and* this version. One version can be requested under two symbols (GOOG and GOOGL); a
+    /// request for the other must not suppress this one or be shown here.
+    private var foregroundIsHere: Bool {
+        owner.requestedDraftSymbol == symbol && owner.requestedDraftID == versionID
+    }
+
     private var loadedHere: OwnerDraft? {
-        guard owner.requestedDraftID == versionID, owner.detailPhase == .loaded, let draft = owner.selectedDraft,
+        guard foregroundIsHere, owner.detailPhase == .loaded, let draft = owner.selectedDraft,
               draft.versionId == versionID, draft.company.symbol == symbol else { return nil }
         // Revalidated on every use: source access can expire while a draft is open.
         return owner.availableDraft(draft)
@@ -70,7 +77,7 @@ struct OwnerDraftRouteView: View {
                 unavailable(title: "Private workspace not connected",
                             message: "This version isn't saved on this device, so it can only be read while connected.",
                             connect: true)
-            } else if owner.requestedDraftID == versionID, case .failed(let message) = owner.detailPhase {
+            } else if foregroundIsHere, case .failed(let message) = owner.detailPhase {
                 unavailable(title: "This private draft couldn't be opened",
                             message: "\(message) Nothing was substituted.", retry: true)
             } else {
@@ -109,15 +116,15 @@ struct OwnerDraftRouteView: View {
         .onDisappear { visible = false }
         // The store has one foreground detail request. If something else takes it while this
         // screen is in front with nothing to show, ask again instead of waiting on a skeleton.
-        .onChange(of: owner.requestedDraftID) { _, requested in
-            if visible, requested != versionID, resolved == nil { loadIfNeeded() }
+        .onChange(of: foregroundIsHere) { _, here in
+            if visible, !here, resolved == nil { loadIfNeeded() }
         }
     }
 
     private func loadIfNeeded() {
         guard owner.availableSavedDraft(versionID) == nil, !owner.isSaved(versionID), owner.isConnected,
               loadedHere == nil, pinnedHere == nil, heldHere == nil,
-              !(owner.requestedDraftID == versionID && owner.detailPhase == .loading) else { return }
+              !(foregroundIsHere && owner.detailPhase == .loading) else { return }
         owner.loadDraft(symbol: symbol, versionID: versionID)
     }
 
