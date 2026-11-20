@@ -2,6 +2,8 @@
 
 **Project name: Kea.** Chosen by the user on November20, 2026 after the intelligent bird. This names the overall investing-assistant project. The current installed iPhone app continues to display Research while its update is deferred.
 
+The [final November20 product/connector review](../tasks/CLAUDE-26-KEA-CORE-PRODUCTS.md#root-integration-decision) keeps the next usefulness test on those five user-selected companies. Improve supported understanding, evidence access and return before expanding symbols/providers. Saved answers and structured XBRL context are candidates to validate against an observed need; no new feature, source purchase or API call is authorized merely by that review.
+
 Decision updated **November 20, 2026**. Direction chosen by the user: a specialized stock-research assistant, using Seeking Alpha as a workflow reference. Focus on demonstrated customer jobs, fast correct understanding and dependable returning use before adding features. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
 
 ## Current evidence and first feature priorities
