@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler
 import json
@@ -55,6 +56,32 @@ MAX_QUERY_LENGTH = 256
 
 class ResearchError(Exception):
     """A user-displayable, bounded error with no credentials or raw response."""
+
+
+class SECDeadlineError(ResearchError):
+    """The explicit source-check acquisition deadline was exhausted."""
+
+
+def _remaining(deadline, monotonic):
+    if type(deadline) not in (int, float) or not math.isfinite(deadline):
+        raise ResearchError("A finite absolute source deadline is required.")
+    remaining = deadline - monotonic()
+    if not math.isfinite(remaining) or remaining <= 0:
+        raise SECDeadlineError("The bounded SEC metadata check deadline was reached.")
+    return remaining
+
+
+@contextmanager
+def _deadline_lock(lock, deadline, monotonic):
+    acquired = lock.acquire() if deadline is None else lock.acquire(timeout=_remaining(deadline, monotonic))
+    if not acquired:
+        raise SECDeadlineError("The bounded SEC metadata check could not acquire admission.")
+    try:
+        if deadline is not None:
+            _remaining(deadline, monotonic)
+        yield
+    finally:
+        lock.release()
 
 
 def utc_now() -> str:
@@ -124,12 +151,17 @@ class RequestThrottle:
         self.lock = threading.Lock()
         self.last_start = float("-inf")
 
-    def wait(self):
-        with self.lock:
-            delay = max(0.0, 1.0 - (time.monotonic() - self.last_start))
+    def wait(self, *, deadline=None, monotonic=None):
+        clock = time.monotonic if monotonic is None else monotonic
+        with _deadline_lock(self.lock, deadline, clock):
+            delay = max(0.0, 1.0 - (clock() - self.last_start))
+            if deadline is not None and delay >= _remaining(deadline, clock):
+                raise SECDeadlineError("The bounded SEC metadata check cannot wait for its next source slot.")
             if delay:
                 time.sleep(delay)
-            self.last_start = time.monotonic()
+            if deadline is not None:
+                _remaining(deadline, clock)
+            self.last_start = clock()
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -138,51 +170,95 @@ class NoRedirect(request.HTTPRedirectHandler):
 
 
 class SECClient:
-    def __init__(self, user_agent: str = "", cache_dir: Path | None = None, *, fetcher=None):
+    def __init__(self, user_agent: str = "", cache_dir: Path | None = None, *, fetcher=None, monotonic=None):
         # Configuration is checked only on a live call; demo needs no identity.
         self.user_agent = user_agent
         self.cache_dir = cache_dir or Path(__file__).parent / ".cache" / "sec"
         self.throttle = RequestThrottle()
         self.fetcher = fetcher or self._network_fetch
         self.cache_lock = threading.Lock()
+        self.monotonic = time.monotonic if monotonic is None else monotonic
 
-    def _network_fetch(self, url: str) -> bytes:
-        self.throttle.wait()
+    def _network_fetch(self, url: str, *, deadline=None) -> bytes:
+        if deadline is None:
+            self.throttle.wait()
+        else:
+            self.throttle.wait(deadline=deadline, monotonic=self.monotonic)
         req = request.Request(url, headers={"User-Agent": self.user_agent, "Accept": "application/json", "Accept-Encoding": "identity"})
         try:
-            with request.build_opener(NoRedirect()).open(req, timeout=FETCH_TIMEOUT_SECONDS) as response:
+            timeout = FETCH_TIMEOUT_SECONDS if deadline is None else min(FETCH_TIMEOUT_SECONDS, _remaining(deadline, self.monotonic))
+            with request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
                 if response.status != 200:
                     raise ResearchError("SEC returned an unexpected HTTP status.")
-                body = response.read(MAX_RESPONSE_BYTES + 1)
+                body = response.read(MAX_RESPONSE_BYTES + 1) if deadline is None else self._read_before_deadline(response, url, deadline)
         except error.HTTPError as exc:
             exc.close()
             raise ResearchError(f"SEC access failed (HTTP {exc.code}); no sample content substituted.") from None
         except (error.URLError, TimeoutError, OSError):
+            if deadline is not None and self.monotonic() >= deadline:
+                raise SECDeadlineError("The bounded SEC metadata check deadline was reached.") from None
             raise ResearchError("SEC is unavailable or the request timed out; no sample content substituted.") from None
         if len(body) > MAX_RESPONSE_BYTES:
             raise ResearchError("SEC response exceeded the supported size.")
         return body
+
+    def _read_before_deadline(self, response, url, deadline):
+        if response.geturl() != url or response.headers.get("Content-Encoding", "identity").strip().lower() not in {"", "identity"}:
+            raise ResearchError("The bounded SEC metadata response was redirected or compressed.")
+        length = response.headers.get("Content-Length")
+        if length is not None:
+            try:
+                if not 0 <= int(length) <= MAX_RESPONSE_BYTES:
+                    raise ValueError()
+            except ValueError:
+                raise ResearchError("SEC metadata has an invalid or oversized declared length.") from None
+        try:
+            set_timeout = response.fp.raw._sock.settimeout
+            read_chunk = response.read1
+            if not callable(set_timeout) or not callable(read_chunk):
+                raise AttributeError()
+        except AttributeError:
+            raise ResearchError("The metadata transport cannot honor the bounded read deadline.") from None
+        parts, size = [], 0
+        while True:
+            set_timeout(min(FETCH_TIMEOUT_SECONDS, _remaining(deadline, self.monotonic)))
+            chunk = read_chunk(min(16_384, MAX_RESPONSE_BYTES + 1-size))
+            _remaining(deadline, self.monotonic)
+            if not chunk:
+                return b"".join(parts)
+            size += len(chunk)
+            if size > MAX_RESPONSE_BYTES:
+                raise ResearchError("SEC response exceeded the supported size.")
+            parts.append(chunk)
 
     def submissions(self, company: dict) -> tuple[dict, str]:
         # Preserve the existing reader/operator tuple API exactly.
         snapshot = self.submissions_snapshot(company)
         return snapshot.payload, snapshot.retrieved_at
 
-    def submissions_snapshot(self, company: dict) -> SubmissionsSnapshot:
+    def submissions_snapshot(self, company: dict, *, deadline=None) -> SubmissionsSnapshot:
+        if deadline is not None:
+            _remaining(deadline, self.monotonic)
         self.user_agent = validate_user_agent(self.user_agent)
         path = self.cache_dir / f"{company['cik']}.json"
         # One cache lock also prevents simultaneous duplicate refreshes.
-        with self.cache_lock:
+        with _deadline_lock(self.cache_lock, deadline, self.monotonic):
             try:
                 if path.stat().st_size <= MAX_RESPONSE_BYTES + 1_000:
                     cached = json.loads(path.read_text(encoding="utf-8"))
                     age = time.time() - cached["cached_at_epoch"]
                     if math.isfinite(age) and 0 <= age < CACHE_TTL_SECONDS and valid_iso_timestamp(cached.get("retrieved_at")) and isinstance(cached.get("payload"), dict):
+                        if deadline is not None:
+                            _remaining(deadline, self.monotonic)
                         return SubmissionsSnapshot(cached["payload"], cached["retrieved_at"], "cached_snapshot")
             except (OSError, ValueError, TypeError, KeyError, OverflowError):
                 pass
             url = f"https://data.sec.gov/submissions/CIK{company['cik']}.json"
-            body = self.fetcher(url)
+            if deadline is not None:
+                _remaining(deadline, self.monotonic)
+            body = self.fetcher(url) if deadline is None else self.fetcher(url, deadline=deadline)
+            if deadline is not None:
+                _remaining(deadline, self.monotonic)
             if not isinstance(body, bytes) or len(body) > MAX_RESPONSE_BYTES:
                 raise ResearchError("SEC response exceeded the supported size or format.")
             try:
@@ -201,6 +277,8 @@ class SECClient:
             except OSError:
                 # Cache failure does not turn actual retrieved data into fiction.
                 pass
+            if deadline is not None:
+                _remaining(deadline, self.monotonic)
             return SubmissionsSnapshot(payload, retrieved, "network")
 
 

@@ -33,7 +33,7 @@ def config(symbols=("NVDA",), prior=None): return d.DisclosureCheckConfig(symbol
 
 class SEC:
     def __init__(self, snapshots=None): self.snapshots, self.calls = snapshots or {}, []
-    def submissions_snapshot(self, company):
+    def submissions_snapshot(self, company, *, deadline=None):
         self.calls.append(company["cik"])
         result = self.snapshots.get(company["cik"], SubmissionsSnapshot(payload(), RETRIEVED, "network"))
         if isinstance(result, Exception): raise result

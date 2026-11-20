@@ -8,14 +8,16 @@ import json
 import os
 import re
 import sys
+import time
 
-from .research_api import (COMPANY_BY_SYMBOL, FORMS, SECClient, SubmissionsSnapshot,
+from .research_api import (COMPANY_BY_SYMBOL, FORMS, SECClient, SECDeadlineError, SubmissionsSnapshot,
                            normalize_submissions, utc_now, valid_iso_timestamp, validate_user_agent)
 from .source_selection import select_recent
 
 
 BASELINE_SCHEMA = "sec-disclosure-baseline-v1"
 MAX_BASELINE_BYTES = 65_536
+CHECK_SECONDS = 12.0
 
 
 class DisclosureCheckError(ValueError):
@@ -87,9 +89,10 @@ def _strict_window(symbol, snapshot):
     return selected, supported > 100
 
 
-def check_disclosures(config, *, sec_client, now=utc_now):
+def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic):
     if not isinstance(config, DisclosureCheckConfig):
         raise DisclosureCheckError("A validated disclosure-check plan is required.")
+    deadline = monotonic() + CHECK_SECONDS
     baseline = dict(config.baseline)
     next_baseline = dict(baseline)
     grouped = {}
@@ -101,8 +104,14 @@ def check_disclosures(config, *, sec_client, now=utc_now):
         if not valid_iso_timestamp(started):
             raise DisclosureCheckError("A valid check clock is required.")
         try:
-            snapshot = sec_client.submissions_snapshot(COMPANY_BY_SYMBOL[symbol])
+            if monotonic() >= deadline:
+                raise SECDeadlineError("The overall filing-check deadline was reached.")
+            snapshot = sec_client.submissions_snapshot(COMPANY_BY_SYMBOL[symbol], deadline=deadline)
+            if monotonic() >= deadline:
+                raise SECDeadlineError("The overall filing-check deadline was reached.")
             selected, has_more = _strict_window(symbol, snapshot)
+            if monotonic() >= deadline:
+                raise SECDeadlineError("The overall filing-check deadline was reached.")
             completed = now()
             if not valid_iso_timestamp(completed) or not _instant(started) <= _instant(completed) or _instant(snapshot.retrieved_at) > _instant(completed):
                 raise DisclosureCheckError("Metadata/check clocks conflict.")
@@ -121,13 +130,13 @@ def check_disclosures(config, *, sec_client, now=utc_now):
                 "items": unseen, "current_filing_ids": current,
                 "has_more": has_more,
                 "error_code": None})
-        except Exception:
+        except Exception as failure:
             completed = now()
             results.append({"company_cik": cik, "symbols": aliases, "status": "failed",
                 "attempt_started_at": started, "attempt_completed_at": completed if valid_iso_timestamp(completed) else None,
                 "metadata_retrieved_at": None, "acquisition": "unavailable", "source_checked_at": None,
                 "cached_retrieved_at": None, "items": [], "current_filing_ids": [], "has_more": None,
-                "error_code": "metadata_unavailable_or_invalid"})
+                "error_code": "check_deadline_exceeded" if isinstance(failure, SECDeadlineError) else "metadata_unavailable_or_invalid"})
     return {"schema": "sec-disclosure-check-v1", "scope": "at_most_100_supported_recent_filings_per_issuer",
             "results": results, "next_baseline": {"schema": BASELINE_SCHEMA, "issuers": {cik: list(ids) for cik, ids in next_baseline.items()}},
             "permissions": {"basis": config.source_basis, "model_use": False, "excerpt_display": False, "derivative_display": False},
