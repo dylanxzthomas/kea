@@ -1,6 +1,8 @@
 """Temporary SQLite jobs, authored payloads; no actual source/provider/ledger."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
+import stat
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -141,6 +143,29 @@ class OwnerJobTests(unittest.TestCase):
         self.store.now=lambda:'2026-11-19T00:00:00Z'
         with self.assertRaises(jobs.JobError):self.store.finish(record.job_id,state='failed',error_code='interrupted')
         self.assertEqual(self.store.get(record.job_id).state,'running')
+
+    def test_internal_filtered_lookup_never_repoints_request_identity(self):
+        succeeded=self.submit(symbol='GOOGL')
+        self.store.finish(succeeded.job_id,state='succeeded',result={'schema_version':'owner-answer-v1'})
+        queued=self.submit(symbol='GOOG')
+        self.assertEqual(self.store.find('question',None,FP,states=('succeeded',),exclude_job_id=queued.job_id).job_id,succeeded.job_id)
+        self.assertIsNone(self.store.find('question','GOOG',FP,states=('succeeded',)))
+        for states in ((),('unknown',),['queued']*6,'running'):
+            with self.assertRaises(jobs.JobError):self.store.find('question',None,FP,states=states)
+        self.assertEqual(self.store.get(queued.job_id).request_id,queued.request_id)
+
+    def test_job_file_is_private_and_existing_permissions_normalized_after_validation(self):
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode),0o600)
+        os.chmod(self.path,0o644)
+        jobs.JobStore(self.path)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode),0o600)
+        other=Path(self.directory.name)/'unrelated.sqlite'
+        connection=sqlite3.connect(other)
+        try:connection.execute('CREATE TABLE unrelated (value TEXT)');connection.commit()
+        finally:connection.close()
+        os.chmod(other,0o644)
+        with self.assertRaises(jobs.JobError):jobs.JobStore(other)
+        self.assertEqual(stat.S_IMODE(other.stat().st_mode),0o644)
 
     def test_other_database_not_adopted_or_migrated(self):
         other=Path(self.directory.name)/'other.sqlite'

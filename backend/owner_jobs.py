@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -157,6 +158,10 @@ class JobStore:
             if names != _COLUMNS.split(','):
                 raise JobError('Incompatible assistant-job database.')
             connection.commit()
+        # Apply owner-only privacy only after the schema is proved to be ours;
+        # an accidentally supplied other database is never chmodded. No payload
+        # can be admitted until construction completes.
+        os.chmod(self.path, 0o600)
 
     @contextmanager
     def _connection(self, *, create=False):
@@ -210,11 +215,20 @@ class JobStore:
         with self._connection() as connection:
             return self._record(connection.execute(f'SELECT {_COLUMNS} FROM jobs WHERE job_id=?', (job_id,)).fetchone())
 
-    def find(self, kind, symbol, fingerprint):
-        if not isinstance(kind, str) or kind not in {'question', 'research'} or not isinstance(symbol, str) or not isinstance(fingerprint, str) or not _HASH.fullmatch(fingerprint):
+    def find(self, kind, symbol, fingerprint, *, states=None, exclude_job_id=None):
+        if not isinstance(kind, str) or kind not in {'question', 'research'} or (symbol is not None and not isinstance(symbol, str)) or not isinstance(fingerprint, str) or not _HASH.fullmatch(fingerprint):
             raise JobError('A bounded server-owned job identity is required.')
+        conditions, parameters = ['kind=?', 'fingerprint=?'], [kind, fingerprint]
+        if symbol is not None:
+            conditions.append('symbol=?'); parameters.append(symbol)
+        if states is not None:
+            if not isinstance(states, (tuple, list, frozenset, set)) or not 1 <= len(states) <= 5 or any(not isinstance(state, str) or state not in TERMINAL | {'queued', 'running'} for state in states):
+                raise JobError('A bounded internal state selection is required.')
+            conditions.append('state IN (' + ','.join('?' for _ in states) + ')'); parameters.extend(sorted(states))
+        if exclude_job_id is not None:
+            conditions.append('job_id<>?'); parameters.append(_identifier(exclude_job_id))
         with self._connection() as connection:
-            return self._record(connection.execute(f'SELECT {_COLUMNS} FROM jobs WHERE kind=? AND symbol=? AND fingerprint=? ORDER BY rowid DESC LIMIT 1', (kind, symbol, fingerprint)).fetchone())
+            return self._record(connection.execute(f"SELECT {_COLUMNS} FROM jobs WHERE {' AND '.join(conditions)} ORDER BY rowid DESC LIMIT 1", parameters).fetchone())
 
     def claim(self, job_id=None):
         if job_id is not None:
