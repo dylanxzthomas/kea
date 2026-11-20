@@ -43,3 +43,11 @@ The three selected passages total **1,893 characters** and are byte-identical be
 The excerpts support an accounting bridge and management-attributed drivers, not the size of each investment/cost contribution, recurring versus nonrecurring earnings conclusions, cash-flow effects, valuation, sustainability or a trade recommendation. All three passages originate from one filing and are not independent corroboration. Literal matches and arithmetic checks alone cannot establish entailment; this bounded reading found the actual explanations useful without changing those limits.
 
 No model/source call, credential access, portfolio/personal-note access, real ledger access or accepted-record mutation occurred.
+
+## Claude21 answer addendum
+
+Separately authorized `noon21-source-review20/answer.json` has SHA-256 `c78a16c9793ea3cf72056b12d5ae382a1f72d64796fb3d3e0be13cfe0ae39bf9`. It answers the same neutral contrast starter on the **new** exact version `research:d83b875c73e58e7d2c1f96a7601cb532a9c26e85a5a41369b6bd7ea5df8af763`, unlike the prior answer above. Every cited ID/source version binds to this new brief and each quotation equals its complete original excerpt byte-for-byte.
+
+No material semantic error found. The extractive fact preserves the complete quarterly investment attribution, including primary/largely qualifiers and both asset categories. The interpretation correctly separates companywide operating income, companywide net income and Cloud segment improvement; confines the divergence to the selected quarter; and qualifies its accounting bridge. Its cautions against inferring weaker core operations from lower net income, or treating Cloud improvement alone as the determinant of consolidated net-income change, follow the supplied evidence. It does not transfer the quarterly investment explanation to the opposite-sign nine-month results.
+
+This is a useful direct answer within the same limited source scope. The prior arithmetic/source limitations still apply; no repeated numerical audit, new source acquisition, model call or accepted-record change was needed. Simulator citation appearance is separate integration evidence and was not tested in this source-only review.
