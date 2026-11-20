@@ -17,7 +17,7 @@ Every filing result offers an original or a company/research route. A quiet SEC 
 
 - **GOOG:** a valid29.93% quarterly operating-income comparison alongside weaker net income and management's attributed investment-valuation explanation. Inspect the separate management passage; it does not establish a single cause or cash loss.
 - **TSM:**75.05% quarterly operating-income growth, with margin and cost-share context. Monetary amounts are TWD thousands. One retained source fragment still needs editorial improvement.
-- **AAPL:**18.80% annual operating-income growth, with full fiscal periods and exact inputs. Its current explanation/title needs further editorial work.
+- **AAPL:**18.80% annual operating-income growth, with full fiscal periods and exact inputs. The newer draft adds relevant driver questions. Its gross-profit/expense growth wording remains ambiguous, and one question overstates what the selected passage proves; inspect the source before relying on those sentences.
 - **ANT:** a short supported business-delivery passage and like-duration operating/net-loss context. Fair-value effects are not presented as cash burn.
 - **NVDA:** current filed-release context and qualified operating-versus-net-income reasoning. An unresolved shipment question needs additional chronology evidence; no unsupported typed comparison is invented.
 
