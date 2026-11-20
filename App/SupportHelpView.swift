@@ -26,7 +26,7 @@ struct SupportHelpView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Sample and public feed").font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-                    let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         Button("Saved public research") { open(.saved) }.buttonStyle(SecondaryButtonStyle())
                             .accessibilityHint("Opens the Saved tab. Private saves are on the private desk and in Settings.")
