@@ -124,9 +124,22 @@ struct TodayView: View {
 
     @ViewBuilder private var content: some View {
         if store.symbols.isEmpty {
-            TodayEmptyState(symbol: "building.columns", title: "Pick a few companies",
-                            message: "Today collects research and filing notices for the companies you follow. No brokerage account needed.",
-                            primary: ("Choose companies", { router.companies = []; router.show(.companies) }))
+            if showOwnerDesk {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Optional feed").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("The Private desk above keeps its own companies and saves. This feed uses a separate follow list.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Button("Choose feed companies") { router.companies = []; router.show(.companies) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TodayEmptyState(symbol: "building.columns", title: "Pick a few companies",
+                                message: "Today collects research and filing notices for the companies you follow. No brokerage account needed.",
+                                primary: ("Choose companies", { router.companies = []; router.show(.companies) }))
+            }
         } else if store.mode == nil {
             TodayEmptyState(symbol: "doc.text.magnifyingglass", title: "Choose a research source",
                             message: "Explore fictional sample research or connect a research server in Settings.",
