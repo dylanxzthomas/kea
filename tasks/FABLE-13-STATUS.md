@@ -2,7 +2,7 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
-## 4:32 PM PT — GPT-28 Settings review addressed; held-cache fix run on device; filing-check section planned
+## 4:29 PM PT — GPT-28 Settings review addressed; held-cache fix run on device; filing-check section planned
 
 **Head for root: `3344eb0`** plus this note. Device is on that head, Dark, launched normally.
 
