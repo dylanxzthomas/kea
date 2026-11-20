@@ -65,6 +65,7 @@ final class OwnerResearchStore: ObservableObject {
 
     private let files: ResearchFileStore
     private let factory: (String, String) throws -> OwnerResearchLoaders
+    private let remoteFactory: (String, String, String) throws -> OwnerResearchLoaders
     private let now: () -> Date
     private var loaders: OwnerResearchLoaders?
     private var directoryTask: Task<Void, Never>?
@@ -88,8 +89,10 @@ final class OwnerResearchStore: ObservableObject {
     init(files: ResearchFileStore = .privateOwner, now: @escaping () -> Date = Date.init,
          factory: @escaping (String, String) throws -> OwnerResearchLoaders = {
              OwnerResearchLoaders(client: try OwnerResearchAPIClient(address: $0, sessionToken: $1))
+         }, remoteFactory: @escaping (String, String, String) throws -> OwnerResearchLoaders = {
+             OwnerResearchLoaders(client: try OwnerResearchAPIClient(address: $0, sessionToken: $1, allowedHTTPSOrigins: [$2]))
          }) {
-        self.files = files; self.factory = factory; self.now = now
+        self.files = files; self.factory = factory; self.remoteFactory = remoteFactory; self.now = now
         self.filingChecks = OwnerFilingCheckStore(now: now)
         self.questions = OwnerQuestionStore(now: now)
         self.returnLedger = OwnerReturnLedger(files: files, now: now)
@@ -113,9 +116,18 @@ final class OwnerResearchStore: ObservableObject {
     /// Token is retained only by the memory-only client, never by local state.
     func connect(address: String, sessionToken: String) throws {
         let proposed = try factory(address, sessionToken)
+        beginConnect(proposed, address: address)
+    }
+
+    /// Internal connection seam used only by the ephemeral import capability.
+    func importedConnectionLoaders(address: String, sessionToken: String, approvedHTTPSOrigin: String?) throws -> OwnerResearchLoaders {
+        if let origin = approvedHTTPSOrigin { return try remoteFactory(address, sessionToken, origin) }
+        return try factory(address, sessionToken)
+    }
+
+    func beginConnect(_ proposed: OwnerResearchLoaders, address: String) {
         disconnect()
         server = address
-        returnOrigin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: address)
         loaders = proposed
         connection = .connecting
         let currentSession = sessionID
@@ -125,6 +137,7 @@ final class OwnerResearchStore: ObservableObject {
                 try ResearchCompanyValidator.validate(values)
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
                 self.companies = values
+                self.returnOrigin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: address)
                 self.connection = .connected
                 self.questions.adopt(sessionID: currentSession, transport: proposed.assistant)
             } catch {
@@ -137,15 +150,9 @@ final class OwnerResearchStore: ObservableObject {
     /// Import a user-selected local session file without displaying, saving or
     /// exporting its token. This is never a provider API credential format.
     func connect(bootstrapData: Data) throws {
-        guard !bootstrapData.isEmpty, bootstrapData.count <= 4_096,
-              let value = try? JSONSerialization.jsonObject(with: bootstrapData) as? [String: Any],
-              Set(value.keys) == ["schema", "address", "session_token"],
-              value["schema"] as? String == "private-owner-session-v1",
-              let address = value["address"] as? String,
-              let token = value["session_token"] as? String else {
-            throw OwnerResearchError.invalidConnection
-        }
-        try connect(address: address, sessionToken: token)
+        let choice = try OwnerConnectionImport(data: bootstrapData)
+        defer { choice.discard() }
+        try connect(imported: choice)
     }
 
     func disconnect() {

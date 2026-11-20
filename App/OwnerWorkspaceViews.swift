@@ -967,6 +967,7 @@ struct OwnerConnectionView: View {
     @State private var submitted = false
     @State private var entryError: String?
     @State private var showImporter = false
+    @State private var stagedImport: OwnerConnectionImport?
 
     private var tokenLooksValid: Bool {
         token.count == 64 && token.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
@@ -976,7 +977,7 @@ struct OwnerConnectionView: View {
         Form {
             Section {
                 Text("Private owner workspace").font(.display(.title2))
-                Text("Inspect your own unpublished AI drafts from the owner server on this Mac. Their review is not verified and they are not published research.")
+                Text("Inspect your unpublished AI drafts from your owner server. Their review is not verified and they are not published research.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Section("Status") {
@@ -985,20 +986,28 @@ struct OwnerConnectionView: View {
                     Button("Disconnect", role: .destructive) { owner.disconnect() }
                 }
             }
-            if !owner.isConnected && owner.connection != .connecting {
+            if let stagedImport {
+                remoteReview(stagedImport)
+            } else {
                 Section {
-                    Button { entryError = nil; showImporter = true } label: {
+                    Button {
+                        entryError = nil
+                        submitted = false
+                        showImporter = true
+                    } label: {
                         Label("Choose session file", systemImage: "doc.badge.gearshape")
                     }
                     .fontWeight(.semibold)
                 } header: {
                     Text("Connect with a session file")
                 } footer: {
-                    Text("Pick the private owner session file prepared on this Mac. It is read once, used to start this session and not copied, saved or shown. This avoids typing the token.")
+                    Text("Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The app does not copy or save the file or token.")
                 }
-                if let entryError {
-                    Section { Label(entryError, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
-                }
+            }
+            if let entryError {
+                Section { Label(entryError, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+            }
+            if !owner.isConnected && owner.connection != .connecting && stagedImport == nil {
                 Section {
                     TextField("http://127.0.0.1:8788", text: $address)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -1007,7 +1016,7 @@ struct OwnerConnectionView: View {
                 } header: {
                     Text("Or enter it manually · owner server")
                 } footer: {
-                    Text("Loopback only: 127.0.0.1 or localhost. A simulator reaches a server on this Mac; a physical iPhone cannot.")
+                    Text("Manual entry is local only: 127.0.0.1 or localhost. A physical iPhone needs a reachable HTTPS server and a session file reviewed above.")
                 }
                 Section {
                     SecureField("Session token", text: $token)
@@ -1038,8 +1047,9 @@ struct OwnerConnectionView: View {
         .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { clearStagedImport(); token = ""; dismiss() }.fontWeight(.semibold) } }
         .onAppear { if address.isEmpty { address = owner.server } }
+        .onDisappear { clearStagedImport(); token = "" }
         .onChange(of: owner.connection) { _, state in
             if submitted, state == .connected { dismiss() }
         }
@@ -1055,7 +1065,9 @@ struct OwnerConnectionView: View {
     /// handed to the store and cleared here; nothing is copied, cached or echoed.
     private func connect(sessionFile url: URL) {
         entryError = nil
+        submitted = false
         token = ""
+        clearStagedImport()
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var data = Data()
@@ -1069,12 +1081,52 @@ struct OwnerConnectionView: View {
                 entryError = "That isn't a private owner session file. Nothing was sent."
                 return
             }
-            try owner.connect(bootstrapData: data)
-            submitted = true
+            let choice = try OwnerConnectionImport(data: data)
+            if choice.requiresReview {
+                stagedImport = choice
+            } else {
+                defer { choice.discard() }
+                try owner.connect(imported: choice)
+                submitted = true
+            }
         } catch let error as OwnerResearchError {
             entryError = "\(error.localizedDescription) Nothing was sent."
         } catch {
             entryError = "The session file couldn't be read. Nothing was sent."
+        }
+    }
+
+    private func clearStagedImport() {
+        stagedImport?.discard()
+        stagedImport = nil
+    }
+
+    private func remoteReview(_ choice: OwnerConnectionImport) -> some View {
+        Section {
+            Text(choice.displayOrigin).font(.mono(.body, weight: .semibold))
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Server origin: " + choice.displayOrigin)
+            Text("Connecting sends this private session token to this exact HTTPS origin. Continue only for your intended owner server. System certificate validation stays enabled and redirects are refused.")
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Connect") {
+                entryError = nil
+                stagedImport = nil
+                defer { choice.discard() }
+                do {
+                    try owner.connectRemote(approved: choice)
+                    submitted = true
+                } catch {
+                    entryError = "The reviewed connection could not be started. No connection was changed. Choose the session file again."
+                }
+            }
+            .fontWeight(.semibold)
+            .accessibilityHint("Sends the session token only to the exact server origin shown above")
+            Button("Cancel", role: .cancel) { clearStagedImport() }
+                .accessibilityHint("Discards the staged token and keeps the existing connection")
+        } header: {
+            Text("Review HTTPS server")
+        } footer: {
+            Text("Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. The token stays in memory for the approved session only.")
         }
     }
 

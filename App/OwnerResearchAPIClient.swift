@@ -4,7 +4,7 @@ enum OwnerResearchError: LocalizedError, Equatable {
     case invalidConnection, authenticationRequired, draftUnavailable, invalidResponse, offline, timedOut, serverStatus(Int)
     var errorDescription: String? {
         switch self {
-        case .invalidConnection: "Use a loopback owner server and its separate session token."
+        case .invalidConnection: "Use a loopback owner server or review an imported HTTPS server, with its separate session token."
         case .authenticationRequired: "Reconnect the private owner workspace with its session token."
         case .draftUnavailable: "This private draft is unavailable. Open the company's original sources."
         case .invalidResponse: "The private draft could not be verified. No replacement content was loaded."
@@ -43,13 +43,9 @@ final class OwnerResearchAPIClient {
     private let sessionToken: String
     private let session: URLSession
 
-    init(address: String, sessionToken: String, session: URLSession? = nil) throws {
+    init(address: String, sessionToken: String, session: URLSession? = nil, allowedHTTPSOrigins: [String] = []) throws {
         guard sessionToken.range(of: #"\A[0-9a-fA-F]{64}\z"#, options: .regularExpression) != nil,
-              !address.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }),
-              let url = URL(string: address), ["http", "https"].contains(url.scheme ?? ""),
-              ["127.0.0.1", "localhost"].contains(url.host ?? ""),
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-              url.path.isEmpty || url.path == "/", url.port.map({ (1...65535).contains($0) }) ?? true else {
+              let url = try? OwnerConnectionPolicy.baseURL(address: address, allowedHTTPSOrigins: allowedHTTPSOrigins) else {
             throw OwnerResearchError.invalidConnection
         }
         self.baseURL = url
