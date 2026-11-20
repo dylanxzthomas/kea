@@ -1,6 +1,6 @@
 # Actual Claude final personal-assistant acceptance
 
-Read AGENTS.md, docs/PRODUCT.md, docs/PRIVATE-ASSISTANT-API.md and docs/BUILD-STATUS.md. This task is for **actual signed-in Claude Desktop**, in its own worktree. A prepared task is not an active Claude session. Use the current selected model and included allowance only; if the UI indicates usage credits, stop and report. Stop by07:00Pacific November20.
+Read AGENTS.md, docs/PRODUCT.md, docs/PRIVATE-ASSISTANT-API.md and docs/BUILD-STATUS.md. This task is for **actual signed-in Claude Desktop**, in its own worktree. A prepared task is not an active Claude session. Use the current selected model and included allowance only; if the UI indicates usage credits, stop and report. Stop by07:00Pacific November20. Start no new question/research submission after06:55; use the final minutes for the report so Root can quiesce the runtime for its07:00 handoff.
 
 ## Important deliverable
 
