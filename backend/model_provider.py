@@ -7,7 +7,7 @@ import time
 from urllib import error, request
 
 from .research import ExecutionLimits, ProviderFailure, ProviderIdentity, ResearchPacket, INDEXED_SCHEMA_VERSION, _safe_provider_failure
-from .source_segments import catalog_for
+from .source_segments import catalog_for, MAX_RESOLVED_QUOTE_CHARACTERS
 
 ENDPOINT = "https://api.openai.com/v1/responses"
 MAX_RESPONSE_BYTES = 128_000
@@ -161,8 +161,10 @@ def _schema(packet):
     # every resolved substring against that exact source after generation.
     cite = {"anyOf": [obj({"evidence_id": {"type": "string", "enum": [e.id]},
                            "source_version": {"type": "string", "enum": [e.source_version]},
-                           "start_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)},
-                           "end_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}}) for e in packet.evidence]}
+                           "start_segment": ({"type": "integer", "enum": [1]} if len(e.excerpt) <= MAX_RESOLVED_QUOTE_CHARACTERS
+                                             else {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}),
+                           "end_segment": ({"type": "integer", "enum": [len(catalog_for(e).segments)]} if len(e.excerpt) <= MAX_RESOLVED_QUOTE_CHARACTERS
+                                           else {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)})}) for e in packet.evidence]}
     citations = {**array(cite, 8), "minItems": 1}
     fact = obj({"citations": citations})
     interpretation = obj({"text": string(2_000), "citations": citations,
@@ -172,6 +174,35 @@ def _schema(packet):
                 "title": {**string(160), "pattern": "^[^0-9]*$"},
                 "summary_fact_index": {"type": "integer", "minimum": 0, "maximum": 11},
                 "facts": {**array(fact, 12), "minItems": 1}, "interpretations": array(interpretation, 8), "questions": array(string(500), 8)})
+
+
+def _has_complete_short_citations(candidate, packet):
+    """Enforce this request's short-context rule, never rewrite saved drafts.
+
+    The core still owns structure, exact resolution and historical replay. A
+    malformed new response keeps measured usage and becomes a rejected draft.
+    """
+    sources = {e.id: (e.source_version, len(catalog_for(e).segments)
+                     if len(e.excerpt) <= MAX_RESOLVED_QUOTE_CHARACTERS else None)
+               for e in packet.evidence}
+    for field in ("facts", "interpretations"):
+        claims = candidate.get(field)
+        if not isinstance(claims, list):
+            return False
+        for claim in claims:
+            if not isinstance(claim, dict) or not isinstance(claim.get("citations"), list):
+                return False
+            for citation in claim["citations"]:
+                if not isinstance(citation, dict) or not isinstance(citation.get("evidence_id"), str):
+                    return False
+                source = sources.get(citation["evidence_id"])
+                if source is None or citation.get("source_version") != source[0]:
+                    return False
+                if source[1] is not None and (type(citation.get("start_segment")) is not int
+                                            or type(citation.get("end_segment")) is not int
+                                            or citation["start_segment"] != 1 or citation["end_segment"] != source[1]):
+                    return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -260,7 +291,8 @@ class OpenAIResearchProvider:
                                 # This adapter requested indexed v3, so a provider
                                 # cannot downgrade it to an older accepted
                                 # callback/replay shape. Keep measured usage.
-                                if isinstance(candidate, dict) and candidate.get("schema") == INDEXED_SCHEMA_VERSION:
+                                if (isinstance(candidate, dict) and candidate.get("schema") == INDEXED_SCHEMA_VERSION
+                                        and _has_complete_short_citations(candidate, packet)):
                                     draft = candidate
                             except ModelProviderError:
                                 pass

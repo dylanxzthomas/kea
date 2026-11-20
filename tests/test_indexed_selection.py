@@ -240,7 +240,8 @@ class IndexedCoreTests(unittest.TestCase):
             self.assertEqual(set(branch["properties"]),{"evidence_id","source_version","start_segment","end_segment"})
             self.assertEqual(branch["properties"]["evidence_id"]["enum"],[evidence.id])
             self.assertEqual(branch["properties"]["source_version"]["enum"],[evidence.source_version])
-            self.assertEqual(branch["properties"]["end_segment"]["maximum"],len(s.catalog_for(evidence).segments))
+            self.assertEqual(branch["properties"]["start_segment"]["enum"],[1])
+            self.assertEqual(branch["properties"]["end_segment"]["enum"],[len(s.catalog_for(evidence).segments)])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/"synthetic.sqlite3"
             with PilotStore(path) as store: store.save_version(version,storage_basis=owner_fixture.BASIS)

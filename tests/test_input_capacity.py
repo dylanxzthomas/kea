@@ -22,7 +22,9 @@ def enriched_packet():
     quotes = [f"FICTIONAL {label} was ${current} million, compared with ${previous} million." for _, label, previous, current in definitions]
     text = ("\n".join(quotes) + "\n" + "Synthetic remaining context. " * 250)[:6000]
     assert len(text) == 6000
-    evidence = r.SourceEvidence("synthetic:capacity-evidence", "synthetic:capacity-version",
+    # Compact authored identifiers leave room for prompt evolution while keeping
+    # the same 15K target, full source, six facts, three calculations and notes.
+    evidence = r.SourceEvidence("E1", "V1",
         "https://www.sec.gov/Archives/edgar/data/1045810/000104581026999999/synthetic-capacity.htm",
         "Authored synthetic comparative filing", text, "2026-10-28", "2026-11-18T19:00:00Z", permission, is_demo=True)
     facts, calculations = [], []
