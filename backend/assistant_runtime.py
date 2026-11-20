@@ -1,0 +1,398 @@
+"""Explicit private assistant assembly. Import and default dry-run perform no work."""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass, field, fields
+from decimal import Decimal
+from hashlib import sha256
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import sqlite3
+import stat
+import sys
+import threading
+
+from .assistant_api import (AssistantError, PrivateAssistantService, QuestionDependencies, QuestionPolicy,
+                            make_server)
+from .budget import PilotBudgetLedger
+from .documents import DocumentClient
+from .generate_research import load_config as load_generation_config, _money, _stamp
+from .http_limits import PrivateHTTPSOriginPolicy
+from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
+from .owner_api import DatabaseOwnerReader, OwnerResearchService
+from .owner_filings import OwnerFilingChecker
+from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
+                               GenerationDependencies, OwnerGenerationService)
+from .owner_jobs import JobStore
+from .question_provider import OpenAIEvidenceQuestionProvider
+from .research import ExecutionLimits
+from .research_api import SECClient, utc_now, validate_user_agent
+from .storage import PilotStore
+
+SCHEMA = "private-assistant-runtime-v1"
+MAX_CONFIG_BYTES = 16_000
+
+
+class RuntimeConfigurationError(ValueError):
+    pass
+
+
+def _shape(value, required, optional=()):
+    if type(value) is not dict or set(required) - value.keys() or value.keys() - set(required) - set(optional):
+        raise RuntimeConfigurationError("Use the exact bounded private runtime configuration schema.")
+    return value
+
+
+def _pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise RuntimeConfigurationError("Duplicate configuration fields are not permitted.")
+        result[key] = value
+    return result
+
+
+def _path(value, base):
+    if not isinstance(value, str) or not value or len(value) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise RuntimeConfigurationError("Supply explicit bounded filesystem paths.")
+    value.encode("utf-8")
+    path = Path(value)
+    return (base / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+def _private(path, *, directory=False):
+    info = path.stat()
+    if (info.st_uid != os.getuid() or info.st_mode & 0o077
+            or (directory and info.st_mode & 0o700 != 0o700)
+            or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        raise RuntimeConfigurationError("Database files and their immediate parents must be private and operator-owned.")
+
+
+@dataclass(frozen=True)
+class QuestionSettings:
+    model: str
+    rates: RateCard
+    execution: ExecutionLimits
+    reasoning_effort: str | None = None
+
+    def __post_init__(self):
+        if (not isinstance(self.model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}", self.model)
+                or not isinstance(self.rates, RateCard) or self.rates.model != self.model
+                or not isinstance(self.execution, ExecutionLimits)
+                or self.execution.maximum_cost_usd > Decimal("0.20")
+                or (self.reasoning_effort is not None and self.reasoning_effort not in REASONING_EFFORTS)):
+            raise RuntimeConfigurationError("Questions require explicit matching model, rates and bounded execution settings.")
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    research_db: Path
+    cost_db: Path
+    job_db: Path
+    sec_cache_dir: Path
+    period_start: str
+    period_end: str
+    cap_usd: Decimal
+    authorized_remaining_usd: Decimal
+    user_agent: str = field(repr=False)
+    source_basis: str
+    questions: QuestionSettings | None
+    plans: tuple[PreparedResearchPlan, ...]
+    api_key_file: Path | None = field(repr=False)
+    api_key_env: str | None
+    https_origins: tuple[str, ...] = ()
+    port: int = 8788
+
+    def __post_init__(self):
+        if (_stamp(self.period_start) >= _stamp(self.period_end)
+                or not all(isinstance(v, Decimal) and v.is_finite() for v in (self.cap_usd, self.authorized_remaining_usd))
+                or not Decimal(0) < self.cap_usd <= self.authorized_remaining_usd <= Decimal(20)):
+            raise RuntimeConfigurationError("An explicit initial grant ceiling and matching bounded period cap are required.")
+        if type(self.port) is not int or not 1 <= self.port <= 65535:
+            raise RuntimeConfigurationError("Choose an explicit valid loopback port.")
+        validate_user_agent(self.user_agent)
+        OwnerFilingChecker(None, source_basis=self.source_basis)  # pure basis validation
+        if (self.api_key_file is None) == (self.api_key_env is None):
+            raise RuntimeConfigurationError("Select exactly one explicit provider credential source.")
+        if self.api_key_file is not None and (not isinstance(self.api_key_file, Path) or not self.api_key_file.is_absolute()
+                                             or self.api_key_file != self.api_key_file.resolve()):
+            raise RuntimeConfigurationError("Select an explicit canonical provider credential file path.")
+        if self.api_key_env is not None and (not isinstance(self.api_key_env, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", self.api_key_env)):
+            raise RuntimeConfigurationError("Choose one explicit credential environment name.")
+        if type(self.https_origins) is not tuple:
+            raise RuntimeConfigurationError("HTTPS origins must be an immutable explicit tuple.")
+        if self.https_origins:
+            PrivateHTTPSOriginPolicy(self.https_origins)
+        if self.questions is not None and (not isinstance(self.questions, QuestionSettings) or self.questions.execution.maximum_cost_usd > self.cap_usd):
+            raise RuntimeConfigurationError("Question attempt limits must fit the same authorized period cap.")
+        if type(self.plans) is not tuple or len(self.plans) > 32:
+            raise RuntimeConfigurationError("Supply at most thirty-two frozen prepared research plans.")
+        identities, ids = set(), set()
+        for plan in self.plans:
+            if not isinstance(plan, PreparedResearchPlan):
+                raise RuntimeConfigurationError("Only frozen prepared research plans are accepted.")
+            config = plan.config
+            if ((config.period_start, config.period_end, config.cap_usd) != (self.period_start, self.period_end, self.cap_usd)
+                    or config.execution.maximum_cost_usd > Decimal("0.20")):
+                raise RuntimeConfigurationError("Every plan must use the identical authorized ledger period and cap.")
+            identity = (config.filing_id,)
+            if identity in identities or plan.plan_id in ids:
+                raise RuntimeConfigurationError("Prepared issuer/filing and plan identities must be distinct.")
+            identities.add(identity); ids.add(plan.plan_id)
+        self.check_paths()
+
+    def check_paths(self):
+        paths = (self.research_db, self.cost_db, self.job_db)
+        if any(not isinstance(p, Path) or not p.is_absolute() or p != p.resolve() for p in (*paths, self.sec_cache_dir)):
+            raise RuntimeConfigurationError("Use canonical explicit database/cache paths.")
+        if len(set(paths)) != 3:
+            raise RuntimeConfigurationError("Research, canonical costs and jobs require separate databases.")
+        identities = set()
+        for path in paths:
+            _private(path.parent, directory=True)
+            if path.exists():
+                _private(path)
+                info = path.stat()
+                if info.st_mode & 0o600 != 0o600:
+                    raise RuntimeConfigurationError("The operator requires readable/writable private database files.")
+                identity = (info.st_dev, info.st_ino)
+                if identity in identities:
+                    raise RuntimeConfigurationError("Database aliases/hardlinks cannot share one store.")
+                identities.add(identity)
+        if not self.research_db.is_file() or not self.cost_db.is_file():
+            raise RuntimeConfigurationError("Existing research and initialized canonical cost databases are required.")
+        if self.sec_cache_dir in paths:
+            raise RuntimeConfigurationError("The explicit metadata cache cannot be a database path.")
+        if self.sec_cache_dir.exists():
+            _private(self.sec_cache_dir, directory=True)
+        else:
+            _private(self.sec_cache_dir.parent, directory=True)
+
+
+def load_runtime_config(path):
+    """Read only explicit manifest/plan JSON and path metadata; no DB/key/env I/O."""
+    path = Path(path).resolve()
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_CONFIG_BYTES + 1)
+    if len(raw) > MAX_CONFIG_BYTES:
+        raise RuntimeConfigurationError("The runtime manifest exceeds its bounded size.")
+    value = json.loads(raw, object_pairs_hook=_pairs,
+                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port"})
+    if value["schema"] != SCHEMA:
+        raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
+    base = path.parent
+    budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd", "authorized_remaining_usd"})
+    sec = _shape(value["sec"], {"user_agent", "source_basis"})
+    credentials = value["credentials"]
+    if type(credentials) is not dict or set(credentials) not in ({"api_key_file"}, {"api_key_env"}):
+        raise RuntimeConfigurationError("Select one explicit provider credential source.")
+    questions = None
+    if value["questions"] is not None:
+        q = _shape(value["questions"], {"model", "rates", "execution"}, {"reasoning_effort"})
+        rates = dict(_shape(q["rates"], {f.name for f in fields(RateCard)} - {"model"}))
+        for key in rates:
+            if key != "maximum_input_tokens":
+                rates[key] = None if rates[key] is None else _money(rates[key])
+        limits = dict(_shape(q["execution"], {f.name for f in fields(ExecutionLimits)}))
+        limits["maximum_cost_usd"] = _money(limits["maximum_cost_usd"])
+        if "reasoning_effort" in q and (not isinstance(q["reasoning_effort"], str) or q["reasoning_effort"] not in REASONING_EFFORTS):
+            raise RuntimeConfigurationError("Explicit reasoning effort must be none, low or medium.")
+        questions = QuestionSettings(q["model"], RateCard(q["model"], **rates), ExecutionLimits(**limits), q.get("reasoning_effort"))
+    if type(value["plans"]) is not list or len(value["plans"]) > 32:
+        raise RuntimeConfigurationError("Supply a bounded explicit prepared-plan list.")
+    plans = []
+    for entry in value["plans"]:
+        _shape(entry, {"plan_id", "config_path", "raw_sha256", "normalized_sha256"})
+        plans.append(PreparedResearchPlan(entry["plan_id"], load_generation_config(_path(entry["config_path"], base)),
+                                          entry["raw_sha256"], entry["normalized_sha256"]))
+    origins = value.get("https_origins", [])
+    if type(origins) is not list:
+        raise RuntimeConfigurationError("Supply an explicit list of canonical HTTPS origins.")
+    return RuntimeConfig(*(_path(value[key], base) for key in ("research_db", "cost_db", "job_db", "sec_cache_dir")),
+                         budget["period_start"], budget["period_end"], _money(budget["cap_usd"]), _money(budget["authorized_remaining_usd"]),
+                         sec["user_agent"], sec["source_basis"], questions, tuple(plans),
+                         _path(credentials["api_key_file"], base) if "api_key_file" in credentials else None,
+                         credentials.get("api_key_env"), tuple(origins), value.get("port", 8788))
+
+
+def _active_period(config, at):
+    if not _stamp(config.period_start) <= _stamp(at) < _stamp(config.period_end):
+        raise RuntimeConfigurationError("The authorized runtime budget period is not active.")
+
+
+def verify_runtime_state(config, *, now=utc_now):
+    """Serve-only read-only preflight; never initialize a missing cost period."""
+    _active_period(config, now())
+    config.check_paths()
+    with PilotStore(config.research_db, read_only=True) as store:
+        for table in ("research", "evidence", "reviews", "publications"):
+            store.connection.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchall()
+    connection = sqlite3.connect(config.cost_db.as_uri() + "?mode=ro", uri=True)
+    try:
+        connection.execute("BEGIN")
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise RuntimeConfigurationError("The canonical cost ledger must already be initialized.")
+        period = sha256(f"{config.period_start}/{config.period_end}".encode()).hexdigest()
+        row = connection.execute("SELECT start,end,cap FROM periods WHERE id=?", (period,)).fetchone()
+        if (row is None or tuple(row[:2]) != (config.period_start, config.period_end)
+                or Decimal(row[2]) != config.cap_usd
+                or connection.execute("SELECT 1 FROM periods WHERE id!=? AND start<? AND end>?", (period, config.period_end, config.period_start)).fetchone()):
+            raise RuntimeConfigurationError("The initialized canonical budget period/cap must match exactly.")
+        connection.execute("SELECT maximum,actual,state FROM reservations WHERE period_id=? LIMIT 1", (period,)).fetchall()
+    finally:
+        connection.close()
+
+
+class AssistantRuntime:
+    """Lifecycle owner. Shutdown executes outside the serve_forever thread."""
+    def __init__(self, config, service, token):
+        self.config, self.service, self._token = config, service, token
+        self.server, self._server_thread = None, None
+
+    def start(self):
+        if self.server is not None:
+            raise RuntimeConfigurationError("This runtime is already started.")
+        policy = PrivateHTTPSOriginPolicy(self.config.https_origins) if self.config.https_origins else None
+        server = make_server(("127.0.0.1", self.config.port), self.service, token=self._token, request_policy=policy)
+        try:
+            self.service.start()  # exclusive worker flock before interrupted-job recovery
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True,
+                                      name="private-assistant-http")
+            thread.start()
+        except Exception:
+            server.server_close()
+            self.service.close()
+            raise
+        self.server, self._server_thread = server, thread
+
+    def close(self):
+        if self._server_thread is threading.current_thread():
+            raise RuntimeConfigurationError("Shutdown must run outside the HTTP serving thread.")
+        try:
+            if self.server is not None:
+                try:
+                    self.server.shutdown()
+                    self._server_thread.join(timeout=2)
+                finally:
+                    try:
+                        self.server.server_close()
+                    finally:
+                        self.server, self._server_thread = None, None
+        finally:
+            try:
+                self.service.close()
+            except AssistantError:
+                # Keep the process/lock alive while its active attempt ends.
+                # Exiting here would drop flock prematurely. Never retry work.
+                worker = self.service._thread
+                if worker is None or not worker.is_alive():
+                    raise
+                while worker.is_alive():
+                    worker.join(timeout=1)
+                self.service.close()
+
+
+def build_runtime(config, *, api_key, token):
+    """Explicit serve assembly only; creates the separate jobs DB, but no work."""
+    if not isinstance(config, RuntimeConfig) or not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", token, re.ASCII):
+        raise RuntimeConfigurationError("An explicit runtime and dedicated owner bearer token are required.")
+    if isinstance(api_key, str) and hmac.compare_digest(api_key.encode("utf-8"), token.encode("ascii")):
+        raise RuntimeConfigurationError("Provider and owner credentials must be distinct.")
+    verify_runtime_state(config)
+    # Validate key/model settings before creating jobs. Constructors make no call.
+    settings = config.questions or (config.plans[0].config if config.plans else None)
+    if settings is not None:
+        OpenAIResearchProvider(api_key, settings.model, settings.rates, reasoning_effort=settings.reasoning_effort)
+    sec = SECClient(config.user_agent, cache_dir=config.sec_cache_dir)
+    config.sec_cache_dir.mkdir(mode=0o700, exist_ok=True)
+    documents = DocumentClient(config.user_agent, throttle=sec.throttle)
+    jobs = JobStore(config.job_db)
+    def budget():
+        _active_period(config, utc_now())
+        return PilotBudgetLedger(config.cost_db, period_start=config.period_start, period_end=config.period_end, cap_usd=config.cap_usd)
+    @contextmanager
+    def question_dependencies():
+        q = config.questions
+        with budget() as ledger:
+            yield QuestionDependencies(OpenAIEvidenceQuestionProvider(api_key, q.model, q.rates, reasoning_effort=q.reasoning_effort), ledger)
+    @contextmanager
+    def generation_dependencies(plan):
+        c = plan.config
+        with budget() as ledger, PilotStore(config.research_db) as store:
+            yield GenerationDependencies(PreparedMetadataService(sec, symbol=c.company_symbol, filing_id=c.filing_id), documents,
+                                         OpenAIResearchProvider(api_key, c.model, c.rates, reasoning_effort=c.reasoning_effort), ledger, store)
+    generation = OwnerGenerationService(jobs, plans=config.plans, dependencies=generation_dependencies, cost_db_path=config.cost_db) if config.plans else None
+    owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
+                                filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis))
+    policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
+    service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
+                                      question_policy=policy, generation=generation)
+    return AssistantRuntime(config, service, token)
+
+
+def _credentials(config, environment):
+    token = environment.get("OWNER_RESEARCH_TOKEN", "")
+    if config.api_key_file is not None:
+        _private(config.api_key_file)
+        with config.api_key_file.open("rb") as stream:
+            raw = stream.read(513)
+        if len(raw) > 512:
+            raise RuntimeConfigurationError("The explicit provider credential file exceeds its bound.")
+        key = raw.decode("ascii").strip()
+    else:
+        key = environment.get(config.api_key_env, "")
+    return key, token
+
+
+def main(argv=None, *, out=None, err=None, environment=None):
+    out, err = out or sys.stdout, err or sys.stderr
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Shutdown stops admission and lets an active bounded job finish and record its state before process exit.")
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--serve", action="store_true", help="Explicitly start authenticated loopback service and its single worker")
+    args = parser.parse_args(argv)
+    runtime = None
+    handlers = {}
+    status = 1
+    try:
+        config = load_runtime_config(args.config)
+        if not args.serve:
+            print("Dry-run: explicit configuration and paths validated; no keys/environment/database contents read, jobs created, worker started, network, inference or exposure.", file=out)
+            return 0
+        verify_runtime_state(config)  # fail before credentials if ledger identity differs
+        api_key, token = _credentials(config, os.environ if environment is None else environment)
+        runtime = build_runtime(config, api_key=api_key, token=token)
+        stop = threading.Event()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            handlers[sig] = signal.signal(sig, lambda *_: stop.set())
+        runtime.start()
+        print("Private assistant listening on explicit loopback port. Only explicitly admitted jobs execute; prior queued jobs may resume. No TLS front end was created.", file=out)
+        while not stop.wait(0.25):
+            if not runtime._server_thread.is_alive() or not runtime.service._thread.is_alive():
+                raise RuntimeConfigurationError("A runtime worker stopped; explicit restart is required.")
+        status = 0
+    except Exception:
+        print("Private assistant configuration/startup failed; credentials, contact, source bodies and provider details are not displayed.", file=err)
+    finally:
+        try:
+            if runtime is not None:
+                runtime.close()
+        except Exception:
+            status = 1
+            print("Private assistant shutdown did not complete normally; no private failure details are displayed.", file=err)
+        for sig, previous in handlers.items():
+            try:
+                signal.signal(sig, previous)
+            except Exception:
+                status = 1
+                print("Private assistant signal cleanup failed; no private failure details are displayed.", file=err)
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
