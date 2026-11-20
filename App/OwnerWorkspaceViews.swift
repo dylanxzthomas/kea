@@ -59,6 +59,8 @@ struct OwnerDeskView: View {
                 }
 
                 if owner.isConnected { connectionLine }
+                // A separate explicit action; never started by connecting, rendering or reloading drafts.
+                OwnerFilingCheckSection(companies: priority)
                 if !others.isEmpty { registry }
                 Text("Private drafts frame questions; they don't tell you what to buy or sell. Nothing here is monitored, refreshed or published.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)

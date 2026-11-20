@@ -60,6 +60,11 @@ enum OwnerSyntheticScenario: String, CaseIterable, Identifiable {
                         throw OwnerResearchError.draftUnavailable
                     }
                     return try OwnerSyntheticFixtures.draft(version)
+                },
+                filings: { symbols, companies in
+                    try await Task.sleep(for: .milliseconds(900))
+                    if scenario == .unverifiable { throw OwnerResearchError.invalidResponse }
+                    return try await OwnerSyntheticFilings.shared.receipt(symbols: symbols, companies: companies)
                 })
         })
         if self != .notConnected {
@@ -105,6 +110,47 @@ private struct OwnerWorkspacePreviewHost: View {
         OwnerWorkspaceView()
             .environmentObject(store)
             .environment(\.ownerSyntheticFixture, OwnerSyntheticFixtures.description)
+    }
+}
+
+/// Invented filing metadata for the gallery. The first check is a first look; the second adds
+/// one filing for the first company, is quiet for the rest and fails for the last; later
+/// checks are quiet. Accession numbers, forms and dates are made up; links are disabled.
+actor OwnerSyntheticFilings {
+    static let shared = OwnerSyntheticFilings()
+    private var calls = 0
+
+    func receipt(symbols: [String], companies: [ResearchCompany]) throws -> OwnerFilingCheckReceipt {
+        calls += 1
+        let stamp = ISO8601DateFormatter().string(from: .now)
+        let groups = try OwnerFilingCheckValidator.groups(symbols: symbols, companies: companies)
+        var results: [String] = []
+        var baseline: [String] = []
+        for (index, group) in groups.enumerated() {
+            let names = group.symbols.map { "\"\($0)\"" }.joined(separator: ",")
+            if calls >= 2, index == groups.count - 1, groups.count > 1 {
+                results.append(#"{"company_cik":"\#(group.cik)","symbols":[\#(names)],"status":"failed","attempt_started_at":"\#(stamp)","attempt_completed_at":"\#(stamp)","metadata_retrieved_at":null,"acquisition":"unavailable","source_checked_at":null,"cached_retrieved_at":null,"items":[],"current_filing_ids":[],"has_more":null,"error_code":"check_deadline_exceeded"}"#)
+                continue
+            }
+            let issuer = UInt64(group.cik) ?? 0
+            var items: [(id: String, form: String, date: String)] = [
+                ("sec:\(group.cik):0009999999-26-90000\(index)", "8-K", "2026-11-1\(index)"),
+                ("sec:\(group.cik):0009999999-26-80000\(index)", "10-Q", "2026-10-2\(index)"),
+                ("sec:\(group.cik):0009999999-26-70000\(index)", "8-K", "2026-09-1\(index)")
+            ]
+            if calls >= 2, index == 0 { items.insert(("sec:\(group.cik):0009999999-26-950000", "8-K", "2026-11-18"), at: 0) }
+            let descriptors = items.map { item -> String in
+                let accession = item.id.split(separator: ":").last!.replacingOccurrences(of: "-", with: "")
+                return #"{"filing_id":"\#(item.id)","form":"\#(item.form)","published_at":"\#(item.date)","primary_url":"https://www.sec.gov/Archives/edgar/data/\#(issuer)/\#(accession)/synthetic-fixture.htm"}"#
+            }.joined(separator: ",")
+            let ids = items.map { "\"\($0.id)\"" }.joined(separator: ",")
+            // The second and later looks reuse "cached" metadata, to exercise that wording.
+            let cached = calls >= 3
+            results.append(#"{"company_cik":"\#(group.cik)","symbols":[\#(names)],"status":"unseen","attempt_started_at":"\#(stamp)","attempt_completed_at":"\#(stamp)","metadata_retrieved_at":"\#(stamp)","acquisition":"\#(cached ? "cached_snapshot" : "network")","source_checked_at":\#(cached ? "null" : "\"\(stamp)\""),"cached_retrieved_at":\#(cached ? "\"\(stamp)\"" : "null"),"items":[\#(descriptors)],"current_filing_ids":[\#(ids)],"has_more":false,"error_code":null}"#)
+            baseline.append(#""\#(group.cik)":[\#(ids)]"#)
+        }
+        let json = #"{"schema":"sec-disclosure-check-v1","scope":"at_most_100_supported_recent_filings_per_issuer","results":[\#(results.joined(separator: ","))],"next_baseline":{"schema":"sec-disclosure-baseline-v1","issuers":{\#(baseline.joined(separator: ","))}},"permissions":{"basis":"Synthetic fixture written for interface testing. No SEC contact was made.","model_use":false,"excerpt_display":false,"derivative_display":false},"warnings":["Synthetic fixture: invented filing metadata. No sec.gov request was made.","Filing metadata only. A filing notice is not a completed brief."]}"#
+        return try ResearchJSON.decoder.decode(OwnerFilingCheckReceipt.self, from: Data(json.utf8))
     }
 }
 

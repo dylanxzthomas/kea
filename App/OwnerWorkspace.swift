@@ -72,6 +72,9 @@ struct OwnerWorkspaceView: View {
     @State private var path: [OwnerRoute]
     @State private var showConnection = false
     @StateObject private var figures = OwnerDeskFigures()
+    /// Explicit SEC filing checks for this workspace. Adopting performs no I/O; a check runs
+    /// only when the owner asks for one. Its memory is cleared on disconnect or session change.
+    @StateObject private var filings = OwnerFilingCheckStore()
     @Namespace private var hero
 
     init(start: OwnerWorkspaceStart = .desk) {
@@ -102,12 +105,26 @@ struct OwnerWorkspaceView: View {
         }
         .tint(Palette.accent)
         .environmentObject(figures)
-        .onChange(of: owner.sessionID) { _, session in figures.adopt(session) }
+        .environmentObject(filings)
+        .onChange(of: owner.sessionID) { _, session in figures.adopt(session); adoptFilings() }
+        // Authentication and the registry arrive after the session starts, so adopt on each.
+        .onAppear(perform: adoptFilings)
+        .onChange(of: owner.isConnected) { _, _ in adoptFilings() }
+        .onChange(of: owner.companies) { _, _ in adoptFilings() }
         .environment(\.ownerHeroNamespace, hero)
         .environment(\.ownerCloseWorkspace, { dismiss() })
         .sheet(isPresented: $showConnection) {
             NavigationStack { OwnerConnectionView() }
         }
+    }
+}
+
+extension OwnerWorkspaceView {
+    /// Hands the filing store this session, its registry and, only while connected, the way to
+    /// ask. No request is made here.
+    fileprivate func adoptFilings() {
+        let checker: OwnerFilingCheckStore.Checker? = owner.isConnected ? { [owner] symbols in try await owner.checkFilings(symbols: symbols) } : nil
+        filings.adopt(sessionID: owner.sessionID, companies: owner.companies, checker: checker)
     }
 }
 
