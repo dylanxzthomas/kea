@@ -1005,6 +1005,13 @@ struct OwnerConnectionView: View {
         token.count == 64 && token.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
     }
 
+    /// Classifies the already selected connection for recovery copy only; never grants an origin.
+    private var usesRemoteHTTPS: Bool {
+        guard let origin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: owner.server),
+              origin.hasPrefix("https://"), let host = URL(string: origin)?.host else { return false }
+        return host != "localhost" && host != "127.0.0.1"
+    }
+
     var body: some View {
         Form {
             Section {
@@ -1250,6 +1257,11 @@ struct OwnerConnectionView: View {
             Label("Connected to \(owner.server)", systemImage: "lock.open")
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.caution)
+            if usesRemoteHTTPS {
+                Text("Check that your research server is online and its computer is awake. If you use a private network, make sure this device and the server are both connected. Then try connecting again below.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
