@@ -42,7 +42,7 @@ struct OwnerFilingCheckSection: View {
                             Text(shared).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                         }
                         if snapshot.observations.contains(where: { $0.state == .noNewWithinCheckedWindow }) {
-                            Text("Nothing new is about the checked window only. It is not a statement that nothing happened at the company.")
+                            Text("This covers the checked SEC filing window. Other company news may still have changed.")
                                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                         Text("These are filing notices: form, date and the original. A stored private draft is linked only where it was built from that exact filing.")
@@ -62,12 +62,12 @@ struct OwnerFilingCheckSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("SEC filings").font(.display(.title3)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("Looks up filing forms and dates on sec.gov for \(symbols.joined(separator: ", ")). It reads no filing text, writes no draft and monitors nothing. Separate from reloading stored drafts.")
+            Text("Find recent SEC filings for your companies. Forms, publication dates and original documents; research briefs stay separate.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if snapshot.phase == .checking {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Checking sec.gov… one bounded lookup, up to 12 seconds.")
+                    Text("Checking SEC filings…")
                         .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(minHeight: 44)
@@ -76,7 +76,7 @@ struct OwnerFilingCheckSection: View {
             } else {
                 Button(snapshot.observations.isEmpty ? "Check SEC filings" : "Check again") { filings.check(symbols: symbols) }
                     .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityHint("Looks up recent filing forms and dates. Does not read filings or write research.")
+                    .accessibilityHint("Finds recent filing notices and original documents. Your research briefs stay unchanged.")
             }
         }
     }
@@ -90,7 +90,7 @@ struct OwnerFilingCheckSection: View {
         let failed = states.filter { $0 == .failed }.count
         func companies(_ count: Int) -> String { count == 1 ? "1 company" : "\(count) companies" }
         var parts: [String] = []
-        if first > 0 { parts.append("First look this session for \(companies(first)): recent filings with their own dates, not necessarily new today") }
+        if first > 0 { parts.append("First check: recent filings for \(companies(first))") }
         if new > 0 { parts.append("\(companies(new)) with filings new since your last check") }
         if quiet > 0 { parts.append("\(companies(quiet)) with nothing new in the checked window") }
         if failed > 0 { parts.append("\(companies(failed)) couldn't be checked") }
@@ -166,7 +166,7 @@ struct OwnerFilingCompanyRow: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
                 if showAll, listed.count > expandedLimit || record?.hasMore == true {
-                    Text(record?.hasMore == true ? "The checked window is full at 100 filings; older ones aren't listed. The SEC filing index has everything."
+                    Text(record?.hasMore == true ? "The checked window contains 100 filings. Explore earlier filings in the SEC filing index."
                                                  : "\(listed.count - expandedLimit) more are in the SEC filing index.")
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
@@ -207,7 +207,7 @@ struct OwnerFilingCompanyRow: View {
             return "The same \(observation.receipt.currentFilingIds.count) filings as your last check\(previousClock.map { " (\($0))" } ?? "")."
         case .failed:
             let reason = switch observation.receipt.errorCode {
-            case "check_deadline_exceeded": "The 12-second check ran out before this company was reached."
+            case "check_deadline_exceeded": "The check timed out before a result was available."
             case "metadata_unavailable_or_invalid": "SEC metadata was unavailable or could not be verified."
             default: "The check did not complete for this company."
             }
@@ -288,8 +288,8 @@ struct OwnerFilingCompanyRow: View {
     }
 }
 
-/// One filing: form, filing date, and the original on sec.gov. If a stored private draft was
-/// built from exactly this filing it says so and opens it; otherwise it says none covers it.
+/// One filing: form, publication date, and the original on sec.gov. A loaded or saved private
+/// draft is linked only when its event is exactly this filing.
 struct OwnerFilingLinkRow: View {
     @Environment(\.ownerSyntheticFixture) private var fixture
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -310,7 +310,7 @@ struct OwnerFilingLinkRow: View {
                     Text(item.form).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Palette.raised, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    Text("Filed \(ResearchDate.display(item.publishedAt))\(isNew ? " · new" : "")")
+                    Text("Published \(ResearchDate.display(item.publishedAt))\(isNew ? " · new" : "")")
                         .font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
@@ -323,7 +323,7 @@ struct OwnerFilingLinkRow: View {
             }
             .buttonStyle(.plain)
             .disabled(url == nil)
-            .accessibilityLabel("Form \(item.form), filed \(ResearchDate.display(item.publishedAt))\(isNew ? ", new since your last check" : "")")
+            .accessibilityLabel("Form \(item.form), published \(ResearchDate.display(item.publishedAt))\(isNew ? ", new since your last check" : "")")
             .accessibilityHint(url == nil ? "Links are disabled in synthetic fixtures" : "Opens the original on sec.gov in an in-app browser")
             .fullScreenCover(isPresented: $showOriginal) {
                 if let url { SafariView(url: url).ignoresSafeArea() }
