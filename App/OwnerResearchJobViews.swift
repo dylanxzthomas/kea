@@ -235,7 +235,7 @@ struct OwnerResearchJobAction: View {
     private func resultDetail(_ result: OwnerResearchJobResult) -> String {
         switch result.changeKind {
         case .initialResearch: "A source-backed draft is ready to inspect. It has not been published or approved."
-        case .newFiling: "This draft uses a different filing from the earlier version you selected. Inspect its evidence to understand what changed."
+        case .newFiling: "This draft uses a different filing from the earlier version used for comparison. Inspect its evidence to understand what changed."
         case .changedSourceSnapshot: "The source document differs from the one behind your earlier version. Inspect the new draft and its sources."
         case .sameSourceNewDraft: "This draft uses the same filing as your earlier version."
         case .unchanged: "The server returned an existing exact version. Its original research and source dates are retained."
