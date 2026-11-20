@@ -72,9 +72,9 @@ struct OwnerWorkspaceView: View {
     @State private var path: [OwnerRoute]
     @State private var showConnection = false
     @StateObject private var figures = OwnerDeskFigures()
-    /// Explicit SEC filing checks for this workspace. Adopting performs no I/O; a check runs
-    /// only when the owner asks for one. Its memory is cleared on disconnect or session change.
-    @StateObject private var filings = OwnerFilingCheckStore()
+    /// One filing baseline for this owner connection, including across desk closes/reopens.
+    /// It stays in memory only and the owner clears it synchronously on disconnect.
+    private var filings: OwnerFilingCheckStore { owner.filingChecks }
     @Namespace private var hero
 
     init(start: OwnerWorkspaceStart = .desk) {
@@ -123,7 +123,10 @@ extension OwnerWorkspaceView {
     /// Hands the filing store this session, its registry and, only while connected, the way to
     /// ask. No request is made here.
     fileprivate func adoptFilings() {
-        let checker: OwnerFilingCheckStore.Checker? = owner.isConnected ? { [owner] symbols in try await owner.checkFilings(symbols: symbols) } : nil
+        let checker: OwnerFilingCheckStore.Checker? = owner.isConnected ? { [weak owner] symbols in
+            guard let owner else { throw OwnerFilingCheckError.unavailable }
+            return try await owner.checkFilings(symbols: symbols)
+        } : nil
         filings.adopt(sessionID: owner.sessionID, companies: owner.companies, checker: checker)
     }
 }
