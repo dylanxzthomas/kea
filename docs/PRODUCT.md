@@ -1,6 +1,6 @@
 # Investment research app: product definition
 
-Decision updated **November 19, 2026**. Direction chosen by the user: a specialized stock-research assistant, using Seeking Alpha as a workflow reference. Focus on demonstrated customer jobs, fast correct understanding and dependable returning use before adding features. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
+Decision updated **November 20, 2026**. Direction chosen by the user: a specialized stock-research assistant, using Seeking Alpha as a workflow reference. Focus on demonstrated customer jobs, fast correct understanding and dependable returning use before adding features. This document specifies the intended product; it does not claim the research engine, AI synthesis, push alerts or market-data integrations are finished.
 
 ## Current evidence and first feature priorities
 

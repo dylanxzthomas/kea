@@ -6,7 +6,7 @@ Updated November20,2026 during the overnight run. This is the private **Mac-loca
 
 1. Open **Research** on the dedicated **Fable13 iPhone17e** simulator. From Today choose **Private desk**. Keep fictional sample mode off for real research.
 2. If disconnected, use the connection control and import the staged **Private research session.json** through the picker. The service uses the existing private8788 endpoint. This is an app session file, separate from the provider key. Never paste an OpenAI key into the app. The session is held in memory and must be reimported after a full app relaunch.
-3. Select a company and its current private brief. Start with **GOOG** for a recent supported explanation of quarterly operating income versus net income. Dates identify the source and generation; an old filing is not today's company news.
+3. Select a company and its current private brief. Start with **GOOG** for a Cloud-led source brief alongside a supported explanation of quarterly operating income versus net income. Dates identify the source and generation; an old filing is not today's company news.
 
 The normal public Today feed is separate and has no published real corpus. Use the Private desk for this pilot. The source/model service must be running on the same Mac. A physical iPhone does not reach that Mac through127.0.0.1.
 
@@ -24,11 +24,11 @@ All model work uses the same user-authorized20USD total ceiling, including previ
 
 ## Save and return
 
-Save a useful version. **Continue** opens the newest readable saved version, and a saved checkpoint resumes its section. After quit/reopen, saved research can remain readable offline subject to its original source access. New research does not rewrite an old save or its save timestamp. The return indicator distinguishes a newly available server version from one actually read; it is not background monitoring. Question history is connection memory only and is not saved across relaunch.
+Save a useful version. **Continue** opens the newest readable saved version, and a saved checkpoint resumes its section. After quit/reopen, saved research can remain readable offline subject to its original source access. New research does not rewrite an old save or its save timestamp. The return indicator distinguishes a newly available server version from one actually read; it is not background monitoring. On-device question history is held for the current connection and is not restored after relaunch. The private service retains request and result records for job recovery; closing the app does not delete those server records.
 
 ## Current examples and limits
 
-- **GOOG:** the newer explanation distinguishes quarterly operating growth from the adverse investment-related other-income swing. Quarter and nine-month trends differ; do not combine them. The selected passages do not explain the operating business drivers.
+- **GOOG:** the newer packet includes management’s quarterly Cloud revenue/cost explanation and distinguishes consolidated quarterly operating growth from the adverse investment-related other-income swing. Quarter and nine-month trends differ; do not combine them. The selected passages do not explain the operating business drivers.
 - **AAPL:** operations and expense excerpts support an investor follow-up about gross-profit dollars versus operating expenses. Older saved versions retain their original wording and limitations; they are not silently corrected by a new brief.
 - **NVDA:** the current release and future outlook are separate periods. Preserve the range, extra-week and China data-center-compute qualifications.
 - **TSM:** the selected operating table uses TWD thousands and multiple duration/percentage columns. It does not establish USD ADR results, net income, EPS or cash flow.
