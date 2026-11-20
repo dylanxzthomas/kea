@@ -113,6 +113,7 @@ class GenerationConfig:
     source_document: ExhibitSelection | None = None
     current_context: DocumentWindow | None = None
     reasoning_effort: str | None = None
+    supporting_context: DocumentWindow | None = None
 
     def __post_init__(self):
         if self.company_symbol not in COMPANY_BY_SYMBOL:
@@ -136,10 +137,13 @@ class GenerationConfig:
             raise GenerationError("Choose an integer primary excerpt start from 0 to 2,999,999.")
         if self.source_document is not None and not isinstance(self.source_document, ExhibitSelection):
             raise GenerationError("An explicit typed source_document is required.")
+        if self.supporting_context is not None and self.current_context is None:
+            raise GenerationError("supporting_context requires an explicit current_context.")
         if self.current_context is not None:
             if self.baseline_source is not None:
                 raise GenerationError("current_context cannot be combined with baseline_source.")
-            validate_current_windows((DocumentWindow(self.start_character, self.maximum_excerpt_characters), self.current_context))
+            validate_current_windows((DocumentWindow(self.start_character, self.maximum_excerpt_characters), self.current_context)
+                                     + ((self.supporting_context,) if self.supporting_context is not None else ()))
         if self.baseline_source is not None:
             if not isinstance(self.baseline_source, BaselineSource) or not self.baseline_source.filing_id.startswith("sec:" + cik + ":"):
                 raise GenerationError("The baseline source must belong to the selected company.")
@@ -155,7 +159,7 @@ class GenerationConfig:
 
 
 def parse_config(value) -> GenerationConfig:
-    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context", "reasoning_effort"})
+    _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context", "reasoning_effort", "supporting_context"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
     if "reasoning_effort" in value and (not isinstance(value["reasoning_effort"], str) or value["reasoning_effort"] not in REASONING_EFFORTS):
@@ -182,7 +186,8 @@ def parse_config(value) -> GenerationConfig:
                             _money(budget["cap_usd"]), value["maximum_excerpt_characters"], value.get("start_character", 0), baseline, context,
                             parse_exhibit_selection(value["source_document"]) if "source_document" in value else None,
                             parse_context_window(value["current_context"]) if "current_context" in value else None,
-                            value.get("reasoning_effort"))
+                            value.get("reasoning_effort"),
+                            parse_context_window(value["supporting_context"]) if "supporting_context" in value else None)
 
 
 def load_config(path: Path) -> GenerationConfig:
@@ -244,13 +249,14 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
                 raise GenerationError("The baseline filing must have an earlier publication timestamp than the current filing.")
         acquired = []
         acquired_roles = []
-        explicit_current = config.source_document is not None or config.current_context is not None
+        explicit_current = config.source_document is not None or config.current_context is not None or config.supporting_context is not None
         for position, ((filing_id, start, maximum), brief) in enumerate(zip(selections, descriptors)):
             if position == 0 and explicit_current:
                 passages = acquire_current(brief, filing_id=filing_id, company_symbol=config.company_symbol,
                                            start_character=start, maximum_characters=maximum,
                                            source_document=config.source_document, current_context=config.current_context,
-                                           document_client=document_client, permissions=config.source_permissions)
+                                           document_client=document_client, permissions=config.source_permissions,
+                                           supporting_context=config.supporting_context)
                 acquired.extend(p.adapted for p in passages)
                 acquired_roles.extend(p.role for p in passages)
                 continue
@@ -262,11 +268,23 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
             acquired_roles.append("current" if position == 0 else "baseline")
         adapted = acquired[0]
         if explicit_current:
-            unknowns = tuple(f"{role}: {limitation}" for role, item in zip(acquired_roles, acquired) for limitation in item.limitations) + tuple(
-                f"{role} source evidence ID: {item.evidence.id}." for role, item in zip(acquired_roles, acquired)) + (
+            if config.supporting_context is not None:
+                # Losslessly group identical restrictions only for the new
+                # three-passage path. Every distinct range/hash receipt and
+                # evidence ID remains separate; old one/two packets stay exact.
+                restrictions = {}
+                for role, item in zip(acquired_roles, acquired):
+                    for limitation in item.limitations:
+                        restrictions.setdefault(limitation, []).append(role)
+                unknowns = tuple(f"{', '.join(roles)}: {limitation}" for limitation, roles in restrictions.items())
+            else:
+                unknowns = tuple(f"{role}: {limitation}" for role, item in zip(acquired_roles, acquired) for limitation in item.limitations)
+            unknowns += tuple(f"{role} source evidence ID: {item.evidence.id}." for role, item in zip(acquired_roles, acquired)) + (
                 "Selected passages are partial source data, not substantive approval of periods, accounting meaning or a financial comparison.",
             )
-            if config.current_context is not None:
+            if config.supporting_context is not None:
+                unknowns += ("current, current_context and supporting_context are three disjoint passages from the same acquired filing/document snapshot, not independent corroboration or an earlier baseline.",)
+            elif config.current_context is not None:
                 unknowns += ("current and current_context are two passages from the same acquired filing/document snapshot, not independent corroboration or an earlier baseline.",)
         elif len(acquired) == 1:
             unknowns = (*adapted.limitations, "No prior-period source or exhibit was acquired for this generation; do not claim a verified financial comparison.")

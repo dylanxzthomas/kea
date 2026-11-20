@@ -128,18 +128,18 @@ class DocumentWindow:
 
 
 def validate_current_windows(windows: tuple[DocumentWindow, ...]) -> tuple[DocumentWindow, ...]:
-    """One main and at most one short context; preserve role/request order."""
-    if type(windows) is not tuple or not 1 <= len(windows) <= 2 or any(not isinstance(w, DocumentWindow) for w in windows):
-        raise SourceDocumentError("Use one main window and at most one context window.")
+    """One main and up to two short contexts; preserve role/request order."""
+    if type(windows) is not tuple or not 1 <= len(windows) <= 3 or any(not isinstance(w, DocumentWindow) for w in windows):
+        raise SourceDocumentError("Use one main window and at most two context windows.")
     if sum(w.maximum_characters for w in windows) > MAX_CURRENT_TEXT:
         raise SourceDocumentError("Combined requested current text exceeds 6000 characters.")
-    if len(windows) == 2:
-        main, context = windows
-        if context.maximum_characters > MAX_CONTEXT_TEXT:
-            raise SourceDocumentError("The optional context window exceeds 2000 characters.")
-        if max(main.start_character, context.start_character) < min(main.start_character + main.maximum_characters,
-                                                                  context.start_character + context.maximum_characters):
-            raise SourceDocumentError("Current and context windows must not overlap.")
+    if any(context.maximum_characters > MAX_CONTEXT_TEXT for context in windows[1:]):
+        raise SourceDocumentError("An optional context window exceeds 2000 characters.")
+    for index, left in enumerate(windows):
+        for right in windows[index+1:]:
+            if max(left.start_character, right.start_character) < min(left.start_character + left.maximum_characters,
+                                                                    right.start_character + right.maximum_characters):
+                raise SourceDocumentError("Current and context windows must not overlap.")
     return windows
 
 
@@ -182,7 +182,7 @@ class AcquiredPassage:
 
 
 def acquire_current(brief, *, filing_id, company_symbol, start_character, maximum_characters,
-                    source_document, current_context, document_client, permissions):
+                    source_document, current_context, document_client, permissions, supporting_context=None):
     """Explicit path only: optional index, then one acquired/normalized document."""
     from .documents import ExtractedDocument, PARSER_VERSION, validate_filing_url
     from .evidence_adapter import VerifiedSourceMetadata, adapt_document
@@ -192,7 +192,11 @@ def acquire_current(brief, *, filing_id, company_symbol, start_character, maximu
         raise SourceDocumentError("The parent must be verified current filing metadata for the selected company.")
     if not re.fullmatch(r"sec:" + cik + r":[0-9]{10}-[0-9]{2}-[0-9]{6}", filing_id, re.ASCII):
         raise SourceDocumentError("The selected filing must match the curated issuer.")
-    windows = validate_current_windows((DocumentWindow(start_character, maximum_characters),) + ((current_context,) if current_context is not None else ()))
+    if supporting_context is not None and current_context is None:
+        raise SourceDocumentError("supporting_context requires an explicit current_context.")
+    windows = validate_current_windows((DocumentWindow(start_character, maximum_characters),)
+                                      + ((current_context,) if current_context is not None else ())
+                                      + ((supporting_context,) if supporting_context is not None else ()))
     primary_url = validate_filing_url(brief["filing_url"])
     accession = filing_id.split(":")[-1]
     prefix = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
@@ -217,7 +221,7 @@ def acquire_current(brief, *, filing_id, company_symbol, start_character, maximu
     if type(documents) is not tuple or len(documents) != len(windows):
         raise SourceDocumentError("Every explicit passage must be acquired; no partial fallback.")
     result, common = [], None
-    for role, window, document in zip(("current", "current_context"), windows, documents):
+    for role, window, document in zip(("current", "current_context", "supporting_context"), windows, documents):
         if not isinstance(document, ExtractedDocument) or document.parser_version != PARSER_VERSION:
             raise SourceDocumentError("A supported extracted document is required.")
         if indexed is not None and _stamp(document.retrieved_at) < _stamp(indexed.index_retrieved_at):

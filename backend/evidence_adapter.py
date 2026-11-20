@@ -108,7 +108,7 @@ def adapt_document(
         _bounded_text(limitation, "extraction limitation", 1_000)
     scope = DOCUMENT_SCOPE
     index_receipt = None
-    if window_role is not None and window_role not in {"current", "current_context"}:
+    if window_role is not None and window_role not in {"current", "current_context", "supporting_context"}:
         raise EvidenceAdapterError("The selected window role is unsupported.")
     if indexed_document is not None:
         from .source_documents import IndexedDocument
