@@ -40,3 +40,15 @@ At04:24Pacific all known OpenAI commitments total **0.94337150USD**, including *
 Claude Opus5.5 actually delivered the initial native question interface in its own worktree. Further overnight attempts to dispatch desktop work are blocked by the controller's explicit locked-Mac result; CLI authentication is signed out and the browser fallback is signed out. GPT work is not described as Claude work. No Claude usage credits were authorized.
 
 Current builds, final UI ordering, source-control/CI and the07:00 runtime handoff are tracked separately in BUILD-STATUS and the later handoff report. No physical-device installation, public deployment, paid source purchase, broker connection, main merge or App Store submission occurred.
+
+## Later04:34 checkpoint — all five explained briefs
+
+Exactly one new clarity evaluation was performed for each remaining company: AAPL0.0235425, NVDA0.0240525, TSM0.018325 and ANT0.0170575USD. All four succeeded with one qualified interpretation, no retry or rejected-output repair. Together with GOOG, the five explained briefs cost0.1091125USD. [Independent four-company QA](GPT-49-CLARITY-BATCH-QA.md) found the interpretations supported within their selected-source scope; business drivers, cost-allocation horizons, China sensitivity and valuation/cash mechanisms remain unresolved. An open question is not evidence of its proposed answer or an exhaustive causal framework.
+
+All five newer jobs passed exact-request replay, returned-version/filer binding, polling and current Swift native HTTP validation at the promoted8788 endpoint. No reservation changed during this replay phase. This is still macOS client evidence rather than an iPhone gesture. The [actual neutral starter review](GPT-48-GOOG-STARTER-QA.md) likewise found the quarter/nine-month contrast and limitations supported.
+
+Cumulative commitments are now **1.02634900USD**, including unchanged0.25USD holds; measured receipts0.77634900USD and remaining original authorization18.97365100USD. All-source ledgers were read directly for this checkpoint. No further inference is scheduled.
+
+The explanation-first UI is integrated and its Debug Simulator and Release device builds pass. The native lane reports1050 authored assertions, including60 actual presentation-policy/reordered-checkpoint cases; Root independently reran those60. The normal dedicated-simulator update retained both original saved files byte-for-byte through install and launch (same SHA256 as before). A later screenshot confirmed Today loaded, with both saved versions and the disconnected Private desk visible. It does not verify a reader/question/creation gesture. Only the built Debug bundle has temporary file-import visibility; source and Release remain off. See [native build report](GPT-50-FINAL-NATIVE-20.md).
+
+An independent review found future-period reuse could duplicate unused allowance in the initial offline handoff helper. That helper has not touched real state; it is being corrected to wait for the current period to expire before allocating the adjacent remainder. The final budget/runtime handoff will be recorded separately after execution.
