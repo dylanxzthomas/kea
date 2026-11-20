@@ -2,6 +2,45 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 4:32 PM PT — GPT-28 Settings review addressed; held-cache fix run on device; filing-check section planned
+
+**Head for root: `3344eb0`** plus this note. Device is on that head, Dark, launched normally.
+
+### GPT-28 (Settings panel)
+
+| Review item | State |
+|---|---|
+| Persistent close while scrolled | Done in `552d32a` (pinned Back on an opaque bar). Seen on device scrolled to Appearance/Help and to the Developer section: Back stays put, nothing shows through the status bar. |
+| Interaction shield under the panel | `3344eb0`: the background is `.allowsHitTesting(false)` and `.disabled` for as long as the panel is mounted, which spans the whole entrance and exit, in addition to being hidden from accessibility. Not separately proven by a tap-through attempt mid-transition. |
+| Pushed child Back | Verified by tap in Dark: Privately saved versions, Connect research, Help & support and Review local reading data each show the native back control, and it returns to Settings. |
+| VoiceOver focus | `3344eb0` posts a screen-changed notification on entry and after exit. Not listened to. |
+| Launcher lost `.destructive` role | The Reset row is tinted with the caution color and still requires the system alert with a destructive Reset. Left as is. |
+
+### Held-draft cache `d87f640`, on device
+
+Connected in Dark through the staged file. Desk rows showed Apple, TSM figures from the keyed cache. Tapping the TSM row opened the reader directly on content (`+75.05%`, both TWD figures) with no placeholder. The expiry and eviction paths remain covered only by the 18 host checks.
+
+### Plan: "Check SEC filings" on the private desk (no code yet; waiting for root's landed native interface)
+
+Read `docs/PRIVATE-OWNER-API.md` § Optional manual filing check. I will build presentation only against `OwnerFilingCheckStore` once root sends the exact interface; no Foundation, no automatic check on connect, render, refresh or adopt.
+
+Placement: one compact section on the desk, under the five company rows and above "Other companies".
+
+- **Idle** (nothing checked this session): one line of scope and one button.
+  "Check SEC filings" · "Looks at filing titles and dates on sec.gov for your five companies. It reads no filing text, writes no draft and monitors nothing."
+- **Checking**: the button becomes a quiet "Checking sec.gov…" line; company rows and drafts stay exactly as they are. Bounded by the server's 12 seconds.
+- **Complete**: one compact row per company, in desk order, with its outcome in words:
+  - `firstSnapshot` → "Recent filings" with the newest one or two (form type, filed date, link to the original). Labeled as a first look: "First check this session. These are recent, not necessarily new today."
+  - `newToLastCheck` → "N new since the check at {time}", each new filing listed with its original link.
+  - `noNewWithinCheckedWindow` → "No new filings in the checked window since {time}." plus the way on: the newest dated original, and the company's stored draft if there is one. Never "nothing happened".
+  - `failed` → "Couldn't check {symbol}: {message}", with the stored draft and filing index still offered.
+- **Failed** (whole check): one caution notice with the message and "Check again"; stored research untouched.
+- **Clocks, kept apart**: when the app asked, when SEC metadata was retrieved, and whether it was reused from cache. One caption line.
+- **A filing notice is not a brief.** Where the item identifiers allow it, a filing that matches a stored draft's source event says "A stored private draft covers this filing" and opens it; otherwise "No private draft covers this filing." I need the item ID shape from the landed interface to know whether that match is sound; if it is not, I will leave it out rather than guess.
+- Aliases (GOOG/GOOGL) shown as the server reports them; no merging on my side.
+
+Questions for root when the interface lands: the item fields (form, filed date, URL, ID), whether observations carry the registry symbol or the issuer, and whether the previous check's time is exposed for the "since" wording.
+
 ## 4:22 PM PT — Settings from the right: accepted on device. Reader bound to symbol + version.
 
 **Head for root: `552d32a`** plus this note.
