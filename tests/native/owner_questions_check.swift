@@ -515,6 +515,67 @@ private final class AssistantOfflineHTTP: URLProtocol {
         check(lateStore.threads.isEmpty && lateStore.availability == .unknown && !lateStore.hasTransport(for: session), "Disconnect clears questions and answers")
         check(late.polls.isEmpty, "A cancelled poll does not read after disconnect")
 
+        // Slow but successful status reads must count toward the admission window.
+        // Each modeled GET lasts fourteen seconds, within the real client's timeout.
+        var monotonic = 0.0, statusStarts: [Double] = [], slowSleeps: [Double] = []
+        var slowSubmission: OwnerQuestionSubmission?
+        var slowPosts = 0, terminalAtSix = false, finishNext = false
+        let slowTransport = OwnerAssistantTransport(capabilities: { .init(questionsEnabled: true, researchEnabled: false) },
+            submitQuestion: { request in slowSubmission = request; slowPosts += 1; return job(.queued, request: request.requestId) },
+            submitResearch: { _ in throw OwnerResearchError.offline }, job: { _ in
+                statusStarts.append(monotonic); monotonic += 14
+                let complete = finishNext || (terminalAtSix && statusStarts.count == 6)
+                return job(complete ? .succeeded : .running, request: slowSubmission!.requestId, result: complete ? answer(question: slowSubmission!.question) : nil)
+            })
+        func slowStore() async -> OwnerQuestionStore {
+            let value = OwnerQuestionStore(sleep: { delay in
+                let pieces = delay.components
+                let seconds = Double(pieces.seconds) + Double(pieces.attoseconds) / 1e18
+                slowSleeps.append(seconds); monotonic += seconds; await Task.yield()
+            }, monotonic: { monotonic })
+            value.adopt(sessionID: UUID(), transport: slowTransport); value.prepare(); await settle(); return value
+        }
+        let bounded = await slowStore()
+        bounded.setText(asked, symbol: key.0, versionID: key.1); bounded.submit(draft: draft); await settle(); await settle()
+        let boundedTurn = bounded.thread(key.0, key.1).turns[0]
+        check(statusStarts == [1, 16, 32, 48, 65, 82] && monotonic == 96 && slowSleeps.allSatisfy { $0 >= 1 },
+              "Default question window starts no GET at/after ninety seconds, including successful slow transport time")
+        check(boundedTurn.phase == .stillPending && boundedTurn.jobID == jobID && slowPosts == 1,
+              "Window exhaustion preserves the exact pending request and job without resubmitting")
+        finishNext = true
+        bounded.checkAgain(boundedTurn.id, draft: draft); await settle(); await settle()
+        check(bounded.thread(key.0, key.1).turns[0].phase == .answered && bounded.thread(key.0, key.1).turns[0].id == boundedTurn.id && slowPosts == 1 && statusStarts.last == 97,
+              "Explicit status check gets a fresh read window for the same job and original request ID")
+
+        monotonic = 0; statusStarts = []; slowSleeps = []; slowPosts = 0; finishNext = false; terminalAtSix = true
+        let crossing = await slowStore()
+        crossing.setText(asked, symbol: key.0, versionID: key.1); crossing.submit(draft: draft); await settle(); await settle()
+        check(monotonic == 96 && crossing.thread(key.0, key.1).turns[0].phase == .answered && crossing.thread(key.0, key.1).turns[0].answer?.question == asked,
+              "A valid terminal response begun before the deadline is accepted after crossing it")
+
+        var jumpClock = 0.0, jumpReads = 0, jumpRequest: OwnerQuestionSubmission?
+        let jumpTransport = OwnerAssistantTransport(capabilities: { .init(questionsEnabled: true, researchEnabled: false) },
+            submitQuestion: { request in jumpRequest = request; return job(.queued, request: request.requestId) },
+            submitResearch: { _ in throw OwnerResearchError.offline }, job: { _ in jumpReads += 1; return job(.running, request: jumpRequest!.requestId) })
+        let suspended = OwnerQuestionStore(sleep: { _ in jumpClock += 100; await Task.yield() }, monotonic: { jumpClock })
+        suspended.adopt(sessionID: UUID(), transport: jumpTransport); suspended.prepare(); await settle()
+        suspended.setText(asked, symbol: key.0, versionID: key.1); suspended.submit(draft: draft); await settle()
+        check(jumpReads == 0 && suspended.thread(key.0, key.1).turns[0].phase == .stillPending,
+              "Suspension crossing the window does not admit a GET after the delayed wake")
+
+        var heldStatus: CheckedContinuation<OwnerAssistantJob, Error>?, heldRequest: OwnerQuestionSubmission?
+        let heldTransport = OwnerAssistantTransport(capabilities: { .init(questionsEnabled: true, researchEnabled: false) },
+            submitQuestion: { request in heldRequest = request; return job(.queued, request: request.requestId) },
+            submitResearch: { _ in throw OwnerResearchError.offline }, job: { _ in try await withCheckedThrowingContinuation { heldStatus = $0 } })
+        let disconnecting = OwnerQuestionStore(sleep: { _ in await Task.yield() }, pollDelays: [.seconds(1)])
+        disconnecting.adopt(sessionID: UUID(), transport: heldTransport); disconnecting.prepare(); await settle()
+        disconnecting.setText(asked, symbol: key.0, versionID: key.1); disconnecting.submit(draft: draft); await settle()
+        check(heldStatus != nil, "Controlled status request is in flight before disconnect")
+        disconnecting.adopt(sessionID: UUID(), transport: nil)
+        heldStatus?.resume(returning: job(.succeeded, request: heldRequest!.requestId, result: answer())); await settle()
+        check(disconnecting.threads.isEmpty && disconnecting.availability == .unknown,
+              "A late valid terminal GET cannot restore an old disconnected session")
+
         // MARK: Client HTTP
         let token = String(repeating: "a", count: 64)
         let client = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: token,

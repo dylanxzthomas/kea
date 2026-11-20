@@ -87,13 +87,21 @@ final class OwnerQuestionStore: ObservableObject {
     let sleep: (Duration) async throws -> Void
     private let now: () -> Date
     let pollDelays: [Duration]
+    private let monotonic: () -> TimeInterval
+    /// Stops admitting new status reads after this window. A GET already in
+    /// flight may still complete under the transport's own resource timeout.
+    let pollingWindow: TimeInterval
     /// Debug gallery only: invented answers, labeled as such on every screen.
     let isSynthetic: Bool
 
     init(isSynthetic: Bool = false, now: @escaping () -> Date = Date.init,
          sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-         pollDelays: [Duration] = [1, 1, 2, 2, 3, 3, 5, 5, 5, 5, 8, 8, 8, 8, 10, 10].map { .seconds($0) }) {
+         pollDelays: [Duration] = [1, 1, 2, 2, 3, 3, 5, 5, 5, 5, 8, 8, 8, 8, 10, 10].map { .seconds($0) },
+         monotonic: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         pollingWindow: TimeInterval = 90) {
+        precondition(pollingWindow.isFinite && (1...90).contains(pollingWindow))
         self.isSynthetic = isSynthetic; self.now = now; self.sleep = sleep; self.pollDelays = pollDelays
+        self.monotonic = monotonic; self.pollingWindow = pollingWindow
     }
 
     /// A transport exists for this session. Whether the server enables questions is
@@ -288,12 +296,17 @@ final class OwnerQuestionStore: ObservableObject {
 
     private func poll(_ turnID: String, jobID: String, key: ThreadKey, draft: OwnerDraft) {
         guard let transport, let sessionID, let question = turn(turnID, key)?.question else { return }
-        let delays = pollDelays, sleep = sleep
+        let delays = pollDelays, sleep = sleep, monotonic = monotonic
+        let deadline = monotonic() + pollingWindow
         tasks[turnID]?.cancel()
         tasks[turnID] = Task { [weak self] in
             for delay in delays {
+                let components = delay.components
+                let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
+                guard deadline - monotonic() >= seconds else { break }
                 do { try await sleep(delay) } catch { return }
                 guard !Task.isCancelled else { return }
+                guard monotonic() < deadline else { break }
                 do {
                     let job = try await transport.job(jobID)
                     guard let self, !Task.isCancelled, self.sessionID == sessionID else { return }
