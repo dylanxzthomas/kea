@@ -31,8 +31,9 @@ struct OwnerSavedSnapshot: Codable, Hashable, Identifiable {
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(draft, forKey: .draft)
-        // Preserve the native Date's full precision, independent of the shared
-        // reader encoder's second-precision date strategy.
+        // Preserve fractional Unix seconds, independent of the shared reader
+        // encoder's second-precision date strategy. Epoch conversion can round
+        // the Date's internal value by one floating-point ULP.
         try values.encode(savedAt.timeIntervalSince1970, forKey: .savedAt)
         try values.encodeIfPresent(anchor, forKey: .anchor)
     }
