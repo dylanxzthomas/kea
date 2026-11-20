@@ -15,7 +15,7 @@ A short guide for the personal pilot, as of November 20, 2026. Dylan is the only
 - **App:** a signed build of Research (`603a58f`) is installed on your iPhone, and you report it opens.
 - **Mac:** Tailscale 1.104.7 is connected. Its server name is `desktop`; that is separate from the app's working name, Research. Private HTTPS is active in the background, with the same authenticated server and API allowance.
 - **iPhone network:** a same-account iOS device is online. The app connection file has been sent through Tailscale as **Research connection.json**.
-- **Not verified yet:** the phone's import/connection and actual research workflow. Until connected, the phone can read only versions already saved on that phone.
+- **Working by your phone reports:** companies, the current GOOG brief, a cited Ask answer, and Save/Continue reopening that brief. The succeeded answer's exact-version binding and source quality were independently checked. Forced-quit/offline/reconnect and Remember on the phone remain untested.
 
 In Tailscale on the phone, find the received **Research connection.json** and save it to Files on the iPhone. Then import it using the steps below. The file's server address must match the operator's exact private HTTPS node address; do not paste its token into chat or include the file in reading-data exports.
 
@@ -32,7 +32,7 @@ The session file holds only the app's session for your server. It never contains
 1. **Open GOOG** from the Private desk.
 2. **Read the possible interpretation first.** It is AI-written and labeled "not a forecast". The E1 and E2 chips under it are the sources it rests on.
 3. **Tap a source chip (E1).** The evidence sheet shows the exact passage from the SEC filing, with when it was published and retrieved. Tap **Done**; you return to the same place.
-4. **Optional: Ask.** Under *Ask about this brief*, **Explain this brief** only fills in a question; nothing is sent until you tap **Ask**. Each Ask is one paid request about this exact version, and its answer cites the same E-sources.
+4. **Optional: Ask.** In the currently installed phone build, scroll to *Ask about this brief* and tap **Ask a question**. In that panel, **Explain this brief** only fills in a question; nothing is sent until you tap **Ask**. Each Ask is one paid request about this exact version, and its answer cites the same E-sources. The next build adds a top-bar Ask shortcut.
 5. **Save it** (box icon, top right). The next time you open the app, **Continue** takes you back to that version, even without a connection.
 
 ## What costs money and what doesn't
@@ -46,3 +46,4 @@ The session file holds only the app's session for your server. It never contains
 - Everything in the private desk is AI-written, private and unreviewed. Source citations show where a statement comes from. They don't prove the interpretation is right.
 - "New draft" means newly written research, not that the company changed.
 - Nothing is monitored and no alerts are sent. You check when you want to.
+- Saving keeps the brief and evidence, not its conversation. Questions and answers are in memory for the current connection only.
