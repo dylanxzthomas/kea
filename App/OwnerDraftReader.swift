@@ -458,6 +458,18 @@ struct OwnerDraftReader: View {
         .environment(\.evidenceLabels, draft.evidenceLabels)
         .canvasBackground()
         .toolbar {
+            if canOpenQuestions {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAsk = true } label: {
+                        Label("Ask", systemImage: "text.bubble")
+                            .labelStyle(.titleAndIcon)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("owner.reader.ask")
+                    .accessibilityLabel("Ask about this brief")
+                    .accessibilityHint("Opens questions about this version. Nothing is sent until you tap Ask in the question panel.")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: toggleSave) {
                     Image(systemName: isSaved ? "archivebox.fill" : "archivebox")
@@ -511,8 +523,12 @@ struct OwnerDraftReader: View {
 
     /// Not a reading section: connection-bound controls must never become saved checkpoints.
     /// Its two mutually exclusive placements share this exact session/transport gate.
+    private var canOpenQuestions: Bool {
+        owner.isConnected && owner.questions.hasTransport(for: owner.sessionID)
+    }
+
     @ViewBuilder private var askEntry: some View {
-        if owner.isConnected, owner.questions.hasTransport(for: owner.sessionID) {
+        if canOpenQuestions {
             OwnerAskEntry(questions: owner.questions, draft: draft) { showAsk = true }
         }
     }
