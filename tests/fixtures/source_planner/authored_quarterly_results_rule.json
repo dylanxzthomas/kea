@@ -1,0 +1,32 @@
+{
+  "rule_id": "authored-quarterly-results-2040-v1",
+  "document_scope": "index_bound_ex99_1",
+  "forms": ["8-K"],
+  "passages": [
+    {
+      "role": "current",
+      "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF INCOME",
+      "end_heading": "CONDENSED CONSOLIDATED BALANCE SHEETS",
+      "period_literals": [
+        "Three Months Ended\t\tNine Months Ended",
+        "October 28,\t\tOctober 29,\t\tOctober 28,\t\tOctober 29,",
+        "2040\t\t2039\t\t2040\t\t2039"
+      ],
+      "unit_literals": ["(In millions, except per share data)"],
+      "required_literals": ["(Unaudited)", "Revenue", "Operating income", "Net income"]
+    },
+    {
+      "role": "current_context",
+      "start_heading": "Outlook",
+      "end_heading": "Highlights",
+      "period_literals": ["fourth quarter of fiscal 2041", "full year fiscal 2041"],
+      "unit_literals": ["billion", "%."],
+      "required_literals": [
+        "includes an additional week",
+        "not assuming any compute revenue from the authored region",
+        "excluding any discrete items",
+        "material changes to Authored Company's tax environment"
+      ]
+    }
+  ]
+}
