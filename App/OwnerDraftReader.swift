@@ -445,6 +445,7 @@ struct OwnerDraftReader: View {
             Button("OK", role: .cancel) {}
         } message: { Text(saveFailure ?? "") }
         .onAppear(perform: appear)
+        .onChange(of: draft.versionId) { _, _ in markReturnReadIfVisible() }
         .onDisappear {
             layout.visible = false
             flushAnchor()
@@ -453,6 +454,7 @@ struct OwnerDraftReader: View {
         // termination. Layout made while the app is not active (snapshots) is not reading.
         .onChange(of: scenePhase) { _, phase in
             layout.foreground = phase == .active
+            if phase == .active { markReturnReadIfVisible() }
             if phase != .active { flushAnchor() }
             // A restoration that waited for the app to be active continues now, not at the
             // reader's next scroll.
@@ -460,6 +462,7 @@ struct OwnerDraftReader: View {
         }
         .onChange(of: evidence != nil || showStatus || showAsk) { _, covered in
             layout.covered = covered
+            if !covered { markReturnReadIfVisible() }
             layout.changed()
         }
         // The resume notice leaves by itself; the wait is cancelled with the screen.
@@ -529,6 +532,7 @@ struct OwnerDraftReader: View {
     private func appear() {
         layout.visible = true
         layout.foreground = scenePhase == .active
+        markReturnReadIfVisible()
         if reduceMotion || restoreDestination != nil {
             figureArrived = true
         } else if !figureArrived {
@@ -536,6 +540,11 @@ struct OwnerDraftReader: View {
         }
         beginIfNeeded()
         layout.changed()
+    }
+
+    private func markReturnReadIfVisible() {
+        guard layout.visible, layout.foreground, !layout.covered else { return }
+        owner.markReturnRead(draft)
     }
 
     /// Positions belong to one version. Opening, or being handed a different version, starts

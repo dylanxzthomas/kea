@@ -46,6 +46,7 @@ struct OwnerDeskView: View {
                 if !owner.isConnected { connectionLine }
                 refreshFailureNotice
                 if let resumable = owner.resumable { OwnerResumeRow(snapshot: resumable) }
+                OwnerReturnSection(ledger: owner.returnLedger, companies: priority)
 
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(priority + savedElsewhere) { company in
@@ -1204,5 +1205,86 @@ struct OwnerSavedList: View {
         failure = nil
         do { for id in ids { try owner.removeSaved(id) } }
         catch { failure = (error as? LocalizedError)?.errorDescription ?? "The saved versions could not be updated." }
+    }
+}
+
+// MARK: - Return to privately read research
+
+/// Only compares successfully loaded stored research with actual reader opens.
+/// A failed/partial refresh never becomes a statement that nothing has changed.
+private struct OwnerReturnSection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @ObservedObject var ledger: OwnerReturnLedger
+    let companies: [ResearchCompany]
+    private struct Item: Identifiable {
+        let company: ResearchCompany
+        let summary: OwnerDraftSummary
+        let status: OwnerReturnLedger.Assessment
+        var id: String { company.symbol + "|" + summary.versionId }
+    }
+    private var items: [Item] {
+        guard owner.isConnected, let origin = owner.returnOrigin else { return [] }
+        var seen = Set<String>(), changed: [Item] = [], ready: [Item] = []
+        for company in companies {
+            guard seen.insert(company.cik).inserted,
+                  owner.listErrors[company.symbol] == nil, !owner.loadingSymbols.contains(company.symbol),
+                  let list = owner.listings[company.symbol],
+                  let summary = list.items.max(by: {
+                      (ResearchDate.parse($0.generatedAt) ?? .distantPast) < (ResearchDate.parse($1.generatedAt) ?? .distantPast)
+                  }) else { continue }
+            let status = ledger.assessment(origin: origin, companyID: company.cik, summary: summary)
+            let item = Item(company: company, summary: summary, status: status)
+            switch status {
+            case .differentFiling, .sameFiling: changed.append(item)
+            case .firstReady: ready.append(item)
+            default: break
+            }
+        }
+        return Array((changed + ready).prefix(3))
+    }
+    var body: some View {
+        let rows = items
+        if !rows.isEmpty || ledger.warning != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                if let warning = ledger.warning { NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution) }
+                if !rows.isEmpty {
+                    Text(rows.contains { $0.status == .differentFiling || $0.status == .sameFiling } ? "Since your last read" : "Research ready")
+                        .font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                    Text("Stored drafts compared with versions you opened on this device from this server. These are not new filing checks.")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { item in
+                            NavigationLink(value: OwnerRoute.draft(symbol: item.company.symbol, versionID: item.summary.versionId,
+                                                                  preferSaved: owner.availableSavedDraft(item.summary.versionId) != nil)) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(item.company.symbol) · \(label(item.status))")
+                                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(item.summary.title).font(.subheadline).foregroundStyle(Palette.ink)
+                                        .multilineTextAlignment(.leading).lineLimit(2)
+                                    Text("AI draft generated \(ownerClock(item.summary.generatedAt))")
+                                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens this exact private draft, with its source quotations")
+                            if item.id != rows.last?.id { Hairline() }
+                        }
+                    }
+                }
+                Text("Private read markers stay on this device when you disconnect. Public reading-data export and reset do not include them.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    private func label(_ status: OwnerReturnLedger.Assessment) -> String {
+        switch status {
+        case .differentFiling: "Research from a different filing"
+        case .sameFiling: "New draft from the same filing"
+        default: "Research ready"
+        }
     }
 }

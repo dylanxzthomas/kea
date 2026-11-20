@@ -59,6 +59,9 @@ final class OwnerResearchStore: ObservableObject {
     let filingChecks: OwnerFilingCheckStore
     /// Memory-only questions about exact versions; cleared with the owner session.
     let questions: OwnerQuestionStore
+    /// Local metadata only, separate from immutable saves and public reading data.
+    let returnLedger: OwnerReturnLedger
+    @Published private(set) var returnOrigin: String?
 
     private let files: ResearchFileStore
     private let factory: (String, String) throws -> OwnerResearchLoaders
@@ -89,6 +92,7 @@ final class OwnerResearchStore: ObservableObject {
         self.files = files; self.factory = factory; self.now = now
         self.filingChecks = OwnerFilingCheckStore(now: now)
         self.questions = OwnerQuestionStore(now: now)
+        self.returnLedger = OwnerReturnLedger(files: files, now: now)
         switch files.load(OwnerLocalState.self, from: Self.stateFile) {
         case .missing: break
         case .loaded(let state): saved = state.saved
@@ -111,6 +115,7 @@ final class OwnerResearchStore: ObservableObject {
         let proposed = try factory(address, sessionToken)
         disconnect()
         server = address
+        returnOrigin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: address)
         loaders = proposed
         connection = .connecting
         let currentSession = sessionID
@@ -147,6 +152,7 @@ final class OwnerResearchStore: ObservableObject {
         sessionID = UUID()
         filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
         questions.adopt(sessionID: sessionID, transport: nil)
+        returnOrigin = nil
         directoryTask?.cancel(); directoryTask = nil
         listTasks.values.forEach { $0.cancel() }; listTasks = [:]; listIDs = [:]
         let waiting = listRefreshWaiters.values
@@ -313,6 +319,20 @@ final class OwnerResearchStore: ObservableObject {
     func availableDraft(_ candidate: OwnerDraft?) -> OwnerDraft? {
         guard let draft = candidate, validationCache.permits(draft, now: now()) else { return nil }
         return draft
+    }
+
+    /// Reader-only call. Saved wrappers carry no origin, so an offline/foreign
+    /// saved read cannot be attributed to whichever service connects next.
+    func markReturnRead(_ draft: OwnerDraft) {
+        guard isConnected, let origin = returnOrigin, availableDraft(draft) != nil else { return }
+        let listed = listings[draft.company.symbol]?.items.contains {
+            $0.versionId == draft.versionId && $0.eventId == draft.eventId && $0.generatedAt == draft.provenance.completedAt
+        } ?? false
+        let foreground = requestedDraftSymbol == draft.company.symbol && requestedDraftID == draft.versionId &&
+            selectedDraft?.versionId == draft.versionId && selectedDraft?.eventId == draft.eventId &&
+            selectedDraft?.provenance.completedAt == draft.provenance.completedAt && detailPhase == .loaded
+        guard listed || foreground else { return }
+        returnLedger.markRead(draft, origin: origin)
     }
 
     /// A single local expiry wake-up; no source fetch, model call or monitoring.
