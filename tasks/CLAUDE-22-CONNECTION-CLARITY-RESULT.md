@@ -58,3 +58,21 @@ Unchanged:
 | Generic Debug simulator build, Xcode 27.0, my own derived data | BUILD SUCCEEDED, no Swift warnings |
 
 The new footers and the list order have not been seen on a device. Root's next combined install and a free UI pass will show them.
+
+## Read-only review: first-use and help text, accessibility gaps (10:50 AM)
+
+These come from reading source only. No UI was run, and no files outside my scope were edited.
+
+1. **Help doesn't lead to private saves.** In Help & support (`SupportHelpView.swift`), the primary "Saved research" button opens the public Saved tab. Private saves are not there: they live under Continue on the desk and Settings › Privately saved versions. Settings itself says they "stay out of Today's feed, Saved". A real-company user who looks for a private save through Help lands on the wrong list, and none of the six help answers mentions the private desk, Ask, Create, Continue, or reconnecting after a restart.
+2. **"Connect research" vs "Private desk" on onboarding** (`OnboardingViews.swift`). "Connect research" sits next to "Choose companies" and connects the separate public feed. The real-company path, "Private desk", is the last row, under the line "Fictional examples. No account or connection needed." A first-time real user is likely to tap "Connect research" expecting their own companies.
+3. **Help's date answer is outdated for private sources.** It says "Published is the source's publication date". Private evidence sheets show a filing calendar date in the title and a zoned publication instant, and the sheet has its own caption explaining the difference; Help doesn't match it.
+4. **Create has no separate confirmation** (`OwnerResearchJobViews.swift`), as reported in task 20. Expanding "Research this filing" shows the allowance note, and then one tap starts a paid job. It does have an accessibility hint saying so. Ask has the same single-tap design, but its "Explain this brief" starter only fills the field, and its hint says so.
+5. **Accessibility still unverified:**
+   - VoiceOver has not been listened to on the desk, reader, ask sheet or connection sheet.
+   - The answer view at accessibility size 2 was seen only in a synthetic harness (task 20), never on real data.
+   - Reduce Motion has not been tested live.
+   - The new connection footers have not been seen at large sizes; they are standard Form footers and should wrap.
+
+If Root agrees, the smallest fixes in files I don't own:
+- **Help:** add one "Private desk" answer covering Continue, Settings › Privately saved, reconnecting after a restart, and free versus paid actions. Point it at the private desk rather than only Saved.
+- **Onboarding:** rename "Connect research" to say it connects the public feed, or move "Private desk" above it.
