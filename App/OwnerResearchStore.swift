@@ -47,6 +47,8 @@ final class OwnerResearchStore: ObservableObject {
     /// session, including reconnects to the same address with another token.
     @Published private(set) var sessionID = UUID()
     @Published private(set) var readAccessRevision = 0
+    /// Memory-only checks survive workspace presentation changes, never owner sessions.
+    let filingChecks: OwnerFilingCheckStore
 
     private let files: ResearchFileStore
     private let factory: (String, String) throws -> OwnerResearchLoaders
@@ -75,6 +77,7 @@ final class OwnerResearchStore: ObservableObject {
              OwnerResearchLoaders(client: try OwnerResearchAPIClient(address: $0, sessionToken: $1))
          }) {
         self.files = files; self.factory = factory; self.now = now
+        self.filingChecks = OwnerFilingCheckStore(now: now)
         switch files.load(OwnerLocalState.self, from: Self.stateFile) {
         case .missing: break
         case .loaded(let state): saved = state.saved
@@ -130,6 +133,7 @@ final class OwnerResearchStore: ObservableObject {
 
     func disconnect() {
         sessionID = UUID()
+        filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
         directoryTask?.cancel(); directoryTask = nil
         listTasks.values.forEach { $0.cancel() }; listTasks = [:]; listIDs = [:]
         let waiting = listRefreshWaiters.values

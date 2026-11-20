@@ -202,8 +202,10 @@ private final class FilingHTTP: URLProtocol {
                 try await withCheckedThrowingContinuation { foreground = $0 }
             },filings:{symbols,_ in try await bridge.read(symbols)})
         })
+        check(bridge.calls.isEmpty && owner.filingChecks.phase == .idle && owner.filingChecks.latestReceipt == nil,"Owner initializes its filing-check instance without a metadata read")
         try owner.connect(address:"http://127.0.0.1:8788",sessionToken:String(repeating:"c",count:64))
         try await waitFor { owner.isConnected }
+        check(bridge.calls.isEmpty && owner.filingChecks.snapshot(for:owner.sessionID) == nil,"Connect does not check filings or enable a checker implicitly")
         let foregroundID = "research:" + String(repeating:"a",count:64)
         owner.loadDraft(symbol:"NVDA",versionID:foregroundID)
         try await waitFor { foreground != nil }
@@ -228,6 +230,50 @@ private final class FilingHTTP: URLProtocol {
         let invalidCount = bridge.calls.count
         do { _ = try await owner.checkFilings(symbols:["NOPE"]);preconditionFailure("Unknown registry symbol reached bridge") } catch {}
         check(bridge.calls.count == invalidCount,"Bridge selection validates before source-capable closure")
+
+        // Re-presenting the workspace reuses the owner's immutable memory-only instance.
+        let firstUI = owner.filingChecks
+        func adoptForUI(_ checks:OwnerFilingCheckStore) {
+            checks.adopt(sessionID:owner.sessionID,companies:owner.companies,checker:{ [weak owner] symbols in
+                guard let owner else { throw CancellationError() }
+                return try await owner.checkFilings(symbols:symbols)
+            })
+        }
+        adoptForUI(firstUI)
+        check(bridge.calls.count == invalidCount,"Presentation adoption performs no read")
+        firstUI.check(symbols:["NVDA"])
+        try await waitFor { bridge.calls.count == invalidCount + 1 }
+        bridge.calls[invalidCount].1.resume(returning:try decode(valid))
+        try await waitFor { firstUI.phase == .complete }
+        check(firstUI.observations[0].state == .firstSnapshot,"First explicit owner-owned check establishes its initial snapshot")
+        let secondUI = owner.filingChecks
+        adoptForUI(secondUI)
+        check(firstUI === secondUI && secondUI.latestReceipt == firstUI.latestReceipt && bridge.calls.count == invalidCount + 1,
+              "A reopened UI reference shares the same instance and receipt without reading")
+        secondUI.check(symbols:["NVDA"])
+        try await waitFor { bridge.calls.count == invalidCount + 2 }
+        bridge.calls[invalidCount+1].1.resume(returning:try decode(valid))
+        try await waitFor { secondUI.phase == .complete }
+        check(secondUI.observations[0].state == .noNewWithinCheckedWindow,"Reopened workspace compares against the same successful in-memory baseline")
+        secondUI.check(symbols:["GOOG"])
+        try await waitFor { bridge.calls.count == invalidCount + 3 }
+        owner.disconnect()
+        check(owner.filingChecks === firstUI && firstUI.phase == .idle && firstUI.observations.isEmpty && firstUI.latestReceipt == nil && firstUI.snapshot(for:owner.sessionID) == nil,
+              "Owner disconnect cancels and clears the owned instance synchronously without view callbacks")
+        bridge.calls[invalidCount+2].1.resume(returning:try decode(object(["GOOG"])))
+        try await Task.sleep(for:.milliseconds(15))
+        check(firstUI.phase == .idle && firstUI.observations.isEmpty && firstUI.latestReceipt == nil,"Pending late filing response cannot restore state after owner disconnect")
+        let afterDisconnectCount = bridge.calls.count
+        try owner.connect(address:"http://127.0.0.1:8788",sessionToken:String(repeating:"c",count:64))
+        try await waitFor { owner.isConnected }
+        check(bridge.calls.count == afterDisconnectCount && owner.filingChecks === firstUI && firstUI.snapshot(for:owner.sessionID) == nil,
+              "Reconnect preserves instance identity but neither baseline access nor automatic source reads")
+        adoptForUI(firstUI)
+        firstUI.check(symbols:["NVDA"])
+        try await waitFor { bridge.calls.count == afterDisconnectCount + 1 }
+        bridge.calls[afterDisconnectCount].1.resume(returning:try decode(valid))
+        try await waitFor { firstUI.phase == .complete }
+        check(firstUI.observations[0].state == .firstSnapshot,"New owner session starts with no prior comparison baseline")
         owner.disconnect()
         print("PASS: \(checks) explicit filing-check Codable/metadata/baseline/session/transport checks; authored data, no network or model.")
     }
