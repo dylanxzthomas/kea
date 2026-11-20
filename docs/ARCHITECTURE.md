@@ -1,6 +1,6 @@
 # Canonical engineering architecture
 
-Decision record: November 18, 2026. This is the architecture for the **new investment research app**, whose main checkout is `/Users/dylanszeto/Projects/investment-research-app`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
+Decision record: November 18, updated November 20, 2026 for the private personal-assistant pilot. The main checkout is `/Users/dylanszeto/Projects/investment-research-app`; overnight integration is isolated on `gpt/product-focus-08`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.
 
@@ -11,17 +11,17 @@ The product is a company research destination: discovery or a followed-company u
 | Decision | Selected approach | Reason and boundary |
 |---|---|---|
 | Native client | SwiftUI, iOS 17+, Foundation/URLSession; existing client retained | Portrait reading, native navigation/accessibility and local saved state. Claude owns presentation. No web wrapper or additional client framework is required. |
-| Current backend | Existing dependency-free `backend/research_api.py`, local HTTP on loopback | A reader/data-shape scaffold. It is not the target public service or a completed research engine. |
-| Hosted target | Python FastAPI application with PostgreSQL | Typed HTTP boundaries and one durable store for sources, facts, versions and jobs. This is a planned migration; no packages are installed by this document. Runtime/library versions must be pinned and verified when that ticket is implemented. |
-| Pilot worker | One bounded worker in the API application's lifespan; one API process for the pilot | PostgreSQL holds jobs, attempts, leases and results. Work is not made durable merely by starting an in-memory task. API restarts recover expired leases. A separate worker process can later run the same consumer without changing job identity. |
+| Current backend | Existing dependency-free Python service, explicit loopback reader/assistant runtime, separate local SQLite stores | Retained private research, evidence questions and durable research jobs now exist. Public hosting and multiuser access are separate work. |
+| Phone hosting path | Preserve the existing service on persistent storage behind a reviewed private HTTPS front end | The offline host runbook does not create ingress or TLS. A future FastAPI/PostgreSQL migration remains an option for broader deployment, not a prerequisite for this single-operator reading loop. |
+| Pilot worker | One locked durable job worker, owned by the explicit assistant runtime | SQLite records admission before execution. A process lock precedes startup recovery; interrupted running jobs fail without automatic retry/refund, while unstarted queued work can resume. The canonical cost ledger survives restarts. |
 | Infrastructure not initially needed | No Redis, Kafka, vector database or agent orchestration service | The initial eight-company corpus supports explicit source selection, SQL lookup and bounded text search. Add retrieval infrastructure only after measured need. |
 | Research storage | Shared company/source research, separate from device/user reading state | One company brief can serve many followers. A new follower does not launch a fresh multi-call research run. |
 | Accounts | Local watchlist, saves, read state and question drafts first | No brokerage connection or login prerequisite. Cloud accounts/sync are a later explicit feature, not a hidden dependency. |
 | AI | One bounded structured synthesis operation over an acquired evidence packet | Provider-neutral interface, explicit configuration and costs. The model cannot fetch arbitrary URLs, execute tools or invent missing facts. No personas masquerading as independent analysts. |
-| Data coverage | Eight curated US companies initially; individually supported source classes | No promised global research, quotes, estimates or transcript library without permitted acquisition and display rights. |
+| Data coverage | NVDA, ANT, AAPL, TSM and GOOG first, with issuer aliases and individually supported source classes | The registry is broader than actual research coverage. No promised global research, quotes, estimates or transcript library without permitted acquisition and display rights. |
 | Delivery | Hosted HTTPS reader, then a limited research pilot; alerts after the pipeline is observed | A build, deployment, TestFlight distribution and App Store approval are distinct milestones. No submission date is guaranteed by this design. |
 
-For the first hosted pilot, use one deployable application image and one managed PostgreSQL database. Hosting vendor selection remains an integration decision; the service needs HTTPS, secret configuration, restart supervision and database backups. Do not add several service products to emulate a large research platform before there is a working reading loop.
+For the private phone pilot, preserve one owning process and its durable research, canonical cost and job stores. Hosting vendor selection remains open; the service needs trusted HTTPS, private reachability, secret configuration, restart supervision and coherent backups. Ephemeral stateless functions cannot simply replace the current durable worker/SQLite lifecycle. Do not add several service products before the reading loop needs them. See [PRIVATE-HOST-RUNBOOK.md](PRIVATE-HOST-RUNBOOK.md).
 
 ## Current implementation versus targets
 
@@ -29,14 +29,14 @@ This table describes the observed checkout, not planned work that has already pa
 
 | Component | Implemented now | Planned target / limitation |
 |---|---|---|
-| `App/ResearchModels.swift`, `ResearchAPI.swift` | Codable v1 reader; configurable URLSession endpoint; mode/content checks | Rich company and financial-evidence DTOs after a reviewed additive contract. |
-| `App/ResearchStore.swift` | Local watchlist/saved brief persistence and async refresh | Robust draft/read-position lifecycle, versioned saves, per-section cached state; cloud sync later. |
-| `App/ResearchViews.swift`, `ResearchLibraryViews.swift` | Native feed, company/list, brief, source links, Saved and settings scaffold | Company research depth, evidence anchors and financial comparison views. Current company content is filtered loaded feed content, not a complete authoritative overview. |
-| `backend/research_api.py` | `/health`, `/v1/companies`, `/v1/feed`; synthetic demos; bounded SEC submissions metadata; TTL file cache | Hosted ingestion, actual document/exhibit parsing, financial facts, synthesis and durable jobs. |
-| `tests/test_backend.py`, `scripts/native_api_smoke.swift` | Offline backend fixtures and client-shape checks | Real HTTP transport, live permitted source acquisition, research quality and device interaction verification remain separate checks. |
-| Project/build scripts and assets | Native project generator, original icon and unsigned generic-device builds documented in BUILD-STATUS.md | No configured signing, physical-device validation, public backend, account system or App Store release is implied. |
-| Company overview / earnings research | Not implemented | Primary-source company context plus independently checkable financial evidence and clearly attributed interpretations. |
-| Monitoring / alerts / prediction context | Not implemented | Explicit scheduler receipts, opt-in alert rules and delivery verification; prediction-market access later and separately reviewed. |
+| Public v1 reader | Original directory/feed, fictional samples, SEC metadata and local reading state | Metadata is not completed research; unpublished owner drafts never enter the public feed. |
+| Private native research | Company desk, immutable source-backed drafts, typed prepared comparisons, evidence sheets and exact-version save/resume | Real private drafts exist for the five priority tickers. Depth and quality vary; no complete company overview, valuation or earnings-call library is implied. |
+| Private assistant | Closed capability/question/research/job endpoints; explicit native filing actions and question sheets | Real loopback question and prepared research jobs plus current Swift HTTP decoding passed. The complete new UI gesture walkthrough remains separate. Questions use exact acquired excerpts, not broad web search. |
+| Source-to-brief pipeline | Exact SEC metadata, bounded primary/exhibit acquisition, provenance, model synthesis, deterministic validation and private projection | Optional curated layouts can select complete bounded passages without old character offsets. Unknown layouts refuse selection. Current live coverage is recorded in BUILD-STATUS, not inferred from a registry entry or passing fixture. |
+| Return continuity | Original saved snapshots plus local origin/issuer/version read markers and distinct new-draft/new-filing indicators | Return markers are not standing monitoring, thesis-change detection, push alerts or cloud sync. A new draft can use unchanged source material. |
+| Endpoint/device readiness | Default local connection; explicit reviewed HTTPS session import; Local Network purpose string; unsigned native builds | No reachable private TLS endpoint, available physical iPhone, eligible profile installation or App Store distribution is established. |
+| Verification | Offline contracts/state tests, actual source/model evaluations and macOS native HTTP round trips | Each proves its own scope. Generic builds and transport tests do not establish physical-device gestures, broad investment quality, retention or payment. |
+| Broader connectors | SEC submissions/EDGAR and explicitly configured OpenAI Responses are in the private pipeline | Quotes, broker holdings, licensed news, earnings-call/transcript services and automatic alert delivery are not connected. Add the minimum permitted sources needed for the supported investor question. |
 
 No code from the old analyst is imported. Small provenance or deterministic-math patterns can be reimplemented with local tests if useful. Historical analyst datasets, reports, budget ledgers and incomplete valuation machinery do not become startup requirements.
 
@@ -60,7 +60,7 @@ flowchart TD
     K --> L
 ```
 
-The app consumes published records and coverage status. It does not coordinate source jobs or hold provider keys. The backend owns acquisition, rights enforcement, validation, version publication and shared caching. A failure in one company or source section does not erase successful research for another.
+The public reader consumes published records and coverage status. The separate private owner workspace can explicitly submit a bounded job under [PRIVATE-ASSISTANT-API.md](PRIVATE-ASSISTANT-API.md); it never holds provider keys or runs the worker. The backend owns acquisition, rights enforcement, validation, publication eligibility and shared research. A failure in one company or source section does not erase successful research for another.
 
 ## Provider interfaces
 
