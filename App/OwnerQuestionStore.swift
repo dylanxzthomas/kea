@@ -1,21 +1,24 @@
 import Foundation
 import Combine
 
-/// The three calls the question flow needs. Built from the owner client once Root's contract
-/// is closed; tests and previews inject their own.
-struct OwnerQuestionTransport {
+/// The calls the assistant flows need, built from the owner client's memory-only session.
+/// Tests and the Debug gallery inject their own.
+struct OwnerAssistantTransport {
+    /// A server without the capability answers `OwnerAssistantCapabilities.absent`.
     var capabilities: () async throws -> OwnerAssistantCapabilities
-    var submit: (OwnerQuestionSubmission) async throws -> OwnerQuestionJob
-    var job: (String) async throws -> OwnerQuestionJob
+    var submitQuestion: (OwnerQuestionSubmission) async throws -> OwnerAssistantJob
+    var submitResearch: (OwnerResearchSubmission) async throws -> OwnerAssistantJob
+    var job: (String) async throws -> OwnerAssistantJob
 }
 
 /// Questions about one exact private research version, held in memory for one owner session.
 ///
 /// Nothing is sent when a view appears. Capabilities are read when the person opens the ask
 /// sheet; a question is sent only by its Ask button. A thread allows one question in flight,
-/// and a retry of a question that may not have arrived reuses its request id, so the server
-/// returns the same job rather than running and charging a second one. Jobs are polled with a
-/// bounded backoff and then left for the person to check again. Answers never change the draft.
+/// and a resend of a question that may not have arrived reuses its request id, so the server
+/// returns the same job rather than running a second one. Jobs are polled at most once a
+/// second with a bounded backoff, then left for the person to check again. A failed or unknown
+/// job is never resubmitted on its own. Answers never change the draft.
 @MainActor
 final class OwnerQuestionStore: ObservableObject {
     enum Availability: Equatable { case unknown, checking, enabled(limit: Int), disabled, failed(String) }
@@ -27,8 +30,8 @@ final class OwnerQuestionStore: ObservableObject {
         case sending
         case queued, running
         case answered, insufficientEvidence
-        /// The server finished the job without an answer.
-        case failed(String, retryable: Bool)
+        /// The server finished the job without an answer; its own static message.
+        case failed(String)
         case blocked(String)
         /// The submission may not have arrived. Sending again reuses the same request id.
         case notSent(String)
@@ -40,12 +43,6 @@ final class OwnerQuestionStore: ObservableObject {
         case rejected(String)
 
         var isActive: Bool { self == .sending || self == .queued || self == .running }
-        var isFinal: Bool {
-            switch self {
-            case .answered, .insufficientEvidence, .failed, .blocked, .rejected: true
-            default: false
-            }
-        }
     }
 
     struct Turn: Identifiable, Equatable {
@@ -69,15 +66,17 @@ final class OwnerQuestionStore: ObservableObject {
     static let maxTurns = 2
 
     @Published private(set) var availability = Availability.unknown
+    /// From the same capabilities read; used by the research action.
+    @Published private(set) var researchEnabled = false
     @Published private(set) var threads: [ThreadKey: Thread] = [:]
 
-    private var sessionID: UUID?
-    private var transport: OwnerQuestionTransport?
+    private(set) var sessionID: UUID?
+    private(set) var transport: OwnerAssistantTransport?
     private var capabilityTask: Task<Void, Never>?
     private var tasks: [String: Task<Void, Never>] = [:]
-    private let sleep: (Duration) async throws -> Void
+    let sleep: (Duration) async throws -> Void
     private let now: () -> Date
-    private let pollDelays: [Duration]
+    let pollDelays: [Duration]
     /// Debug gallery only: invented answers, labeled as such on every screen.
     let isSynthetic: Bool
 
@@ -92,12 +91,13 @@ final class OwnerQuestionStore: ObservableObject {
     func hasTransport(for sessionID: UUID) -> Bool { self.sessionID == sessionID && transport != nil }
 
     /// Called on every connect and disconnect. A different session starts empty.
-    func adopt(sessionID: UUID, transport: OwnerQuestionTransport?) {
+    func adopt(sessionID: UUID, transport: OwnerAssistantTransport?) {
         if self.sessionID != sessionID || transport == nil {
             capabilityTask?.cancel(); capabilityTask = nil
             tasks.values.forEach { $0.cancel() }; tasks = [:]
             threads = [:]
             availability = .unknown
+            researchEnabled = false
         }
         if (self.transport == nil) != (transport == nil) { objectWillChange.send() }
         self.sessionID = sessionID
@@ -116,7 +116,8 @@ final class OwnerQuestionStore: ObservableObject {
         threads[key] = thread
     }
 
-    /// Reads whether the server offers questions. Only from an explicit open of the ask sheet.
+    /// Reads whether the server offers questions and research. Only from an explicit action:
+    /// opening the ask sheet or the research action.
     func prepare() {
         guard let transport, let sessionID else { availability = .disabled; return }
         switch availability {
@@ -129,7 +130,8 @@ final class OwnerQuestionStore: ObservableObject {
                 let value = try await transport.capabilities()
                 guard let self, !Task.isCancelled, self.sessionID == sessionID else { return }
                 try OwnerQuestionValidator.capabilities(value)
-                self.availability = value.questionsEnabled ? .enabled(limit: value.maxQuestionCodePoints) : .disabled
+                self.availability = value.questionsEnabled ? .enabled(limit: value.maximumQuestionCharacters) : .disabled
+                self.researchEnabled = value.researchEnabled
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == sessionID else { return }
                 self.availability = .failed(Self.message(error))
@@ -168,7 +170,7 @@ final class OwnerQuestionStore: ObservableObject {
         send(turn.id, key: key, draft: draft)
     }
 
-    /// Sends a question that may not have arrived again, with the same request id.
+    /// Sends a question that may not have arrived again, with the same request id and body.
     func resend(_ turnID: String, draft: OwnerDraft) {
         let key = ThreadKey(symbol: draft.company.symbol, versionID: draft.versionId)
         guard let turn = turn(turnID, key), case .notSent = turn.phase else { return }
@@ -188,11 +190,11 @@ final class OwnerQuestionStore: ObservableObject {
         poll(turnID, jobID: jobID, key: key, draft: draft)
     }
 
-    /// Asks a question whose job failed again, as a new request. Only for a failure the
-    /// server marks retryable; it takes that turn's place rather than adding one.
+    /// The person asks a question whose job failed again. This is a new request with a new id,
+    /// and takes the failed turn's place rather than adding one. Never automatic.
     func askAgain(_ turnID: String, draft: OwnerDraft) {
         let key = ThreadKey(symbol: draft.company.symbol, versionID: draft.versionId)
-        guard let old = turn(turnID, key), case .failed(_, retryable: true) = old.phase,
+        guard let old = turn(turnID, key), case .failed = old.phase,
               transport != nil, case .enabled = availability,
               !thread(key.symbol, key.versionID).turns.contains(where: { $0.phase.isActive }) else { return }
         let replacement = Turn(id: UUID().uuidString.lowercased(), question: old.question, askedAt: now(), phase: .sending)
@@ -224,13 +226,14 @@ final class OwnerQuestionStore: ObservableObject {
 
     private func send(_ turnID: String, key: ThreadKey, draft: OwnerDraft) {
         guard let transport, let sessionID, let turn = turn(turnID, key) else { return }
-        let submission = OwnerQuestionSubmission(requestId: turn.id, symbol: key.symbol, versionId: key.versionID, question: turn.question)
+        let question = turn.question
+        let submission = OwnerQuestionSubmission(requestId: turn.id, symbol: key.symbol, versionId: key.versionID, question: question)
         tasks[turnID]?.cancel()
         tasks[turnID] = Task { [weak self] in
             do {
-                let job = try await transport.submit(submission)
+                let job = try await transport.submitQuestion(submission)
                 guard let self, !Task.isCancelled, self.sessionID == sessionID else { return }
-                try OwnerQuestionValidator.validate(job, requestID: turnID, draft: draft)
+                try OwnerQuestionValidator.validate(job, requestID: turnID, question: question, draft: draft)
                 self.apply(job, turnID, key)
                 if !job.state.isFinal { self.poll(turnID, jobID: job.jobId, key: key, draft: draft) }
                 else { self.tasks[turnID] = nil }
@@ -245,7 +248,7 @@ final class OwnerQuestionStore: ObservableObject {
     }
 
     private func poll(_ turnID: String, jobID: String, key: ThreadKey, draft: OwnerDraft) {
-        guard let transport, let sessionID else { return }
+        guard let transport, let sessionID, let question = turn(turnID, key)?.question else { return }
         let delays = pollDelays, sleep = sleep
         tasks[turnID]?.cancel()
         tasks[turnID] = Task { [weak self] in
@@ -256,7 +259,7 @@ final class OwnerQuestionStore: ObservableObject {
                     let job = try await transport.job(jobID)
                     guard let self, !Task.isCancelled, self.sessionID == sessionID else { return }
                     guard job.jobId == jobID else { throw OwnerQuestionError.invalidJob }
-                    try OwnerQuestionValidator.validate(job, requestID: turnID, draft: draft)
+                    try OwnerQuestionValidator.validate(job, requestID: turnID, question: question, draft: draft)
                     self.apply(job, turnID, key)
                     if job.state.isFinal { self.tasks[turnID] = nil; return }
                 } catch {
@@ -274,7 +277,7 @@ final class OwnerQuestionStore: ObservableObject {
         }
     }
 
-    private func apply(_ job: OwnerQuestionJob, _ turnID: String, _ key: ThreadKey) {
+    private func apply(_ job: OwnerAssistantJob, _ turnID: String, _ key: ThreadKey) {
         update(turnID, key) { turn in
             turn.jobID = job.jobId
             turn.updatedAt = job.updatedAt
@@ -282,15 +285,15 @@ final class OwnerQuestionStore: ObservableObject {
             case .queued: turn.phase = .queued
             case .running: turn.phase = .running
             case .succeeded:
-                turn.answer = job.result
-                turn.phase = job.result?.outcome == .insufficientEvidence ? .insufficientEvidence : .answered
-            case .failed: turn.phase = .failed(job.error?.explanation ?? "The question could not be answered.", retryable: job.error?.retryable ?? false)
-            case .blocked: turn.phase = .blocked(job.error?.explanation ?? "The question was not run.")
+                turn.answer = job.answer
+                turn.phase = job.answer?.answerStatus == .insufficientEvidence ? .insufficientEvidence : .answered
+            case .failed: turn.phase = .failed(job.error?.message ?? "The question could not be answered.")
+            case .blocked: turn.phase = .blocked(job.error?.message ?? "The question was not run.")
             }
         }
     }
 
-    private static func message(_ error: Error) -> String {
+    static func message(_ error: Error) -> String {
         if let error = error as? OwnerQuestionError { return error.errorDescription ?? "" }
         if let error = error as? OwnerResearchError {
             switch error {
@@ -302,8 +305,4 @@ final class OwnerQuestionStore: ObservableObject {
         }
         return "The request did not complete. Your question is kept here."
     }
-}
-
-private extension OwnerQuestionJob.State {
-    var isFinal: Bool { self == .succeeded || self == .failed || self == .blocked }
 }

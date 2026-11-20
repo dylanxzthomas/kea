@@ -6,19 +6,27 @@ struct OwnerResearchLoaders {
     var drafts: (String) async throws -> OwnerDraftListResponse
     var draft: (String, String) async throws -> OwnerDraft
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
+    /// Optional private assistant. Only explicit question and research actions use it.
+    var assistant: OwnerAssistantTransport?
 
     init(client: OwnerResearchAPIClient) {
         companies = { try await client.companies() }
         drafts = { try await client.drafts(symbol: $0) }
         draft = { try await client.draft(symbol: $0, versionID: $1) }
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
+        assistant = OwnerAssistantTransport(
+            capabilities: { try await client.assistantCapabilities() },
+            submitQuestion: { try await client.submitQuestion($0) },
+            submitResearch: { try await client.submitResearch($0) },
+            job: { try await client.assistantJob(id: $0) })
     }
 
     init(companies: @escaping () async throws -> [ResearchCompany],
          drafts: @escaping (String) async throws -> OwnerDraftListResponse,
          draft: @escaping (String, String) async throws -> OwnerDraft,
-         filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil) {
-        self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings
+         filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil,
+         assistant: OwnerAssistantTransport? = nil) {
+        self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
     }
 }
 
@@ -49,6 +57,8 @@ final class OwnerResearchStore: ObservableObject {
     @Published private(set) var readAccessRevision = 0
     /// Memory-only checks survive workspace presentation changes, never owner sessions.
     let filingChecks: OwnerFilingCheckStore
+    /// Memory-only questions about exact versions; cleared with the owner session.
+    let questions: OwnerQuestionStore
 
     private let files: ResearchFileStore
     private let factory: (String, String) throws -> OwnerResearchLoaders
@@ -78,6 +88,7 @@ final class OwnerResearchStore: ObservableObject {
          }) {
         self.files = files; self.factory = factory; self.now = now
         self.filingChecks = OwnerFilingCheckStore(now: now)
+        self.questions = OwnerQuestionStore(now: now)
         switch files.load(OwnerLocalState.self, from: Self.stateFile) {
         case .missing: break
         case .loaded(let state): saved = state.saved
@@ -110,6 +121,7 @@ final class OwnerResearchStore: ObservableObject {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
                 self.companies = values
                 self.connection = .connected
+                self.questions.adopt(sessionID: currentSession, transport: proposed.assistant)
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
                 self.connection = .failed(Self.message(error))
@@ -134,6 +146,7 @@ final class OwnerResearchStore: ObservableObject {
     func disconnect() {
         sessionID = UUID()
         filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
+        questions.adopt(sessionID: sessionID, transport: nil)
         directoryTask?.cancel(); directoryTask = nil
         listTasks.values.forEach { $0.cancel() }; listTasks = [:]; listIDs = [:]
         let waiting = listRefreshWaiters.values

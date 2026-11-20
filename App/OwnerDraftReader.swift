@@ -323,8 +323,6 @@ struct OwnerDraftReader: View {
     /// Claims whose full supporting quotes are open, by row key.
     @State private var expandedQuotes: Set<String> = []
     @State private var showStatus = false
-    /// Questions about this exact version, when the owner session offers them.
-    @Environment(\.ownerQuestions) private var questions
     @State private var showAsk = false
     @State private var showProvenance = false
     @State private var showLimits = false
@@ -370,8 +368,8 @@ struct OwnerDraftReader: View {
                     if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
                     // Not a reading section: it exists only while connected, and a stored
                     // checkpoint must not name something that can disappear.
-                    if let questions, questions.hasTransport(for: owner.sessionID), owner.isConnected, fixture == nil || questions.isSynthetic {
-                        OwnerAskEntry(questions: questions, draft: draft) { showAsk = true }
+                    if owner.isConnected, owner.questions.hasTransport(for: owner.sessionID) {
+                        OwnerAskEntry(questions: owner.questions, draft: draft) { showAsk = true }
                     }
                     sourcesSection.readingSection("sources", layout)
                     nextSection.readingSection("next", layout)
@@ -441,9 +439,7 @@ struct OwnerDraftReader: View {
         }
         .sheet(isPresented: $showStatus) { OwnerDraftStatusSheet(draft: draft, snapshot: snapshot) }
         .sheet(isPresented: $showAsk) {
-            if let questions {
-                OwnerAskSheet(questions: questions, draft: draft, viewed: viewed) { viewed.insert($0) }
-            }
+            OwnerAskSheet(questions: owner.questions, draft: draft, viewed: viewed) { viewed.insert($0) }
         }
         .alert("Private save", isPresented: Binding(get: { saveFailure != nil }, set: { if !$0 { saveFailure = nil } })) {
             Button("OK", role: .cancel) {}

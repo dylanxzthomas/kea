@@ -86,22 +86,80 @@ final class OwnerResearchAPIClient {
         return response
     }
 
+    // MARK: Optional private assistant (docs/PRIVATE-ASSISTANT-API.md)
+    //
+    // Same memory-only session, authority, no-redirect transport and byte bound as the reads.
+    // Nothing here is called by connecting, opening or reloading; only by explicit actions.
+
+    /// A server without the assistant capability answers 404: read and source paths only.
+    func assistantCapabilities() async throws -> OwnerAssistantCapabilities {
+        do {
+            let value: OwnerAssistantCapabilities = try await get(path: "assistant/v1/capabilities")
+            try OwnerQuestionValidator.capabilities(value)
+            return value
+        } catch OwnerResearchError.draftUnavailable {
+            return .absent
+        }
+    }
+
+    func submitQuestion(_ submission: OwnerQuestionSubmission) async throws -> OwnerAssistantJob {
+        guard OwnerQuestionValidator.lowercaseUUID(submission.requestId), ResearchCompanyValidator.validSymbol(submission.symbol),
+              OwnerResearchValidator.versionID(submission.versionId), OwnerQuestionValidator.question(submission.question) == submission.question else {
+            throw OwnerQuestionError.invalidQuestion
+        }
+        return try await post(path: "assistant/v1/questions", body: submission)
+    }
+
+    func submitResearch(_ submission: OwnerResearchSubmission) async throws -> OwnerAssistantJob {
+        guard OwnerQuestionValidator.lowercaseUUID(submission.requestId), ResearchCompanyValidator.validSymbol(submission.symbol),
+              !submission.filingId.isEmpty, submission.filingId.utf8.count <= 200,
+              submission.previousVersionId.map(OwnerResearchValidator.versionID) ?? true else {
+            throw OwnerResearchError.invalidResponse
+        }
+        return try await post(path: "assistant/v1/research", body: submission)
+    }
+
+    func assistantJob(id: String) async throws -> OwnerAssistantJob {
+        guard OwnerQuestionValidator.lowercaseUUID(id) else { throw OwnerResearchError.invalidResponse }
+        return try await get(path: "assistant/v1/jobs", query: [.init(name: "job_id", value: id)])
+    }
+
+    private func post<Body: Encodable, T: Decodable>(path: String, body: Body) async throws -> T {
+        let encoded = try JSONEncoder().encode(body)
+        guard encoded.count <= 8_192 else { throw OwnerResearchError.invalidResponse }
+        do {
+            return try await send(method: "POST", path: path, body: encoded, accepted: [200, 202])
+        } catch OwnerResearchError.draftUnavailable {
+            throw OwnerQuestionError.unavailable
+        }
+    }
+
     private func get<T: Decodable>(path: String, query: [URLQueryItem] = []) async throws -> T {
+        try await send(method: "GET", path: path, query: query, accepted: [200])
+    }
+
+    private func send<T: Decodable>(method: String, path: String, query: [URLQueryItem] = [], body: Data? = nil, accepted: Set<Int>) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw OwnerResearchError.invalidConnection }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + sessionToken, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         let data: Data
         do {
             let (bytes, response) = try await session.bytes(for: request)
             defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse, http.url == url else { throw OwnerResearchError.invalidResponse }
             switch http.statusCode {
-            case 200: break
+            case let status where accepted.contains(status): break
             case 401: throw OwnerResearchError.authenticationRequired
             case 404: throw OwnerResearchError.draftUnavailable
+            case 409 where method == "POST": throw OwnerQuestionError.conflict
             default: throw OwnerResearchError.serverStatus(http.statusCode)
             }
             guard http.mimeType?.lowercased() == "application/json", response.expectedContentLength <= 2_000_000 else { throw OwnerResearchError.invalidResponse }
@@ -114,6 +172,7 @@ final class OwnerResearchAPIClient {
         }
         catch is CancellationError { throw CancellationError() }
         catch let error as OwnerResearchError { throw error }
+        catch let error as OwnerQuestionError { throw error }
         catch let error as URLError {
             switch error.code {
             case .cancelled: throw CancellationError()

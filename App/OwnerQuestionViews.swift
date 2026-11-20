@@ -7,19 +7,6 @@ import SwiftUI
 // on with their sources' dates, and is kept apart from the stored draft. Nothing is sent
 // until the person taps Ask.
 
-private struct OwnerQuestionsKey: EnvironmentKey {
-    static let defaultValue: OwnerQuestionStore? = nil
-}
-
-extension EnvironmentValues {
-    /// The question store for the current owner session. Absent means the reader shows no
-    /// entry and keeps its existing source routes.
-    var ownerQuestions: OwnerQuestionStore? {
-        get { self[OwnerQuestionsKey.self] }
-        set { self[OwnerQuestionsKey.self] = newValue }
-    }
-}
-
 // MARK: - Entry in the reader
 
 /// A compact entry: one line about scope, and the latest question's status once there is one.
@@ -278,12 +265,10 @@ struct OwnerQuestionTurnView: View {
                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         case .answered, .insufficientEvidence:
             if let answer = turn.answer { OwnerAnswerView(answer: answer, draft: draft, viewed: viewed, openEvidence: openEvidence) }
-        case .failed(let text, let retryable):
+        case .failed(let text):
             NoticeView(text: text, symbol: "exclamationmark.triangle", tone: .caution)
-            if retryable {
-                Button("Ask again", action: askAgain).buttonStyle(SecondaryButtonStyle())
-                    .accessibilityHint("Sends the same question as a new request")
-            }
+            Button("Ask again", action: askAgain).buttonStyle(SecondaryButtonStyle())
+                .accessibilityHint("Sends the same question as a new request. Nothing is retried on its own.")
         case .blocked(let text):
             NoticeView(text: text, symbol: "hand.raised", tone: .caution)
         case .notSent(let text):
@@ -307,36 +292,69 @@ struct OwnerQuestionTurnView: View {
     }
 }
 
-/// An answer: AI-written paragraphs, each followed by the source chips it rests on, then what
-/// the sources don't cover, then the cited sources with their own dates.
+/// An answer about one exact version: exact source statements first, then at most two
+/// qualified interpretations with their source chips and their full quotes one tap away, then
+/// the server's fixed limitations, the cited sources with their own dates, and how it was made.
 struct OwnerAnswerView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
     let answer: OwnerQuestionAnswer
     let draft: OwnerDraft
     let viewed: Set<String>
     let openEvidence: (String, [String]) -> Void
+    @State private var openQuotes: Set<Int> = []
+    @State private var showRecord = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Kicker(text: answer.outcome == .answered ? "Answer · AI-written · not reviewed" : "The sources don't settle this · AI-written · not reviewed",
+        if owner.availableDraft(draft) == nil {
+            // Answer text rests on the same source access as the brief.
+            NoticeView(text: "Access to this version's sources has ended, so the answer text is no longer shown. Nothing was deleted.",
+                       symbol: "lock", tone: .caution)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Kicker(text: answer.answerStatus == .answered ? "Answer from this version only · AI-selected, not reviewed"
+                                                          : "These excerpts don't establish an answer",
                    tint: Palette.caution)
-            ForEach(Array(answer.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(paragraph.text).font(.body).foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    FlowLayout(spacing: 6) {
-                        Text("Rests on").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                            .frame(minHeight: 44).accessibilityHidden(true)
-                        ForEach(paragraph.evidenceIDs, id: \.self) { id in
-                            EvidenceToken(id: id, viewed: viewed.contains(id)) { openEvidence(id, paragraph.quotes(for: id)) }
+            if !answer.facts.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What the sources say").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(answer.facts.enumerated()), id: \.offset) { index, fact in
+                        VStack(alignment: .leading, spacing: 4) {
+                            OwnerQuotedText(text: fact.text, font: .subheadline, spokenPrefix: "Source statement, exact quote")
+                            chips(fact, kind: "Source statement")
                         }
+                        .padding(.vertical, 4)
+                        if index < answer.facts.count - 1 { Hairline() }
                     }
                 }
             }
-            if !answer.missing.isEmpty {
+            if !answer.interpretations.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Possible interpretation").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(answer.interpretations.enumerated()), id: \.offset) { index, point in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(point.text).font(.body).foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            if let qualifier = point.qualifier {
+                                Text(qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            }
+                            chips(point, kind: "Interpretation")
+                            supportingQuotes(point, index: index)
+                        }
+                        .padding(.vertical, 4)
+                        if index < answer.interpretations.count - 1 { Hairline() }
+                    }
+                }
+            }
+            if !answer.limitations.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(answer.outcome == .answered ? "Not covered by these sources" : "What this version's sources don't show")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    ForEach(Array(answer.missing.enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, line in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "circle.dashed").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
                             Text(line).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
@@ -346,20 +364,64 @@ struct OwnerAnswerView: View {
                 }
             }
             citedSources
-            Text("Written by \(answer.model) at \(ownerClock(answer.generatedAt)) from this version only. Not a forecast or advice; check the quoted lines and the original before relying on it.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            record
+        }
+    }
+
+    private func chips(_ point: OwnerAnswerPoint, kind: String) -> some View {
+        FlowLayout(spacing: 6) {
+            Text(kind).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                .frame(minHeight: 44).accessibilityHidden(true)
+            ForEach(point.evidenceIDs, id: \.self) { id in
+                EvidenceToken(id: id, viewed: viewed.contains(id)) { openEvidence(id, point.quotes(for: id)) }
+            }
+        }
+    }
+
+    /// The complete quotes an interpretation rests on, opened in one step like the reader's.
+    @ViewBuilder private func supportingQuotes(_ point: OwnerAnswerPoint, index: Int) -> some View {
+        let isOpen = openQuotes.contains(index)
+        let lines = point.citations.count == 1 ? "quoted line" : "\(point.citations.count) quoted lines"
+        Button {
+            if isOpen { openQuotes.remove(index) } else { openQuotes.insert(index) }
+        } label: {
+            HStack(spacing: 8) {
+                Text(isOpen ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                    .foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+        if isOpen {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(point.citations.enumerated()), id: \.offset) { _, citation in
+                    let from = draft.evidenceLabel(citation.evidenceId) + (viewed.contains(citation.evidenceId) ? " · viewed" : "")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("From \(from)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        OwnerQuotedText(text: citation.quote, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
+                    }
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+                }
+            }
         }
     }
 
     private var citedSources: some View {
         let ids = answer.citedEvidenceIDs
+        let points = answer.facts + answer.interpretations
         return VStack(alignment: .leading, spacing: 0) {
             if !ids.isEmpty {
                 Text("Cited from").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 2)
             }
             ForEach(ids, id: \.self) { id in
                 if let source = draft.source(id) {
-                    Button { openEvidence(id, answer.paragraphs.flatMap { $0.quotes(for: id) }) } label: {
+                    Button { openEvidence(id, points.flatMap { $0.quotes(for: id) }) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Text(draft.evidenceLabel(id)).font(.mono(.footnote, weight: .semibold))
                                 .foregroundStyle(viewed.contains(id) ? Palette.muted : Palette.focus)
@@ -382,6 +444,33 @@ struct OwnerAnswerView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Opens the evidence sheet with the quoted lines highlighted")
                     if id != ids.last { Hairline(inset: 38) }
+                }
+            }
+        }
+    }
+
+    private var record: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Private · AI-written · not reviewed · unpublished. Completed \(ownerClock(answer.provenance.completedAt)) from this version only. Not a forecast or advice.")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Button { showRecord.toggle() } label: {
+                HStack(spacing: 8) {
+                    Text("How this answer was made").font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: showRecord ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showRecord ? "Expanded" : "Collapsed")
+            if showRecord {
+                VStack(spacing: 0) {
+                    OwnerDetailRow(label: "Model", value: "\(answer.provenance.provider) · \(answer.provenance.model)")
+                    OwnerDetailRow(label: "Started", value: ownerClock(answer.provenance.startedAt))
+                    OwnerDetailRow(label: "Completed", value: ownerClock(answer.provenance.completedAt))
+                    OwnerDetailRow(label: "Tokens", value: "\(answer.provenance.inputTokens) in · \(answer.provenance.outputTokens) out")
+                    OwnerDetailRow(label: "Measured cost", value: "\(answer.provenance.measuredCostUsd) USD", mono: true)
+                    OwnerDetailRow(label: "Version asked about", value: draft.versionId, mono: true)
                 }
             }
         }
