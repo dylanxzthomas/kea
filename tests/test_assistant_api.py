@@ -117,6 +117,16 @@ class AssistantServiceTests(AssistantFixture):
             c.execute("UPDATE jobs SET result=? WHERE job_id=?",(json.dumps(result),job.job_id))
         with self.assertRaises(ValueError):self.service.receipt(job.job_id)
 
+    def test_window_end_disables_new_work_but_preserves_reads_and_exact_replay(self):
+        body=self.body();job=self.service.submit_question(body);self.service.run_one()
+        self.service.now=lambda:END
+        self.assertFalse(self.service.capabilities()["questions_enabled"])
+        self.assertEqual(self.service.submit_question(body).job_id,job.job_id)
+        self.assertEqual(self.service.receipt(job.job_id)["state"],"succeeded")
+        with self.assertRaises(AssistantError):self.service.submit_question(self.body())
+        self.assertEqual(self.provider.calls,1)
+        self.assertIsNone(self.jobs.claim())
+
     def test_default_service_has_no_execution_capability(self):
         service=PrivateAssistantService(self.owner,self.jobs)
         self.assertFalse(service.capabilities()["questions_enabled"])

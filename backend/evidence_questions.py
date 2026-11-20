@@ -76,9 +76,8 @@ class EvidenceQuestion:
 
     @property
     def complete_context_sources(self):
-        """Small operator-normalized fact sources stay whole, including headers."""
-        normalized = {c.evidence_id for fact in self.version.packet.facts for c in fact.citations}
-        return frozenset(e.id for e in self.version.packet.evidence if e.id in normalized and len(e.excerpt) <= 2000)
+        """Already bounded short excerpts stay whole, including qualifications/headers."""
+        return frozenset(e.id for e in self.version.packet.evidence if len(e.excerpt) <= 2000)
 
     def model_data(self):
         return {
@@ -168,7 +167,7 @@ def validate_answer(raw, question, *, require_complete_context=True):
                 raise QuestionError("Unknown answer citation.")
             if (require_complete_context and value["evidence_id"] in question.complete_context_sources
                     and (value.get("start_segment") != 1 or value.get("end_segment") != len(catalog[value["evidence_id"]].segments))):
-                raise QuestionError("A financial source citation must retain its complete bounded context.")
+                raise QuestionError("A short source citation must retain its complete bounded context.")
             try:
                 cite = catalog[value["evidence_id"]].resolve(value)
             except ValueError:

@@ -84,7 +84,7 @@ def _request(body, fields):
 
 class PrivateAssistantService:
     def __init__(self, owner, jobs, *, question_dependencies=None, question_policy=None,
-                 generation=None, now=utc_now):
+                 generation=None, now=utc_now, admission_period=None):
         if not isinstance(jobs, JobStore):
             raise AssistantError("An explicit separate durable job store is required.")
         if (question_dependencies is None) != (question_policy is None):
@@ -94,12 +94,29 @@ class PrivateAssistantService:
         self.owner, self.jobs = owner, jobs
         self.question_dependencies, self.question_policy = question_dependencies, question_policy
         self.generation, self.now = generation, now
+        period = admission_period
+        if period is None and question_policy is not None:
+            period = (question_policy.period_start, question_policy.period_end)
+        if period is not None:
+            if (type(period) is not tuple or len(period) != 2 or _instant(period[0]) >= _instant(period[1])
+                    or (question_policy is not None and period != (question_policy.period_start, question_policy.period_end))):
+                raise AssistantError("A matching bounded admission period is required.")
+        self.admission_period = period
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread, self._lock_file = None, None
 
+    def admission_active(self):
+        if self.admission_period is None:
+            return True
+        try:
+            return _instant(self.admission_period[0]) <= _instant(self.now()) < _instant(self.admission_period[1])
+        except Exception:
+            return False
+
     def capabilities(self):
-        return {"schema_version": "assistant-capabilities-v1", "questions_enabled": self.question_dependencies is not None,
-                "research_enabled": self.generation is not None, "maximum_question_characters": 500,
+        active = self.admission_active()
+        return {"schema_version": "assistant-capabilities-v1", "questions_enabled": self.question_dependencies is not None and active,
+                "research_enabled": self.generation is not None and active, "maximum_question_characters": 500,
                 "maximum_active_jobs": 1}
 
     def submit_question(self, body):
@@ -108,6 +125,8 @@ class PrivateAssistantService:
         validate_question(body["question"])
         if self.question_dependencies is None:
             raise AssistantError("Questions are not enabled for this private service.")
+        if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
+            raise AssistantError("The authorized research window has ended. Existing research remains readable.")
         # Same exact question+version identity as EvidenceQuestion.fingerprint,
         # independent of an inspection timestamp or mutable current-version row.
         fingerprint = hashlib.sha256(json.dumps([MODEL_SCHEMA, body["symbol"], body["version_id"], body["question"]],
@@ -123,6 +142,8 @@ class PrivateAssistantService:
             _identity(body["previous_version_id"], _VERSION)
         if self.generation is None:
             raise AssistantError("Research execution is not enabled for this private service.")
+        if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
+            raise AssistantError("The authorized research window has ended. Existing research remains readable.")
         job = self.generation.submit(request_id=body["request_id"], symbol=body["symbol"],
                                      filing_id=body["filing_id"], previous_version_id=body["previous_version_id"])
         self._wake.set()

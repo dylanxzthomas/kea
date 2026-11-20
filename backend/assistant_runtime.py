@@ -332,7 +332,8 @@ def build_runtime(config, *, api_key, token):
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
-                                      question_policy=policy, generation=generation)
+                                      question_policy=policy, generation=generation,
+                                      admission_period=(config.period_start, config.period_end))
     return AssistantRuntime(config, service, token)
 
 

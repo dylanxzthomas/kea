@@ -53,6 +53,12 @@ import Foundation
         // A redirect is never a new connection choice; the real transport continues to reject
         // every redirect. This helper likewise cannot approve an unconfigured remote authority.
         check(!accepts("https://redirect.attacker.invalid", origins), "Redirect destination cannot borrow an origin grant")
+        check(OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: "http://localhost:80/") == "http://localhost", "Default HTTP port and root share one metadata namespace")
+        check(OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: "https://localhost:443/") == "https://localhost", "Default HTTPS port shares one metadata namespace")
+        check(OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: "http://127.0.0.1:8788/") == "http://127.0.0.1:8788", "Explicit local port retained for metadata scope")
+        check(OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: "https://owner.example/") == "https://owner.example", "Canonical HTTPS namespace can be derived without a connection grant")
+        check(!accepts("https://owner.example"), "Metadata canonicalization does not authorize a remote connection")
+        check(OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: "https://user:secret@owner.example") == nil, "Credential-bearing metadata origin rejected")
         print("PASS: \(checks) private owner connection-policy checks; construction only, no network or credentials.")
     }
 }
