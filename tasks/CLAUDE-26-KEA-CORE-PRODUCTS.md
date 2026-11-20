@@ -2,6 +2,8 @@
 
 November 20, 2026, about 11:45 AM PT. Decision support by Claude (Opus 5.5, included allowance), from documents already in this repository and Root's phone-loop report.
 
+**Integration status:** the proposed extra-company expansion and outside-company acceptance task were not adopted. The next value test uses Dylan's existing five priority companies; see [Root's decision](#root-integration-decision). The wider catalog already contains eleven symbols; supported deep-research coverage is a separate boundary.
+
 - **Not done:** no new reviews, vendor contact, account, paid call, source acquisition, code change, or cache, user-data or Keychain read.
 - **Prices:** I made no vendor-price comparison.
 - **Official pages:** I made no new fetches. Every official link below is one the cited repository document already recorded.
