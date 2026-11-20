@@ -20,6 +20,7 @@ from backend.source_documents import DocumentWindow
 from backend.source_planner import PassageRule, SelectionRule
 from backend.storage import PilotStore
 from tests import test_generate_research as gt, test_owner_api as owner_fixture, test_financial_context as ft
+from tests.test_planned_source_acquisition import index as authored_index
 
 
 PERIOD='Three months ended September 30, 2026'
@@ -262,6 +263,44 @@ class OwnerAutoGenerationTests(unittest.TestCase):
         self.assertEqual(blocked.error_code,'needs_source_selection');self.assertEqual(self.entries,0)
         # A new request under a separately explicit server policy is new work.
         self.assertNotEqual(self.submit(revised).fingerprint,queued.fingerprint)
+
+    def test_period_or_previous_access_ending_during_metadata_does_not_start_body(self):
+        original=self.metadata_fetch
+        def expires_during_metadata(url,**bounds):
+            response=original(url,**bounds);self.clock='2026-11-19T00:00:00Z';return response
+        self.sec.fetcher=expires_during_metadata
+        result=self.run_job(self.submit())
+        self.assertEqual(result.state,'blocked');self.assertEqual(result.error_code,'budget_exhausted')
+        self.assertEqual(len(self.metadata_calls),1)
+        self.assertEqual(self.body_calls,[])
+        self.assertEqual(self.f.provider.calls,0)
+        self.clock=gt.NOW;self.clear_metadata()
+        previous=owner_fixture.fixture(event='expires-during-metadata',expiry='2026-11-18T20:00:01Z',
+            clocks=('2026-11-18T19:30:00Z','2026-11-18T19:30:01Z'))
+        self.f.store.save_version(previous,storage_basis='Authored previous private source expiry')
+        def previous_expires(url,**bounds):
+            response=original(url,**bounds);self.clock='2026-11-18T20:00:02Z';return response
+        self.sec.fetcher=previous_expires
+        result=self.run_job(self.submit(previous_version_id=previous.id))
+        self.assertEqual(result.state,'blocked');self.assertEqual(result.error_code,'evidence_unavailable')
+        self.assertEqual(self.body_calls,[]);self.assertEqual(self.f.provider.calls,0)
+
+    def test_period_ending_during_index_does_not_start_exhibit_body(self):
+        self.metadata_payload=self.payload(forms=['8-K'])
+        descriptor=research_api.normalize_submissions(research_api.COMPANY_BY_SYMBOL['NVDA'],self.metadata_payload,'2026-11-18T18:00:00Z')[0][0]
+        index_body,parent,_=authored_index(descriptor)
+        selected=SelectionRule('authored-auto-earnings','index_bound_ex99_1',('8-K',),rule().passages)
+        service=self.make_service(policies=(replace(self.policy,rules=(selected,)),))
+        def expires_at_index(request,**bounds):
+            self.body_calls.append((request.full_url,bounds))
+            self.assertEqual(request.full_url,parent.index_url)
+            self.clock='2026-11-19T00:00:00Z'
+            return FetchResponse(200,index_body,request.full_url)
+        self.documents.fetcher=expires_at_index
+        result=self.run_job(self.submit(service),service)
+        self.assertEqual(result.state,'blocked');self.assertEqual(result.error_code,'budget_exhausted')
+        self.assertEqual(len(self.body_calls),1);self.assertTrue(self.body_calls[0][0].endswith('-index.htm'))
+        self.assertEqual(self.f.provider.calls,0);self.assertEqual(self.f.budget.snapshot()['committed_usd'],0)
 
     def test_source_crossing_active_period_or_grant_boundary_refuses_before_model_reservation(self):
         original=self.body_fetch

@@ -13,7 +13,7 @@ import threading
 from .budget import PilotBudgetLedger
 from .disclosure_check import DisclosureCheckError
 from .source_selection import SelectionError
-from .documents import DocumentClient
+from .documents import DocumentClient, MAX_DOCUMENT_BYTES
 from .generate_research import GenerationConfig, generate
 from .owner_generation import (GenerationDependencies, OwnerGenerationService,
                                PreparedMetadataService, _CheckedDocuments, _digest, _snapshots)
@@ -73,6 +73,24 @@ class AutoIssuerPolicy:
 
     def rule_for(self, form):
         return next((rule for rule in self.rules if form in rule.forms), None)
+
+
+class _AcquisitionBlocked(JobError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__('Source acquisition lost its current authorization or evidence access.')
+
+
+class _GuardedAcquisitionClient(DocumentClient):
+    """Check every real index/body boundary, then use the original client."""
+    def __init__(self, original, before_request):
+        super().__init__(original.user_agent, throttle=original.throttle, fetcher=original.fetcher,
+                         now=original.now, monotonic=original.monotonic)
+        self._original, self._before_request = original, before_request
+
+    def _acquire(self, url, *, published_at, max_bytes=MAX_DOCUMENT_BYTES):
+        self._before_request()
+        return self._original._acquire(url, published_at=published_at, max_bytes=max_bytes)
 
 
 class OwnerAutoGenerationService:
@@ -152,10 +170,11 @@ class OwnerAutoGenerationService:
                 or (budget.start, budget.end, budget.cap) != (config.period_start, config.period_end, config.cap_usd)
                 or not Decimal(0) < budget.cap <= Decimal('20')):
             return 'budget_exhausted'
+        remaining = budget.snapshot()['remaining_usd']
         for stamp in (self.now(), budget.now()):
             if not _instant(config.period_start) <= _instant(stamp) < _instant(config.period_end):
                 return 'budget_exhausted'
-        if budget.snapshot()['remaining_usd'] < config.execution.maximum_cost_usd:
+        if remaining < config.execution.maximum_cost_usd:
             return 'budget_exhausted'
         if not config.source_permissions.permits_model(self.now()):
             return 'evidence_unavailable'
@@ -239,8 +258,17 @@ class OwnerAutoGenerationService:
                 rule = policy.rule_for(forms[0]) if len(forms) == 1 and isinstance(forms[0], str) else None
                 if rule is None:
                     return self._blocked(job, 'needs_source_selection')
+                def before_source_request():
+                    try:
+                        self._previous(runtime, job, config)
+                    except Exception:
+                        raise _AcquisitionBlocked('evidence_unavailable') from None
+                    code = self._preflight(config, runtime)
+                    if code is not None:
+                        raise _AcquisitionBlocked(code)
+                guarded = _GuardedAcquisitionClient(runtime.document_client, before_source_request)
                 with acquire_planned_source(descriptor, symbol=config.company_symbol, filing_id=filing_id, rule=rule,
-                        document_client=runtime.document_client, source_basis=config.source_permissions.basis) as captured:
+                        document_client=guarded, source_basis=config.source_permissions.basis) as captured:
                     if captured.status != 'ready':
                         return self._blocked(job, 'needs_source_selection')
                     # Source work can cross a period/access boundary. Recheck
@@ -270,6 +298,8 @@ class OwnerAutoGenerationService:
                     if outcome.state == 'blocked':
                         return self._blocked(job, 'budget_exhausted' if outcome.reasons == ('Budget reservation was refused; nothing was sent.',) else 'generation_failed')
                     return self.jobs.finish(job.job_id, state='failed', error_code='answer_rejected' if outcome.state == 'rejected' else 'generation_failed')
+        except _AcquisitionBlocked as refused:
+            return self._blocked(job, refused.code)
         except Exception:
             # No source body, exception, credential or account detail escapes.
             return self.jobs.finish(job.job_id, state='failed', error_code='generation_failed')
