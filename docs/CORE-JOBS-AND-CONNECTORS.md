@@ -18,7 +18,7 @@ A filing-only check can be quiet for many days and does not yet earn a broad dai
 
 The iOS 17+ application is SwiftUI (`App/ResearchApp.swift`, OwnerWorkspace/Views, OwnerResearchStore and existing design system); the client uses the existing native design system. There is no package.json, TSX/JSX, React/React Native runtime, React bridge or third-party app SDK. `web/` is dependency-free static support/privacy/terms preview HTML/CSS with a small clipboard JavaScript action; its preview CSP blocks network connections. It is not a research web app.
 
-The user's request for React-style elements/motion should be coordinated with the existing native implementation. App-themed right-side settings and meaningful transitions can be built with SwiftUI; adding React is not an API prerequisite. A separate React product would be a new runtime/hosting decision. Fable/root implemented app-themed right-side Settings and exact-value number reveals; the existing UI and state remain native. Keep reduced-motion behavior and exact supplied financial values; an animation must not invent a changing market price or lose source/reading state.
+The user clarified that the iPhone app takes priority. Implement components and motion in the existing SwiftUI client. App-themed right-side settings and meaningful transitions can be built with SwiftUI; adding React is not an API prerequisite. A browser React research desk is outside the current priority. Fable/root implemented app-themed right-side Settings and exact-value number reveals; the existing UI and state remain native. Keep reduced-motion behavior and exact supplied financial values; an animation must not invent a changing market price or lose source/reading state.
 
 There are three distinct backend read surfaces:
 
