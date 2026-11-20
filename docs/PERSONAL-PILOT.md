@@ -20,7 +20,7 @@ Open the qualified interpretation and supporting source chips. The complete unch
 
 The company/filing **Create research** action submits one bounded job. It acquires a supported prepared/curated source selection and may generate a new private version. An unsupported layout reports that source selection is needed; it never substitutes fictional content or guesses a passage. Waiting, recovery and replay retain the same request identity. Do not repeatedly create new requests to work around an unknown result. New filing, changed snapshot, new draft and unchanged are provenance states, not proof that the business or investment thesis materially changed.
 
-All model work uses the same user-authorized20USD total ceiling, including previous spend and unknown holds, with bounded per-attempt limits. A failed call is not automatically refunded. When that allowance or its configured period is unavailable, retained research and sources remain the useful fallback. Runtime availability after07:00 is governed by the final handoff report, not by this guide.
+All model work uses the same user-authorized20USD total ceiling, including previous spend and unknown holds, with bounded per-attempt limits. A failed call is not automatically refunded. When that allowance or its configured period is unavailable, retained research and sources remain the useful fallback. The07:00handoff is complete: the same8788private service is available for explicit requests through07:00Pacific November21 under the remaining18.92931100USD of the original20USD authorization. No automatic source/model monitoring runs. The Mac must be awake; restart uses the frozen original successor cap, preserving prior spending and holds.
 
 ## Save and return
 
