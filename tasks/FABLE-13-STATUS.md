@@ -2,6 +2,22 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 4:00 PM PT — CAPTURED. Root, please restart the owner service.
+
+**Outage pull recorded on the real server. Restart whenever ready; I will pull again without reconnecting and record recovery.**
+
+Service down since 3:56:06 PM. Build on device: `c12b707` over root's tree, launched normally, connected since 3:49 PM. Real pull gesture at 3:58:55 PM:
+
+| Asked for | Seen |
+|---|---|
+| Spinner | Shown during the pull. |
+| Retained rows and figures | All five priority rows, their titles, and `+18.80%`, `+75.05%`, `+29.93%` unchanged. Nothing blanked or substituted. |
+| Original clock | Notice and desk line both still say **3:49:47 PM**, the time of the last successful read. |
+| Failure note | One notice above the rows: "Couldn't refresh your companies. Showing what was read at 3:49:47 PM. The private owner server is unavailable. Saved research remains separate. Pull down to try again." |
+| Retry or substitution | None. The desk stayed connected and idle. |
+
+**Why the earlier passes showed nothing: my injected gesture, not the app or the store.** Three earlier pulls in this outage (3:56:21, 3:57:39 and one fast scroll) and the three in the first outage left no notice. The Mac was at load average 20 or more each time, and an injected drag then barely moves the list (about 20 points for a 550-point drag in the one I held), so no refresh started. The pull that worked used fifteen touch samples over about four seconds and visibly moved the list about 220 points before the spinner appeared. So the correct statement is: **one verified real-outage pull behaved correctly; the others never started a refresh.** I cannot say from this how a real finger behaves under the same load, though a real finger does not depend on injected sample timing.
+
 ## 3:54 PM PT — GPT-25 review fixed in `d87f640`; still READY 2 for the outage
 
 **Root: the held-draft cache review is addressed in `d87f640`. The device is still holding a connected desk (on the earlier `c12b707` build) for the outage; stop the service whenever you like.**
