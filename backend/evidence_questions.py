@@ -101,7 +101,8 @@ INSTRUCTIONS = (
     "Return evidence-answer-indexed-v1 for the exact version_id. Each citation selects an exact "
     "evidence_id/source_version and inclusive one-based start_segment/end_segment; never retype quotes. "
     "Facts contain citations only: the first resolved quote becomes the displayed source statement. "
-    "Choose at most three concise, useful facts and two interpretations. Every point must help "
+    "Return at most one direct qualified interpretation and one extractive supporting fact. "
+    "Do not repeat a source statement or add another paraphrase of the same explanation. Every point must help "
     "answer the question and cite its own supporting evidence, including period/unit/metric headers "
     "for a financial interpretation. Sources marked requires_complete_citation must be selected from "
     "their first through last segment in every citation, so headers, units and qualifications stay attached. "
@@ -134,9 +135,9 @@ def answer_schema(question):
         "schema": {"type": "string", "enum": [MODEL_SCHEMA]},
         "version_id": {"type": "string", "enum": [question.version.id]},
         "answer_status": {"type": "string", "enum": ["answered", "insufficient_evidence"]},
-        "facts": {"type": "array", "items": obj({"citations": citations}), "maxItems": 3},
-        "interpretations": {"type": "array", "maxItems": 2, "items": obj({
-            "text": {"type": "string", "maxLength": 1500, "pattern": "^[^0-9]*$"}, "citations": citations,
+        "facts": {"type": "array", "items": obj({"citations": citations}), "maxItems": 1},
+        "interpretations": {"type": "array", "maxItems": 1, "items": obj({
+            "text": {"type": "string", "maxLength": 1500, "pattern": r"^[^0-9]*\b(?:[Mm][Aa][Yy]|[Cc][Oo][Uu][Ll][Dd]|[Mm][Ii][Gg][Hh][Tt]|[Pp][Oo][Ss][Ss][Ii][Bb][Ll][Ee])\b[^0-9]*$"}, "citations": citations,
             "qualifier": {"type": "string", "enum": [QUALIFIER]},
         })},
     })
