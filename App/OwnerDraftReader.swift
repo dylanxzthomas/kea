@@ -184,6 +184,125 @@ struct OwnerEvidenceSelection: Identifiable, Equatable {
     var id: String { evidenceID + "|" + String(quotes.joined(separator: "|").hashValue) }
 }
 
+// MARK: - Reading position
+
+/// Coordinate spaces for reading-position measurements. `reader` moves with the whole screen,
+/// so presenting or dismissing it changes nothing measured in it. `content` is the scrolled
+/// column: a section's top inside it does not change while scrolling.
+private enum OwnerReaderSpace {
+    static let reader = "ownerDraftReader"
+    static let content = "ownerDraftReaderContent"
+}
+
+/// Measurements and bookkeeping for one open reader's reading position. A plain reference, so
+/// scrolling updates it without re-rendering the draft. Used on the main actor only.
+///
+/// The saved position is a section checkpoint: the section spanning a line just under the
+/// pinned status strip, taken from measured frames. It is not the scroll view's own notion of
+/// its target, which names the next heading while the previous section still fills the screen.
+private final class OwnerReaderLayout {
+    /// Each section's top edge inside the scrolled content.
+    var tops: [String: CGFloat] = [:]
+    /// The scrolled content's top and bottom edges, in the reader's space.
+    var contentTop: CGFloat?
+    var contentBottom: CGFloat?
+    /// The bottom edge of the pinned status strip, in the reader's space: where reading starts.
+    var viewportTop: CGFloat?
+    /// The bottom edge of the scroll view, in the reader's space.
+    var viewportBottom: CGFloat?
+
+    /// The version these positions belong to. Another version starts from nothing.
+    var version: String?
+    /// The saved section still to be shown; nil once restoration has finished or was not needed.
+    var restoreTarget: String?
+    var restored = false
+    /// The last section measured at the reading line while this reader was in front.
+    var current = "top"
+    /// The section this opening resumed, until this reader has recorded a position of its own.
+    /// Being at it again is where the stored position already is, and writes nothing.
+    var resumed: String?
+    /// Set by the explicit Back to top action until the top is reached.
+    var returningToTop = false
+
+    var visible = false
+    var foreground = true
+    /// A sheet is over the reader: its position is not being changed by reading.
+    var covered = false
+
+    var pendingAnchor: String?
+    var pendingSave: Task<Void, Never>?
+
+    private var signal: AsyncStream<Void>.Continuation?
+
+    /// The reader is the thing in front: on screen, in an active app, with no sheet over it.
+    var inFront: Bool { visible && foreground && !covered }
+    /// Positions are only taken from a reader that is in front and not being restored.
+    var tracking: Bool { version != nil && restored && inFront }
+
+    /// Starts over for a version. Measurements stay: they are of the screen, and are reported
+    /// again only when they change.
+    func begin(_ version: String, restoring target: String?) {
+        pendingSave?.cancel()
+        pendingSave = nil
+        pendingAnchor = nil
+        self.version = version
+        restoreTarget = target
+        restored = target == nil
+        current = "top"
+        resumed = nil
+        returningToTop = false
+    }
+
+    /// A new stream of layout changes for one appearance. Changes in one layout pass arrive as
+    /// one event, after the pass, so every measurement read for it is from the same layout.
+    /// An earlier appearance's stream ends here.
+    func listen() -> AsyncStream<Void> {
+        signal?.finish()
+        let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        signal = continuation
+        continuation.yield()
+        return changes
+    }
+
+    func changed() { signal?.yield() }
+
+    /// How far a section's top is below the reading start. Negative once it has scrolled past.
+    func offset(of id: String) -> CGFloat? {
+        guard let top = tops[id], let contentTop, let viewportTop else { return nil }
+        return contentTop + top - viewportTop
+    }
+
+    /// The content cannot scroll further: its end is on screen. A section near the end of a
+    /// draft that has become shorter (a disclosure that was open is closed again) cannot reach
+    /// the top, and scrolling to it stops here. The allowance covers the padding under the
+    /// content and the home-indicator area.
+    var atEnd: Bool {
+        guard let contentBottom, let viewportBottom else { return false }
+        return contentBottom <= viewportBottom - 38
+    }
+
+    /// The section spanning the reading line, or the nearest one above it in a gap between
+    /// sections. Nil until the layout has been measured. The line sits a little under the
+    /// strip, so a section scrolled exactly to the top is that section and not the one before.
+    func section(in order: [String]) -> String? {
+        guard contentTop != nil, viewportTop != nil, !tops.isEmpty else { return nil }
+        var found: String?
+        for id in order { if let offset = offset(of: id), offset <= 24 { found = id } }
+        return found ?? order.first
+    }
+}
+
+private extension View {
+    /// A reading-position section: a scroll destination that reports its top edge.
+    func readingSection(_ id: String, _ layout: OwnerReaderLayout) -> some View {
+        self.id(id)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(OwnerReaderSpace.content)).minY } action: { top in
+                layout.tops[id] = top
+                layout.changed()
+            }
+    }
+}
+
 // MARK: - Reader
 
 struct OwnerDraftReader: View {
@@ -196,12 +315,13 @@ struct OwnerDraftReader: View {
     /// Non-nil when this is the copy saved on this device.
     let snapshot: OwnerSavedSnapshot?
 
-    @State private var anchor: String?
-    @State private var restored = false
+    @State private var layout = OwnerReaderLayout()
     @State private var showResumed = false
     @State private var evidence: OwnerEvidenceSelection?
     @State private var viewed: Set<String> = []
     @State private var showAllFacts = false
+    /// Claims whose full supporting quotes are open, by row key.
+    @State private var expandedQuotes: Set<String> = []
     @State private var showStatus = false
     @State private var showProvenance = false
     @State private var showLimits = false
@@ -212,7 +332,6 @@ struct OwnerDraftReader: View {
     @State private var expandedComparisons: Set<String> = []
     @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
     @State private var saveFailure: String?
-    @State private var anchorSave: Task<Void, Never>?
     @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
 
     private let factLimit = 6
@@ -230,40 +349,48 @@ struct OwnerDraftReader: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 30) {
-                    header.id("top")
-                    // Each comparison is its own scroll target. The reader keeps the target at the
-                    // top fixed while content changes height, so a row that opens grows downward
-                    // from where it was tapped instead of pushing itself off the top.
+                // Every section is laid out, not built lazily: a saved section is scrolled to
+                // exactly and each section's measured position is real, not estimated. The
+                // scroll view holds its offset when a row opens, so the row grows downward from
+                // where it was tapped. The ids here are the ones in `sectionOrder`, and they are
+                // the stored section checkpoints: keep both in step and do not rename them.
+                VStack(alignment: .leading, spacing: 30) {
+                    header.readingSection("top", layout)
                     ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
-                        comparisonItem(index, comparison).id(index == 0 ? "comparisons" : "comparison-\(index)")
+                        comparisonItem(index, comparison).readingSection(index == 0 ? "comparisons" : "comparison-\(index)", layout)
                     }
-                    // Keep stable section targets for saved reading positions. Comparisons
-                    // supply the grounded finding first; their interpretation need not wait
-                    // behind a long quoted table. Business/source briefs still lead with facts.
-                    if !draft.comparisons.isEmpty { interpretationSection.id("interpretation") }
-                    factsSection.id("facts")
-                    if draft.comparisons.isEmpty { interpretationSection.id("interpretation") }
-                    if !draft.draft.questions.isEmpty { questionsSection.id("questions") }
-                    sourcesSection.id("sources")
-                    nextSection.id("next")
+                    // Comparisons supply the grounded finding first; their interpretation need
+                    // not wait behind a long quoted table. Business/source briefs lead with facts.
+                    if !draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
+                    factsSection.readingSection("facts", layout)
+                    if draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
+                    if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
+                    sourcesSection.readingSection("sources", layout)
+                    nextSection.readingSection("next", layout)
                     // The long technical record comes last and stays folded.
-                    recordSection.id("record")
+                    recordSection.readingSection("record", layout)
                     Text("A private draft frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true).id("end")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .readingSection("end", layout)
                 }
-                .scrollTargetLayout()
+                .coordinateSpace(.named(OwnerReaderSpace.content))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OwnerReaderSpace.reader)) } action: { frame in
+                    layout.contentTop = frame.minY
+                    layout.contentBottom = frame.maxY
+                    layout.changed()
+                }
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 40)
                 .readableWidth(680)
             }
-            .scrollPosition(id: $anchor, anchor: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(OwnerReaderSpace.reader)).maxY } action: { bottom in
+                layout.viewportBottom = bottom
+                layout.changed()
+            }
             .overlay(alignment: .bottom) {
                 if showResumed {
-                    Button {
-                        withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("top", anchor: .top) }
-                        withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
-                    } label: {
-                        Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
+                    Button { backToTop(proxy) } label: {
+                        // A section is stored, not a pixel offset, and the label says so.
+                        Label("Resumed this section · Back to top", systemImage: "arrow.up")
                             // A transient pill: capped so it never covers the text it sits over.
                             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                             .font(.footnote.weight(.semibold)).foregroundStyle(Palette.onAccent)
@@ -275,8 +402,18 @@ struct OwnerDraftReader: View {
                     .transition(.opacity)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                statusStrip
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(OwnerReaderSpace.reader)).maxY } action: { bottom in
+                        layout.viewportTop = bottom
+                        layout.changed()
+                    }
+            }
+            // One structured task per appearance of this version restores the saved section and
+            // then follows the reading position. Leaving the screen cancels it.
+            .task(id: draft.versionId) { await followPosition(proxy) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { statusStrip }
+        .coordinateSpace(.named(OwnerReaderSpace.reader))
         .environment(\.evidenceLabels, draft.evidenceLabels)
         .canvasBackground()
         .toolbar {
@@ -299,14 +436,30 @@ struct OwnerDraftReader: View {
             Button("OK", role: .cancel) {}
         } message: { Text(saveFailure ?? "") }
         .onAppear(perform: appear)
-        .onChange(of: anchor) { _, value in
-            guard restored else { return }
-            if value == "top" { showResumed = false }
-            scheduleAnchorSave(value == "top" ? nil : value)
+        .onDisappear {
+            layout.visible = false
+            flushAnchor()
         }
-        .onDisappear { flushAnchor() }
-        // Leaving the app does not run onDisappear; keep the position before a possible termination.
-        .onChange(of: scenePhase) { _, phase in if phase != .active { flushAnchor() } }
+        // Leaving the app does not run onDisappear; keep the position before a possible
+        // termination. Layout made while the app is not active (snapshots) is not reading.
+        .onChange(of: scenePhase) { _, phase in
+            layout.foreground = phase == .active
+            if phase != .active { flushAnchor() }
+            // A restoration that waited for the app to be active continues now, not at the
+            // reader's next scroll.
+            layout.changed()
+        }
+        .onChange(of: evidence != nil || showStatus) { _, covered in
+            layout.covered = covered
+            layout.changed()
+        }
+        // The resume notice leaves by itself; the wait is cancelled with the screen.
+        .task(id: showResumed) {
+            guard showResumed else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
+        }
     }
 
     // MARK: Status
@@ -339,11 +492,13 @@ struct OwnerDraftReader: View {
 
     private func toggleSave() {
         let saving = !isSaved
+        // A new save stores its own position; nothing is assumed to be stored already.
+        layout.resumed = nil
         do {
             if saving {
                 try owner.save(draft)
-                // Keep the place the save was made at, without waiting for the next scroll.
-                if restored, let anchor, anchor != "top" { try? owner.setAnchor(anchor, for: draft.versionId) }
+                // Keep the section the save was made at, without waiting for the next scroll.
+                if layout.restored, layout.current != "top" { try? owner.setAnchor(layout.current, for: draft.versionId) }
             } else {
                 flushAnchor(cancelOnly: true)
                 try owner.removeSaved(draft.versionId)
@@ -354,43 +509,142 @@ struct OwnerDraftReader: View {
         }
     }
 
+    /// Section ids in reading order: the same ids the body gives its sections.
+    private var sectionOrder: [String] {
+        var ids = ["top"] + draft.comparisons.indices.map { $0 == 0 ? "comparisons" : "comparison-\($0)" }
+        ids += draft.comparisons.isEmpty ? ["facts", "interpretation"] : ["interpretation", "facts"]
+        if !draft.draft.questions.isEmpty { ids.append("questions") }
+        return ids + ["sources", "next", "record", "end"]
+    }
+
     private func appear() {
-        guard !restored else { return }
-        if reduceMotion || (snapshot?.anchor ?? "top") != "top" {
+        layout.visible = true
+        layout.foreground = scenePhase == .active
+        if reduceMotion || restoreDestination != nil {
             figureArrived = true
-        } else {
+        } else if !figureArrived {
             withAnimation(Motion.financialNumber.delay(0.18)) { figureArrived = true }
         }
-        if let saved = snapshot?.anchor, saved != "top" {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                anchor = saved
-                showResumed = true
-                restored = true
-                try? await Task.sleep(for: .seconds(5))
-                withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
+        beginIfNeeded()
+        layout.changed()
+    }
+
+    /// Positions belong to one version. Opening, or being handed a different version, starts
+    /// from that version's own saved section and nothing carried from another draft.
+    private func beginIfNeeded() {
+        guard layout.version != draft.versionId else { return }
+        layout.begin(draft.versionId, restoring: restoreDestination)
+    }
+
+    /// Where a saved position is shown on this screen. The stored string is kept as it is: it
+    /// is not a list of allowed values. An older save can hold a marker inside a section, which
+    /// resumes that section. One this draft has no section for opens at the top. Either way the
+    /// stored string is only replaced once the reader has moved to another section.
+    private var restoreDestination: String? {
+        guard let raw = snapshot?.anchor, raw != "top" else { return nil }
+        let order = sectionOrder
+        if order.contains(raw) { return raw }
+        let parent = raw.hasPrefix("fact-") ? "facts"
+            : raw.hasPrefix("interpretation-") ? "interpretation"
+            : raw.hasPrefix("source-") || raw.hasPrefix("source:") ? "sources" : nil
+        return parent.flatMap { order.contains($0) ? $0 : nil }
+    }
+
+    /// Runs for as long as this version is on screen. Each layout change is one event.
+    ///
+    /// While a saved section is still to be shown, the first event that has its measured
+    /// position scrolls to it, and the next one confirms where the content went: at the
+    /// section, or at the end of the draft if the section can no longer reach the top. Nothing
+    /// waits on a timer, and an unrelated layout change is not taken as having arrived. A
+    /// scroll that has not been confirmed is repeated on the next layout change, three times at
+    /// most. It is never made behind a sheet or while the app is not active. Only an arrival
+    /// is announced as resumed. Until restoration ends no position is recorded, and ending it
+    /// records none either: the stored position changes when the reader moves to another section.
+    @MainActor private func followPosition(_ proxy: ScrollViewProxy) async {
+        beginIfNeeded()
+        let changes = layout.listen()
+        var attempts = 0
+        for await _ in changes {
+            guard !Task.isCancelled else { return }
+            guard let target = layout.restoreTarget else { noteReading(); continue }
+            // Wait for the reader to be in front and its sections measured. "end" is always
+            // present, so a target still unmeasured beside it is not in this layout at all.
+            guard layout.inFront, layout.offset(of: "end") != nil else { continue }
+            let arrived = layout.section(in: sectionOrder) == target
+            if arrived || layout.offset(of: target) == nil || (attempts > 0 && layout.atEnd) || attempts >= 3 {
+                layout.restoreTarget = nil
+                layout.restored = true
+                layout.current = layout.section(in: sectionOrder) ?? "top"
+                layout.resumed = target
+                if arrived { showResumed = true }
+            } else {
+                attempts += 1
+                proxy.scrollTo(target, anchor: .top)
             }
-        } else {
-            restored = true
         }
     }
 
-    /// The store writes its file on every anchor change, so positions are saved after scrolling settles.
-    private func scheduleAnchorSave(_ value: String?) {
-        anchorSave?.cancel()
+    /// Records the section now at the reading line. Reaching the top by scrolling does not
+    /// clear a stored section: only the explicit Back to top action does. A reading of "top"
+    /// can also come from a layout that is going away, and must not erase where the reader was.
+    private func noteReading() {
+        let order = sectionOrder
+        guard layout.tracking, let section = layout.section(in: order), section != layout.current else { return }
+        let movedDown = (order.firstIndex(of: section) ?? 0) > (order.firstIndex(of: layout.current) ?? 0)
+        layout.current = section
+        if section == "top" {
+            layout.returningToTop = false
+            showResumed = false
+            return
+        }
+        // Sections passed on the way back to the top are not where the reader stopped.
+        if layout.returningToTop {
+            guard movedDown else { return }
+            layout.returningToTop = false
+        }
+        // The resumed section is what is stored already, in the save's own words.
+        if section == layout.resumed { cancelPendingSave(); return }
+        scheduleAnchorSave(section)
+    }
+
+    private func backToTop(_ proxy: ScrollViewProxy) {
+        layout.returningToTop = true
+        layout.resumed = nil
+        cancelPendingSave()
+        if isSaved, owner.savedSnapshot(draft.versionId)?.anchor != nil { try? owner.setAnchor(nil, for: draft.versionId) }
+        withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("top", anchor: .top) }
+        withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
+    }
+
+    /// The store writes its file on every change, so a section is saved after scrolling settles.
+    private func scheduleAnchorSave(_ section: String) {
+        cancelPendingSave()
         guard isSaved else { return }
         let versionID = draft.versionId
-        anchorSave = Task { @MainActor in
+        layout.resumed = nil
+        layout.pendingAnchor = section
+        layout.pendingSave = Task { @MainActor [layout, owner] in
             try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            try? owner.setAnchor(value, for: versionID)
+            guard !Task.isCancelled, layout.pendingAnchor == section else { return }
+            layout.pendingAnchor = nil
+            layout.pendingSave = nil
+            if owner.savedSnapshot(versionID)?.anchor != section { try? owner.setAnchor(section, for: versionID) }
         }
     }
 
+    private func cancelPendingSave() {
+        layout.pendingSave?.cancel()
+        layout.pendingSave = nil
+        layout.pendingAnchor = nil
+    }
+
+    /// Writes a section that was waiting for scrolling to settle. It never derives a position
+    /// from the layout at this moment, which may already be coming apart.
     private func flushAnchor(cancelOnly: Bool = false) {
-        anchorSave?.cancel(); anchorSave = nil
-        guard !cancelOnly, restored, isSaved, owner.savedSnapshot(draft.versionId)?.anchor != (anchor == "top" ? nil : anchor) else { return }
-        try? owner.setAnchor(anchor == "top" ? nil : anchor, for: draft.versionId)
+        let waiting = layout.pendingAnchor
+        cancelPendingSave()
+        guard !cancelOnly, let waiting, isSaved, owner.savedSnapshot(draft.versionId)?.anchor != waiting else { return }
+        try? owner.setAnchor(waiting, for: draft.versionId)
     }
 
     private func open(_ evidenceID: String, quotes: [String]) {
@@ -518,7 +772,7 @@ struct OwnerDraftReader: View {
             let indices = draft.comparisons.isEmpty ? Array(shown.indices) : OwnerContainedQuoteDisplay.retainedIndices(shown)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(indices.enumerated()), id: \.element) { position, index in
-                    claimRow(shown[index], index: position + 1, kind: "Source statement", spoken: "Source statement, exact quote")
+                    claimRow(shown[index], index: position + 1, key: "fact-\(index)", kind: "Source statement", spoken: "Source statement, exact quote")
                         .id("fact-\(index)")
                         // With no calculated figure, the first exact statement is what arrives.
                         .opacity(index > 0 || !draft.comparisons.isEmpty || figureArrived ? 1 : 0)
@@ -546,7 +800,7 @@ struct OwnerDraftReader: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader(kicker: "AI-written · not reviewed · not a forecast", title: "Possible interpretation")
                 ForEach(Array(writtenInterpretations.enumerated()), id: \.offset) { index, claim in
-                    claimRow(claim, index: index + 1, kind: "Interpretation", spoken: "Possible interpretation, AI-written, not reviewed")
+                    claimRow(claim, index: index + 1, key: "interpretation-\(index)", kind: "Interpretation", spoken: "Possible interpretation, AI-written, not reviewed")
                         .id("interpretation-\(index)")
                     if index < writtenInterpretations.count - 1 { Hairline(inset: 30) }
                 }
@@ -554,7 +808,10 @@ struct OwnerDraftReader: View {
         }
     }
 
-    private func claimRow(_ claim: OwnerDraftClaim, index: Int, kind: String, spoken: String) -> some View {
+    /// The statement, its qualifier and its source chips come first. The full quoted lines an
+    /// interpretation rests on follow behind their own disclosure, so a long quoted table never
+    /// sits between a sentence and the way to check it.
+    private func claimRow(_ claim: OwnerDraftClaim, index: Int, key: String, kind: String, spoken: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 .frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
@@ -563,7 +820,6 @@ struct OwnerDraftReader: View {
                 OwnerQuotedText(text: claim.text, spokenPrefix: spoken, tableAware: claim.qualifier.isEmpty)
                 if !claim.qualifier.isEmpty {
                     Text(claim.qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    restsOn(claim)
                 }
                 FlowLayout(spacing: 6) {
                     Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table excerpt" : kind)
@@ -573,31 +829,47 @@ struct OwnerDraftReader: View {
                         EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id, quotes: claim.quotes(for: id)) }
                     }
                 }
+                if !claim.qualifier.isEmpty { restsOn(claim, key: key) }
             }
         }
         .padding(.vertical, 8)
     }
 
-    /// An interpretation is only as good as the lines it cites. They are shown with it, exactly
-    /// as quoted, so the reasoning can be checked without leaving the paragraph.
-    @ViewBuilder private func restsOn(_ claim: OwnerDraftClaim) -> some View {
+    /// An interpretation is only as good as the lines it cites. Every one is here in full,
+    /// exactly as quoted and named by its source, one tap away under the source chips.
+    @ViewBuilder private func restsOn(_ claim: OwnerDraftClaim, key: String) -> some View {
         let quotes: [String] = {
             var seen = Set<String>()
             return claim.citations.map(\.quote).filter { seen.insert($0).inserted }
         }()
         if !quotes.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(quotes.count == 1 ? "Rests on this quoted line" : "Rests on these \(quotes.count) quoted lines")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
-                    OwnerQuotedText(text: quote, font: .footnote, spokenPrefix: "Quoted source line")
-                        .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+            let lines = quotes.count == 1 ? "quoted line" : "\(quotes.count) quoted lines"
+            let isOpen = Binding(get: { expandedQuotes.contains(key) },
+                                 set: { open in if open { expandedQuotes.insert(key) } else { expandedQuotes.remove(key) } })
+            VStack(alignment: .leading, spacing: 2) {
+                disclosure(isOpen.wrappedValue ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on", isOn: isOpen) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
+                            // Which acquired source each line is from, and whether it was opened.
+                            let ids: [String] = {
+                                var seen = Set<String>()
+                                return claim.citations.filter { $0.quote == quote }.map(\.evidenceId).filter { seen.insert($0).inserted }
+                            }()
+                            let from = ids.map { draft.evidenceLabel($0) + (viewed.contains($0) ? " · viewed" : "") }.joined(separator: ", ")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("From \(from)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+                                OwnerQuotedText(text: quote, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
+                            }
+                            .padding(.leading, 10)
+                            .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+                        }
+                    }
+                    .padding(.bottom, 4)
                 }
                 Text("If these lines don't support it, the interpretation doesn't hold.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 2)
         }
     }
 
@@ -899,6 +1171,11 @@ struct OwnerEvidenceSheet: View {
             Label(source.ownerLabel, systemImage: "building.columns").font(.footnote).foregroundStyle(Palette.muted)
             Text("Published \(ownerClock(source.publishedAt)) · Retrieved \(ownerClock(source.retrievedAt))")
                 .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            // The title is shown as stored. Its filing date is a calendar day; the times are instants.
+            if source.title.range(of: #"filed \d{4}-\d{2}-\d{2}"#, options: .regularExpression) != nil {
+                Text("The filed date in the title is the filing's calendar date. Published is the recorded publication time on your clock, so its day can differ.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
 
         OwnerExcerptView(excerpt: source.excerpt, focus: quotes, others: draft.quotes(from: source.id),
