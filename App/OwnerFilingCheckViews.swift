@@ -5,7 +5,8 @@ import SwiftUI
 // An explicit, separate action: nothing here runs on connect, render, navigation or when
 // stored drafts are reloaded. It shows filing metadata only (form, date, link to the original)
 // for the owner's companies. A filing notice is not a brief: no filing text is read, no draft
-// is written, and nothing is monitored. Comparisons are against the last check in this session.
+// is written by the check, and nothing is monitored. Comparisons are against the last check
+// in this session. The filing's separate research disclosure requires an explicit Create tap.
 
 /// Desk section. Shown only while connected and the filing store has adopted this session.
 struct OwnerFilingCheckSection: View {
@@ -18,7 +19,10 @@ struct OwnerFilingCheckSection: View {
     private var symbols: [String] { Array(companies.map(\.symbol).prefix(5)) }
 
     var body: some View {
-        if owner.isConnected, !symbols.isEmpty, let snapshot = filings.snapshot(for: owner.sessionID) {
+        if owner.isConnected, !symbols.isEmpty, let sharedSnapshot = filings.snapshot(for: owner.sessionID) {
+            let snapshot = OwnerFilingCheckStore.Snapshot(phase: sharedSnapshot.phase,
+                observations: sharedSnapshot.observations.filter { !Set($0.symbols).isDisjoint(with: symbols) },
+                latestReceipt: sharedSnapshot.latestReceipt)
             VStack(alignment: .leading, spacing: 10) {
                 header(snapshot)
                 if case .failed(let message) = snapshot.phase {
@@ -156,7 +160,7 @@ struct OwnerFilingCompanyRow: View {
             if !listed.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(listed.prefix(limit)), id: \.filingId) { item in
-                        OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck, draft: storedDraft(for: item))
+                        OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck, draft: storedDraft(for: item), company: company)
                     }
                 }
                 if listed.count > limit || showAll {
@@ -287,6 +291,7 @@ struct OwnerFilingLinkRow: View {
     let item: OwnerFilingDescriptor
     let isNew: Bool
     let draft: OwnerRoute?
+    var company: ResearchCompany? = nil
     @State private var showOriginal = false
 
     private var url: URL? {
@@ -329,6 +334,10 @@ struct OwnerFilingLinkRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+            if let company {
+                OwnerFilingResearchAction(company: company, filingID: item.filingId,
+                    sourceLabel: "SEC Form \(item.form)", filedAt: item.publishedAt, originalURL: url)
             }
         }
     }

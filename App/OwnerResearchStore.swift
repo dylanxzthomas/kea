@@ -31,7 +31,8 @@ struct OwnerResearchLoaders {
 }
 
 /// Independent owner workspace. Connecting, opening and refreshing only read
-/// retained drafts; this store has no generation or publication capability.
+/// retained drafts. Separate assistant stores require an explicit user action;
+/// none of the connection, reload or reading paths submits generation.
 @MainActor
 final class OwnerResearchStore: ObservableObject {
     enum Connection: Equatable { case disconnected, connecting, connected, failed(String) }
@@ -59,6 +60,8 @@ final class OwnerResearchStore: ObservableObject {
     let filingChecks: OwnerFilingCheckStore
     /// Memory-only questions about exact versions; cleared with the owner session.
     let questions: OwnerQuestionStore
+    /// Explicit filing requests retain their exact identities across workspace closes.
+    let researchJobs: OwnerResearchJobStore
     /// Local metadata only, separate from immutable saves and public reading data.
     let returnLedger: OwnerReturnLedger
     @Published private(set) var returnOrigin: String?
@@ -95,6 +98,7 @@ final class OwnerResearchStore: ObservableObject {
         self.files = files; self.factory = factory; self.remoteFactory = remoteFactory; self.now = now
         self.filingChecks = OwnerFilingCheckStore(now: now)
         self.questions = OwnerQuestionStore(now: now)
+        self.researchJobs = OwnerResearchJobStore(now: now)
         self.returnLedger = OwnerReturnLedger(files: files, now: now)
         switch files.load(OwnerLocalState.self, from: Self.stateFile) {
         case .missing: break
@@ -140,6 +144,7 @@ final class OwnerResearchStore: ObservableObject {
                 self.returnOrigin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: address)
                 self.connection = .connected
                 self.questions.adopt(sessionID: currentSession, transport: proposed.assistant)
+                self.researchJobs.adopt(sessionID: currentSession, transport: proposed.assistant)
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
                 self.connection = .failed(Self.message(error))
@@ -159,6 +164,7 @@ final class OwnerResearchStore: ObservableObject {
         sessionID = UUID()
         filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
         questions.adopt(sessionID: sessionID, transport: nil)
+        researchJobs.adopt(sessionID: sessionID, transport: nil)
         returnOrigin = nil
         directoryTask?.cancel(); directoryTask = nil
         listTasks.values.forEach { $0.cancel() }; listTasks = [:]; listIDs = [:]
@@ -261,6 +267,23 @@ final class OwnerResearchStore: ObservableObject {
                 self.detailPhase = .failed(Self.message(error))
             }
         }
+    }
+
+    /// An existing filing request keeps its original baseline on reload/reopen.
+    /// Otherwise only this connected service's validated listing supplies a baseline;
+    /// an offline saved version is never attributed to the newly connected server.
+    func researchSelection(symbol: String, filingID: String) -> OwnerResearchJobStore.SourceKey? {
+        guard isConnected, let company = companies.first(where: { $0.symbol == symbol }) else { return nil }
+        let retained = researchJobs.entries.filter { $0.key.symbol == symbol && $0.key.filingID == filingID }
+            .sorted { left, right in
+                let leftPending = !left.value.current.phase.isKnownTerminal
+                let rightPending = !right.value.current.phase.isKnownTerminal
+                if leftPending != rightPending { return leftPending }
+                if left.value.current.askedAt != right.value.current.askedAt { return left.value.current.askedAt < right.value.current.askedAt }
+                return left.value.current.id < right.value.current.id
+            }.first?.key
+        if let retained { return retained }
+        return OwnerResearchJobStore.key(company: company, filingID: filingID, previousVersionID: listings[symbol]?.items.first?.versionId)
     }
 
     /// Independent read capability for desk figures. It cannot cancel, replace

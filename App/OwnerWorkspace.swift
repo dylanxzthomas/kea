@@ -41,8 +41,14 @@ extension EnvironmentValues {
 }
 
 private struct OwnerCloseWorkspaceKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+private struct OwnerNavigateKey: EnvironmentKey { static let defaultValue: ((OwnerRoute) -> Void)? = nil }
 
 extension EnvironmentValues {
+    /// User-action navigation stays in the private workspace's existing stack.
+    var ownerNavigate: ((OwnerRoute) -> Void)? {
+        get { self[OwnerNavigateKey.self] }
+        set { self[OwnerNavigateKey.self] = newValue }
+    }
     /// Leaves the private workspace from any of its screens.
     var ownerCloseWorkspace: (() -> Void)? {
         get { self[OwnerCloseWorkspaceKey.self] }
@@ -113,6 +119,7 @@ struct OwnerWorkspaceView: View {
         .onChange(of: owner.companies) { _, _ in adoptFilings() }
         .environment(\.ownerHeroNamespace, hero)
         .environment(\.ownerCloseWorkspace, { dismiss() })
+        .environment(\.ownerNavigate, { path.append($0) })
         .sheet(isPresented: $showConnection) {
             NavigationStack { OwnerConnectionView() }
         }

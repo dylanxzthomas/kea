@@ -228,6 +228,59 @@ import Foundation
         check(capacity.entries.count == OwnerResearchJobStore.maximumSources, "Request memory bounded without dropping unknown identities")
         capacity.create(company: company, filingID: filing, previousVersionID: nil); await settle()
         check(capacityFake.posts.count == OwnerResearchJobStore.maximumSources && state(capacity, previousID: nil) == nil, "Full table refuses new source rather than evicting unknown work")
+
+        // Parent integration adopts only after the directory authenticates. Its ordinary
+        // connection/list/detail paths cannot submit work or substitute a saved baseline.
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("owner-research-integration-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let integrated = ResearchJobFixture(); integrated.submit = { _ in throw OwnerResearchError.offline }
+        var directory: CheckedContinuation<[ResearchCompany], Error>?
+        var listingVersion = previous
+        var detailReads: [(String, String)] = []
+        func listing() throws -> OwnerDraftListResponse {
+            let value: [String: Any] = ["schemaVersion": "owner-drafts-v1", "inspectedAt": stamp, "symbol": company.symbol,
+                "items": [["versionId": listingVersion, "eventId": filing, "title": "Authored unpublished fixture", "generatedAt": stamp, "state": "review_required"]],
+                "hasMore": false, "warnings": ["Authored, private, unreviewed fixture."]]
+            return try JSONDecoder().decode(OwnerDraftListResponse.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        let loaders = OwnerResearchLoaders(companies: { try await withCheckedThrowingContinuation { directory = $0 } },
+            drafts: { _ in try listing() }, draft: { symbol, version in detailReads.append((symbol, version)); throw OwnerResearchError.offline }, assistant: integrated.transport)
+        let parent = OwnerResearchStore(files: ResearchFileStore(directory: temporary), now: { Date(timeIntervalSince1970: 1_800_000_000) }, factory: { _, _ in loaders })
+        try parent.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "c", count: 64)); await settle()
+        check(parent.connection == .connecting && !parent.researchJobs.hasTransport(for: parent.sessionID), "Unverified directory cannot adopt research transport")
+        check(parent.researchSelection(symbol: company.symbol, filingID: filing) == nil && integrated.capabilityCalls == 0 && integrated.posts.isEmpty,
+              "Connecting does not read capabilities or submit research")
+        directory?.resume(returning: [company]); await settle()
+        check(parent.isConnected && parent.researchJobs.hasTransport(for: parent.sessionID), "Verified connection adopts the session-owned research store")
+        check(integrated.capabilityCalls == 0 && integrated.posts.isEmpty, "Verified adoption itself performs no assistant request")
+        check(parent.researchSelection(symbol: company.symbol, filingID: filing)?.previousVersionID == nil, "No listing means no invented previous version")
+        parent.loadDrafts(symbol: company.symbol); await settle()
+        check(parent.researchSelection(symbol: company.symbol, filingID: filing)?.previousVersionID == previous && integrated.posts.isEmpty,
+              "Validated current-server listing supplies an exact baseline without generation")
+        check(parent.researchSelection(symbol: "GOOG", filingID: filing) == nil && parent.researchSelection(symbol: company.symbol, filingID: "wrong") == nil,
+              "Company action requires the connected registry and canonical issuer filing")
+        parent.researchJobs.prepare(); await settle()
+        parent.researchJobs.create(company: company, filingID: filing, previousVersionID: previous); await settle()
+        let originalParentRequest = parent.researchJobs.entry(company: company, filingID: filing, previousVersionID: previous)!.current.id
+        listingVersion = next
+        parent.loadDrafts(symbol: company.symbol); await settle()
+        check(parent.listings[company.symbol]?.items.first?.versionId == next && parent.researchSelection(symbol: company.symbol, filingID: filing)?.previousVersionID == previous,
+              "Reload/reopen keeps the uncertain request's original baseline while exposing the new list")
+        parent.loadDraft(symbol: company.symbol, versionID: next); await settle()
+        check(detailReads.count == 1 && detailReads[0].1 == next && parent.requestedDraftID == next && integrated.posts.count == 1,
+              "Exact returned-version reading uses the ordinary reader and never submits another research request")
+        check(parent.saved.isEmpty && parent.researchJobs.entry(company: company, filingID: filing, previousVersionID: previous)?.current.id == originalParentRequest,
+              "List/detail reading neither saves nor replaces the unknown request")
+        let oldSession = parent.sessionID
+        parent.disconnect()
+        check(parent.sessionID != oldSession && parent.researchJobs.entries.isEmpty && !parent.researchJobs.hasTransport(for: parent.sessionID),
+              "Parent disconnect synchronously cancels and clears its research session")
+        check(parent.researchSelection(symbol: company.symbol, filingID: filing) == nil && !parent.questions.hasTransport(for: parent.sessionID),
+              "Questions and filing research lose authority together")
+        try parent.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "c", count: 64)); await settle()
+        directory?.resume(throwing: OwnerResearchError.authenticationRequired); await settle()
+        check(!parent.isConnected && !parent.researchJobs.hasTransport(for: parent.sessionID) && parent.researchJobs.entries.isEmpty,
+              "Failed connection cannot restore a previous research capability or request")
         print("PASS: \(checks) explicit research-job identity, lifecycle, polling, recovery and wire checks; authored closures only, no network or model.")
     }
 }

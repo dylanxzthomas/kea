@@ -1,5 +1,59 @@
 import SwiftUI
 
+/// A filing notice or company source opts in to the same session-owned request.
+/// Expanding this control can read free availability; only its inner Create button
+/// submits research. The selected baseline stays attached to an existing request.
+struct OwnerFilingResearchAction: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.ownerNavigate) private var navigate
+    @Environment(\.ownerSyntheticFixture) private var fixture
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let company: ResearchCompany
+    let filingID: String
+    var sourceLabel: String? = nil
+    var filedAt: String? = nil
+    var originalURL: URL? = nil
+    @State private var expanded = false
+    @State private var showOriginal = false
+
+    private var original: URL? {
+        guard fixture == nil, let originalURL, originalURL.scheme == "https", originalURL.host == "www.sec.gov" else { return nil }
+        return originalURL
+    }
+
+    var body: some View {
+        if fixture == nil, let selection = owner.researchSelection(symbol: company.symbol, filingID: filingID) {
+            let session = owner.sessionID
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Research this filing").font(.footnote.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
+                    }.foregroundStyle(Palette.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint("Shows the private research action and any request already made for this filing. Expanding does not create a draft.")
+                if expanded {
+                    OwnerResearchJobAction(company: company, filingID: selection.filingID,
+                        sourceLabel: sourceLabel, filedAt: filedAt, previousVersionID: selection.previousVersionID,
+                        store: owner.researchJobs, didComplete: { result in
+                            guard owner.isConnected, owner.sessionID == session else { return }
+                            navigate?(.draft(symbol: company.symbol, versionID: result.versionId, preferSaved: false))
+                        }, originalSourceAction: original == nil ? nil : { showOriginal = true })
+                        .transition(Motion.disclosure(reduceMotion: reduceMotion))
+                }
+            }
+            .fullScreenCover(isPresented: $showOriginal) {
+                if let original { SafariView(url: original).ignoresSafeArea() }
+            }
+        }
+    }
+}
+
 /// Explicit research creation for a selected filing. The parent owns the research store for
 /// the owner session, so closing/reopening a company or filing panel keeps the same request.
 /// The completion closure is a Read action only; it is never called merely when work finishes.

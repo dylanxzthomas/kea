@@ -545,6 +545,16 @@ struct OwnerCompanyPage: View {
                         OwnerDraftTag(text: "AI-generated · review not verified · unpublished")
                         content(company, lead: lead)
                     }
+                    if owner.isConnected {
+                        if let newest = stored.first,
+                           OwnerResearchJobStore.key(company: company, filingID: newest.eventId, previousVersionID: newest.versionId) != nil {
+                            let source = lead?.draft.eventId == newest.eventId ? lead?.draft.sources.first : nil
+                            OwnerFilingResearchAction(company: company, filingID: newest.eventId,
+                                sourceLabel: source?.title ?? "Filing behind the newest stored draft",
+                                filedAt: source?.publishedAt, originalURL: source?.originalURL)
+                        }
+                        OwnerFilingCheckSection(companies: [company])
+                    }
                     originals(company, hasLead: lead != nil)
                 } else {
                     SectionStatusView(status: .unavailable, title: "\(symbol) isn't in the owner registry",
