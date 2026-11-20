@@ -29,12 +29,15 @@ from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
 from .owner_jobs import JobStore
+from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
+from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
 from .research import ExecutionLimits
 from .research_api import SECClient, utc_now, validate_user_agent
 from .storage import PilotStore
 
 SCHEMA = "private-assistant-runtime-v1"
+AUTO_SCHEMA = "curated-auto-policies-v1"
 MAX_CONFIG_BYTES = 16_000
 
 
@@ -107,6 +110,7 @@ class RuntimeConfig:
     api_key_env: str | None
     https_origins: tuple[str, ...] = ()
     port: int = 8788
+    auto_policies: tuple[AutoIssuerPolicy, ...] = ()
 
     def __post_init__(self):
         if (_stamp(self.period_start) >= _stamp(self.period_end)
@@ -144,6 +148,19 @@ class RuntimeConfig:
             if identity in identities or plan.plan_id in ids:
                 raise RuntimeConfigurationError("Prepared issuer/filing and plan identities must be distinct.")
             identities.add(identity); ids.add(plan.plan_id)
+        if type(self.auto_policies) is not tuple or len(self.auto_policies) > 16:
+            raise RuntimeConfigurationError("Supply at most sixteen explicit curated issuer policies.")
+        auto_ciks, auto_ids = set(), set()
+        for policy in self.auto_policies:
+            if not isinstance(policy, AutoIssuerPolicy):
+                raise RuntimeConfigurationError("Only frozen curated automatic policies are accepted.")
+            config = policy.template
+            if ((config.period_start, config.period_end, config.cap_usd) != (self.period_start, self.period_end, self.cap_usd)
+                    or config.execution.maximum_cost_usd > min(Decimal("0.20"), self.cap_usd)):
+                raise RuntimeConfigurationError("Every automatic template must use the identical authorized period and cap.")
+            if policy.cik in auto_ciks or policy.template_id in auto_ids or len({rule.rule_id for rule in policy.rules}) != len(policy.rules):
+                raise RuntimeConfigurationError("Curated issuer, template and per-issuer rule identities must be unambiguous.")
+            auto_ciks.add(policy.cik); auto_ids.add(policy.template_id)
         self.check_paths()
 
     def check_paths(self):
@@ -174,6 +191,48 @@ class RuntimeConfig:
             _private(self.sec_cache_dir.parent, directory=True)
 
 
+def _auto_policies(value, base):
+    """Closed optional server data. No issuer/rule or credential discovery."""
+    _shape(value, {"schema", "issuers"})
+    if value["schema"] != AUTO_SCHEMA or type(value["issuers"]) is not list or len(value["issuers"]) > 16:
+        raise RuntimeConfigurationError("Use the versioned bounded curated-auto policy configuration.")
+    policies = []
+    for entry in value["issuers"]:
+        _shape(entry, {"template_id", "config_path", "rules"})
+        if type(entry["rules"]) is not list or not 1 <= len(entry["rules"]) <= 3:
+            raise RuntimeConfigurationError("Each issuer needs one through three explicit form rules.")
+        rules = []
+        for rule in entry["rules"]:
+            _shape(rule, {"rule_id", "document_scope", "forms", "passages"})
+            if type(rule["forms"]) is not list or type(rule["passages"]) is not list or not 1 <= len(rule["passages"]) <= 3:
+                raise RuntimeConfigurationError("Curated forms/passages must be bounded explicit lists.")
+            passages = []
+            for passage in rule["passages"]:
+                _shape(passage, {"role", "start_heading", "end_heading", "period_literals", "unit_literals", "required_literals"},
+                       {"forbidden_literals", "minimum_characters", "maximum_characters"})
+                data = dict(passage)
+                for name in ("period_literals", "unit_literals", "required_literals", "forbidden_literals"):
+                    if name in data:
+                        if type(data[name]) is not list:
+                            raise RuntimeConfigurationError("Witnesses/exclusions must be explicit literal lists.")
+                        data[name] = tuple(data[name])
+                passages.append(PassageRule(**data))
+            rules.append(SelectionRule(rule["rule_id"], rule["document_scope"], tuple(rule["forms"]), tuple(passages)))
+        template = load_generation_config(_path(entry["config_path"], base))
+        policies.append(AutoIssuerPolicy(entry["template_id"], template, tuple(rules)))
+    return tuple(policies)
+
+
+def configured_coverage(config):
+    """Declared configuration only, not source/model availability or live coverage."""
+    layouts = '; '.join(policy.template.company_symbol + ':' + ','.join(sorted(form for rule in policy.rules for form in rule.forms))
+                        for policy in config.auto_policies) or 'none'
+    return (f"Declared configuration: {len(config.plans)} exact prepared filing plans; "
+            f"{len(config.auto_policies)} curated issuer policies ({layouts}); "
+            f"questions {'configured' if config.questions else 'not configured'}. "
+            "No current source layout, source availability, provider access or ledger balance was verified.")
+
+
 def load_runtime_config(path):
     """Read only explicit manifest/plan JSON and path metadata; no DB/key/env I/O."""
     path = Path(path).resolve()
@@ -183,7 +242,7 @@ def load_runtime_config(path):
         raise RuntimeConfigurationError("The runtime manifest exceeds its bounded size.")
     value = json.loads(raw, object_pairs_hook=_pairs,
                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port"})
+    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port", "auto_policies"})
     if value["schema"] != SCHEMA:
         raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
     base = path.parent
@@ -218,7 +277,8 @@ def load_runtime_config(path):
                          budget["period_start"], budget["period_end"], _money(budget["cap_usd"]), _money(budget["authorized_remaining_usd"]),
                          sec["user_agent"], sec["source_basis"], questions, tuple(plans),
                          _path(credentials["api_key_file"], base) if "api_key_file" in credentials else None,
-                         credentials.get("api_key_env"), tuple(origins), value.get("port", 8788))
+                         credentials.get("api_key_env"), tuple(origins), value.get("port", 8788),
+                         _auto_policies(value["auto_policies"], base) if "auto_policies" in value else ())
 
 
 def _active_period(config, at):
@@ -306,7 +366,7 @@ def build_runtime(config, *, api_key, token):
         raise RuntimeConfigurationError("Provider and owner credentials must be distinct.")
     verify_runtime_state(config)
     # Validate key/model settings before creating jobs. Constructors make no call.
-    settings = config.questions or (config.plans[0].config if config.plans else None)
+    settings = config.questions or (config.plans[0].config if config.plans else (config.auto_policies[0].template if config.auto_policies else None))
     if settings is not None:
         OpenAIResearchProvider(api_key, settings.model, settings.rates, reasoning_effort=settings.reasoning_effort)
     sec = SECClient(config.user_agent, cache_dir=config.sec_cache_dir)
@@ -322,12 +382,21 @@ def build_runtime(config, *, api_key, token):
         with budget() as ledger:
             yield QuestionDependencies(OpenAIEvidenceQuestionProvider(api_key, q.model, q.rates, reasoning_effort=q.reasoning_effort), ledger)
     @contextmanager
-    def generation_dependencies(plan):
-        c = plan.config
+    def configured_generation_dependencies(c):
         with budget() as ledger, PilotStore(config.research_db) as store:
             yield GenerationDependencies(PreparedMetadataService(sec, symbol=c.company_symbol, filing_id=c.filing_id), documents,
                                          OpenAIResearchProvider(api_key, c.model, c.rates, reasoning_effort=c.reasoning_effort), ledger, store)
-    generation = OwnerGenerationService(jobs, plans=config.plans, dependencies=generation_dependencies, cost_db_path=config.cost_db) if config.plans else None
+    @contextmanager
+    def generation_dependencies(plan):
+        with configured_generation_dependencies(plan.config) as dependencies:
+            yield dependencies
+    # Use the same precision as the owner reader: a successful generation must
+    # not look fractionally newer than its immediate read/poll in this process.
+    generation = OwnerGenerationService(jobs, plans=config.plans, dependencies=generation_dependencies,
+                                        cost_db_path=config.cost_db, now=utc_now) if config.plans or config.auto_policies else None
+    if config.auto_policies:
+        generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
+                                               dependencies=configured_generation_dependencies, now=utc_now)
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
@@ -364,6 +433,7 @@ def main(argv=None, *, out=None, err=None, environment=None):
         config = load_runtime_config(args.config)
         if not args.serve:
             print("Dry-run: explicit configuration and paths validated; no keys/environment/database contents read, jobs created, worker started, network, inference or exposure.", file=out)
+            print(configured_coverage(config), file=out)
             return 0
         verify_runtime_state(config)  # fail before credentials if ledger identity differs
         api_key, token = _credentials(config, os.environ if environment is None else environment)
