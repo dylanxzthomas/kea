@@ -186,7 +186,12 @@ struct OwnerAskSheet: View {
             }
             .accessibilityElement(children: .combine)
         case .disabled:
-            unavailable("Questions are not turned on for this owner server. Read the cited sources in the brief or open the original filing.")
+            VStack(alignment: .leading, spacing: 10) {
+                unavailable("Questions are not turned on for this owner server. Read the cited sources in the brief or open the original filing.")
+                Button("Check question availability") { questions.prepare(force: true) }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityHint("Checks whether questions are turned on for this server. It does not send a question.")
+            }
         case .failed(let message):
             VStack(alignment: .leading, spacing: 10) {
                 unavailable(message)

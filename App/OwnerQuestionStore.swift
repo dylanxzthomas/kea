@@ -136,10 +136,13 @@ final class OwnerQuestionStore: ObservableObject {
 
     /// Reads whether the server offers questions and research. Only from an explicit action:
     /// opening the ask sheet or the research action.
-    func prepare() {
+    /// A known disabled capability changes only after an explicit availability recheck.
+    /// This GET never replaces a question, request identity or retained answer.
+    func prepare(force: Bool = false) {
         guard let transport, let sessionID else { availability = .disabled; return }
         switch availability {
-        case .checking, .enabled, .disabled: return
+        case .checking: return
+        case .enabled, .disabled: if !force { return }
         case .unknown, .failed: break
         }
         availability = .checking

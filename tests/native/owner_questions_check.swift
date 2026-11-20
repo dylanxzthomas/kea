@@ -501,6 +501,72 @@ private final class AssistantOfflineHTTP: URLProtocol {
         disabledStore.submit(draft: draft); await settle()
         check(disabledStore.availability == .disabled && disabled.submissions.isEmpty, "Absent capability: nothing sent")
 
+        // A read-only server can be configured while the same connection stays open.
+        // An explicit capability GET restores Ask without discarding local research.
+        disabled.capabilities = .success(.init(questionsEnabled: true, researchEnabled: false, maximumQuestionCharacters: 200))
+        disabledStore.prepare(); await settle()
+        check(disabled.capabilityCalls == 1 && disabledStore.availability == .disabled,
+              "Reopening a disabled Ask sheet does not automatically read capabilities again")
+        disabledStore.prepare(force: true); await settle()
+        check(disabled.capabilityCalls == 2 && disabledStore.availability == .enabled(limit: 200),
+              "Explicit availability check discovers enabled questions and the current server text limit")
+        check(disabledStore.thread(key.0, key.1).text == asked && disabledStore.thread(key.0, key.1).turns.isEmpty && disabled.submissions.isEmpty && disabled.polls.isEmpty,
+              "Availability recovery preserves composed text and creates no request identity, POST or job read")
+        disabled.submitResults = [.success({ job(.succeeded, request: $0.requestId, result: answer()) })]
+        disabledStore.submit(draft: draft); await settle()
+        disabledStore.setText("A separate unresolved question?", symbol: key.0, versionID: key.1)
+        disabledStore.submit(draft: draft); await settle()
+        let questionsBeforeRecheck = disabledStore.threads
+        check(questionsBeforeRecheck.values.first?.turns.first?.phase == .answered && questionsBeforeRecheck.values.first?.turns.last?.phase.isKnownTerminal == false,
+              "Recovery fixture retains one exact answer and a possibly admitted unresolved request")
+        let postsBeforeRecheck = disabled.submissions.count
+        disabled.capabilities = .success(.absent)
+        disabledStore.prepare(force: true); await settle()
+        check(disabledStore.availability == .disabled && disabledStore.threads == questionsBeforeRecheck,
+              "Disabling questions through a capability check preserves answered and unresolved request state")
+        disabled.capabilities = .failure(OwnerResearchError.offline)
+        disabledStore.prepare(force: true); await settle()
+        if case .failed = disabledStore.availability { checks += 1 } else { preconditionFailure("Failed capability recheck must offer ordinary recovery") }
+        check(disabledStore.threads == questionsBeforeRecheck && disabled.submissions.count == postsBeforeRecheck && disabled.polls.isEmpty,
+              "A failed capability recheck neither drops uncertain identities nor resends questions")
+        disabled.capabilities = .success(.init(questionsEnabled: true, researchEnabled: false))
+        disabledStore.prepare(); await settle()
+        check(disabledStore.availability == .enabled(limit: 500) && disabledStore.threads == questionsBeforeRecheck && disabledStore.submitBlock(symbol: key.0, versionID: key.1) == .busy,
+              "A recovered capability still blocks new Ask until the original uncertain request is resolved")
+
+        var heldCapability: CheckedContinuation<OwnerAssistantCapabilities, Error>?
+        var heldCapabilityReads = 0, heldCapabilityWrites = 0
+        let heldCapabilityTransport = OwnerAssistantTransport(capabilities: {
+            heldCapabilityReads += 1
+            return try await withCheckedThrowingContinuation { heldCapability = $0 }
+        }, submitQuestion: { _ in heldCapabilityWrites += 1; throw OwnerResearchError.offline },
+           submitResearch: { _ in heldCapabilityWrites += 1; throw OwnerResearchError.offline },
+           job: { _ in heldCapabilityWrites += 1; throw OwnerResearchError.offline })
+        let rechecking = OwnerQuestionStore()
+        rechecking.adopt(sessionID: session, transport: heldCapabilityTransport)
+        check(heldCapabilityReads == 0, "Adoption does not implicitly check question availability")
+        rechecking.prepare(); await settle()
+        heldCapability?.resume(returning: .absent); heldCapability = nil; await settle()
+        rechecking.prepare(force: true); await settle()
+        rechecking.prepare(force: true); rechecking.prepare(); await settle()
+        check(heldCapabilityReads == 2 && rechecking.availability == .checking,
+              "Repeated explicit taps and view preparation share one in-flight capability GET")
+        let obsoleteCapability = heldCapability; heldCapability = nil
+        let replacementCapabilities = ControlledAssistant()
+        rechecking.adopt(sessionID: UUID(), transport: replacementCapabilities.transport)
+        rechecking.setText("Keep this replacement session's text", symbol: key.0, versionID: key.1)
+        rechecking.prepare(); await settle()
+        obsoleteCapability?.resume(returning: .absent); await settle()
+        check(rechecking.availability == .enabled(limit: 500) && rechecking.thread(key.0, key.1).text == "Keep this replacement session's text",
+              "A cancelled old-session recheck cannot disable or mutate the replacement session")
+        rechecking.adopt(sessionID: UUID(), transport: heldCapabilityTransport)
+        rechecking.prepare(); await settle()
+        let disconnectingCapability = heldCapability; heldCapability = nil
+        rechecking.adopt(sessionID: UUID(), transport: nil)
+        disconnectingCapability?.resume(returning: .init(questionsEnabled: true, researchEnabled: false)); await settle()
+        check(rechecking.availability == .unknown && rechecking.threads.isEmpty && heldCapabilityWrites == 0,
+              "Disconnect clears capability state and drops late enabled replies without any question or research request")
+
         // A new session or disconnect clears everything and ignores late replies.
         let late = ControlledAssistant()
         var release: CheckedContinuation<Void, Never>?
