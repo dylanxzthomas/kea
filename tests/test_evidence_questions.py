@@ -200,6 +200,7 @@ class QuestionAdapterTests(unittest.TestCase):
         self.assertEqual(json.loads(body["input"])["version_id"],self.q.version.id)
         self.assertEqual(r["answer"]["schema"],MODEL_SCHEMA)
         self.assertEqual(body["text"]["format"]["schema"],answer_schema(self.q))
+        self.assertEqual(answer_schema(self.q)["properties"]["interpretations"]["items"]["properties"]["text"]["pattern"],"^[^0-9]*$")
     def test_malformed_or_incomplete_answer_keeps_measured_usage_for_settlement(self):
         for response in [self.response(answer={"schema":"downgraded"}),self.response(status="incomplete"),self.response(output=[])]:
             r=self.provider(lambda *args:response).answer(self.q,self.limits)

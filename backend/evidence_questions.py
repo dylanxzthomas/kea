@@ -98,7 +98,8 @@ INSTRUCTIONS = (
     "answer the question and cite its own supporting evidence, including period/unit/metric headers "
     "for a financial interpretation. A cited table is not independent corroboration. "
     "Interpretations are at most 1500 characters, use may/could/might/possible, contain no digits or "
-    "amounts, and retain the exact qualifier Possible interpretation, not a forecast. Attribute "
+    "amounts or calendar dates: say the selected quarter or period instead of repeating a date or year. "
+    "Retain the exact qualifier Possible interpretation, not a forecast. Attribute "
     "management explanations. Do not invent a causal mechanism or use operating income as proof of cash flow. "
     "When the excerpts do not establish an answer return answer_status insufficient_evidence, facts=[], "
     "interpretations=[]. Do not turn missing evidence into proof that a company disclosure does not exist. "
@@ -123,7 +124,7 @@ def answer_schema(question):
         "answer_status": {"type": "string", "enum": ["answered", "insufficient_evidence"]},
         "facts": {"type": "array", "items": obj({"citations": citations}), "maxItems": 3},
         "interpretations": {"type": "array", "maxItems": 2, "items": obj({
-            "text": {"type": "string", "maxLength": 1500}, "citations": citations,
+            "text": {"type": "string", "maxLength": 1500, "pattern": "^[^0-9]*$"}, "citations": citations,
             "qualifier": {"type": "string", "enum": [QUALIFIER]},
         })},
     })
