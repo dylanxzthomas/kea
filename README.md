@@ -11,7 +11,7 @@ The product helps someone understand a company, identify what changed, inspect t
 - Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Original monochrome design with native press/follow/save/disclosure feedback, Dynamic Type improvements and Reduce Motion handling. No third-party app SDK.
 
-The AI pipeline is implemented and tested offline; a useful real reviewed corpus and public hosted service are not yet established. A real Microsoft source acquisition and typed financial-input inspection are recorded in [source QA](research/drafts/MSFT-2026-11-19-source-QA.md). They are unpublished and involved no model call. Actual model-quality evaluation and broader useful passage/exhibit selection remain open. No live prices, active alerts, brokerage linking, paid entitlements, prediction feed, signed distribution or App Store submission is claimed.
+The pipeline has acquired real filings/exhibits and generated private, unpublished drafts for Microsoft and the five priority companies: NVDA, ANT, AAPL, TSM and GOOG. The separate authenticated [private desk](docs/PRIVATE-OWNER-NATIVE.md) reads these retained versions, opens their evidence and saves/resumes locally. Actual simulator taps have exercised connection, reading, source return, save/relaunch and an outage that retained existing research. Refresh reads stored versions; it does not check for new disclosures or run an analyst in the background. Independent model-quality audits still find uneven usefulness and citation gaps; rejected outputs are not repaired into accepted drafts. A reviewed public corpus, hosted service, live prices, alerts, brokerage linking, paid entitlements and signed distribution remain unfinished.
 
 ## Run and verify
 
@@ -22,7 +22,7 @@ python3 scripts/check_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-[BUILD-STATUS](docs/BUILD-STATUS.md) records the current 321-test backend suite, native checks and the exact state of build/runtime verification. [Earlier main passed GitHub checks](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310); that historical run does not verify the current working branch. Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
+[BUILD-STATUS](docs/BUILD-STATUS.md) records the current backend/native checks and the exact build/runtime verification. At commit `cc27d57`, **466 backend tests pass**; the preceding pushed integration passed both [backend and native CI](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44636164611). That run does not verify later unpushed changes. Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
 
 ## Research and collaboration
 

@@ -16,7 +16,17 @@ The first useful research activation must involve a real supported company findi
 
 ## Product promise
 
-**Seeking Alpha-like company research on a phone people want to use, with our own original brand and a much more deliberate reading experience.** Understand a business, compare the investment arguments, inspect financial evidence, and stay current on the companies you follow.
+**Know what changed in your companies, understand why it may matter, and inspect the evidence without restarting your research each time.** One personal stock-research assistant serves three concrete jobs:
+
+| Product surface | Value to the investor | Usability test | Current boundary |
+|---|---|---|---|
+| **My companies / daily desk** | Decide which followed company deserves attention and see the age and scope of the available research. | Open the app and identify one relevant supported development, or understand that nothing new was checked. | The private desk displays stored drafts for NVDA, ANT, AAPL, TSM and GOOG. Refresh reloads those stored drafts; it does not monitor new disclosures or generate new research. A source-check receipt is the next building block. |
+| **Company research brief** | Understand a material disclosure, its financial context and a useful implication or unresolved business question. | Explain the change, distinguish a reported fact from an interpretation, and reach the supporting passage in one action. | Real source-backed private drafts and deterministic comparisons are readable now. Quality varies by company; mechanical validation alone does not establish a sound investment argument. |
+| **Saved research / return** | Recover the exact finding, evidence and reading position that informed the previous view. | Save, quit, reopen and resume the same version without losing context. | Private save/resume works locally. A saved version is not yet a thesis-monitoring service: saved questions, new-evidence comparison and alerts remain to be implemented. |
+
+The first reason to pay would be **repeatedly saving research time while improving understanding of companies the investor actually follows**. App opens, animation preference and model throughput do not establish that value. Measure a correct useful finding, evidence inspection, voluntary save/return when relevant evidence exists, and eventually an actual authorized paid conversion. There is no demonstrated paid demand or retention for this app yet.
+
+For the November 19 working session, pursue these jobs through **7 PM Pacific**, within the user's **$20 total API cap**. Prioritize a dependable real brief, explicit source freshness, usable recovery, and return continuity. Settings should enter from the right and follow the app's own visual language; number motion must preserve the supplied value and respect Reduce Motion. The implemented client is SwiftUI; the support site is static HTML/CSS/JavaScript. A React companion is a separate scope decision, not an existing runtime.
 
 **Original branding, fluid mobile UX and useful AI-assisted research form the differentiation strategy.** A novel model capability is not required; the assistant must reduce actual research work. The product still needs substantial research functionality: a relevant feed, company research hubs, financial and earnings context, attributed analysis, primary evidence, useful discovery, saved research and appropriate alerts. Design should make that depth approachable through hierarchy, continuity and progressive disclosure. It must not remove the depth to produce sparse screenshots.
 
