@@ -1,11 +1,11 @@
 # FABLE-19 result: reader evidence order and section resume
 
-Status at 10:25 PM PT, November 19, 2026: **real gestures were made on Root's combined normal Debug build, and one defect they showed is fixed in code but not yet installed.**
+Status at 10:25 PM PT, November 19, 2026: **real gestures were made on Root's combined normal Debug build; the one defect they showed was fixed in `0fb55bf`, and that fix was then checked on the installed app (final section below).**
 
 - Branch `claude/reader-usability-19`, worktree `/Users/dylanszeto/Projects/investment-research-reader-19`, base `e54431b`.
 - Code commits, both only `App/OwnerDraftReader.swift`:
   - `eb48f2268bee9d5e6f5d7c2986196eaf27ee83c2`: chips before folded quotes, section checkpoint, restoration. **This is what the real gestures below ran on** (Root's cherry-pick `22f9228`, same file content).
-  - `0fb55bf01c11d2528f3b44163126d540686627a2`: the quote disclosure opens in one step. **Compiled only. Not installed, no gesture.**
+  - `0fb55bf01c11d2528f3b44163126d540686627a2`: the quote disclosure opens in one step. Installed by Root as `983070e` and checked in the final acceptance section.
 - No model or provider call, no key or token read, no billing change. Included allowance was 13% used when checked at the start. I did not build for, install on or relaunch-with-arguments the dedicated simulator; Root did the install.
 
 ## Real acceptance, 10:05 to 10:23 PM PT
@@ -67,6 +67,30 @@ It is in a session scratch folder that a reboot can clear.
 ## Handoff state at 10:23 PM
 
 Root's build (with `eb48f22`, without `0fb55bf`), Dark, connected private desk, fictional samples off, filing check result on screen, two private saves (GOOG and NVDA). GOOG was last read at the interpretation; I did not recheck what position that left stored.
+
+## Final acceptance on `0fb55bf`, 10:35 to 10:42 PM PT
+
+Root's combined build with `0fb55bf` (Root `983070e`, same reader file), launched normally as PID 53271; PID 54908 after my relaunch. All real taps and swipes on the real saved GOOG draft, disconnected until the last row. Neither private save was removed or re-saved. No code change in this pass.
+
+| # | Gesture | Result |
+|---|---|---|
+| 1 | Today → Continue (first open after Root's reinstall) | Opened at Possible interpretation, the position left at 10:18 PM. The first tap on the row did nothing visible; the second opened the reader. |
+| 2 | Show the 2 quoted lines, recorded at 60 fps | The change is one frame. Frames before, at and after it have the heading, sentence, qualifier and chips in the same place; the quotes are simply present in the next frame. In the two frames after, only the label cross-fades from Show to Hide. Measured change above the disclosure in the changing frame is under 1% of the change below it. |
+| 3 | Hide the 2 quoted lines, recorded | One frame, with no measurable change above the disclosure. The earlier displacement and overlap do not occur in either direction. |
+| 4 | Swipe down to What the source says, hold 3 s, swipe back so the end of the interpretation is at the top and the next heading is in view, hold 3 s | The same position that stored the wrong section in FABLE-18. |
+| 5 | `simctl terminate` and `launch` without arguments, then Today → Continue | Opens with **Possible interpretation at the top** and "Resumed this section · Back to top". The first tap, made while the launch screen was still up, did nothing; the tap after Today appeared opened the reader. |
+| 6 | Close → Private desk → Connect → Choose session file → the 159-byte file | Connected at 10:41 PM. Continue reading is GOOG; NVDA, ANT, AAPL +18.80% and TSM +75.05% rows shown. |
+
+Not gestures: one terminate and launch; two `simctl io recordVideo` recordings; `ffmpeg` frame extraction.
+
+Not done in this pass: Reduce Motion (the quote disclosure no longer animates in either setting), other readers, VoiceOver. I did not read the save file, so "both saves kept" rests on Today showing "2 saved privately" and the desk showing GOOG as Continue.
+
+The picker again showed the unreadable thumbnail of the session file; not zoomed, capture deleted.
+
+**Handoff state at 10:42 PM:** Root's `983070e` build, Dark, connected private desk at its top, fictional samples off (Today shows "Research server · refresh manually"), two private saves.
+
+**Clean screenshot (not in Git, session scratch folder a reboot can clear):**
+`/private/tmp/claude-501/-Users-dylanszeto--claude-spares-spare-SLGI9d/f14bea48-5ca0-4c58-8b70-d2ce1608c4d4/scratchpad/accept/fable19-goog-resumed-interpretation.png`
 
 ## What changed
 
