@@ -175,8 +175,8 @@ struct OwnerFilingCompanyRow: View {
             if showsClock, let clock = Self.clock(observation) {
                 Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
-            // Quiet and failed results always lead somewhere; others do when a draft is stored.
-            if observation.state == .noNewWithinCheckedWindow || observation.state == .failed || hasDraft { wayOn }
+            // Every result leads to the company or existing research, including an empty first window.
+            wayOn
         }
         .padding(.vertical, 12)
     }
@@ -236,15 +236,6 @@ struct OwnerFilingCompanyRow: View {
         }
     }
 
-    private var hasDraft: Bool {
-        guard let symbol = observation.symbols.first else { return false }
-        switch owner.coverage(symbol) {
-        case .stored: return true
-        case .savedOnly(let snapshot, _): return owner.availableSavedDraft(snapshot.id) != nil
-        default: return false
-        }
-    }
-
     // MARK: Stored research
 
     /// A stored or saved private draft whose source event is exactly this filing.
@@ -261,7 +252,7 @@ struct OwnerFilingCompanyRow: View {
         return nil
     }
 
-    /// Quiet and failed results lead back to what is already there.
+    /// Every outcome leads to existing research or the company filing index.
     @ViewBuilder private var wayOn: some View {
         if let symbol = observation.symbols.first {
             let route: OwnerRoute = {
