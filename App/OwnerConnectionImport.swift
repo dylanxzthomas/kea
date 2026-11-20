@@ -2,7 +2,8 @@ import Foundation
 
 /// Ephemeral user-selected session capability. UI can inspect only its endpoint
 /// and review requirement; its token is accessible only to connection code here.
-/// This is deliberately not Codable, persisted, hashed, logged or exported.
+/// This object is not Codable, hashed, logged or exported. An explicit opted-in
+/// connection can create an opaque canonical envelope for the device Keychain.
 @MainActor final class OwnerConnectionImport: CustomStringConvertible, CustomDebugStringConvertible {
     let address: String
     let displayOrigin: String
@@ -44,28 +45,41 @@ import Foundation
     /// Drop the staged capability on Cancel/replacement/disappearance. Swift's
     /// memory model does not promise erasure of previously allocated String bytes.
     func discard() { sessionToken = nil }
+
+    /// Connection construction stays here so no UI-facing accessor returns the token.
+    func loaders(in store: OwnerResearchStore, remoteApproved: Bool) throws -> OwnerResearchLoaders {
+        guard let token = sessionToken, requiresReview == remoteApproved else { throw OwnerResearchError.invalidConnection }
+        return try store.importedConnectionLoaders(address: address, sessionToken: token,
+                                                  approvedHTTPSOrigin: remoteApproved ? displayOrigin : nil)
+    }
+
+    func rememberingIntent() throws -> OwnerConnectionRememberingIntent {
+        guard let token = sessionToken else { throw OwnerResearchError.invalidConnection }
+        let bytes = try JSONSerialization.data(withJSONObject: ["schema": "private-owner-session-v1", "address": displayOrigin, "session_token": token])
+        return OwnerConnectionRememberingIntent(origin: displayOrigin, bytes: bytes)
+    }
 }
 
 extension OwnerResearchStore {
     /// Local imports keep their existing immediate flow. Merely parsing an
     /// imported remote endpoint is never a grant to send its credential.
-    func connect(imported choice: OwnerConnectionImport) throws {
+    func connect(imported choice: OwnerConnectionImport, remember: Bool = false) throws {
         guard !choice.requiresReview else { throw OwnerResearchError.invalidConnection }
-        try establishImportedConnection(choice, remoteApproved: false)
+        try establishImportedConnection(choice, remoteApproved: false, remember: remember)
     }
 
     /// Called only by the explicit Connect action after showing this exact
     /// staged HTTPS origin. The allowlist contains this one origin only.
-    func connectRemote(approved choice: OwnerConnectionImport) throws {
+    func connectRemote(approved choice: OwnerConnectionImport, remember: Bool = false) throws {
         guard choice.requiresReview else { throw OwnerResearchError.invalidConnection }
-        try establishImportedConnection(choice, remoteApproved: true)
+        try establishImportedConnection(choice, remoteApproved: true, remember: remember)
     }
 
-    private func establishImportedConnection(_ choice: OwnerConnectionImport, remoteApproved: Bool) throws {
+    private func establishImportedConnection(_ choice: OwnerConnectionImport, remoteApproved: Bool, remember: Bool) throws {
         defer { choice.discard() }
-        guard let token = choice.sessionToken, choice.requiresReview == remoteApproved else { throw OwnerResearchError.invalidConnection }
-        let proposed = try importedConnectionLoaders(address: choice.address, sessionToken: token,
-                                                     approvedHTTPSOrigin: remoteApproved ? choice.displayOrigin : nil)
-        beginConnect(proposed, address: choice.address)
+        if remember && !canRememberConnection { throw OwnerConnectionVaultError.unavailable }
+        let proposed = try choice.loaders(in: self, remoteApproved: remoteApproved)
+        let intent = remember ? try choice.rememberingIntent() : nil
+        beginConnect(proposed, address: choice.address, remembering: intent, forgetRememberedOnSuccess: !remember)
     }
 }

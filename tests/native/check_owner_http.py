@@ -20,6 +20,7 @@ from backend.http_limits import BoundedHTTPServer, RateLimits, RequestLimiter
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService, make_handler
 from backend.storage import PilotStore
 from tests.test_owner_api import BASIS, fixture
+from scripts.check_owner_native import SOURCES
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,19 +29,17 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native-root", type=Path, default=ROOT,
-                        help="Read-only checkout containing root-owned OwnerResearchStore/Persistence.swift")
+                        help="Read-only checkout containing the private-owner Foundation source set")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="owner-http-acceptance-") as directory:
         temporary = Path(directory)
-        source_paths = [ROOT / "App" / name for name in (
-            "ResearchModels.swift", "ResearchAPI.swift", "ResearchPersistence.swift",
-            "OwnerResearchModels.swift", "OwnerResearchAPIClient.swift",
-        )]
-        # Copy the two external review inputs so one compilation uses a stable
+        source_paths = []
+        # Copy the complete tracked Foundation set so one compilation uses a stable
         # snapshot even if root is editing its separate integration worktree.
         input_hashes = {}
-        for name in ("OwnerResearchPersistence.swift", "OwnerResearchStore.swift"):
-            source = (args.native_root / "App" / name).read_bytes()
+        for relative in SOURCES:
+            name = Path(relative).name
+            source = (args.native_root / relative).read_bytes()
             target = temporary / name
             target.write_bytes(source)
             source_paths.append(target)

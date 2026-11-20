@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct ResearchApp: App {
     @StateObject private var store = ResearchStore()
-    @StateObject private var ownerStore = OwnerResearchStore()
+    @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase

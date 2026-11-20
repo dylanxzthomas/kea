@@ -11,9 +11,9 @@ SOURCES = (
     "App/ResearchModels.swift", "App/ResearchAPI.swift", "App/ResearchPersistence.swift",
     "App/OwnerResearchModels.swift", "App/OwnerResearchAPIClient.swift",
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift",
-    "App/OwnerFilingChecks.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
+    "App/OwnerFilingChecks.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
 )
-CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_return", "owner_research_jobs")
+CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_return", "owner_research_jobs")
 
 
 def main() -> int:

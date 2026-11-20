@@ -65,8 +65,12 @@ final class OwnerResearchStore: ObservableObject {
     /// Local metadata only, separate from immutable saves and public reading data.
     let returnLedger: OwnerReturnLedger
     @Published private(set) var returnOrigin: String?
+    /// Metadata only. Credential bytes never enter published state, defaults or reading files.
+    @Published private(set) var rememberedConnectionOrigin: String?
+    @Published private(set) var rememberedConnectionWarning: String?
 
     private let files: ResearchFileStore
+    private let connectionVault: OwnerConnectionVault
     private let factory: (String, String) throws -> OwnerResearchLoaders
     private let remoteFactory: (String, String, String) throws -> OwnerResearchLoaders
     private let now: () -> Date
@@ -87,6 +91,8 @@ final class OwnerResearchStore: ObservableObject {
     private var validationCache = OwnerDraftValidationCache()
     private var detailID = UUID()
     private var savingBlocked = false
+    private var pendingRemembering: OwnerConnectionRememberingIntent?
+    private var forgetRememberedOnSuccess = false
     private static let stateFile = "owner-saved.json"
 
     init(files: ResearchFileStore = .privateOwner, now: @escaping () -> Date = Date.init,
@@ -94,8 +100,9 @@ final class OwnerResearchStore: ObservableObject {
              OwnerResearchLoaders(client: try OwnerResearchAPIClient(address: $0, sessionToken: $1))
          }, remoteFactory: @escaping (String, String, String) throws -> OwnerResearchLoaders = {
              OwnerResearchLoaders(client: try OwnerResearchAPIClient(address: $0, sessionToken: $1, allowedHTTPSOrigins: [$2]))
-         }) {
+         }, connectionVault: OwnerConnectionVault? = nil) {
         self.files = files; self.factory = factory; self.remoteFactory = remoteFactory; self.now = now
+        self.connectionVault = connectionVault ?? .unavailable
         self.filingChecks = OwnerFilingCheckStore(now: now)
         self.questions = OwnerQuestionStore(now: now)
         self.researchJobs = OwnerResearchJobStore(now: now)
@@ -117,10 +124,19 @@ final class OwnerResearchStore: ObservableObject {
         Self.prioritySymbols.compactMap { symbol in companies.first { $0.symbol == symbol } }
     }
 
-    /// Token is retained only by the memory-only client, never by local state.
-    func connect(address: String, sessionToken: String) throws {
+    /// Default remains memory-only. Explicit opt-in is stored only after verified directory access.
+    func connect(address: String, sessionToken: String, remember: Bool = false) throws {
+        if remember && !canRememberConnection { throw OwnerConnectionVaultError.unavailable }
+        var intent: OwnerConnectionRememberingIntent?
+        if remember {
+            let data = try JSONSerialization.data(withJSONObject: ["schema": "private-owner-session-v1", "address": address, "session_token": sessionToken])
+            let choice = try OwnerConnectionImport(data: data)
+            defer { choice.discard() }
+            guard !choice.requiresReview else { throw OwnerResearchError.invalidConnection }
+            intent = try choice.rememberingIntent()
+        }
         let proposed = try factory(address, sessionToken)
-        beginConnect(proposed, address: address)
+        beginConnect(proposed, address: address, remembering: intent, forgetRememberedOnSuccess: !remember)
     }
 
     /// Internal connection seam used only by the ephemeral import capability.
@@ -129,8 +145,11 @@ final class OwnerResearchStore: ObservableObject {
         return try factory(address, sessionToken)
     }
 
-    func beginConnect(_ proposed: OwnerResearchLoaders, address: String) {
-        disconnect()
+    func beginConnect(_ proposed: OwnerResearchLoaders, address: String,
+                      remembering: OwnerConnectionRememberingIntent? = nil, forgetRememberedOnSuccess: Bool = false) {
+        clearSession()
+        pendingRemembering = remembering
+        self.forgetRememberedOnSuccess = forgetRememberedOnSuccess
         server = address
         loaders = proposed
         connection = .connecting
@@ -142,11 +161,13 @@ final class OwnerResearchStore: ObservableObject {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
                 self.companies = values
                 self.returnOrigin = OwnerConnectionPolicy.canonicalOrigin(forValidatedAddress: address)
+                self.finishConnectionRetention()
                 self.connection = .connected
                 self.questions.adopt(sessionID: currentSession, transport: proposed.assistant)
                 self.researchJobs.adopt(sessionID: currentSession, transport: proposed.assistant)
             } catch {
                 guard let self, !Task.isCancelled, self.sessionID == currentSession else { return }
+                self.clearPendingRemembering()
                 self.connection = .failed(Self.message(error))
             }
         }
@@ -161,6 +182,14 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     func disconnect() {
+        clearSession()
+        forgetRememberedConnection()
+    }
+
+    /// Internal replacement cancels transient work without deleting a stored connection.
+    /// A failed/cancelled candidate must not erase the previous remembered credential.
+    private func clearSession() {
+        clearPendingRemembering()
         sessionID = UUID()
         filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
         questions.adopt(sessionID: sessionID, transport: nil)
@@ -180,6 +209,90 @@ final class OwnerResearchStore: ObservableObject {
         companies = ResearchCompany.initial
         connection = .disconnected
         refreshAccess()
+    }
+
+    var canRememberConnection: Bool { connectionVault.isAvailable }
+
+    /// Closing the form revokes only a pending storage opt-in. A new Remember-off
+    /// connection still forgets the previous item if its directory check succeeds.
+    func cancelPendingConnectionRemembering() {
+        pendingRemembering?.discard()
+        pendingRemembering = nil
+    }
+
+    /// Called from the explicit Connection screen; no network or automatic reconnection.
+    func loadRememberedConnection() {
+        guard canRememberConnection else { return }
+        do {
+            guard var bytes = try connectionVault.read() else {
+                rememberedConnectionOrigin = nil
+                rememberedConnectionWarning = nil
+                return
+            }
+            defer { bytes.resetBytes(in: 0..<bytes.count) }
+            let choice = try OwnerConnectionImport(data: bytes)
+            defer { choice.discard() }
+            rememberedConnectionOrigin = choice.displayOrigin
+            rememberedConnectionWarning = nil
+        } catch {
+            rememberedConnectionOrigin = nil
+            rememberedConnectionWarning = "The remembered connection could not be read. Unlock this iPhone, choose a current session file, or forget the remembered connection."
+        }
+    }
+
+    /// Explicit tap approves only the exact origin displayed. Re-read in case the item changed.
+    func reconnectRemembered(expectedOrigin: String) throws {
+        guard canRememberConnection, var bytes = try connectionVault.read() else { throw OwnerConnectionVaultError.unavailable }
+        defer { bytes.resetBytes(in: 0..<bytes.count) }
+        let choice = try OwnerConnectionImport(data: bytes)
+        defer { choice.discard() }
+        guard Data(expectedOrigin.utf8) == Data(choice.displayOrigin.utf8) else {
+            rememberedConnectionOrigin = choice.displayOrigin
+            throw OwnerResearchError.invalidConnection
+        }
+        let proposed = try choice.loaders(in: self, remoteApproved: choice.requiresReview)
+        beginConnect(proposed, address: choice.address) // Preserve the already opted-in item; GET directory only.
+    }
+
+    /// Deletes only this app's remembered credential, never private research or read markers.
+    /// A live memory session is unchanged; Disconnect separately clears that session as well.
+    func forgetRememberedConnection() {
+        clearPendingRemembering()
+        guard canRememberConnection else { return }
+        do {
+            try connectionVault.remove()
+            rememberedConnectionOrigin = nil
+            rememberedConnectionWarning = nil
+        } catch {
+            rememberedConnectionWarning = "The remembered connection could not be removed and may remain on this iPhone. Try Forget again when this iPhone is unlocked."
+        }
+    }
+
+    private func clearPendingRemembering() {
+        pendingRemembering?.discard()
+        pendingRemembering = nil
+        forgetRememberedOnSuccess = false
+    }
+
+    private func finishConnectionRetention() {
+        defer { clearPendingRemembering() }
+        if let intent = pendingRemembering {
+            do {
+                try intent.store(in: connectionVault)
+                rememberedConnectionOrigin = intent.origin
+                rememberedConnectionWarning = nil
+            } catch {
+                rememberedConnectionWarning = "Connected for this session, but remembering this connection could not be confirmed. Unlock this iPhone and check that a device passcode is set. Check the remembered connection before reconnecting."
+            }
+        } else if forgetRememberedOnSuccess && canRememberConnection {
+            do {
+                try connectionVault.remove()
+                rememberedConnectionOrigin = nil
+                rememberedConnectionWarning = nil
+            } catch {
+                rememberedConnectionWarning = "Connected for this session, but the previous remembered connection could not be removed and may remain. Use Forget to try again."
+            }
+        }
     }
 
     func loadDrafts(symbol: String) {

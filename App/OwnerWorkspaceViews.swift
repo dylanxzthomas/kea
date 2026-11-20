@@ -988,8 +988,8 @@ struct OwnerLeadFigure: View {
 
 // MARK: - Connection
 
-/// Memory-only session entry. The token is cleared from the field as soon as it is handed to
-/// the store and is never shown, stored or exported by this screen.
+/// Explicit session entry. Remembering is opt-in and never reconnects by itself.
+/// Tokens stay out of published state, ordinary persistence and reading-data exports.
 struct OwnerConnectionView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
@@ -999,6 +999,7 @@ struct OwnerConnectionView: View {
     @State private var entryError: String?
     @State private var showImporter = false
     @State private var stagedImport: OwnerConnectionImport?
+    @State private var rememberConnection = false
 
     private var tokenLooksValid: Bool {
         token.count == 64 && token.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
@@ -1014,7 +1015,18 @@ struct OwnerConnectionView: View {
             Section("Status") {
                 statusRow
                 if owner.isConnected || owner.connection == .connecting {
-                    Button("Disconnect", role: .destructive) { owner.disconnect() }
+                    Button(owner.canRememberConnection ? "Disconnect and forget connection" : "Disconnect", role: .destructive) { owner.disconnect() }
+                }
+            }
+            if owner.canRememberConnection {
+                rememberedConnection
+                retentionChoice
+            }
+            if let warning = owner.rememberedConnectionWarning {
+                Section {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    Button("Forget remembered connection", role: .destructive) { owner.forgetRememberedConnection() }
                 }
             }
             if let stagedImport {
@@ -1032,7 +1044,7 @@ struct OwnerConnectionView: View {
                 } header: {
                     Text("Connect with a session file")
                 } footer: {
-                    Text("Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The app does not copy or save the file or token.")
+                    Text("Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The file is not copied. Remembering its verified connection is optional.")
                 }
             }
             if let entryError {
@@ -1059,7 +1071,7 @@ struct OwnerConnectionView: View {
                 } header: {
                     Text("Session token")
                 } footer: {
-                    Text("Held in memory for this session only. It is never saved, exported or shown again; after a relaunch you reconnect. Use the separate owner session token, never a model-provider key.")
+                    Text("Memory-only unless you explicitly choose Remember above. The token is never shown again or included in reading-data export. Use the separate owner session token, never a model-provider key.")
                 }
                 Section {
                     Button("Connect", action: connect).fontWeight(.semibold).disabled(!tokenLooksValid)
@@ -1078,11 +1090,20 @@ struct OwnerConnectionView: View {
         .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { clearStagedImport(); token = ""; dismiss() }.fontWeight(.semibold) } }
-        .onAppear { if address.isEmpty { address = owner.server } }
-        .onDisappear { clearStagedImport(); token = "" }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") {
+            owner.cancelPendingConnectionRemembering()
+            clearStagedImport(); token = ""; rememberConnection = false; dismiss()
+        }.fontWeight(.semibold) } }
+        .onAppear {
+            if address.isEmpty { address = owner.server }
+            owner.loadRememberedConnection() // Local Keychain only; never connects or sends a request.
+        }
+        .onDisappear {
+            clearStagedImport(); token = ""; rememberConnection = false
+            owner.cancelPendingConnectionRemembering()
+        }
         .onChange(of: owner.connection) { _, state in
-            if submitted, state == .connected { dismiss() }
+            if submitted, state == .connected, owner.rememberedConnectionWarning == nil { dismiss() }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
             switch result {
@@ -1117,7 +1138,7 @@ struct OwnerConnectionView: View {
                 stagedImport = choice
             } else {
                 defer { choice.discard() }
-                try owner.connect(imported: choice)
+                try owner.connect(imported: choice, remember: rememberConnection)
                 submitted = true
             }
         } catch let error as OwnerResearchError {
@@ -1144,7 +1165,7 @@ struct OwnerConnectionView: View {
                 stagedImport = nil
                 defer { choice.discard() }
                 do {
-                    try owner.connectRemote(approved: choice)
+                    try owner.connectRemote(approved: choice, remember: rememberConnection)
                     submitted = true
                 } catch {
                     entryError = "The reviewed connection could not be started. No connection was changed. Choose the session file again."
@@ -1157,20 +1178,59 @@ struct OwnerConnectionView: View {
         } header: {
             Text("Review HTTPS server")
         } footer: {
-            Text("Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. The token stays in memory for the approved session only.")
+            Text("Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. Remember applies only after this exact connection is verified.")
         }
     }
 
     private func connect() {
         entryError = nil
         let submittedToken = token
-        // Clear the field before anything else can observe it; the store keeps it in memory only.
+        // Clear the field; optional Keychain storage still waits for verified opt-in authentication.
         token = ""
         do {
-            try owner.connect(address: address.trimmingCharacters(in: .whitespacesAndNewlines), sessionToken: submittedToken)
+            try owner.connect(address: address.trimmingCharacters(in: .whitespacesAndNewlines), sessionToken: submittedToken, remember: rememberConnection)
             submitted = true
         } catch {
             entryError = (error as? LocalizedError)?.errorDescription ?? "The connection details aren't valid. Nothing was sent."
+        }
+    }
+
+    private var retentionChoice: some View {
+        Section {
+            Toggle("Remember new connection on this iPhone", isOn: $rememberConnection)
+                .accessibilityHint("Applies to a new file or manual connection. Reconnecting above keeps the existing remembered choice.")
+        } header: {
+            Text("New connection")
+        } footer: {
+            Text("Applies to new file or manual connections after verification. Requires a passcode; this Keychain item is not backed up or synced. A new connection with Remember off forgets the previous connection. Reconnect above keeps it. Your original file is unchanged.")
+        }
+    }
+
+    @ViewBuilder private var rememberedConnection: some View {
+        if let origin = owner.rememberedConnectionOrigin {
+            Section {
+                Text(origin).font(.mono(.body, weight: .semibold)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Remembered server origin: " + origin)
+                if !owner.isConnected, owner.connection != .connecting {
+                    Button("Reconnect to " + origin) {
+                        clearStagedImport(); token = ""; entryError = nil
+                        do {
+                            try owner.reconnectRemembered(expectedOrigin: origin)
+                            submitted = true
+                        } catch {
+                            entryError = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .accessibilityHint("Sends the remembered session token only to the exact origin shown. It reads the directory and does not start AI.")
+                }
+                Button("Forget remembered connection", role: .destructive) { owner.forgetRememberedConnection() }
+            } header: {
+                Text("Remembered connection")
+            } footer: {
+                Text("Reconnect is explicit. HTTPS and no-redirect safeguards stay enabled. Forget keeps your live session and research; Disconnect also closes the session. Reading-data export and reset exclude this remembered connection.")
+            }
         }
     }
 
