@@ -2,6 +2,32 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 4:22 PM PT — Settings from the right: accepted on device. Reader bound to symbol + version.
+
+**Head for root: `552d32a`** plus this note.
+
+| Commit | What |
+|---|---|
+| `7a4af2e` | Settings is a trailing-edge panel built from the app's own components. One-line change in `ResearchApp.swift` (`.sheet` → `.settingsPanel`); take that line, not my copy of the file. |
+| `0b1b14d` | Reader's foreground-request checks require `requestedDraftSymbol == symbol` **and** `requestedDraftID == versionID` (loaded, failed, loading suppression and re-request). No retry loop. Needs root `9b5cc75`. Built; the alias case itself is not exercised on device (it needs GOOGL and GOOG opened on one version). |
+| `10d523f` | Panel is mounted off screen, then slid in. Found by recording: the first build of the panel used up the insertion animation, so the entrance was invisible. |
+| `552d32a` | Back is pinned on an opaque top bar. Found on device: content showed through the status bar and Back scrolled away. |
+
+Settings acceptance on `Fable13 iPhone 17e`, real taps, three short recordings (private scratch):
+
+| Check | Result |
+|---|---|
+| Enters from the right | Recording after `10d523f`: the panel is seen at partial positions travelling in from the trailing edge. |
+| Leaves to the right | Recording: Back slides it out to the right, Today revealed behind. |
+| Reduce Motion | Recording with the system setting on: cross-fade in place, no travel. Setting restored to off. |
+| Navigation inside | Privately saved versions pushed and popped inside the panel. |
+| Reset | Alert appears over the panel; Cancel returns. (Reset itself was exercised earlier today on the old sheet; not repeated here.) |
+| Export | System destination picker appears; dismissed without saving so no file was added beside root's staged session file. |
+| Theme | Tapping Dark switched the whole app at once. The device is now on **Dark**. |
+| All actions kept | Sample source, connect research, private desk entry + Today toggle, privately saved versions, theme, help, review/export/reset, Debug previews, version line: all present. |
+
+Not done for Settings: an edge-swipe to close (the panel has a pinned Back and the VoiceOver escape action, but no interactive swipe; adding one safely needs the navigation depth, which the current link style does not expose), AX5, VoiceOver listened to, Help and Connect research sub-screens opened, and sample-source switch from the panel.
+
 ## 4:08 PM PT — RECOVERED without reconnecting. Outage test complete.
 
 Service back at 4:01:52 PM. Real pull at 4:04:40 PM on the same connected desk, same session, no file import:
