@@ -182,7 +182,7 @@ struct OwnerDeskView: View {
                     Text(readLine).font(.caption.weight(.medium)).foregroundStyle(Palette.ink).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Connected to \(owner.server). Reads stored drafts only: nothing is generated, fetched or refreshed. Pull down to check again.")
+                Text("Pull down to reload your stored research. Use Check SEC filings for filing notices.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         case .connecting:
