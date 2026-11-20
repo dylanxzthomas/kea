@@ -27,6 +27,23 @@ enum OwnerConnectionPolicy {
         return url
     }
 
+    /// Metadata namespace only. Call after this connection's endpoint and directory were
+    /// verified. This canonicalizes an origin; it does not authorize a connection or token.
+    static func canonicalOrigin(forValidatedAddress address: String) -> String? {
+        guard !address.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }),
+              let url = URL(string: address), let scheme = url.scheme, let host = url.host,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/", url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        if ["127.0.0.1", "localhost"].contains(host), ["http", "https"].contains(scheme),
+           (try? baseURL(address: address)) != nil {
+            let port = url.port
+            let defaultPort = scheme == "https" ? 443 : 80
+            return scheme + "://" + host + (port.map { $0 == defaultPort ? "" : ":\($0)" } ?? "")
+        }
+        let origin = address.hasSuffix("/") ? String(address.dropLast()) : address
+        return canonicalOrigin(origin) ? origin : nil
+    }
+
     private static func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
     private static func canonicalOrigin(_ value: String) -> Bool {
         guard value.utf8.count <= 272, value.utf8.allSatisfy({ $0 < 128 }), value.hasPrefix("https://") else { return false }
