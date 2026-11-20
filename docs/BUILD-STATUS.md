@@ -2,7 +2,17 @@
 
 Updated November 20, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 
-## Current overnight integration — November20 through7AM
+## Morning continuation — November20 through noon
+
+The user extended development through **12:00PM Pacific November20** and confirmed the paired iPhone target. At09:14 its metadata reports iOS26.6.1 and Developer Mode enabled, but its connection is unavailable and Xcode does not list it as an eligible destination. Existing signing identities are available; no matching provisioning profile was found. A target build stopped at destination selection. Automatic approval review rejected the subsequent signing build because automatic signing may contact Apple or change provisioning assets; explicit provisioning authorization is pending. No profile/device registration, signing or installation is claimed.
+
+The same-grant manual-use service remains on8788 with its frozen18.92931100USD period cap through07:00November21; the noon development deadline creates no new allowance. At09:15 cumulative commitment is unchanged at1.07068900USD, including0.25USD unresolved holds. Source/API credentials remain server-side. A private [Tailscale Serve candidate](PRIVATE-TAILSCALE-CANDIDATE.md) is documented, not installed or deployed.
+
+Ask now offers an explicit free availability recheck when questions are disabled, retaining answers, composed text and unresolved request identities. The scoped245-question Foundation checks and unsigned Debug device build passed in the native lane; integrated verification is recorded at handoff. The independent backend audit again passed729 offline tests without identifying a new blocker. No extra model request was made by either lane.
+
+Actual Claude's window is readable and shows included usage available, but native input fails with `noWindowsAvailable`; the noon task has not been delivered. The user has been asked to submit the prepared task in Claude. A task file or readable window is not an active Claude run. CLI/browser fallbacks remain unauthenticated. The latest normal-app Create/Ask/return/Settings gestures and physical-phone workflow remain unverified.
+
+## Earlier overnight integration — November20 through7AM
 
 The four delivery priorities are **physical iPhone access, fresh in-app research, cited questions and useful return updates**, within the original total20USD API ceiling. Integration stays on `gpt/product-focus-08`, private draftPR1, with main and the old analyst untouched. Earlier sections are historical checkpoints.
 

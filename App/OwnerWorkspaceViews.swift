@@ -1007,8 +1007,8 @@ struct OwnerConnectionView: View {
     var body: some View {
         Form {
             Section {
-                Text("Private owner workspace").font(.display(.title2))
-                Text("Inspect your unpublished AI drafts from your owner server. Their review is not verified and they are not published research.")
+                Text("Research your companies").font(.display(.title2))
+                Text("Read source-backed briefs, ask cited questions and save useful research on this device. These AI-written drafts are private and unreviewed.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Section("Status") {
@@ -1068,9 +1068,9 @@ struct OwnerConnectionView: View {
                 }
             }
             Section("What stays separate") {
-                Label("Private drafts never appear in Today or Saved", systemImage: "rectangle.split.2x1")
+                Label("Your private research stays separate from the public feed", systemImage: "rectangle.split.2x1")
                 Label("Versions you save privately are stored apart from saved research and the reading-data export", systemImage: "archivebox")
-                Label("Nothing here is shared, exported or published", systemImage: "lock")
+                Label("Your owner session opens unpublished research", systemImage: "lock")
             }
             .font(.subheadline).foregroundStyle(.secondary)
         }
