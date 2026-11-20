@@ -3,10 +3,51 @@ import SwiftUI
 // Private draft reader and its evidence sheet.
 //
 // A comparison brief leads with its calculated figure, then any qualified interpretation,
-// before the supporting exact quotes. Without a comparison, the source's finding comes first.
+// before the supporting exact quotes. A written interpretation also precedes long source
+// tables when no calculated comparison is present; source-only versions stay labeled as such.
 // Open questions, sources and the folded technical record follow in both cases. Every
 // recorded limit is retained verbatim. Source text, calculations and AI-written text are
 // labeled separately. There is no share or export control.
+
+// BEGIN FOUNDATION BRIEF PRESENTATION
+/// Presentation selection only. Exact claims, quotations, figures and version data stay intact.
+enum OwnerBriefPresentation {
+    enum HeroContent: Equatable {
+        case interpretation(OwnerDraftClaim)
+        case sourceStatement(String)
+        case sourceOverview
+    }
+
+    static func writtenInterpretations(_ draft: OwnerDraft) -> [OwnerDraftClaim] {
+        draft.draft.interpretations.filter { claim in
+            let strip: (String) -> String = {
+                $0.lowercased().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+            }
+            return strip(claim.text) != strip(claim.qualifier)
+        }
+    }
+
+    static func interpretationLeads(_ draft: OwnerDraft) -> Bool {
+        !draft.comparisons.isEmpty || !writtenInterpretations(draft).isEmpty
+    }
+
+    static func askNearHeader(_ draft: OwnerDraft) -> Bool {
+        draft.comparisons.isEmpty && writtenInterpretations(draft).isEmpty
+    }
+
+    static func heroContent(_ draft: OwnerDraft, summaryIsTable: Bool) -> HeroContent {
+        if let claim = writtenInterpretations(draft).first { return .interpretation(claim) }
+        return summaryIsTable ? .sourceOverview : .sourceStatement(draft.draft.summary)
+    }
+
+    static func sectionOrder(_ draft: OwnerDraft) -> [String] {
+        var ids = ["top"] + draft.comparisons.indices.map { $0 == 0 ? "comparisons" : "comparison-\($0)" }
+        ids += interpretationLeads(draft) ? ["interpretation", "facts"] : ["facts", "interpretation"]
+        if !draft.draft.questions.isEmpty { ids.append("questions") }
+        return ids + ["sources", "next", "record", "end"]
+    }
+}
+// END FOUNDATION BRIEF PRESENTATION
 
 // MARK: Contained quotation display (pure)
 
@@ -338,17 +379,11 @@ struct OwnerDraftReader: View {
     private let factLimit = 6
     private var isSaved: Bool { owner.isSaved(draft.versionId) }
     /// A model can return the required qualifier as the whole "interpretation". That is not analysis.
-    private var writtenInterpretations: [OwnerDraftClaim] {
-        draft.draft.interpretations.filter { !Self.isOnlyQualifier($0) }
-    }
+    private var writtenInterpretations: [OwnerDraftClaim] { OwnerBriefPresentation.writtenInterpretations(draft) }
     /// Source-only briefs offer a useful next step before long quoted tables.
     /// Grounded comparisons keep their existing first position.
-    private var askNearHeader: Bool { draft.comparisons.isEmpty && writtenInterpretations.isEmpty }
-
-    static func isOnlyQualifier(_ claim: OwnerDraftClaim) -> Bool {
-        let strip: (String) -> String = { $0.lowercased().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)) }
-        return strip(claim.text) == strip(claim.qualifier)
-    }
+    private var askNearHeader: Bool { OwnerBriefPresentation.askNearHeader(draft) }
+    private var interpretationLeads: Bool { OwnerBriefPresentation.interpretationLeads(draft) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -364,11 +399,11 @@ struct OwnerDraftReader: View {
                     ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
                         comparisonItem(index, comparison).readingSection(index == 0 ? "comparisons" : "comparison-\(index)", layout)
                     }
-                    // Comparisons supply the grounded finding first; their interpretation need
-                    // not wait behind a long quoted table. Business/source briefs lead with facts.
-                    if !draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
+                    // Grounded figures remain first. Written explanations and their source chips
+                    // are reachable before long source tables, including no-comparison briefs.
+                    if interpretationLeads { interpretationSection.readingSection("interpretation", layout) }
                     factsSection.readingSection("facts", layout)
-                    if draft.comparisons.isEmpty { interpretationSection.readingSection("interpretation", layout) }
+                    if !interpretationLeads { interpretationSection.readingSection("interpretation", layout) }
                     if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
                     if !askNearHeader { askEntry }
                     sourcesSection.readingSection("sources", layout)
@@ -530,12 +565,7 @@ struct OwnerDraftReader: View {
     }
 
     /// Section ids in reading order: the same ids the body gives its sections.
-    private var sectionOrder: [String] {
-        var ids = ["top"] + draft.comparisons.indices.map { $0 == 0 ? "comparisons" : "comparison-\($0)" }
-        ids += draft.comparisons.isEmpty ? ["facts", "interpretation"] : ["interpretation", "facts"]
-        if !draft.draft.questions.isEmpty { ids.append("questions") }
-        return ids + ["sources", "next", "record", "end"]
-    }
+    private var sectionOrder: [String] { OwnerBriefPresentation.sectionOrder(draft) }
 
     private func appear() {
         layout.visible = true

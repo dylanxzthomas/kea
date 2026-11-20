@@ -845,14 +845,14 @@ struct OwnerLimitsDisclosure: View {
 
 // MARK: - Hero: the anchored figure
 
-/// The first screen of value: title, one exact calculated figure with its period and unit,
-/// and the source statement behind the draft. Opens the full private draft.
+/// The first screen of value: an exact calculated figure when available, then a qualified
+/// explanation or a short source statement. Full tables stay in the exact-version reader.
 struct OwnerDraftHero: View {
     let draft: OwnerDraft
     let saved: OwnerSavedSnapshot?
 
-    private var showsSourceStatement: Bool {
-        draft.comparisons.isEmpty || !OwnerQuotedText.isTableRow(draft.draft.summary)
+    private var content: OwnerBriefPresentation.HeroContent {
+        OwnerBriefPresentation.heroContent(draft, summaryIsTable: OwnerQuotedText.isTableRow(draft.draft.summary))
     }
 
     var body: some View {
@@ -864,16 +864,30 @@ struct OwnerDraftHero: View {
                     OwnerLeadFigure(comparison: comparison, context: draft.numberContext(saved == nil ? "hero" : "hero-saved"))
                     Hairline()
                 }
-                // With a figure above, a quoted table row would only repeat its inputs.
-                if showsSourceStatement {
+                switch content {
+                case .interpretation(let claim):
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Possible interpretation · AI-written · not reviewed")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(claim.text).font(.subheadline).foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Text(claim.qualifier).font(.caption).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                case .sourceStatement(let statement):
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                        OwnerQuotedText(text: draft.draft.summary, font: .subheadline)
-                        if OwnerQuotedText.isTableRow(draft.draft.summary) {
-                            // A bare row has no periods or units of its own; say where they are.
-                            Text("A quoted table excerpt. Check its column headings and units in the source.")
-                                .font(.caption).foregroundStyle(Palette.muted)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        OwnerQuotedText(text: statement, font: .subheadline)
+                    }
+                case .sourceOverview:
+                    if draft.comparisons.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Selected source brief").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                            Text("\(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts") · source statements only")
+                                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            Text("Open the draft for the complete quotations, source context and limits.")
+                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -905,7 +919,14 @@ struct OwnerDraftHero: View {
     private var spoken: String {
         var parts = ["Private AI draft, not reviewed", draft.draft.title]
         if let comparison = draft.comparisons.first { parts.append(comparison.explanation) }
-        if showsSourceStatement { parts.append("Source statement: \(draft.draft.summary)") }
+        switch content {
+        case .interpretation(let claim):
+            parts.append("Possible interpretation, AI-written, not reviewed: \(claim.text)")
+            parts.append(claim.qualifier)
+        case .sourceStatement(let statement): parts.append("Source statement: \(statement)")
+        case .sourceOverview:
+            if draft.comparisons.isEmpty { parts.append("Selected source brief. \(draft.sources.count) acquired excerpts, source statements only. Full quotations are in the draft.") }
+        }
         parts.append(contentsOf: meta)
         return parts.joined(separator: ". ")
     }
