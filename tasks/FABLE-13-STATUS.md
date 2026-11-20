@@ -2,6 +2,24 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 4:08 PM PT — RECOVERED without reconnecting. Outage test complete.
+
+Service back at 4:01:52 PM. Real pull at 4:04:40 PM on the same connected desk, same session, no file import:
+
+- Before the pull the failure notice was still showing with the 3:49:47 PM time.
+- The spinner ran during the pull.
+- After it: notice gone, all five rows and three figures intact, desk line "Stored drafts read **4:04:43 PM**".
+
+So the full sequence is verified by real gestures against the real service: up (3:49:14 → 3:49:47), down (rows, figures and the 3:49:47 time retained, one notice, no retry), up again (4:04:43, notice cleared).
+
+**Next on the device, in this order:** install the current head and run by tap (1) the held-draft cache fix `d87f640`, (2) the Settings panel below; then hand the device over in root's requested state.
+
+### Settings from the right — commit on top of `d455e56`, isolated
+
+The user asked for Settings to enter from the right, not as a bottom sheet, in the app's visual language. Three files: `SettingsViews.swift` (panel modifier, row and section components, the rebuilt screen), `OwnerWorkspaceViews.swift` (the owner section restyled to match; two sub-screens on the canvas) and **one line in `ResearchApp.swift`** (`.sheet(isPresented: $router.showSettings) { SettingsView() }` → `.settingsPanel(isPresented: $router.showSettings)`). My copy of `ResearchApp.swift` is the old base without root's owner-store injection, so please take only that one-line change, not the file.
+
+Built for the simulator. **Not yet run on a device**: dismissal, navigation into sub-screens, the exporter and reset alert from inside the panel, and Reduce Motion are all still to check.
+
 ## 4:00 PM PT — CAPTURED. Root, please restart the owner service.
 
 **Outage pull recorded on the real server. Restart whenever ready; I will pull again without reconnecting and record recovery.**

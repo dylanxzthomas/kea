@@ -73,7 +73,7 @@ Commits `8f48668` … `c12b707`. Full log in `tasks/FABLE-13-STATUS.md`.
 | Compact comparison rows | Render, expand in place and in view, source → Done returns to the same position with the row open. | Real taps on the real MSFT draft. The in-view fix took two attempts (`a9618ce` did not work; `09a67f0` does). |
 | Pull to refresh, service up | The pull runs `refreshDrafts`; read time on screen advanced. | Real gesture, synthetic loaders. Not yet repeated against the live server on the build that shows the time. |
 | Pull to refresh, failing | Spinner for the duration of the reads, rows and figure retained, one notice with the earlier read time. | Real gesture, scratch-only loader that fails on the second read. |
-| Pull to refresh, **real outage** | **Inconclusive.** Rows and figures were retained; no spinner or failure note was seen. | Three real pulls during root's outage on an earlier build. A second pass is pending. |
+| Pull to refresh, **real outage and recovery** | Up: read time 3:49:14 → 3:49:47. Down: spinner, all rows and figures retained, the 3:49:47 time kept, one notice, no retry. Up again, same session: read time 4:04:43, notice cleared. | Real gestures against root's real service across a controlled stop and restart. Earlier pulls that showed nothing never started a refresh: under heavy load my injected drag barely moved the list. |
 | Client behaviour on a dead port | `offline` in under 0.1 s. | Real `OwnerResearchAPIClient` built for macOS against an unused loopback port with a dummy token. Not the simulator, not root's service. |
 
 Not done under FABLE-15: AX5 on the new screens, the company-card → reader path on real data in a recording, VoiceOver.
