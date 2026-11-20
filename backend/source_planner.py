@@ -152,11 +152,11 @@ class SelectionRule:
     passages: tuple[PassageRule, ...]
 
     def __post_init__(self):
-        allowed = {'primary': {'10-Q', '10-K'}, 'index_bound_ex99_1': {'8-K'}}
+        allowed = {'primary': {'10-Q', '10-K', '424B4'}, 'index_bound_ex99_1': {'8-K', '6-K'}}
         if (not isinstance(self.rule_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}', self.rule_id, re.ASCII)
                 or not isinstance(self.document_scope, str) or self.document_scope not in allowed):
             raise SourcePlanningError('An explicit bounded server rule and document scope are required.')
-        if (type(self.forms) is not tuple or not self.forms or len(self.forms) > 2
+        if (type(self.forms) is not tuple or not self.forms or len(self.forms) > len(allowed[self.document_scope])
                 or any(not isinstance(form, str) or form not in allowed[self.document_scope] for form in self.forms)
                 or len(set(self.forms)) != len(self.forms)):
             raise SourcePlanningError('Only explicitly supported forms can use this source-only rule.')

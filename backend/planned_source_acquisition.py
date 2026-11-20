@@ -278,18 +278,21 @@ def acquire_planned_source(descriptor, *, symbol, filing_id, rule, document_clie
     captured = _CapturedTransport()
     result = PlannedSourceAcquisition(captured, descriptor=encoded, symbol=symbol, filing_id=filing_id, source_basis=source_basis)
     try:
-        if form not in {'10-Q', '10-K', '8-K'} or form not in rule.forms:
+        if form not in {'10-Q', '10-K', '424B4', '8-K', '6-K'} or form not in rule.forms:
             result.reason_code = 'unsupported_scope'
             yield result
             return
-        if (form == '8-K') != (rule.document_scope == 'index_bound_ex99_1') or (form != '8-K' and exhibit_selection is not None):
+        needs_index = form in {'8-K', '6-K'}
+        if (needs_index != (rule.document_scope == 'index_bound_ex99_1')
+                or (not needs_index and exhibit_selection is not None)
+                or (form == '6-K' and exhibit_selection is not None)):
             result.reason_code = 'unsupported_scope'
             yield result
             return
         filing = FilingIdentity(COMPANY_BY_SYMBOL[symbol]['cik'], filing_id.split(':')[-1], form,
                                 brief['filing_url'].rsplit('/', 1)[1], brief['published_at'])
         indexed, source_url = None, brief['filing_url']
-        if form == '8-K':
+        if needs_index:
             response, retrieved = document_client._acquire(filing.index_url, published_at=filing.published_at, max_bytes=MAX_INDEX_BYTES)
             selected = exhibit_selection if exhibit_selection is not None else _unique_exhibit(response)
             if selected is None:

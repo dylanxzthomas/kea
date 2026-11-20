@@ -42,10 +42,20 @@ It does not establish real NVDA layout coverage or permission to execute:
 All objects are closed: unknown fields, duplicate JSON fields and unknown schema
 versions fail. The root manifest retains its 16,000-byte bound. At most 16 distinct
 issuer CIKs and distinct template IDs may be configured. Each issuer has 1–3 rules
-with distinct IDs and noncompeting forms. `primary` supports only `10-Q`/`10-K`;
-`index_bound_ex99_1` supports only `8-K`. The latter requires the existing exact
-filing index to identify a unique qualifying EX-99.1. Ambiguity produces
+with distinct IDs and noncompeting forms. `primary` supports only `10-Q`, `10-K`
+and `424B4`; `index_bound_ex99_1` supports only `8-K` and `6-K`. The latter requires
+the existing exact filing index to identify a unique qualifying EX-99.1. Ambiguity produces
 `needs_source_selection`, not a guessed exhibit.
+
+These additional format paths do not establish issuer coverage: a `424B4` rule
+must select the primary prospectus; a `6-K` rule must select its unique index-bound
+EX-99.1 HTML report. A 6-K primary cover cannot substitute for that report. Curated
+6-K planning also refuses an explicit exhibit override before acquisition; it must
+identify a unique EX-99.1 from the complete verified index. Existing explicit
+8-K operator selection and the generic manual 6-K exhibit binder are unchanged.
+Primary 6-K, index-bound 424B4, S-1, 20-F, amendments and other exhibits remain unsupported
+by automatic planning. No issuer rule is configured by default; operators must
+independently inspect the actual layout, fiscal periods and unit/accounting context.
 
 Each rule has 1–3 ordered passage roles: `current`, then `current_context`, then
 `supporting_context`. Headings and witnesses are exact case-sensitive Unicode

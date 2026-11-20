@@ -53,7 +53,7 @@ class FilingIdentity:
             raise SourceDocumentError("A nonzero ten-digit issuer CIK is required.")
         if not isinstance(self.accession, str) or not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", self.accession, re.ASCII):
             raise SourceDocumentError("An exact parent accession is required.")
-        if not isinstance(self.form, str) or self.form not in {"6-K", "6-K/A", "20-F", "20-F/A", "8-K", "8-K/A", "10-K", "10-K/A", "10-Q", "10-Q/A"}:
+        if not isinstance(self.form, str) or self.form not in {"6-K", "6-K/A", "20-F", "20-F/A", "8-K", "8-K/A", "10-K", "10-K/A", "10-Q", "10-Q/A", "424B4"}:
             raise SourceDocumentError("The parent filing form is unsupported by this binder.")
         _filename(self.primary_filename, html_only=True)
         _stamp(self.published_at, allow_date=True)
@@ -102,6 +102,8 @@ class IndexedDocument:
     def __post_init__(self):
         if not isinstance(self.filing, FilingIdentity) or not isinstance(self.selection, ExhibitSelection):
             raise SourceDocumentError("Typed parent and selection are required.")
+        if self.filing.form == "424B4":
+            raise SourceDocumentError("A 424B4 prospectus is supported only as its primary document, not an exhibit parent.")
         if self.source_url != self.filing.document_url(self.selection.filename) or self.index_url != self.filing.index_url:
             raise SourceDocumentError("Index descriptor URLs conflict with parent identity.")
         if not isinstance(self.index_raw_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", self.index_raw_sha256):
@@ -352,6 +354,8 @@ def bind_exhibit(index_body: bytes, *, index_url: str, retrieved_at: str, conten
     from .documents import _decode_html, _reject_block_page, DocumentError
     if not isinstance(filing, FilingIdentity) or not isinstance(selection, ExhibitSelection):
         raise SourceDocumentError("Verified parent metadata and an explicit exhibit selection are required.")
+    if filing.form == "424B4":
+        raise SourceDocumentError("A 424B4 prospectus is supported only as its primary document, not an exhibit parent.")
     if index_url != filing.index_url or not isinstance(index_body, bytes) or not 0 < len(index_body) <= MAX_INDEX_BYTES:
         raise SourceDocumentError("The canonical SEC index or its bounded body is invalid.")
     if _stamp(retrieved_at) < _stamp(filing.published_at, allow_date=True):
