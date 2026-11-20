@@ -1,0 +1,45 @@
+# Actual GOOG brief and answer QA — November 20, 2026
+
+**Result:** no material factual or attribution error found within the supplied excerpts. Keep these as private, unverified AI candidates; this review is not publication approval or a semantic guarantee. No prompt, schema, accepted record or production code was changed.
+
+## Exact artifacts and binding
+
+Only the three explicitly authorized credential-free files in Root's `noon-source-review20` directory were read:
+
+| Artifact | SHA-256 | Exact version |
+| --- | --- | --- |
+| `brief.json` | `8776466ac90cd10e48501129cc17e9c4730f08c4c5f1098bb4d5f105673478ee` | `research:d83b875c73e58e7d2c1f96a7601cb532a9c26e85a5a41369b6bd7ea5df8af763` |
+| `question-draft.json` | `145a089f40a7bf46ef5c48e6c29c10eac4ce0e1fcf2448e65852e935440b9555` | `research:86be0664b4af43b3b40c8e7ded35ba77592c7aaccdbca7854fa55299bbac6ee4` |
+| `answer.json` | `7f3e7d763ecb243805f99163abcd708433e5b0390a86ff1a815d2ce80a0930a9` | prior question draft `86be…ee4` |
+
+The answer's company/version and every cited evidence ID/source version resolve against the question draft, not the newer brief. Every citation in both reviewed outputs equals its own complete selected excerpt; fact text is extractive. Both drafts retain private-owner/review-required/not-verified/unpublished status and no typed comparisons. No DTO or source body is copied into this report.
+
+## New brief
+
+The Cloud-led summary retains the complete quarterly management statement: segment operating income increased, revenues were the primary driver, and TPU-system inventory/related costs plus technical-infrastructure usage costs partially offset that increase. It does not turn those offsets into a declining Cloud-profit claim or quantify either cost's contribution.
+
+The interpretation correctly combines the consolidated income statement and the quarterly OI&E discussion. Its operating-income increase versus net-income decrease is explicitly three-month, not nine-month. Management's primary attribution concerns the OI&E decrease; the overall consolidated-profit bridge is the AI's qualified synthesis. It does not attribute all consolidated operating gains to Cloud, blame SpaceX alone, confuse lower gains with losses in both investment categories, or claim cash investment losses.
+
+The unresolved question asks for the relative impact of the two Cloud cost offsets. The excerpt names both but does not allocate their amounts; it is a useful open gap, not an assertion that the full filing contains no allocation.
+
+## Answer to the neutral contrast starter
+
+The answer identifies the supported quarterly contrast and appropriately cautions against treating the net-income decrease as evidence of weaker core operations or blaming Cloud despite its higher segment operating income. Its own citations include the complete consolidated table, OI&E paragraph and Cloud paragraph. It avoids asserting that core operations are uniformly stronger on every measure or that Cloud alone explains the consolidated operating increase.
+
+Independent `Decimal` checks used the table's first two columns, the three months ended September 30 in 2025 and 2026. In the source's stated millions:
+
+- Operating income change: **+9,348**; OI&E change: **−20,980**; their sum equals the pretax change **−11,632**.
+- Tax provision change: **−3,121**, which cushions that decline; pretax change minus tax change equals net-income change **−8,511**.
+- Nine-month OI&E and net-income changes are **+100,874** and **+103,524**. Applying the quarterly decline explanation to those columns would be wrong; neither reviewed interpretation does so.
+
+These are audit calculations, not inserted app metrics or newly certified normalized facts.
+
+## Practical limits
+
+The selected table states consolidated scope, millions except per-share values, and unaudited status. It does not independently establish a currency code or spell out accounting-policy compliance; neither reviewed interpretation claims a new audited/GAAP/USD certification. Cloud is a segment; GOOG is an issuer-class catalog label, not evidence of class-specific financial results or stock returns.
+
+The three selected passages total **1,893 characters** and are byte-identical between the two drafts. Their receipts identify the same filing and full-source hashes, with different acquisition/generation clocks and evidence IDs. A newer saved AI version therefore does **not** establish a new filing, business event or new underlying information. The artifact review did not reacquire or authenticate the complete filing.
+
+The excerpts support an accounting bridge and management-attributed drivers, not the size of each investment/cost contribution, recurring versus nonrecurring earnings conclusions, cash-flow effects, valuation, sustainability or a trade recommendation. All three passages originate from one filing and are not independent corroboration. Literal matches and arithmetic checks alone cannot establish entailment; this bounded reading found the actual explanations useful without changing those limits.
+
+No model/source call, credential access, portfolio/personal-note access, real ledger access or accepted-record mutation occurred.
