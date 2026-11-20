@@ -2,7 +2,7 @@
 
 A separate, private first-App-Store project: a specialized investing research assistant with an original native iOS reading experience. Working identifier, not a cleared consumer brand.
 
-The product helps someone understand a company, identify what changed, inspect the evidence and keep up without repeating the work. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
+The product has three jobs: identify which followed company needs attention, understand a material disclosure with inspectable evidence, and preserve research for a useful return. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
 
 ## Implemented
 
@@ -11,7 +11,7 @@ The product helps someone understand a company, identify what changed, inspect t
 - Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Original monochrome design with native press/follow/save/disclosure feedback, Dynamic Type improvements and Reduce Motion handling. No third-party app SDK.
 
-The pipeline has acquired real filings/exhibits and generated private, unpublished drafts for Microsoft and the five priority companies: NVDA, ANT, AAPL, TSM and GOOG. The separate authenticated [private desk](docs/PRIVATE-OWNER-NATIVE.md) reads these retained versions, opens their evidence and saves/resumes locally. Actual simulator taps have exercised connection, reading, source return, save/relaunch and an outage that retained existing research. Refresh reads stored versions; it does not check for new disclosures or run an analyst in the background. Independent model-quality audits still find uneven usefulness and citation gaps; rejected outputs are not repaired into accepted drafts. A reviewed public corpus, hosted service, live prices, alerts, brokerage linking, paid entitlements and signed distribution remain unfinished.
+The pipeline has acquired real filings/exhibits and generated private, unpublished drafts for Microsoft and the five priority companies: NVDA, ANT, AAPL, TSM and GOOG. The separate authenticated [private desk](docs/PRIVATE-OWNER-NATIVE.md) reads these retained versions, opens their evidence and saves/resumes locally. Actual simulator taps have exercised connection, reading, source return, save/relaunch and an outage that retained existing research. Reload reads stored versions. A separate explicit SEC filing check now finds dated notices for up to five selected companies, with source/cache clocks and a bounded in-memory comparison baseline. It does not generate new research or monitor companies in the background. Independent model-quality audits still find uneven usefulness and citation gaps; rejected outputs are not repaired into accepted drafts. A reviewed public corpus, hosted service, live prices, alerts, brokerage linking, paid entitlements and signed distribution remain unfinished.
 
 ## Run and verify
 
@@ -22,7 +22,7 @@ python3 scripts/check_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-[BUILD-STATUS](docs/BUILD-STATUS.md) records the current backend/native checks and the exact build/runtime verification. At commit `cc27d57`, **466 backend tests pass**; the preceding pushed integration passed both [backend and native CI](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44636164611). That run does not verify later unpushed changes. Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
+[BUILD-STATUS](docs/BUILD-STATUS.md) records the current backend/native checks and the exact build/runtime verification. **506 backend tests** pass on the current source-support integration; native checks and runtime evidence are detailed in BUILD-STATUS. Pushed integration `5d98182` passed both [backend and native CI](https://github.com/dylanxzthomas/investment-research-app/actions/runs/44648472952). That run does not verify later unpushed changes. Offline checks and simulator builds do not replace real source/model evaluation, physical-device QA or Apple release preparation.
 
 ## Research and collaboration
 
