@@ -56,6 +56,8 @@ jobs:
           "$RUNNER_TEMP/transport-privacy-check" "$GITHUB_WORKSPACE"
       - name: Check private owner models, persistence, expiry and request ownership
         run: python3 scripts/check_owner_native.py
+      - name: Check exact saved research and expired access
+        run: python3 tests/native/check_owner_saved_open.py
       - name: Check question source recovery and quotation permissions
         run: python3 tests/native/check_owner_question_ux.py
       - name: Check settings transition ownership

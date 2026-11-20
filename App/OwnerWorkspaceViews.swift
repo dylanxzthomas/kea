@@ -1311,11 +1311,31 @@ struct OwnerSettingsSection: View {
     }
 }
 
-/// Review and remove private versions saved on this device.
+// BEGIN FOUNDATION SAVED OPENING
+/// The exact saved version a Privately saved row opens. Decided only from this device's copy and
+/// the store's established access guard: nil while that copy can't be shown (for example, source
+/// access has expired). Making it starts no request, generation or read marker.
+struct OwnerSavedOpening: Equatable {
+    let symbol: String
+    let versionID: String
+}
+
+extension OwnerResearchStore {
+    func savedOpening(_ versionID: String) -> OwnerSavedOpening? {
+        guard let snapshot = savedSnapshot(versionID), availableSavedDraft(versionID) != nil else { return nil }
+        return OwnerSavedOpening(symbol: snapshot.draft.company.symbol, versionID: snapshot.id)
+    }
+}
+// END FOUNDATION SAVED OPENING
+
+/// Review, open and remove private versions saved on this device.
 struct OwnerSavedList: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var confirmRemoveAll = false
     @State private var failure: String?
+    /// The saved version being read. The workspace is presented over this list, so closing it
+    /// lands back here.
+    @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
         Form {
@@ -1327,16 +1347,27 @@ struct OwnerSavedList: View {
                     Text("No private versions are saved on this device.").foregroundStyle(.secondary)
                 }
                 ForEach(owner.saved) { snapshot in
-                    VStack(alignment: .leading, spacing: 5) {
-                        // An unavailable copy exposes no saved title or text.
-                        Text(owner.availableSavedDraft(snapshot.id)?.draft.title ?? "Saved version unavailable")
-                        Text("\(snapshot.draft.company.symbol) · private draft · review not verified").font(.caption).foregroundStyle(.secondary)
-                        Text("Saved \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    if let opening = owner.savedOpening(snapshot.id), let title = owner.availableSavedDraft(snapshot.id)?.draft.title {
+                        Button { open(snapshot.id) } label: {
+                            HStack(alignment: .center, spacing: 8) {
+                                details(title: title, snapshot: snapshot)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .tint(Palette.ink)
+                        .swipeActions { Button("Remove", role: .destructive) { remove([snapshot.id]) } }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint("Opens this exact saved version of \(opening.symbol) in your private workspace, also when not connected")
+                        .accessibilityAction(named: "Remove") { remove([snapshot.id]) }
+                    } else {
+                        // An unavailable copy exposes no saved title or text and opens nothing.
+                        details(title: "Saved version unavailable", snapshot: snapshot)
+                            .swipeActions { Button("Remove", role: .destructive) { remove([snapshot.id]) } }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAction(named: "Remove") { remove([snapshot.id]) }
                     }
-                    .swipeActions { Button("Remove", role: .destructive) { remove([snapshot.id]) } }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAction(named: "Remove") { remove([snapshot.id]) }
                 }
             } footer: {
                 Text("Each is the exact version you saved, with its original source and generation times. Opening one does not refresh it. Up to 20 are kept; nothing is removed automatically.")
@@ -1360,6 +1391,24 @@ struct OwnerSavedList: View {
         } message: {
             Text("This removes them from this device only. Drafts stored on the owner server are not changed.")
         }
+        // The same isolated private reader as Continue. The reader applies the access guard again
+        // and reads the saved copy, so nothing is requested or substituted.
+        .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
+    }
+
+    private func details(title: String, snapshot: OwnerSavedSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
+            Text("\(snapshot.draft.company.symbol) · private draft · review not verified").font(.caption).foregroundStyle(.secondary)
+            Text("Saved \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+
+    /// Checked again at the tap: access can end between drawing the row and opening it.
+    private func open(_ versionID: String) {
+        guard let opening = owner.savedOpening(versionID) else { return }
+        start = .init(route: .draft(symbol: opening.symbol, versionID: opening.versionID, preferSaved: true))
     }
 
     private func remove(_ ids: [String]) {
