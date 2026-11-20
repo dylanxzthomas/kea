@@ -39,6 +39,17 @@ private final class OwnerOfflineHTTP: URLProtocol {
             mutation(&json)
             check(!accepted(try JSONSerialization.data(withJSONObject: json)), label)
         }
+        let pacific = TimeZone(identifier: "America/Los_Angeles")!, english = Locale(identifier: "en_US_POSIX")
+        let autumn = ResearchDate.displayWithTimeZone("2026-10-29T00:29:06Z", timeZone: pacific, locale: english)
+        check(autumn.contains("Oct 28, 2026") && autumn.contains("5:29") && autumn.hasSuffix("PDT"),
+              "Source instant west of UTC shows the previous date with its daylight zone")
+        let winter = ResearchDate.displayWithTimeZone("2026-11-20T02:45:00Z", timeZone: pacific, locale: english)
+        check(winter.contains("Nov 19, 2026") && winter.contains("6:45") && winter.hasSuffix("PST"),
+              "Retrieval instant shows its own standard zone after the DST change")
+        check(ResearchDate.displayWithTimeZone("2026-10-29", timeZone: pacific, locale: english) == ResearchDate.display("2026-10-29"),
+              "A filing calendar date never gains an invented time or zone")
+        check(ResearchDate.displayWithTimeZone("not-a-time", timeZone: pacific, locale: english) == "not-a-time",
+              "Unknown display clock remains the supplied string")
         let value = try decode(original)
         check(accepted(original), "Python saved/reopened owner fixture accepts")
         check(value.reviewStatus == "not_verified" && value.publicationStatus == "unpublished" && value.access == "private_owner", "Independent private statuses retained")

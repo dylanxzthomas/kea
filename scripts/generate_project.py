@@ -98,7 +98,7 @@ info = {
     "CFBundleDisplayName": "Research", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-    "LSRequiresIPhoneOS": True, "UILaunchScreen": {}, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
+    "LSRequiresIPhoneOS": True, "UILaunchScreen": {"UIColorName": "LaunchBackground"}, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
@@ -107,4 +107,15 @@ info = {
 (ROOT / "App" / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
 (ROOT / "App" / "Assets.xcassets" / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
 (ROOT / "App" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").write_text(json.dumps({"images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}], "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
+
+# The app defaults to its own Dark appearance, independently of the device setting.
+# Match that initial canvas instead of flashing systemBackground in Light devices.
+launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
+launch_color.mkdir(exist_ok=True)
+(launch_color / "Contents.json").write_text(json.dumps({
+    "colors": [{"idiom": "universal", "color": {"color-space": "srgb",
+        "components": {"red": "0.000", "green": "0.000", "blue": "0.000", "alpha": "1.000"}}}],
+    "info": {"author": "xcode", "version": 1}
+}, indent=2) + "\n")
+
 print(f"Generated {PROJECT.name} with {len(files)} Swift source files.")

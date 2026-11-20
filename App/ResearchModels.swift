@@ -377,6 +377,20 @@ enum ResearchDate {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
+    /// Keep calendar-only source dates as dates; actual instants carry their display zone.
+    static func displayWithTimeZone(_ string: String, timeZone: TimeZone = .current,
+                                    locale: Locale = .current) -> String {
+        guard string.count > 10 else { return display(string) }
+        guard let date = parse(string) else { return string }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        let zone = timeZone.abbreviation(for: date) ?? timeZone.identifier
+        return "\(formatter.string(from: date)) \(zone)"
+    }
+
     /// "Today", "Yesterday", "3 days ago", "Nov 1" — for scanning, always paired with an absolute date for VoiceOver.
     static func age(_ string: String, now: Date = .now) -> String {
         guard let date = parse(string) else { return string }

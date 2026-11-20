@@ -316,7 +316,7 @@ extension OwnerDraftClaim {
     }
 }
 
-func ownerClock(_ value: String) -> String { ResearchDate.displayWithTime(value) }
+func ownerClock(_ value: String) -> String { ResearchDate.displayWithTimeZone(value) }
 
 // MARK: - Status marking
 
