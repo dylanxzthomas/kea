@@ -102,6 +102,7 @@ info = {
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+    "NSLocalNetworkUsageDescription": "Connect to the private research server you choose on your local network.",
     "ITSAppUsesNonExemptEncryption": False,
 }
 (ROOT / "App" / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))

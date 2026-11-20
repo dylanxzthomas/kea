@@ -46,6 +46,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to the private research server you choose on your local network.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
