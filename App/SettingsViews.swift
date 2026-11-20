@@ -110,7 +110,9 @@ struct SettingsRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             if let symbol {
-                Image(systemName: symbol).font(.body).foregroundStyle(tint == Palette.ink ? Palette.muted : tint)
+                // Decorative, at a fixed size: a scaled symbol in a fixed column ran into the title
+                // at accessibility sizes.
+                Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(tint == Palette.ink ? Palette.muted : tint)
                     .frame(width: 26, alignment: .leading).accessibilityHidden(true)
             }
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -127,9 +129,9 @@ struct SettingsRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             switch trailing {
             case .chevron:
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
             case .check:
-                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).accessibilityHidden(true)
+                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).accessibilityHidden(true)
             default:
                 EmptyView()
             }
@@ -261,6 +263,9 @@ struct SettingsView: View {
         .padding(.horizontal, 20)
         .readableWidth()
         .background(Palette.canvas.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) { Hairline() }
+        // A pinned control: it grows with text size, but not so far that it crowds the content.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var header: some View {
