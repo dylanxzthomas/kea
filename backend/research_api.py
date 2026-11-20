@@ -206,9 +206,11 @@ class SECClient:
         if response.geturl() != url or response.headers.get("Content-Encoding", "identity").strip().lower() not in {"", "identity"}:
             raise ResearchError("The bounded SEC metadata response was redirected or compressed.")
         length = response.headers.get("Content-Length")
+        declared = None
         if length is not None:
             try:
-                if not 0 <= int(length) <= MAX_RESPONSE_BYTES:
+                declared = int(length)
+                if not 0 <= declared <= MAX_RESPONSE_BYTES:
                     raise ValueError()
             except ValueError:
                 raise ResearchError("SEC metadata has an invalid or oversized declared length.") from None
@@ -220,14 +222,24 @@ class SECClient:
         except AttributeError:
             raise ResearchError("The metadata transport cannot honor the bounded read deadline.") from None
         parts, size = [], 0
+        def completed_body():
+            if declared is not None and size != declared:
+                raise ResearchError("SEC metadata ended before its declared body was complete.")
+            return b"".join(parts)
+        is_closed = getattr(response, "isclosed", lambda: False)
         while True:
-            set_timeout(min(FETCH_TIMEOUT_SECONDS, _remaining(deadline, self.monotonic)))
+            remaining = _remaining(deadline, self.monotonic)
+            # HTTPResponse closes its file/socket immediately when read1 uses
+            # the final Content-Length bytes. Do not reset a now-closed socket.
+            if is_closed():
+                return completed_body()
+            set_timeout(min(FETCH_TIMEOUT_SECONDS, remaining))
             chunk = read_chunk(min(16_384, MAX_RESPONSE_BYTES + 1-size))
             _remaining(deadline, self.monotonic)
             if not chunk:
-                return b"".join(parts)
+                return completed_body()
             size += len(chunk)
-            if size > MAX_RESPONSE_BYTES:
+            if size > MAX_RESPONSE_BYTES or declared is not None and size > declared:
                 raise ResearchError("SEC response exceeded the supported size.")
             parts.append(chunk)
 

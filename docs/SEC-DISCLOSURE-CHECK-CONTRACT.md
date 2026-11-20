@@ -40,6 +40,8 @@ The explicit manual check shares one12-second absolute monotonic deadline across
 
 Only calls supplying the optional deadline use the bounded path: timed lock admission, conservative throttle admission, and16,384-byte `read1` chunks with socket timeout reset to the smaller of5 seconds and remaining time. An unsupported response socket/read interface fails closed. Known length, streamed3MB limit, no redirects/compression and static errors remain enforced. Response operations are checked before/after; OS scheduling/file-system overhead is not a real-time completion guarantee. Root's separate owner route must still enforce one in-flight check and native request cancellation/session isolation.
 
+A completed HTTPResponse is checked before resetting its possibly closed socket. A declared Content-Length must match received bytes exactly; early EOF is refused. Actual urllib complete/chunked/EOF/truncated-body scenarios were checked on temporary localhost data, separately from live SEC access.
+
 Existing `submissions(company)` and deadline-omitted callers retain their prior default transport behavior. A custom fetcher used with an explicit deadline must accept `deadline=` and honor that absolute bound; controlled fixtures inject the same clock. The outer check also rejects a late returned result and prevents later issuers, but an arbitrary uncooperative custom transport cannot be forcibly stopped by a postcondition. Production uses the existing SEC network stack's bounded socket path. No new network client or retries are added.
 
 ## Closed internal receipt

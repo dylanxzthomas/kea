@@ -100,6 +100,29 @@ class DeadlineTests(unittest.TestCase):
             with patch.object(api.request,'build_opener',return_value=opener),self.assertRaises(api.ResearchError):
                 client.submissions_snapshot(api.COMPANY_BY_SYMBOL['NVDA'],deadline=12.)
 
+    def test_final_read_closes_socket_and_truncated_declared_body_refused(self):
+        for truncated in (False,True):
+            clock=Clock()
+            with tempfile.TemporaryDirectory() as directory:
+                client=self.client(clock,directory);response=Response(clock,chunks=(b'{}',))
+                response.closed=False;response.headers={'Content-Length':'7' if truncated else '2'}
+                response.isclosed=lambda:response.closed
+                original=response.read1
+                def final_read(size):
+                    value=original(size);response.closed=True;return value
+                response.read1=final_read
+                original_timeout=response.settimeout
+                def timeout(value):
+                    if response.closed: raise OSError('Authored closed socket')
+                    original_timeout(value)
+                response.settimeout=timeout
+                opener=Mock();opener.open.return_value=response
+                with patch.object(api.request,'build_opener',return_value=opener):
+                    if truncated:
+                        with self.assertRaises(api.ResearchError): client.submissions_snapshot(api.COMPANY_BY_SYMBOL['NVDA'],deadline=12.)
+                    else: self.assertEqual(client.submissions_snapshot(api.COMPANY_BY_SYMBOL['NVDA'],deadline=12.).payload,{})
+                self.assertEqual(len(response.timeouts),1)
+
     def test_old_default_transport_keeps_read_path_and_fetcher_signature(self):
         with tempfile.TemporaryDirectory() as directory:
             client=api.SECClient(CONTACT,cache_dir=Path(directory))
