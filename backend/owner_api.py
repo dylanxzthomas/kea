@@ -1,6 +1,7 @@
 """Opt-in authenticated loopback inspection of unpublished private owner drafts.
 
-Reads existing SQLite snapshots only. No source/model/budget/writer capabilities.
+Reads existing SQLite snapshots. An explicitly configured optional capability
+checks public SEC filing metadata on request. No source bodies/model/budget/writer.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from .owner_projection import (
 )
 from .research_api import COMPANIES, COMPANY_BY_SYMBOL, make_handler as reader_handler, utc_now
 from .storage import PilotStore, StorageError
+from .owner_filings import FilingCheckBusy, FilingCheckUnavailable, OwnerFilingChecker
 
 
 _VERSION = re.compile(r"research:[0-9a-f]{64}\Z", re.ASCII)
@@ -83,10 +85,13 @@ class DatabaseOwnerReader:
 
 
 class OwnerResearchService:
-    def __init__(self, reader, *, owner_inspection=False, now=utc_now):
+    def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
+        if filing_checker is not None and not isinstance(filing_checker, OwnerFilingChecker):
+            raise ValueError("An explicit bounded filing-check capability is required.")
+        self.filing_checker = filing_checker
 
     def companies(self):
         return {"schema_version": "owner-companies-v1", "companies": [dict(company) for company in COMPANIES]}
@@ -103,6 +108,11 @@ class OwnerResearchService:
         company = COMPANY_BY_SYMBOL[symbol]
         version = self.reader.get_version(company["cik"], version_id)
         return project_owner_draft(version, company=company, now=self.now())
+
+    def filings(self, symbols):
+        if self.filing_checker is None:
+            raise FilingCheckUnavailable()
+        return self.filing_checker.check(symbols)
 
 
 def make_handler(service, *, token, limiter=None):
@@ -134,7 +144,7 @@ def make_handler(service, *, token, limiter=None):
                 target = urlsplit(self.path)
                 if target.scheme or target.netloc or target.fragment:
                     raise ValueError()
-                if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft"}:
+                if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft", "/owner/v1/filings"}:
                     self.send_json(404, {"error": "Endpoint not found."})
                     return
                 if target.path == "/owner/v1/companies":
@@ -143,6 +153,21 @@ def make_handler(service, *, token, limiter=None):
                     self.send_json(200, service.companies())
                     return
                 values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                if target.path == "/owner/v1/filings":
+                    if set(values) != {"symbols"} or len(values["symbols"]) != 1:
+                        raise ValueError()
+                    symbols = values["symbols"][0].split(",")
+                    if not 1 <= len(symbols) <= 5 or len(set(symbols)) != len(symbols) or any(s not in COMPANY_BY_SYMBOL for s in symbols):
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.filings(symbols))
+                    except FilingCheckUnavailable:
+                        self.send_json(503, {"error": "Filing checks are not configured. Stored research remains available."})
+                    except FilingCheckBusy:
+                        self.send_json(503, {"error": "A filing check is already running. Try again after it finishes."}, retry_after=1)
+                    except Exception:
+                        self.send_json(503, {"error": "Filing metadata could not be checked. Nothing was replaced with research or samples."})
+                    return
                 required = {"symbol"} if target.path.endswith("/drafts") else {"symbol", "version_id"}
                 if set(values) != required or any(len(value) != 1 for value in values.values()) or values["symbol"][0] not in COMPANY_BY_SYMBOL:
                     raise ValueError()
@@ -180,6 +205,7 @@ def main(argv=None):
     parser.add_argument("--owner-inspection", action="store_true", help="Explicitly enable privileged private owner inspection; grants no public display permission")
     parser.add_argument("--host", choices=["127.0.0.1", "localhost"], default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8788)
+    parser.add_argument("--enable-filing-checks", action="store_true", help="Explicitly allow manual bounded SEC metadata checks using server-side SEC_USER_AGENT; no source-body or model calls")
     args = parser.parse_args(argv)
     if not args.owner_inspection or not 1 <= args.port <= 65535:
         parser.error("Explicit --owner-inspection and a valid loopback port are required.")
@@ -191,9 +217,18 @@ def main(argv=None):
             pass
     except Exception:
         parser.error("Open an existing compatible local database; no database was created or migrated.")
-    service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True)
+    checker = None
+    if args.enable_filing_checks:
+        from .research_api import SECClient, validate_user_agent
+        try:
+            contact = validate_user_agent(os.environ.get("SEC_USER_AGENT", ""))
+        except Exception:
+            parser.error("Filing checks require a genuine descriptive server-side SEC_USER_AGENT.")
+        checker = OwnerFilingChecker(SECClient(user_agent=contact),
+            source_basis="Explicit operator-configured private SEC filing metadata inspection; no source-body, model or excerpt-display grant.")
+    service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True, filing_checker=checker)
     server = make_server((args.host, args.port), service, token=token)
-    print(f"Private owner inspection listening on http://{args.host}:{args.port}; authenticated read-only drafts, no generation or publication.", flush=True)
+    print(f"Private owner inspection listening on http://{args.host}:{args.port}; authenticated read-only drafts, filing checks {'enabled' if checker else 'disabled'}, no generation or publication.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
