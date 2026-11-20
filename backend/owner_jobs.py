@@ -215,6 +215,11 @@ class JobStore:
         with self._connection() as connection:
             return self._record(connection.execute(f'SELECT {_COLUMNS} FROM jobs WHERE job_id=?', (job_id,)).fetchone())
 
+    def get_request(self, request_id):
+        _identifier(request_id)
+        with self._connection() as connection:
+            return self._record(connection.execute(f'SELECT {_COLUMNS} FROM jobs WHERE request_id=?', (request_id,)).fetchone())
+
     def find(self, kind, symbol, fingerprint, *, states=None, exclude_job_id=None):
         if not isinstance(kind, str) or kind not in {'question', 'research'} or (symbol is not None and not isinstance(symbol, str)) or not isinstance(fingerprint, str) or not _HASH.fullmatch(fingerprint):
             raise JobError('A bounded server-owned job identity is required.')

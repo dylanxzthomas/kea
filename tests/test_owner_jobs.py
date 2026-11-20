@@ -144,6 +144,13 @@ class OwnerJobTests(unittest.TestCase):
         with self.assertRaises(jobs.JobError):self.store.finish(record.job_id,state='failed',error_code='interrupted')
         self.assertEqual(self.store.get(record.job_id).state,'running')
 
+    def test_request_lookup_is_exact_and_survives_reopen(self):
+        request_id=str(uuid.uuid4())
+        self.assertIsNone(self.store.get_request(request_id))
+        job=self.submit(request_id=request_id)
+        self.assertEqual(jobs.JobStore(self.path).get_request(request_id),job)
+        with self.assertRaises(jobs.JobError):self.store.get_request(request_id.upper())
+
     def test_internal_filtered_lookup_never_repoints_request_identity(self):
         succeeded=self.submit(symbol='GOOGL')
         self.store.finish(succeeded.job_id,state='succeeded',result={'schema_version':'owner-answer-v1'})

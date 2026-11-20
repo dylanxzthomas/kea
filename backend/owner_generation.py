@@ -11,13 +11,16 @@ import json
 from pathlib import Path
 import re
 import threading
+import time
 
 from .budget import PilotBudgetLedger
 from .generate_research import GenerationConfig, generate
-from .owner_jobs import JobError, JobRecord, utc_now
+from .owner_jobs import JobConflict, JobError, JobRecord, utc_now
 from .owner_projection import project_owner_draft
 from .research import POLICY_VERSION, SOURCE_INSTRUCTIONS
-from .research_api import COMPANY_BY_SYMBOL
+from .research_api import COMPANY_BY_SYMBOL, SECDeadlineError
+from .disclosure_check import _strict_window
+from .source_selection import select_recent
 from .source_documents import window_receipt
 from .storage import PilotStore
 
@@ -79,6 +82,36 @@ class GenerationDependencies:
     store: PilotStore
 
 
+class PreparedMetadataService:
+    """One exact prepared filing through the existing aggregate SEC deadline.
+
+    Construction has no source/environment I/O. Root creates it inside the
+    claimed worker runtime with the explicitly configured existing SEC client.
+    """
+    def __init__(self,sec_client,*,symbol,filing_id,monotonic=time.monotonic):
+        if not isinstance(symbol,str) or symbol not in COMPANY_BY_SYMBOL:
+            raise JobError('A supported prepared company is required.')
+        cik=COMPANY_BY_SYMBOL[symbol]['cik']
+        if not isinstance(filing_id,str) or not re.fullmatch(r'sec:'+cik+r':[0-9]{10}-[0-9]{2}-[0-9]{6}',filing_id,re.ASCII):
+            raise JobError('An exact issuer-bound prepared filing is required.')
+        self.client,self.symbol,self.filing_id,self.monotonic=sec_client,symbol,filing_id,monotonic
+
+    def feed(self,symbols,mode):
+        if symbols!=[self.symbol] or mode!='live':
+            raise JobError('Prepared metadata reads only its exact company in live mode.')
+        deadline=self.monotonic()+12.0
+        snapshot=self.client.submissions_snapshot(COMPANY_BY_SYMBOL[self.symbol],deadline=deadline)
+        if self.monotonic()>=deadline:
+            raise SECDeadlineError('The prepared metadata deadline was reached.')
+        # Shared strict issuer/array/publication validation, including the
+        # present-CIK check. No accession-prefix/issuer or share-class guessing.
+        _strict_window(self.symbol,snapshot)
+        result=select_recent(self.symbol,snapshot.payload,snapshot.retrieved_at,filing_ids=(self.filing_id,))
+        if self.monotonic()>=deadline:
+            raise SECDeadlineError('The prepared metadata deadline was reached.')
+        return result
+
+
 class _CheckedDocuments:
     def __init__(self,client,plan):
         self.client,self.plan,self.changed=client,plan,False
@@ -132,11 +165,26 @@ class OwnerGenerationService:
         cik=COMPANY_BY_SYMBOL[symbol]['cik']
         if not isinstance(filing_id,str) or not re.fullmatch(r'sec:'+cik+r':[0-9]{10}-[0-9]{2}-[0-9]{6}',filing_id,re.ASCII):
             raise JobError('Select an exact filing identity for the requested issuer.')
+        def replay():
+            previous=self.jobs.get_request(request_id)
+            if previous is not None and (previous.kind,previous.symbol,previous.version_id,previous.payload.get('filing_id')) != ('research',symbol,previous_version_id,filing_id):
+                raise JobConflict('This request identity already belongs to different client work.')
+            return previous
+        previous=replay()
+        if previous is not None:
+            return previous
         plan=self.plans.get((cik,filing_id))
         fingerprint=plan.fingerprint if plan else _digest({'unprepared':True,'cik':cik,'filing_id':filing_id})
         payload={'filing_id':filing_id,'plan_id':None if plan is None else plan.plan_id}
-        job=self.jobs.submit(request_id=request_id,kind='research',symbol=symbol,version_id=previous_version_id,
-                             payload=payload,fingerprint=fingerprint)
+        try:
+            job=self.jobs.submit(request_id=request_id,kind='research',symbol=symbol,version_id=previous_version_id,
+                                 payload=payload,fingerprint=fingerprint)
+        except JobConflict:
+            # A concurrent request may have admitted the same client body using
+            # another immutable server revision. Its original receipt wins.
+            previous=replay()
+            if previous is None: raise
+            return previous
         if plan is None and job.state=='queued':
             return self.jobs.finish(job.job_id,state='blocked',error_code='needs_source_selection')
         return job

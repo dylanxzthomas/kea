@@ -21,6 +21,7 @@ from backend.documents import DocumentClient, FetchResponse
 from backend.owner_projection import project_owner_draft
 from backend.research import ProviderIdentity
 from backend.storage import PilotStore
+from backend.research_api import SubmissionsSnapshot, SECDeadlineError, SECClient
 from tests import test_generate_research as fixture
 from tests import test_owner_api as owner_fixture
 from backend.source_documents import DocumentWindow
@@ -244,12 +245,75 @@ class OwnerGenerationTests(unittest.TestCase):
         self.assertEqual(generation._snapshots(self.f.store.get_version(result.result['version_id'])),frozenset({(plan.normalized_sha256,plan.raw_sha256)}))
         self.assertTrue(any('three disjoint passages' in item for item in packet.unknowns))
 
+    def test_same_client_replay_keeps_original_plan_even_after_server_revision(self):
+        request_id=str(uuid.uuid4())
+        queued=self.submit(request_id=request_id)
+        revised=self.service_for(replace(self.plan,plan_id='revision-after-request'))
+        self.assertEqual(self.submit(revised,request_id=request_id),queued)
+        self.assertEqual(self.run_job(queued,revised).error_code,'needs_source_selection')
+        missing=self.service_for()
+        self.assertEqual(self.submit(missing,request_id=request_id).job_id,queued.job_id)
+        with self.assertRaises(jobs.JobConflict):self.submit(revised,request_id=request_id,filing_id=fixture.FILING[:-1]+'2')
+        self.assertEqual(self.entries,0)
+
+    def test_blocked_unknown_plan_replay_never_turns_into_new_work(self):
+        missing=self.service_for()
+        request_id=str(uuid.uuid4())
+        blocked=self.submit(missing,request_id=request_id)
+        self.assertEqual(blocked.state,'blocked')
+        self.assertEqual(self.submit(request_id=request_id),blocked)
+        self.assertEqual(self.entries,0);self.assertEqual(self.f.provider.calls,0)
+
     def test_execute_requires_claim_and_replay_cannot_invoke_worker_twice(self):
         queued=self.submit()
         with self.assertRaises(jobs.JobError):self.service.execute(queued)
         result=self.run_job(queued)
         with self.assertRaises(jobs.JobError):self.service.execute(result)
         self.assertEqual(self.f.provider.calls,1)
+
+
+class PreparedMetadataTests(unittest.TestCase):
+    def payload(self):
+        return {'cik':'0001045810','filings':{'recent':{'accessionNumber':['0001045810-26-999991'],
+            'form':['10-Q'],'filingDate':['2026-11-17'],'primaryDocument':['synthetic-quarter.htm'],
+            'acceptanceDateTime':['2026-11-17T18:00:00Z']}}}
+
+    def test_construction_no_io_then_exact_descriptor_with_one_12_second_snapshot(self):
+        client=Mock()
+        service=generation.PreparedMetadataService(client,symbol='NVDA',filing_id=fixture.FILING,monotonic=lambda:100.)
+        client.submissions_snapshot.assert_not_called()
+        client.submissions_snapshot.return_value=SubmissionsSnapshot(self.payload(),'2026-11-18T18:00:00Z','cached_snapshot')
+        result=service.feed(['NVDA'],'live')
+        self.assertEqual(result['mode'],'live');self.assertEqual([item['id'] for item in result['items']],[fixture.FILING])
+        client.submissions_snapshot.assert_called_once_with(generation.COMPANY_BY_SYMBOL['NVDA'],deadline=112.)
+        client.submissions.assert_not_called()
+        self.assertEqual(result['items'][0]['retrieved_at'],'2026-11-18T18:00:00Z')
+
+    def test_wrong_company_issuer_identity_and_expired_snapshot_refused(self):
+        client=Mock()
+        service=generation.PreparedMetadataService(client,symbol='NVDA',filing_id=fixture.FILING,monotonic=lambda:0.)
+        with self.assertRaises(jobs.JobError):service.feed(['GOOG'],'live')
+        with self.assertRaises(jobs.JobError):service.feed(['NVDA'],'demo')
+        client.submissions_snapshot.assert_not_called()
+        wrong=self.payload();wrong['cik']='0000320193'
+        client.submissions_snapshot.return_value=SubmissionsSnapshot(wrong,'2026-11-18T18:00:00Z','network')
+        with self.assertRaises(ValueError):service.feed(['NVDA'],'live')
+        clock=iter((0.,12.))
+        service=generation.PreparedMetadataService(client,symbol='NVDA',filing_id=fixture.FILING,monotonic=lambda:next(clock))
+        with self.assertRaises(SECDeadlineError):service.feed(['NVDA'],'live')
+
+    def test_actual_sec_client_receives_deadline_and_preserves_cache_clock(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            fetcher=Mock(return_value=json.dumps(self.payload()).encode())
+            client=SECClient('Authored fixture fixture@unit.invalid',cache_dir=Path(directory),fetcher=fetcher,monotonic=lambda:20.)
+            service=generation.PreparedMetadataService(client,symbol='NVDA',filing_id=fixture.FILING,monotonic=lambda:20.)
+            with patch('backend.research_api.utc_now',return_value='2026-11-18T18:00:00Z'):
+                first=service.feed(['NVDA'],'live');second=service.feed(['NVDA'],'live')
+            fetcher.assert_called_once_with('https://data.sec.gov/submissions/CIK0001045810.json',deadline=32.)
+            self.assertEqual(first,second)
+
 
 
 if __name__=='__main__':unittest.main()

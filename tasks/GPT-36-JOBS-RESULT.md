@@ -8,12 +8,13 @@ November 20, 2026. Offline implementation; no real source/provider calls, creden
 
 - `submit(*,request_id,kind,symbol,version_id,payload,fingerprint) -> JobRecord`
 - `get(job_id) -> JobRecord | None`
+- `get_request(request_id) -> JobRecord | None`
 - `claim(job_id=None) -> JobRecord | None`
 - `finish(job_id,*,state,result=None,error_code=None) -> JobRecord`
 - `find(kind,symbol_or_None,fingerprint,*,states=None,exclude_job_id=None) -> JobRecord | None`
 - `recover_interrupted() -> int`
 
-`JobRecord.receipt()` is the exact assistant-job-v1 envelope. Private payload/fingerprint are not returned. Success requires the kind's result schema marker; the question/research projectors retain responsibility for their complete nested contracts. Errors are registered static messages. Exact repeated requests return the same job; conflicting UUID reuse refuses. Different UUIDs always retain their own receipts, even when work is reused. Transactions enforce at most one running job, eight queued, and 2,000 total rows without evicting old work. Terminal outcomes are immutable except exact idempotent repetition.
+`JobRecord.receipt()` is the exact assistant-job-v1 envelope. Private payload/fingerprint are not returned. Success requires the kind's result schema marker; the question/research projectors retain responsibility for their complete nested contracts. Errors are registered static messages. Exact repeated requests return the same job; conflicting UUID reuse refuses. Different UUIDs always retain their own receipts, even when work is reused. The generation service checks original client body before consulting the current plan registry: a lost-response replay retains its original receipt even after the server changes/removes a prepared plan. It never promotes a formerly blocked request into new work. Concurrent admission conflict is rechecked against that same immutable client body. Transactions enforce at most one running job, eight queued, and 2,000 total rows without evicting old work. Terminal outcomes are immutable except exact idempotent repetition.
 
 Call recovery **once at process startup**, before workers. It marks running jobs failed/interrupted without retry/refund and leaves queued work resumable. Constructors never recover a live worker. The integration owner supplies a process-lifetime exclusive worker lock; a second server must not call recovery over another live worker.
 
@@ -36,7 +37,9 @@ if claimed is not None and claimed.kind == 'research':
     service.execute(claimed)
 ```
 
-`open_runtime(plan)` yields `GenerationDependencies(metadata_service,document_client,provider,budget,store)`. Construct/open SQLite connections in this worker context. The runtime verifies an actual `PilotBudgetLedger` uses the configured canonical file and exactly the plan's period/cap, with cap <=$20; all research and question workers must use that SAME ledger. This is a ceiling, not new spending authorization. Root alone prepares any authorized current period, model/rates and permission/storage bases. Do not copy/reset ledgers or use a different period to escape existing commitments.
+`PreparedMetadataService(sec_client, symbol=plan.config.company_symbol, filing_id=plan.config.filing_id)` performs no I/O until its feed is called. Use this adapter, not legacy RecentFilingService: it passes one shared absolute12-second deadline through SEC cache/throttle/socket/read acquisition, reuses strict issuer/array/publication validation, resolves only the exact ID and checks time again after parsing. Original cache retrieval clocks are retained.
+
+`open_runtime(plan)` yields `GenerationDependencies(metadata_service,document_client,provider,budget,store)`. Construct/open SQLite connections in this worker context. For example, yield `GenerationDependencies(PreparedMetadataService(sec, symbol=plan.config.company_symbol, filing_id=plan.config.filing_id), DocumentClient(contact, throttle=sec.throttle), provider, budget, research_store)`; all values are explicitly Root configured. Metadata is bounded12seconds; document and provider retain their existing per-operation bounds. This adapter does not claim a single wall-clock deadline across the entire multi-stage job. The runtime verifies an actual `PilotBudgetLedger` uses the configured canonical file and exactly the plan's period/cap, with cap <=$20; all research and question workers must use that SAME ledger. This is a ceiling, not new spending authorization. Root alone prepares any authorized current period, model/rates and permission/storage bases. Do not copy/reset ledgers or use a different period to escape existing commitments.
 
 The generation callID is stable `assistant-research:` plus the full prepared work fingerprint. The fingerprint includes source hashes, plan revision, complete execution/permission/financial configuration, authorized period, policy and instructions; it excludes the obsolete operator callID. Both original raw and normalized hashes must match acquired receipts before model reservation. All original selected windows, facts, calculations, unknowns and display flags are retained. An unknown filing is blocked/needs_source_selection without opening dependencies. Changed content blocks/source_changed before a provider call. No client can supply source windows, financial figures, rates, keys or grants.
 
@@ -50,9 +53,10 @@ No general financial-table extraction or unattended selection of an unseen filin
 
 ## Verification
 
-- Generic:13 checks including concurrent duplicate submission/claim, per-operation instances, explicit recovery, closed receipts/private payload, file permissions, immutable terminal states, queue/history/JSON/clock bounds and issuer-alias filtered lookup.
-- Prepared generation:17 checks including actual authored acquisition -> core -> durable cost accounting -> save -> SQLite reopen -> private owner projection; known-result reuse; queued duplicates; no-spend unknown/mismatched snapshot; wrong-company/missing prior versions; retained provider-failure hold; recovery; canonical-ledger refusal/exhaustion; unchanged-byte/new-clock versus changed-byte deltas; exact GOOG/GOOGL receipt identities; three-window one-body acquisition and unchanged false display flags.
-- Full offline suite:538 tests passed in9.360s with ResourceWarnings treated as errors.
-- Reader v1:7 fixtures passed; `git diff --check` clean.
+- Generic:14 checks including concurrent duplicate submission/claim, per-operation instances, explicit recovery, closed receipts/private payload, file permissions, immutable terminal states, queue/history/JSON/clock bounds and issuer-alias filtered lookup.
+- Prepared generation:22 checks including actual authored acquisition -> core -> durable cost accounting -> save -> SQLite reopen -> private owner projection; known-result reuse; queued duplicates; no-spend unknown/mismatched snapshot; wrong-company/missing prior versions; retained provider-failure hold; recovery; canonical-ledger refusal/exhaustion; unchanged-byte/new-clock versus changed-byte deltas; exact GOOG/GOOGL receipt identities; three-window one-body acquisition and unchanged false display flags; server-plan-change request replay and a three-case deadline-bound metadata adapter/cache roundtrip.
+- Full offline suite:544 tests passed in6.574s with ResourceWarnings treated as errors.
+- Focused jobs/generation/existing deadline suite:44 checks passed in0.607s with ResourceWarnings-as-errors.
+- Reader v1:7 fixtures passed; compileall and `git diff --check` clean.
 
 These are offline composition and integrity checks, not live model quality, source-rights certification, iPhone testing or deployment.
