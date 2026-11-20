@@ -1,5 +1,6 @@
 """Synthetic offline local-pilot persistence tests; no real issuer claims."""
 from dataclasses import replace
+from contextlib import closing
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -159,11 +160,11 @@ class StorageTests(unittest.TestCase):
 
     def test_unknown_schema_is_rejected_without_downgrade(self):
         other = Path(self.temp.name) / 'future.sqlite3'
-        with sqlite3.connect(other) as connection:
+        with closing(sqlite3.connect(other)) as connection:
             connection.execute('PRAGMA user_version=99')
         with self.assertRaises(StorageError):
             PilotStore(other)
-        with sqlite3.connect(other) as connection:
+        with closing(sqlite3.connect(other)) as connection:
             self.assertEqual(connection.execute('PRAGMA user_version').fetchone()[0], 99)
 
     def test_list_company_filter_limits_and_missing_version(self):
