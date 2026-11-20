@@ -18,6 +18,11 @@ private struct SettingsPanel: ViewModifier {
     func body(content: Content) -> some View {
         ZStack {
             content
+                // The screen beneath takes no touches, keys or focus from the first frame of the
+                // entrance to the last frame of the exit. Hiding it from accessibility alone
+                // is not an interaction shield.
+                .allowsHitTesting(!mounted)
+                .disabled(mounted)
                 .accessibilityHidden(mounted)
             if mounted {
                 SettingsView(close: { isPresented = false })
@@ -48,13 +53,19 @@ private struct SettingsPanel: ViewModifier {
             try? await Task.sleep(for: .milliseconds(30))
             guard isPresented else { return }
             withAnimation(motion) { arrived = true }
+            // Move VoiceOver into the panel.
+            AccessibilityNotification.ScreenChanged().post()
         }
     }
 
     private func leave() {
         withAnimation(motion) { arrived = false } completion: {
             // A reopen during the exit keeps the panel.
-            if !isPresented { mounted = false }
+            if !isPresented {
+                mounted = false
+                // Return VoiceOver to the screen beneath.
+                AccessibilityNotification.ScreenChanged().post()
+            }
         }
     }
 }
