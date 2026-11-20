@@ -39,7 +39,7 @@ def enriched_packet():
         calculations.append(r.comparable_change(prior, actual, comparison_basis="year_over_year"))
     # Synthetic padding is capacity calibration, not omission of actual source
     # limitations. Keep all nine distinct scope/qualifier notes and full data.
-    unknowns = tuple(f"Synthetic coverage limitation {index}: Original source scope and qualifiers must be retained." for index in range(9))
+    unknowns = tuple(f"Synthetic scope/qualifier limitation {index}: retain original coverage." for index in range(9))
     packet = r.ResearchPacket("0001045810", "synthetic:capacity-event", (evidence,), tuple(facts), tuple(calculations), unknowns, is_demo=True)
     padding = 15_000-len(r._json(packet.model_payload()))
     assert 0 <= padding <= 500-len(unknowns[0]), "Fixture needs recalibration, not a larger real input cap."

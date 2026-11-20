@@ -165,7 +165,9 @@ def _schema(packet):
                            "end_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}}) for e in packet.evidence]}
     citations = {**array(cite, 8), "minItems": 1}
     fact = obj({"citations": citations})
-    interpretation = obj({"text": string(2_000), "citations": citations,
+    # The core already requires uncertainty in the prose as well as the label.
+    # Constrain sampling to that contract; quoted figures remain unrestricted.
+    interpretation = obj({"text": {**string(2_000), "pattern": r"\b(?:[Mm]ay|[Cc]ould|[Mm]ight|[Pp]ossible)\b"}, "citations": citations,
                           "qualifier": {"type": "string", "enum": ["Possible interpretation, not a forecast."]}})
     return obj({"schema": {"type": "string", "enum": [INDEXED_SCHEMA_VERSION]},
                 "packet_hash": {"type": "string", "enum": [packet.fingerprint]},
