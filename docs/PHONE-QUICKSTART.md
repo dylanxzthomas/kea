@@ -13,16 +13,16 @@ A short guide for the personal pilot, as of November 20, 2026. Dylan is the only
 ## Where things stand today
 
 - **App:** a signed build of Research (`603a58f`) is installed on your iPhone, and you report it opens.
-- **Mac:** Tailscale 1.104.7 is installed and waiting at its permissions/login step.
+- **Mac:** Tailscale 1.104.7 is connected. Its server name is `desktop`; that is separate from the app's working name, Research. Private HTTPS setup is waiting for browser sign-in/Serve activation.
 - **Not verified yet:** no private HTTPS address for the Mac, and no phone-to-server connection. Until both exist, the phone can show only the versions you have saved on it.
 
-Root will finish the Tailscale setup and give you a session file. This guide doesn't name a hostname or address because none exists yet.
+The operator will finish private HTTPS setup and provide a session file. The Mac currently sees no other Tailscale devices, so the iPhone's matching account and connection still need verification.
 
 ## Connecting, once the session file exists
 
 1. Open Research, then the **Private desk**, then **Connect**, then **Choose session file**.
-2. Pick the session file. The app shows the server's HTTPS address for you to check before anything is sent; tap **Connect** only if it's your Mac.
-3. On the phone you can switch on **Remember new connection on this iPhone**. It is off unless you choose it; with it off, you choose the file again after the app restarts.
+2. Pick the session file. The app shows the server's HTTPS address for you to check before anything is sent.
+3. Before tapping **Connect**, you may switch on **Remember new connection on this iPhone**. It is off unless you choose it; with it off, you choose the file again after the app restarts. Tap **Connect** only if the displayed address is your Mac. Remember saves only after that exact connection succeeds.
 
 The session file holds only the app's session for your server. It never contains the OpenAI key, which stays on the Mac.
 
