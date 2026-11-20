@@ -58,6 +58,8 @@ jobs:
         run: python3 scripts/check_owner_native.py
       - name: Check question source recovery and quotation permissions
         run: python3 tests/native/check_owner_question_ux.py
+      - name: Check settings transition ownership
+        run: python3 tests/native/check_settings_panel_lifecycle.py
       - name: Check private reader quotation and section geometry
         run: python3 -m unittest tests.test_owner_quote_display tests.test_owner_reader_layout -q
       - name: Build unsigned iOS app

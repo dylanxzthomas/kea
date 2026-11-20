@@ -252,15 +252,15 @@ struct SettingsView: View {
                     SettingsSection(title: "Coverage in this build") {
                         note("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
                         note("Connected briefs can include selected year-over-year comparisons. Full company financial tables and overviews remain fictional examples.")
+                        note("The private desk can create research for supported filings and answer questions about an exact brief when its server enables those actions. Saved versions stay separate.")
                     }
                     SettingsSection(title: "Not in this build") {
                         SettingsRow(title: "Alerts and background monitoring", symbol: "bell.slash", tint: Palette.muted)
                         SettingsRow(title: "Stock prices, ratings and estimates", symbol: "chart.line.downtrend.xyaxis", tint: Palette.muted)
                         SettingsRow(title: "Trading or brokerage connections", symbol: "xmark.circle", tint: Palette.muted)
-                        SettingsRow(title: "Ask-a-question", symbol: "text.bubble", tint: Palette.muted)
                     }
                     SettingsSection(title: "Privacy") {
-                        note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Sample mode works without a server.")
+                        note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Asking a private question sends its text and selected excerpts to that service and its AI provider. Sample mode works without a server.")
                         note("No app account is created. Device backups and copies you previously exported are outside these local controls.")
                     }
                     readingData
