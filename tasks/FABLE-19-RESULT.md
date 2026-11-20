@@ -125,3 +125,7 @@ The picker again showed the unreadable thumbnail of the session file; not zoomed
 ## Next
 
 After Root installs `0fb55bf`: record the quote disclosure opening and closing once, and repeat the save → relaunch → resume once.
+
+## Root integration note after final report
+
+The final acceptance section supersedes the earlier compiled-only/disclosure recheck requests and the old Next instruction. Physical-device gestures, Reduce Motion, VoiceOver and other explicitly untested coverage remain open. Root retained the27 geometry cases in the automated macOS runner, independently confirmed original saved versions/times after final relaunch and verified GOOG anchor `interpretation`. Source code is unchanged after the installed983070e reader.
