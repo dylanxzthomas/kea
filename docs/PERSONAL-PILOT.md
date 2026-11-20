@@ -1,34 +1,39 @@
 # Use the personal research pilot
 
-November 19, 2026. This is the private simulator pilot for NVDA, ANT/Anthropic, AAPL, TSM and GOOG. The three jobs are: find a company worth attention, understand its evidence-backed brief, and return to the exact research you saved. Current quality and checks are in [BUILD-STATUS](BUILD-STATUS.md).
+Updated November20,2026 during the overnight run. This is the private **Mac-local iPhone simulator pilot**, covering NVDA, ANT/Anthropic, AAPL, TSM and GOOG. It helps you understand a selected disclosure, ask a cited follow-up and recover the exact research you saved. Physical iPhone access is still unfinished. Current evidence and limits are in [BUILD-STATUS](BUILD-STATUS.md).
 
-## Open and use it
+## Open and connect
 
-1. Open the normal **Research** app on the dedicated **Fable13 iPhone17e** simulator. From Today, choose **Private desk**. The app has a separate fictional sample mode; switch that off when using the real private research.
-2. If disconnected, open the desk's connection control and import the staged **Private research session.json** through the file picker. Select the file; do not open or share its contents. The existing local service uses port8788. This is a private session file, separate from every model-provider key.
-3. Choose one of your five companies, then its current private draft. The draft retains source and generation dates and is labeled unreviewed/unpublished. A financial comparison retains its metric, full periods, unit, scale and accounting basis. **Source figures and method** reveals the exact inputs, citations and arithmetic.
-4. Read the qualified explanation, then open its cited passage. **Done** returns to the same reader position. A source fact, management's explanation and the app's possible interpretation remain distinct.
-5. Save a useful version. After quitting/reopening, **Continue** resumes that saved version even while disconnected, subject to its source-text availability. Old versions are preserved; a newer brief does not rewrite a saved one.
-6. To inspect source freshness, explicitly choose **Check SEC filings** on the desk. The first successful check establishes a recent filing window; it does not mean those filings happened today. A later check distinguishes additional IDs from a quiet window or failure. Closing/reopening the desk keeps its connection's baseline; disconnecting clears it. Reloading stored briefs is a separate action.
+1. Open **Research** on the dedicated **Fable13 iPhone17e** simulator. From Today choose **Private desk**. Keep fictional sample mode off for real research.
+2. If disconnected, use the connection control and import the staged **Private research session.json** through the picker. The service uses the existing private8788 endpoint. This is an app session file, separate from the provider key. Never paste an OpenAI key into the app. The session is held in memory and must be reimported after a full app relaunch.
+3. Select a company and its current private brief. Start with **GOOG** for a recent supported explanation of quarterly operating income versus net income. Dates identify the source and generation; an old filing is not today's company news.
 
-Every filing result offers an original or a company/research route. A quiet SEC window does not establish that no company news occurred. Original filing pages open in an in-app browser; a private draft link is attached only when its source event matches exactly.
+The normal public Today feed is separate and has no published real corpus. Use the Private desk for this pilot. The source/model service must be running on the same Mac. A physical iPhone does not reach that Mac through127.0.0.1.
 
-## Best current examples
+## Research and ask
 
-- **GOOG:** a valid29.93% quarterly operating-income comparison alongside weaker net income and management's attributed investment-valuation explanation. Inspect the separate management passage; it does not establish a single cause or cash loss.
-- **TSM:**75.05% quarterly operating-income growth, with margin and cost-share context. Monetary amounts are TWD thousands. One retained source fragment still needs editorial improvement.
-- **AAPL:**18.80% annual operating-income growth, with full fiscal periods and exact inputs. The newer draft adds relevant driver questions. Its gross-profit/expense growth wording remains ambiguous, and one question overstates what the selected passage proves; inspect the source before relying on those sentences.
-- **ANT:** a short supported business-delivery passage and like-duration operating/net-loss context. Fair-value effects are not presented as cash burn.
-- **NVDA:** current filed-release context and qualified operating-versus-net-income reasoning. An unresolved shipment question needs additional chronology evidence; no unsupported typed comparison is invented.
+Open the qualified interpretation and supporting source chips. The complete unchanged quote is available on demand. **Done** returns to the reader. Source statements, issuer-attributed explanations and possible AI interpretations have different labels. Private drafts and answers are unreviewed and unpublished.
 
-## Current limits and recovery
+**Ask about this brief** opens an editor for that exact version's acquired evidence. **Explain this brief** prefills an editable question; nothing is sent until you tap **Ask**. Each question stands alone: earlier conversation is not sent. The server can answer only from the selected excerpts, so an insufficient-evidence answer is useful information. It offers existing sources and an editable next question. It does not search the web, predict a price, calculate your position's P&L or prove that a selected excerpt represents the entire filing.
 
-These are retained private research candidates, not an interactive question-answering or automatic monitoring service. New briefs are generated only by a separate bounded operator action. Broad news, calls, current prices, portfolio import and alerts are not connected. Connector priorities are in [CORE-JOBS-AND-CONNECTORS](CORE-JOBS-AND-CONNECTORS.md).
+**Check SEC filings** is an explicit dated metadata check, separate from reloading stored briefs. The first successful check establishes a recent window; later checks distinguish additional filing IDs, quiet results and failures. Desk close/reopen retains the connection's baseline; disconnect clears it. A quiet SEC window does not mean no company news occurred.
 
-If a research reload fails, existing rows/figures and their original read time remain; retry explicitly. If a filing check fails, earlier successful company results remain and are dated. If the session is disconnected, saved research remains available; reconnect to read the server. Never enter an OpenAI key in this app.
+The company/filing **Create research** action submits one bounded job. It acquires a supported prepared/curated source selection and may generate a new private version. An unsupported layout reports that source selection is needed; it never substitutes fictional content or guesses a passage. Waiting, recovery and replay retain the same request identity. Do not repeatedly create new requests to work around an unknown result. New filing, changed snapshot, new draft and unchanged are provenance states, not proof that the business or investment thesis materially changed.
 
-The local service must be running on the simulator's Mac. The current private launcher/session are local ignored operator files; this is not a portable hosted account. A physical iPhone requires signing, an authenticated reachable service and device verification. The normal public Today feed is separate from this private desk and has no published real corpus yet.
+All model work uses the same user-authorized20USD total ceiling, including previous spend and unknown holds, with bounded per-attempt limits. A failed call is not automatically refunded. When that allowance or its configured period is unavailable, retained research and sources remain the useful fallback. Runtime availability after07:00 is governed by the final handoff report, not by this guide.
 
-The newer [reader walkthrough](../tasks/FABLE-19-RESULT.md) verifies that GOOG resumes at the interpretation after relaunch, repeated resume stays in that section, Back to top preserves GOOG as the newest Continue choice, and both original saves retain their versions and save times. Source chips now appear directly below the interpretation, before full quoted tables. Clocks show their time zone; the launch matches the default Dark canvas. The final quote-disclosure motion correction passed recorded opening and closing, and the final normal relaunch again resumed at the correct section. Root independently confirmed both original saved versions/times and GOOG’s interpretation checkpoint. The desk is reconnected, Dark, with fictional samples off. See BUILD-STATUS for exact acceptance scope. AAPL's original filing and the exact-event NVDA draft link also passed real gestures.
+## Save and return
 
-The system picker remains slow in the simulator. The separate public feed is not running; use the connected **Private desk**. This pilot is local to the Mac's simulator, pending physical-device signing and a reachable authenticated service.
+Save a useful version. **Continue** opens the newest readable saved version, and a saved checkpoint resumes its section. After quit/reopen, saved research can remain readable offline subject to its original source access. New research does not rewrite an old save or its save timestamp. The return indicator distinguishes a newly available server version from one actually read; it is not background monitoring. Question history is connection memory only and is not saved across relaunch.
+
+## Current examples and limits
+
+- **GOOG:** the newer explanation distinguishes quarterly operating growth from the adverse investment-related other-income swing. Quarter and nine-month trends differ; do not combine them. The selected passages do not explain the operating business drivers.
+- **AAPL:** operations and expense excerpts support an investor follow-up about gross-profit dollars versus operating expenses. Older saved versions retain their original wording and limitations; they are not silently corrected by a new brief.
+- **NVDA:** the current release and future outlook are separate periods. Preserve the range, extra-week and China data-center-compute qualifications.
+- **TSM:** the selected operating table uses TWD thousands and multiple duration/percentage columns. It does not establish USD ADR results, net income, EPS or cash flow.
+- **ANT:** selected operations distinguish operating loss from other expense and net loss. Accounting loss is not automatically cash burn; additional evidence is needed.
+
+Curated layouts are bounded support for these source documents, not universal filing coverage. No broker import, live quotes, licensed news/calls, automatic monitoring, cloud sync or push alerts are connected. Required versus optional integrations are in [CORE-JOBS-AND-CONNECTORS](CORE-JOBS-AND-CONNECTORS.md).
+
+If reload/check fails, retained rows and original clocks remain; retry explicitly. If disconnected, read saved research or reconnect for server versions. The system picker remains slow in the simulator. Prior real gestures verified saved reading/source return, but the latest question/create/return surfaces and final presentation still need a real touch walkthrough. A generic build or native HTTP test does not close that gap.

@@ -2,6 +2,12 @@
 
 This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
+## November20 overnight checkpoint —04:24Pacific
+
+Root integrates on `gpt/product-focus-08` through07:00Pacific. GPT core owns the reviewed carryforward-preparation helper; GPT native lane owns explanation-first presentation and final builds; GPT first-value lane independently reviews source semantics and will review carryforward safety. Separate worktrees remain mandatory. Actual Claude Opus5.5 delivered native question Models/Store/Views earlier in this run; the controller now reports the Mac locked, preventing further dispatch. Do not describe prepared tasks or GPT workers as active Claude work. Included allowance only; usage credits remain unauthorized.
+
+Five real source/model research jobs, five investor answers and a supported GOOG explanation passed actual source-bound native HTTP checks. Root promoted the verified assistant to8788 with the same existing private session/stores; canonical source/model secrets remain server-side. Phone/HTTPS access and latest gesture checks are still open. Authoritative evidence and costs are in [BUILD-STATUS](BUILD-STATUS.md) and the [live-loop report](../tasks/GPT-48-LIVE-ASSISTANT-LOOP.md). No main merge or public deployment occurred.
+
 ## Current source-control and work status
 
 ### Active November19 session through7PM Pacific

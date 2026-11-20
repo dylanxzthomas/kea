@@ -4,6 +4,8 @@ The command below runs the **metadata development service**. The separate review
 
 Python 3.10+, standard library only. Run from the project root:
 
+The optional private assistant is a **separate explicit entry point**: `python3 scripts/run_private_assistant.py --config /absolute/private/runtime.json`. Default is a configuration-only dry-run; only `--serve` starts the authenticated loopback service and durable worker. It requires existing initialized stores, a bounded authorized period, explicit source policies and server-side credentials. See [runtime assembly](../tasks/ASSISTANT-RUNTIME-20-RESULT.md), [curated layouts](../docs/CURATED-AUTO-RUNTIME.md) and the [closed question/research interface](../docs/PRIVATE-ASSISTANT-API.md). It does not change the metadata-service command below. Actual five-company inference/native-HTTP evidence and remaining device/UI limits are in the [live-loop checkpoint](../tasks/GPT-48-LIVE-ASSISTANT-LOOP.md).
+
 ```sh
 python3 backend/research_api.py
 ```
