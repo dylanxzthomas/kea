@@ -2,7 +2,17 @@
 
 This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
-## November20 overnight checkpoint —04:24Pacific
+## November20 morning continuation — through noon Pacific
+
+The user extended active work through **12:00PM Pacific November20**. Root integrates on `gpt/product-focus-08`, owns the live private runtime/credentials/budget and confirmed-phone readiness. The current8788 service uses the frozen same-grant manual-use period through07:00November21; no new20USD grant is created. At09:15 known commitment remains1.07068900USD including0.25USD unknown holds. Current authoritative operations/tests are in [BUILD-STATUS](BUILD-STATUS.md).
+
+GPT first-use lane delivered explicit disabled-Ask availability recovery and is implementing optional remembered connection in `gpt/remembered-connection-20`, `/Users/dylanszeto/Projects/investment-research-first-use-20`. Memory-only remains default; no automatic network/model action or real Keychain access is part of authored tests. GPT core independently reviews lifecycle/security, after its729-test backend audit and private Tailscale route proposal. Root owns integration, canonical docs, privacy manifest and final build/CI checks. These are GPT lanes.
+
+Actual Claude Opus5.5 completed the installed-app walkthrough9:20–9:35 on included allowance: one live Ask, one live Create, source return, all five first screens, third GOOG save and offline relaunch. Report aef76f5 is integrated. Root independently verified both original draft snapshots/save timestamps remain exact. At09:44 cumulative API commitment is1.11344900USD including0.25USD holds. The two UI defects it found are being fixed by Root. Subsequent desktop dispatch again reports a locked Mac, so the next prepared task is not counted as running. Task20 is marked completed to prevent accidental repeat paid actions; no usage credits are authorized.
+
+The user confirmed the paired physical iPhone. It reports Developer Mode enabled but is currently unavailable to Xcode. Automatic approval review rejected a signing attempt because automatic provisioning may contact Apple or change signing assets; explicit authorization is pending. No provisioning/installation, private HTTPS deployment, main merge or public release occurred.
+
+## Earlier November20 overnight checkpoint —04:24Pacific
 
 Root integrates on `gpt/product-focus-08` through07:00Pacific. GPT core owns the reviewed carryforward-preparation helper; GPT native lane owns explanation-first presentation and final builds; GPT first-value lane independently reviews source semantics and will review carryforward safety. Separate worktrees remain mandatory. Actual Claude Opus5.5 delivered native question Models/Store/Views earlier in this run; the controller now reports the Mac locked, preventing further dispatch. Do not describe prepared tasks or GPT workers as active Claude work. Included allowance only; usage credits remain unauthorized.
 

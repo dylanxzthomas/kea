@@ -1,3 +1,7 @@
+# COMPLETED — do not repeat paid actions
+
+Actual Claude completed this task9:20–9:35AM Pacific November20; report aef76f5 is integrated. Its one Ask and one Create were used. Do not repeat this walkthrough or send another paid request if an older prompt is resent. Root is integrating the defects and new connection work; wait for the combined-build QA task. The original instructions below are historical.
+
 # Actual Claude final personal-assistant acceptance
 
 Read AGENTS.md, docs/PRODUCT.md, docs/PRIVATE-ASSISTANT-API.md and docs/BUILD-STATUS.md. This task is for **actual signed-in Claude Desktop**, in its own worktree. A prepared task is not an active Claude session. Use the current selected model and included allowance only; if the UI indicates usage credits, stop and report. Stop by07:00Pacific November20. Start no new question/research submission after06:55; use the final minutes for the report so Root can quiesce the runtime for its07:00 handoff.

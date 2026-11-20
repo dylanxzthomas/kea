@@ -1323,10 +1323,12 @@ private struct OwnerReturnSection: View {
             default: break
             }
         }
-        return Array((changed + ready).prefix(3))
+        return changed + ready
     }
     var body: some View {
-        let rows = items
+        let available = items
+        let rows = Array(available.prefix(3))
+        let additionalCount = available.count - rows.count
         if !rows.isEmpty || ledger.warning != nil {
             VStack(alignment: .leading, spacing: 10) {
                 if let warning = ledger.warning { NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution) }
@@ -1356,6 +1358,10 @@ private struct OwnerReturnSection: View {
                             .accessibilityHint("Opens this exact private draft, with its source quotations")
                             if item.id != rows.last?.id { Hairline() }
                         }
+                    }
+                    if additionalCount > 0 {
+                        Text("\(additionalCount) more \(additionalCount == 1 ? "company has" : "companies have") stored research in the company list below.")
+                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Text("Private read markers stay on this device when you disconnect. Public reading-data export and reset do not include them.")

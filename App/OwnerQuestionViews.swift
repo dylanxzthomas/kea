@@ -141,6 +141,8 @@ struct OwnerAskSheet: View {
                 }
             }
             .canvasBackground()
+            // Sheets own their source-label scope; presentation need not inherit the reader's environment.
+            .environment(\.evidenceLabels, draft.evidenceLabels)
             .navigationTitle("Ask about this brief")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
