@@ -72,6 +72,18 @@ def _strict_window(symbol, snapshot):
     if (not isinstance(snapshot, SubmissionsSnapshot) or not valid_iso_timestamp(snapshot.retrieved_at)
             or snapshot.acquisition not in {"network", "cached_snapshot", "unknown"}):
         raise DisclosureCheckError("A proved or explicitly unknown metadata receipt is required.")
+    if not isinstance(snapshot.payload, dict):
+        raise DisclosureCheckError("A metadata object is required.")
+    if "cik" in snapshot.payload:
+        claimed = snapshot.payload["cik"]
+        if type(claimed) is int:
+            number = claimed if 0 < claimed <= 9_999_999_999 else None
+        elif isinstance(claimed, str) and re.fullmatch(r"[0-9]{1,10}", claimed, re.ASCII):
+            number = int(claimed) if int(claimed) > 0 else None
+        else:
+            number = None
+        if number is None or str(number).zfill(10) != COMPANY_BY_SYMBOL[symbol]["cik"]:
+            raise DisclosureCheckError("The metadata issuer conflicts with the selected company.")
     selected = select_recent(symbol, snapshot.payload, snapshot.retrieved_at, maximum_items=100)
     recent = snapshot.payload["filings"]["recent"]
     keys = ("accessionNumber", "form", "filingDate", "primaryDocument") + (("acceptanceDateTime",) if "acceptanceDateTime" in recent else ())

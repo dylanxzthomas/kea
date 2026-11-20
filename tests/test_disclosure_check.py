@@ -141,6 +141,36 @@ class DisclosureTests(unittest.TestCase):
         original["issuers"]["0001045810"].clear()
         self.assertEqual(dict(plan.baseline)["0001045810"], (id,))
 
+    def test_present_wrong_or_malformed_payload_cik_refused_before_normalization(self):
+        prior=baseline({"0001045810":["sec:0001045810:0001045810-25-000001"]})
+        for claimed in [320193,"0000320193",True,False,None,1045810.0,0,-1,10_000_000_000,"00010458100"," 1045810","+1045810","1e6","１０４５８１０",[],{}]:
+            data=payload();data["cik"]=claimed
+            with self.subTest(claimed=claimed),patch.object(d,"select_recent",wraps=d.select_recent) as parser:
+                result=check(config(prior=prior),SEC({"0001045810":SubmissionsSnapshot(data,RETRIEVED,"cached_snapshot")}))
+            parser.assert_not_called()
+            self.assertEqual(result["results"][0]["status"],"failed")
+            self.assertEqual(result["next_baseline"],prior)
+
+    def test_present_matching_cik_numeric_formats_and_absent_legacy_payload(self):
+        for claimed in [1045810,"1045810","0001045810"]:
+            data=payload();data["cik"]=claimed
+            result=check(sec=SEC({"0001045810":SubmissionsSnapshot(data,RETRIEVED,"cached_snapshot")}))
+            self.assertEqual(result["results"][0]["status"],"unseen")
+        self.assertEqual(check()["results"][0]["status"],"unseen")
+
+    def test_filing_agent_accession_and_alphabet_alias_names_not_mistaken_for_issuer(self):
+        data=payload(1);data["cik"]=2130357
+        data["filings"]["recent"]["accessionNumber"][0]="0001628280-26-074944"
+        result=check(config(("ANT",)),SEC({"0002130357":SubmissionsSnapshot(data,RETRIEVED,"cached_snapshot")}))
+        item=result["results"][0]["items"][0]
+        self.assertEqual(item["filing_id"],"sec:0002130357:0001628280-26-074944")
+        self.assertIn("/2130357/000162828026074944/",item["primary_url"])
+        data=payload(1);data.update(cik="0001652044",name="Alphabet Inc.",tickers=["GOOGL","GOOG"])
+        sec=SEC({"0001652044":SubmissionsSnapshot(data,RETRIEVED,"cached_snapshot")})
+        result=check(config(("GOOG","GOOGL")),sec)
+        self.assertEqual(result["results"][0]["status"],"unseen")
+        self.assertEqual(len(sec.calls),1)
+
     def test_existing_sec_transport_cache_receipt_and_tuple_compatibility(self):
         with tempfile.TemporaryDirectory() as directory:
             fetch = Mock(return_value=json.dumps(payload()).encode())
