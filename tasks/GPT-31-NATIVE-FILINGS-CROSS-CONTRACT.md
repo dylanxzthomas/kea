@@ -26,3 +26,9 @@ Temporary copied inputs/runner/data: `/tmp/owner-filings31-review`; compiled Swi
 - ResearchAPI.swift: `2965a3f102ec2855de59af34600654485e70eef9e379c48685ca7bc0f65d8518`
 
 Current native production code remained untouched. Root's forthcoming no-baseline actual GET can validate the remaining complete issuer descriptors, all five results and actual authenticated Swift transport; no unseen descriptors should be fabricated from IDs to manufacture that pass.
+
+## Follow-up: complete actual five-company GET replay
+
+Root subsequently supplied the actual authenticated no-baseline endpoint receipt `filings-owner-get-01.json`. Its114,225 bytes have SHA256 `54b3f68d00bc792458571cbe94934cb7e9a44b1a5562b08442f3c2004066512a`. A small Foundation-only executable decoded that exact unchanged file through ResearchJSON and OwnerFilingCheckValidator. All375 real descriptors pass: NVDA88, ANT13, AAPL100, TSM100, GOOG74; hasMore is true only for the two100-row windows. All five unseen/network receipts preserve source_checked_at==metadata_retrieved_at, null cached clocks and false model/display permissions. Source/form/publication/URL/issuer/baseline consistency checks pass without synthesizing missing descriptors.
+
+The three copied Swift source files match root's then-current integrated files byte-for-byte. This supersedes the earlier “remaining complete descriptors unavailable” limitation. It remains an offline decoder/validator replay of an actual root-acquired HTTP response, not an additional authenticated Swift transport request, app build, UI observation or source contact. Executable/runner remain under `/tmp/owner-filings31-review/full`; no active native file, key, network, app container or paid API was used.
