@@ -1,6 +1,5 @@
 """Keep the generation schema aligned with the existing uncertainty contract."""
 from copy import deepcopy
-import re
 import unittest
 
 from backend import model_provider as m, research as r
@@ -11,11 +10,13 @@ from tests.test_model_provider import packet
 class InterpretationSchemaTests(unittest.TestCase):
     def test_label_alone_does_not_satisfy_prose_uncertainty_and_cited_numbers_still_work(self):
         source = packet()
-        pattern = re.compile(m._schema(source)["properties"]["interpretations"]["items"]["properties"]["text"]["pattern"])
+        # The existing core enforces the wording. Keep it explicit in the prompt
+        # without requiring additional provider regex grammar support.
+        text_schema = m._schema(source)["properties"]["interpretations"]["items"]["properties"]["text"]
+        self.assertNotIn("pattern", text_schema)
+        self.assertIn("prose itself must also express uncertainty", source.model_payload()["system_instructions"])
         unqualified = "The reported revenue does not establish profitability."
         qualified = "The reported $12 million may provide a starting point, but does not establish profitability."
-        self.assertIsNone(pattern.search(unqualified))
-        self.assertIsNotNone(pattern.search(qualified))
         response = indexed(source)
         response["interpretations"] = [{"text": unqualified,
             "citations": deepcopy(response["facts"][0]["citations"]),
