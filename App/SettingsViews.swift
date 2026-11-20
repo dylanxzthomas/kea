@@ -9,24 +9,53 @@ import UniformTypeIdentifiers
 private struct SettingsPanel: ViewModifier {
     @Binding var isPresented: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// In the hierarchy. Set before the slide so the panel's first build cannot use up the
+    /// animation: it is placed off the trailing edge, then moved in on the next frame.
+    @State private var mounted = false
+    /// At rest on screen.
+    @State private var arrived = false
 
     func body(content: Content) -> some View {
         ZStack {
             content
-                .accessibilityHidden(isPresented)
-            if isPresented {
+                .accessibilityHidden(mounted)
+            if mounted {
                 SettingsView(close: { isPresented = false })
                     .background(Palette.canvas.ignoresSafeArea())
                     .overlay(alignment: .leading) {
                         Rectangle().fill(Palette.hairline).frame(width: 1).ignoresSafeArea().accessibilityHidden(true)
                     }
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                    // Reduce Motion: no travel, a fade only.
+                    .visualEffect { [arrived, reduceMotion] view, proxy in
+                        view.offset(x: arrived || reduceMotion ? 0 : proxy.size.width + 1)
+                    }
+                    .opacity(arrived || !reduceMotion ? 1 : 0)
                     .zIndex(1)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { isPresented = false }
             }
         }
-        .animation(reduceMotion ? Motion.fade : .snappy(duration: 0.3), value: isPresented)
+        .onAppear { if isPresented { mounted = true; arrived = true } }
+        .onChange(of: isPresented) { _, shown in shown ? enter() : leave() }
+    }
+
+    private var motion: Animation { reduceMotion ? Motion.fade : .snappy(duration: 0.32) }
+
+    private func enter() {
+        mounted = true
+        Task { @MainActor in
+            // One frame for the panel to be built and laid out off screen.
+            try? await Task.sleep(for: .milliseconds(30))
+            guard isPresented else { return }
+            withAnimation(motion) { arrived = true }
+        }
+    }
+
+    private func leave() {
+        withAnimation(motion) { arrived = false } completion: {
+            // A reopen during the exit keeps the panel.
+            if !isPresented { mounted = false }
+        }
     }
 }
 
