@@ -36,6 +36,8 @@ final class OwnerResearchStore: ObservableObject {
     @Published private(set) var selectedDraft: OwnerDraft?
     @Published private(set) var detailPhase = DetailPhase.idle
     @Published private(set) var requestedDraftID: String?
+    /// A version is issuer-level; aliases still require their own unchanged company wrapper.
+    @Published private(set) var requestedDraftSymbol: String?
     @Published private(set) var saved: [OwnerSavedSnapshot] = []
     @Published private(set) var persistenceWarning: String?
     /// Presentation can bind a pinned unsaved draft to the exact connection
@@ -133,7 +135,7 @@ final class OwnerResearchStore: ObservableObject {
         detailTask?.cancel(); detailTask = nil; detailID = UUID()
         loaders = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
-        selectedDraft = nil; requestedDraftID = nil; detailPhase = .idle
+        selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
         validationCache.removeAll()
         companies = ResearchCompany.initial
@@ -212,7 +214,7 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, let loaders else { return }
         detailTask?.cancel()
         let identifier = UUID(), currentSession = sessionID
-        detailID = identifier; requestedDraftID = versionID
+        detailID = identifier; requestedDraftSymbol = symbol; requestedDraftID = versionID
         selectedDraft = nil; detailPhase = .loading
         detailTask = Task { [weak self] in
             do {

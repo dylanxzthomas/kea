@@ -128,6 +128,62 @@ import Foundation
         try await Task.sleep(for:.milliseconds(15))
         check(racing.connection == .disconnected && racing.companies == ResearchCompany.initial, "Late catalog after disconnect cannot reconnect workspace")
 
+        // Authored wrapper-only aliases share this fictional issuer/version, as real
+        // GOOG/GOOGL responses share an issuer version. These are not Alphabet figures.
+        func aliasWrapper(_ symbol: String) throws -> OwnerDraft {
+            var object = try JSONSerialization.jsonObject(with:JSONEncoder().encode(first)) as! [String:Any]
+            var company = object["company"] as! [String:Any]
+            company["symbol"] = symbol
+            object["company"] = company
+            let result = try JSONDecoder().decode(OwnerDraft.self,from:JSONSerialization.data(withJSONObject:object))
+            try OwnerResearchValidator.validate(result,expectedSymbol:symbol,expectedVersionID:first.versionId,now:clock)
+            return result
+        }
+        let classA = try aliasWrapper("GOOGL"), classC = try aliasWrapper("GOOG")
+        let aliasReader = ControlledOwner(), aliases = store(files("alias-request"),aliasReader)
+        check(aliases.requestedDraftID == nil && aliases.requestedDraftSymbol == nil, "New store has no foreground request identity")
+        try aliases.connect(address:"http://127.0.0.1:8788",sessionToken:token)
+        try await waitFor { aliasReader.catalogs.count == 1 }
+        aliasReader.catalogs[0].resume(returning:companies)
+        try await waitFor { aliases.isConnected }
+        aliases.loadDraft(symbol:"GOOGL",versionID:first.versionId)
+        check(aliases.requestedDraftSymbol == "GOOGL" && aliases.requestedDraftID == first.versionId && aliases.detailPhase == .loading,
+              "Symbol and version are available synchronously before the first alias request runs")
+        try await waitFor { aliasReader.details.count == 1 }
+        aliases.loadDraft(symbol:"GOOG",versionID:first.versionId)
+        check(aliases.requestedDraftSymbol == "GOOG" && aliases.requestedDraftID == first.versionId && aliases.selectedDraft == nil && aliases.detailPhase == .loading,
+              "Same-version alias switch replaces the complete pending request identity")
+        try await waitFor { aliasReader.details.count == 2 }
+        check(aliasReader.details[0].0 == "GOOGL" && aliasReader.details[1].0 == "GOOG" && aliasReader.details[0].1 == aliasReader.details[1].1,
+              "Both exact alias requests reach the loader, despite equal issuer-level version IDs")
+        aliasReader.details[0].2.resume(returning:classA) // Transport deliberately ignores cancellation.
+        try await Task.sleep(for:.milliseconds(15))
+        check(aliases.selectedDraft == nil && aliases.detailPhase == .loading && aliases.requestedDraftSymbol == "GOOG",
+              "Cancelled alias success cannot replace the current pending symbol or content")
+        aliasReader.details[1].2.resume(returning:classC)
+        try await waitFor { aliases.detailPhase == .loaded }
+        check(aliases.selectedDraft == classC && aliases.requestedDraftSymbol == "GOOG" && aliases.requestedDraftID == classC.versionId,
+              "Current same-version alias loads its exact requested wrapper")
+        aliases.loadDraft(symbol:"GOOGL",versionID:first.versionId)
+        try await waitFor { aliasReader.details.count == 3 }
+        aliases.loadDraft(symbol:"GOOG",versionID:first.versionId)
+        try await waitFor { aliasReader.details.count == 4 }
+        aliasReader.details[3].2.resume(returning:classC)
+        try await waitFor { aliases.detailPhase == .loaded }
+        aliasReader.details[2].2.resume(throwing:OwnerResearchError.offline)
+        try await Task.sleep(for:.milliseconds(15))
+        check(aliases.detailPhase == .loaded && aliases.selectedDraft == classC && aliases.requestedDraftSymbol == "GOOG",
+              "Cancelled alias failure cannot replace the current loaded wrapper or phase")
+        aliases.loadDraft(symbol:"GOOGL",versionID:first.versionId)
+        try await waitFor { aliasReader.details.count == 5 }
+        aliases.disconnect()
+        check(aliases.requestedDraftSymbol == nil && aliases.requestedDraftID == nil && aliases.selectedDraft == nil && aliases.detailPhase == .idle,
+              "Disconnect clears both parts of foreground identity and visible content")
+        aliasReader.details[4].2.resume(returning:classA)
+        try await Task.sleep(for:.milliseconds(15))
+        check(aliases.requestedDraftSymbol == nil && aliases.requestedDraftID == nil && aliases.selectedDraft == nil && aliases.detailPhase == .idle,
+              "Late alias completion after disconnect cannot restore request identity or content")
+
         let expiryDisk = files("expiry"), expiryStore = store(expiryDisk,ControlledOwner())
         try expiryStore.save(expiring)
         let expiryBytes = try Data(contentsOf:expiryDisk.url("owner-saved.json"))
