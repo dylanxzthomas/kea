@@ -41,6 +41,10 @@ struct OwnerFilingCheckSection: View {
                         if let shared {
                             Text(shared).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                         }
+                        if snapshot.observations.contains(where: { $0.state == .noNewWithinCheckedWindow }) {
+                            Text("Nothing new is about the checked window only. It is not a statement that nothing happened at the company.")
+                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        }
                         Text("These are filing notices: form, date and the original. A stored private draft is linked only where it was built from that exact filing.")
                             .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
@@ -200,7 +204,7 @@ struct OwnerFilingCompanyRow: View {
         case .newToLastCheck:
             return "Not in the window at your last check in this session\(previousClock.map { " (\($0))" } ?? "")."
         case .noNewWithinCheckedWindow:
-            return "The same \(observation.receipt.currentFilingIds.count) filings as your last check\(previousClock.map { " (\($0))" } ?? ""). This is about the checked window, not a statement that nothing happened."
+            return "The same \(observation.receipt.currentFilingIds.count) filings as your last check\(previousClock.map { " (\($0))" } ?? "")."
         case .failed:
             let reason = switch observation.receipt.errorCode {
             case "check_deadline_exceeded": "The 12-second check ran out before this company was reached."
