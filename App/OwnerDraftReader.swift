@@ -461,8 +461,8 @@ struct OwnerDraftReader: View {
             if canOpenQuestions {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showAsk = true } label: {
-                        Label("Ask", systemImage: "text.bubble")
-                            .labelStyle(.titleAndIcon)
+                        Text("Ask")
+                            .font(.subheadline.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityIdentifier("owner.reader.ask")
@@ -522,7 +522,7 @@ struct OwnerDraftReader: View {
     }
 
     /// Not a reading section: connection-bound controls must never become saved checkpoints.
-    /// Its two mutually exclusive placements share this exact session/transport gate.
+    /// Both reader placements and the top-bar action share this exact session/transport gate.
     private var canOpenQuestions: Bool {
         owner.isConnected && owner.questions.hasTransport(for: owner.sessionID)
     }
