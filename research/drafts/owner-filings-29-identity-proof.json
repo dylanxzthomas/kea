@@ -1,0 +1,17 @@
+{
+  "status": "reproduced_wrong_present_cik_mislabeled_success_from_authored_memory_fixture",
+  "http_status": 200,
+  "supplied_payload_cik": "0000320193",
+  "requested_symbol": "NVDA",
+  "returned_company_cik": "0001045810",
+  "returned_status": "unseen",
+  "returned_filing": {
+    "filing_id": "sec:0001045810:0000320193-26-999991",
+    "form": "10-Q",
+    "published_at": "2026-11-18T20:00:00Z",
+    "primary_url": "https://www.sec.gov/Archives/edgar/data/1045810/000032019326999991/fictional-wrong-issuer.htm"
+  },
+  "source_origin": "cached_snapshot",
+  "research_reader_accessed": false,
+  "real_network_db_credentials_used": false
+}
