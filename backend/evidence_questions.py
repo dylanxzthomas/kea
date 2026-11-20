@@ -74,6 +74,12 @@ class EvidenceQuestion:
             if _instant(source.retrieved_at) > _instant(at):
                 raise QuestionError("Source clocks are inconsistent.")
 
+    @property
+    def complete_context_sources(self):
+        """Small operator-normalized fact sources stay whole, including headers."""
+        normalized = {c.evidence_id for fact in self.version.packet.facts for c in fact.citations}
+        return frozenset(e.id for e in self.version.packet.evidence if e.id in normalized and len(e.excerpt) <= 2000)
+
     def model_data(self):
         return {
             "schema": MODEL_SCHEMA,
@@ -82,6 +88,7 @@ class EvidenceQuestion:
             "company": dict(COMPANY_BY_SYMBOL[self.symbol]),
             "evidence": [{"evidence_id": e.id, "source_version": e.source_version,
                           "title": e.title, "published_at": e.published_at,
+                          "requires_complete_citation": e.id in self.complete_context_sources,
                           "segments": catalog_for(e).model_segments()}
                          for e in self.version.packet.evidence],
         }
@@ -96,7 +103,12 @@ INSTRUCTIONS = (
     "Facts contain citations only: the first resolved quote becomes the displayed source statement. "
     "Choose at most three concise, useful facts and two interpretations. Every point must help "
     "answer the question and cite its own supporting evidence, including period/unit/metric headers "
-    "for a financial interpretation. A cited table is not independent corroboration. "
+    "for a financial interpretation. Sources marked requires_complete_citation must be selected from "
+    "their first through last segment in every citation, so headers, units and qualifications stay attached. "
+    "A cited table is not independent corroboration. Prefer one direct explanation; add another only "
+    "when it answers the actual question. Do not restate that operating income rose because income "
+    "from operations rose. Explain the supported bridge. Do not add preferred dividends or common-holder "
+    "income distinctions unless that is the question; they do not explain a change in net income itself. "
     "Interpretations are at most 1500 characters, use may/could/might/possible, contain no digits or "
     "amounts or calendar dates: say the selected quarter or period instead of repeating a date or year. "
     "Retain the exact qualifier Possible interpretation, not a forecast. Attribute "
@@ -114,8 +126,8 @@ def answer_schema(question):
     citation = {"anyOf": [obj({
         "evidence_id": {"type": "string", "enum": [e.id]},
         "source_version": {"type": "string", "enum": [e.source_version]},
-        "start_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)},
-        "end_segment": {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)},
+        "start_segment": ({"type": "integer", "enum": [1]} if e.id in question.complete_context_sources else {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}),
+        "end_segment": ({"type": "integer", "enum": [len(catalog_for(e).segments)]} if e.id in question.complete_context_sources else {"type": "integer", "minimum": 1, "maximum": len(catalog_for(e).segments)}),
     }) for e in question.version.packet.evidence]}
     citations = {"type": "array", "items": citation, "minItems": 1, "maxItems": 3}
     return obj({
@@ -130,7 +142,7 @@ def answer_schema(question):
     })
 
 
-def validate_answer(raw, question):
+def validate_answer(raw, question, *, require_complete_context=True):
     if (type(raw) is not dict or set(raw) != {"schema", "version_id", "answer_status", "facts", "interpretations"}
             or raw["schema"] != MODEL_SCHEMA or raw["version_id"] != question.version.id
             or raw["answer_status"] not in {"answered", "insufficient_evidence"}):
@@ -153,6 +165,9 @@ def validate_answer(raw, question):
         for value in values:
             if type(value) is not dict or value.get("evidence_id") not in catalog:
                 raise QuestionError("Unknown answer citation.")
+            if (require_complete_context and value["evidence_id"] in question.complete_context_sources
+                    and (value.get("start_segment") != 1 or value.get("end_segment") != len(catalog[value["evidence_id"]].segments))):
+                raise QuestionError("A financial source citation must retain its complete bounded context.")
             try:
                 cite = catalog[value["evidence_id"]].resolve(value)
             except ValueError:
@@ -352,7 +367,9 @@ def validate_answer_result(result, question, *, now=utc_now):
             raw_point={"citations":indexed(point["citations"])}
             if name == "interpretations":raw_point.update(text=point["text"],qualifier=point["qualifier"])
             raw[name].append(raw_point)
-    resolved=validate_answer(raw,question)
+    # Existing immutable answers retain their original citation selections. The
+    # new inference quality rule never rewrites/repairs an earlier result.
+    resolved=validate_answer(raw,question,require_complete_context=False)
     if any(resolved[name] != result[name] for name in ("facts","interpretations")):
         raise QuestionError("Stored answer text differs from its exact source.")
     warnings=list(WARNINGS)

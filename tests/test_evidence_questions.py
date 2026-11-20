@@ -65,6 +65,24 @@ class EvidenceQuestionTests(unittest.TestCase):
         self.assertNotIn("facts", payload)
         self.assertEqual(payload["evidence"][0]["segments"][0]["text"], q.version.packet.evidence[0].excerpt)
 
+    def test_small_normalized_financial_source_keeps_headers_in_every_new_citation(self):
+        source=self.q.version.packet.evidence[0]
+        text="Unaudited financial statements in millions. Three months ended.\n"+source.excerpt+"\n"+("Additional authored table rows and qualifications. "*12)
+        changed=replace(source,excerpt=text)
+        # Pure catalog/schema fixture, not a claim this changed immutable version
+        # passed owner projection or was acquired from an actual issuer.
+        version=replace(self.q.version,packet=replace(self.q.version.packet,evidence=(changed,)))
+        q=EvidenceQuestion("NVDA",version,self.q.question)
+        self.assertIn(source.id,q.complete_context_sources)
+        schema=answer_schema(q)["properties"]["facts"]["items"]["properties"]["citations"]["items"]["anyOf"][0]
+        self.assertEqual(schema["properties"]["start_segment"]["enum"],[1])
+        raw=raw_answer(q);raw["facts"][0]["citations"][0].update(start_segment=2,end_segment=2)
+        with self.assertRaises(QuestionError):validate_answer(raw,q)
+        self.assertTrue(validate_answer(raw,q,require_complete_context=False)["facts"])
+        from backend.source_segments import catalog_for
+        raw["facts"][0]["citations"][0].update(start_segment=1,end_segment=len(catalog_for(changed).segments))
+        self.assertEqual(validate_answer(raw,q)["facts"][0]["text"],text)
+
     def test_wrong_issuer_version_refused(self):
         with self.assertRaises(QuestionError): EvidenceQuestion("GOOG", self.q.version, "Explain")
 
