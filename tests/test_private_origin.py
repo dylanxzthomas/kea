@@ -166,6 +166,7 @@ class PrivateOriginTests(unittest.TestCase):
         for method, target in [("GET", "/assistant/v1/questions"), ("PUT", "/assistant/v1/questions"),
                                ("POST", "/assistant/v1/questions?x=1"), ("POST", "/assistant/v1/questions#part"),
                                ("POST", "/assistant/v1/questions/"), ("POST", "/assistant/v1/%71uestions"),
+                               ("POST", "//assistant/v1/questions"), ("POST", "///assistant/v1/research"),
                                ("POST", "https://owner.example/assistant/v1/questions"), ("POST", "/owner/v1/draft")]:
             response, reads, _ = self.request(method=method, target=target, extra=("Content-Length: 2",), body=b"{}", maximum=4096, assistant=True)
             self.assertIn(b"400 Bad Request", response)

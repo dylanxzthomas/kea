@@ -451,7 +451,10 @@ def make_handler(service: ResearchService, *, limiter=None, request_policy=None,
                 self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
                 return False
             length = int(lengths[0]) if lengths else 0
-            if length and (length > maximum_request_body_bytes or self.command != "POST" or self.path not in {"/assistant/v1/questions", "/assistant/v1/research"}):
+            # The base parser collapses leading // in self.path. Body admission
+            # binds the literal request target, not that normalized alias.
+            literal_target = self.requestline.split()[1]
+            if length and (length > maximum_request_body_bytes or self.command != "POST" or literal_target not in {"/assistant/v1/questions", "/assistant/v1/research"}):
                 self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
                 return False
             return True
