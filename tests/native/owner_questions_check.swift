@@ -165,6 +165,110 @@ private final class AssistantOfflineHTTP: URLProtocol {
         let recased = quote.uppercased() == quote ? quote.lowercased() : quote.uppercased()
         if recased != quote { unverifiable(.init(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: recased), "Quote matching is case-exact") }
 
+        // MARK: Backend receipt parity (authored resolved wire records)
+        // Python emits str(Decimal(cost)), including exponent notation and signed
+        // zero. Preserve its value bounds without rounding to Foundation Decimal.
+        func backendReceipt(cost: String) throws -> OwnerQuestionAnswer {
+            let value: [String: Any] = [
+                "schema_version": "owner-answer-v1", "symbol": draft.company.symbol, "version_id": draft.versionId,
+                "question": asked, "answer_status": "answered", "facts": [["text": quote, "citations": [[
+                    "evidence_id": source.id, "source_version": source.sourceVersion, "quote": quote]]]],
+                "interpretations": [], "limitations": ["Private, AI-written and not reviewed."],
+                "provenance": ["provider": "authored", "model": "authored-model", "started_at": stamp, "completed_at": stamp,
+                               "input_tokens": 10, "output_tokens": 5, "measured_cost_usd": cost]]
+            return try ResearchJSON.decoder.decode(OwnerQuestionAnswer.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        for cost in ["1E-7", "0E-8", "-0E-8", "0.0000001", "1E-100", "1E+100", "10E-101", String(repeating: "1", count: 80)] {
+            try OwnerQuestionValidator.validate(backendReceipt(cost: cost), question: asked, draft: draft); checks += 1
+        }
+        for cost in ["NaN", "Infinity", "-0.001", "1E-101", "1E101", "0.00E-99", "1E999999999999999999999", String(repeating: "1", count: 81)] {
+            rejects("Invalid/nonfinite/overbound backend cost \(cost.prefix(20))") {
+                try OwnerQuestionValidator.validate(backendReceipt(cost: cost), question: asked, draft: draft)
+            }
+        }
+
+        // Keep the already-authored draft, changing only its selected source text
+        // for isolated literal/cap checks. Existing source assertions remain present
+        // in the Unicode case; no extra provider or external source is involved.
+        let draftWire = try Data(contentsOf: input.appendingPathComponent("draft.json"))
+        func sourceDraft(excerpt: String, id: String? = nil, version: String? = nil) throws -> OwnerDraft {
+            var value = try JSONSerialization.jsonObject(with: draftWire) as! [String: Any]
+            var sources = value["sources"] as! [[String: Any]]
+            sources[0]["excerpt"] = excerpt
+            if let id { sources[0]["id"] = id }
+            if let version { sources[0]["source_version"] = version }
+            value["sources"] = sources
+            return try ResearchJSON.decoder.decode(OwnerDraft.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        func resolvedAnswer(_ facts: [OwnerAnswerPoint], interpretations: [OwnerAnswerPoint] = [], question: String = asked) -> OwnerQuestionAnswer {
+            OwnerQuestionAnswer(symbol: draft.company.symbol, versionId: draft.versionId, question: question,
+                answerStatus: .answered, facts: facts, interpretations: interpretations,
+                limitations: ["Private, AI-written and not reviewed."], provenance: provenance)
+        }
+        let nfd = String(repeating: "x", count: 300) + "Cafe\u{0301}.\n"
+        let nfc = nfd.precomposedStringWithCanonicalMapping
+        let prefix = source.excerpt + String(repeating: " ", count: max(0, 319 - source.excerpt.unicodeScalars.count)) + "\n"
+        let unicodeDraft = try sourceDraft(excerpt: prefix + nfd + nfc + String(repeating: "t", count: 400))
+        let nfdCite = OwnerQuestionCitation(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: nfd)
+        let nfcCite = OwnerQuestionCitation(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: nfc)
+        check(nfd == nfc && Data(nfd.utf8) != Data(nfc.utf8), "The regression exercises actual canonical-but-not-byte equality")
+        try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: nfd, citations: [nfdCite, nfcCite])]), question: asked, draft: unicodeDraft); checks += 1
+        check(Set([nfdCite, nfcCite]).count == 2, "Distinct original NFC/NFD quotations remain distinct citations")
+        rejects("Changing only fact text to NFC cannot relabel the original NFD quote") {
+            try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: nfc, citations: [nfdCite])]), question: asked, draft: unicodeDraft)
+        }
+        rejects("An echoed question must retain its actual code points") {
+            try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: quote, citations: [cited])], question: "Why Caf\u{00E9}?"),
+                question: "Why Cafe\u{0301}?", draft: draft)
+        }
+        let unicodeID = "source:Cafe\u{0301}", unicodeVersion = "version:Cafe\u{0301}"
+        let identityDraft = try sourceDraft(excerpt: nfd, id: unicodeID, version: unicodeVersion)
+        for citation in [OwnerQuestionCitation(evidenceId: unicodeID.precomposedStringWithCanonicalMapping, sourceVersion: unicodeVersion, quote: nfd),
+                         OwnerQuestionCitation(evidenceId: unicodeID, sourceVersion: unicodeVersion.precomposedStringWithCanonicalMapping, quote: nfd)] {
+            rejects("Canonical Unicode equivalence cannot bind a different source identity") {
+                try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: nfd, citations: [citation])]), question: asked, draft: identityDraft)
+            }
+        }
+        rejects("Duplicate exact source statements are not independent answer points") {
+            try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: quote, citations: [cited]), .init(text: quote, citations: [cited])]), question: asked, draft: draft)
+        }
+
+        // Combining marks make grapheme counts tiny; backend limits count code points.
+        let overQuote = "e" + String(repeating: "\u{0301}", count: 2_000)
+        let overCite = OwnerQuestionCitation(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: overQuote)
+        rejects("Each original quote is at most 2000 Unicode code points") {
+            try OwnerQuestionValidator.validate(resolvedAnswer([.init(text: overQuote, citations: [overCite])]), question: asked, draft: sourceDraft(excerpt: overQuote))
+        }
+        let quotaQuotes = ["a", "b", "c"].map { $0 + String(repeating: "\u{0301}", count: 1_919) }
+        let quotaCites = quotaQuotes.map { OwnerQuestionCitation(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: $0) }
+        for lastLength in [240, 241] {
+            let last = "d" + String(repeating: "\u{0301}", count: lastLength - 1)
+            let lastCite = OwnerQuestionCitation(evidenceId: source.id, sourceVersion: source.sourceVersion, quote: last)
+            let candidate = resolvedAnswer([.init(text: quotaQuotes[0], citations: quotaCites), .init(text: last, citations: [lastCite])])
+            let context = try sourceDraft(excerpt: quotaQuotes.joined() + last)
+            if lastLength == 240 {
+                try OwnerQuestionValidator.validate(candidate, question: asked, draft: context); checks += 1
+            } else {
+                rejects("6001 resolved code points cannot hide in a handful of graphemes") {
+                    try OwnerQuestionValidator.validate(candidate, question: asked, draft: context)
+                }
+            }
+        }
+
+        for numeric in ["4", "９", "١", "²", "½", "Ⅳ", "四"] {
+            rejects("Interpretation numeric policy includes Python numeric class \(numeric)") {
+                try OwnerQuestionValidator.validate(resolvedAnswer([], interpretations: [.init(text: "This could reflect \(numeric) of demand.", citations: [cited], qualifier: OwnerQuestionValidator.qualifier)]), question: asked, draft: draft)
+            }
+        }
+        for text in ["Demand rose.", "This mayhem persists.", "It could_have changed.", OwnerQuestionValidator.qualifier, "  POSSIBLE INTERPRETATION, NOT A FORECAST....  "] {
+            rejects("Interpretation must be substantive and carry a standalone uncertainty word") {
+                try OwnerQuestionValidator.validate(resolvedAnswer([], interpretations: [.init(text: text, citations: [cited], qualifier: OwnerQuestionValidator.qualifier)]), question: asked, draft: draft)
+            }
+        }
+        for text in ["This may\u{0301} reflect demand.", "It mİght reflect demand.", "A poſſible explanation remains uncertain."] {
+            try OwnerQuestionValidator.validate(resolvedAnswer([], interpretations: [.init(text: text, citations: [cited], qualifier: OwnerQuestionValidator.qualifier)]), question: asked, draft: draft); checks += 1
+        }
+
         // Research jobs
         let previous = draft.versionId
         let newVersion = "research:" + String(repeating: "c", count: 64)

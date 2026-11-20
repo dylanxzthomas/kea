@@ -93,6 +93,16 @@ struct OwnerQuestionCitation: Decodable, Hashable {
     init(evidenceId: String, sourceVersion: String, quote: String) {
         self.evidenceId = evidenceId; self.sourceVersion = sourceVersion; self.quote = quote
     }
+    // Python source identities and strings compare code points, not Swift's
+    // canonical Unicode equivalence. Preserve both legitimate NFC/NFD quotes.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        Data(lhs.evidenceId.utf8) == Data(rhs.evidenceId.utf8)
+            && Data(lhs.sourceVersion.utf8) == Data(rhs.sourceVersion.utf8)
+            && Data(lhs.quote.utf8) == Data(rhs.quote.utf8)
+    }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(Data(evidenceId.utf8)); hasher.combine(Data(sourceVersion.utf8)); hasher.combine(Data(quote.utf8))
+    }
 }
 
 /// A fact (no qualifier: its text is the first citation's exact quote) or an interpretation
@@ -117,10 +127,10 @@ struct OwnerAnswerPoint: Decodable, Hashable {
     }
 
     var evidenceIDs: [String] {
-        var seen = Set<String>()
-        return citations.map(\.evidenceId).filter { seen.insert($0).inserted }
+        var seen = Set<Data>()
+        return citations.map(\.evidenceId).filter { seen.insert(Data($0.utf8)).inserted }
     }
-    func quotes(for evidenceID: String) -> [String] { citations.filter { $0.evidenceId == evidenceID }.map(\.quote) }
+    func quotes(for evidenceID: String) -> [String] { citations.filter { Data($0.evidenceId.utf8) == Data(evidenceID.utf8) }.map(\.quote) }
 }
 
 struct OwnerAnswerProvenance: Decodable, Hashable {
@@ -185,8 +195,8 @@ struct OwnerQuestionAnswer: Decodable, Hashable {
     }
 
     var citedEvidenceIDs: [String] {
-        var seen = Set<String>()
-        return (facts + interpretations).flatMap(\.citations).map(\.evidenceId).filter { seen.insert($0).inserted }
+        var seen = Set<Data>()
+        return (facts + interpretations).flatMap(\.citations).map(\.evidenceId).filter { seen.insert(Data($0.utf8)).inserted }
     }
 }
 
@@ -309,6 +319,75 @@ enum OwnerQuestionValidator {
     static let jobSchema = "assistant-job-v1"
     static let answerSchema = "owner-answer-v1"
 
+    private static func exact(_ lhs: String, _ rhs: String) -> Bool { Data(lhs.utf8) == Data(rhs.utf8) }
+    private static func exact(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) { case (nil, nil): return true; case let (left?, right?): return exact(left, right); default: return false }
+    }
+
+    /// Validate the value without Foundation Decimal's narrower precision/range.
+    /// Backend receipts are Python Decimal strings, with <=80 code points and
+    /// abs(adjusted()) <=100. Signed zero is nonnegative there, too.
+    private static func validCost(_ text: String) -> Bool {
+        guard !text.isEmpty, text.unicodeScalars.count <= 80,
+              text.range(of: #"\A[+\-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+\-]?[0-9]+)?\z"#, options: .regularExpression) != nil else { return false }
+        let negative = text.first == "-"
+        let unsigned = text.first == "-" || text.first == "+" ? String(text.dropFirst()) : text
+        let pieces = unsigned.lowercased().split(separator: "e", omittingEmptySubsequences: false)
+        guard pieces.count <= 2, let exponent = pieces.count == 2 ? Int(pieces[1]) : 0,
+              (-200...200).contains(exponent) else { return false }
+        let mantissa = pieces[0].split(separator: ".", omittingEmptySubsequences: false)
+        let fraction = mantissa.count == 2 ? mantissa[1].count : 0
+        let digits = Array(mantissa.joined().utf8)
+        let leading = digits.prefix(while: { $0 == 48 }).count
+        let isZero = leading == digits.count
+        guard !negative || isZero else { return false }
+        let adjusted = exponent - fraction + (isZero ? 0 : digits.count - leading - 1)
+        return (-100...100).contains(adjusted)
+    }
+
+    private static func pythonSpace(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x09...0x0D, 0x1C...0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000: return true
+        default: return false
+        }
+    }
+    private static func stripped(_ text: String) -> String {
+        let scalars = text.unicodeScalars.drop(while: pythonSpace)
+        let kept = scalars.reversed().drop(while: pythonSpace).reversed()
+        return String(String.UnicodeScalarView(kept))
+    }
+    private static func pythonWord(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar.value == 95 { return true }
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber: return true
+        default: return false
+        }
+    }
+    private static func uncertain(_ text: String) -> Bool {
+        let scalars = Array(text.unicodeScalars)
+        func folded(_ scalar: Unicode.Scalar) -> UInt32 {
+            switch scalar.value {
+            case 65...90: return scalar.value + 32
+            // Python re.IGNORECASE's additional matches for these ASCII words.
+            case 0x130, 0x131: return 105
+            case 0x17F: return 115
+            default: return scalar.value
+            }
+        }
+        for word in ["may", "could", "might", "possible"] {
+            let target = word.utf8.map(UInt32.init)
+            guard scalars.count >= target.count else { continue }
+            for start in 0...(scalars.count - target.count) {
+                let end = start + target.count
+                if (start == 0 || !pythonWord(scalars[start - 1])),
+                   (end == scalars.count || !pythonWord(scalars[end])),
+                   target.indices.allSatisfy({ folded(scalars[start + $0]) == target[$0] }) { return true }
+            }
+        }
+        return false
+    }
+
     static func lowercaseUUID(_ value: String) -> Bool {
         value.range(of: #"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil
     }
@@ -339,7 +418,7 @@ enum OwnerQuestionValidator {
     /// Fields every job shares, checked against what this client asked for.
     static func receipt(_ job: OwnerAssistantJob, requestID: String, kind: OwnerAssistantJob.Kind, symbol: String, versionID: String?) throws {
         guard job.schemaVersion == jobSchema, job.kind == kind, lowercaseUUID(job.jobId), job.requestId == requestID,
-              job.symbol == symbol, job.versionId == versionID,
+              exact(job.symbol, symbol), exact(job.versionId, versionID),
               instant(job.createdAt), instant(job.updatedAt) else {
             throw OwnerQuestionError.invalidJob
         }
@@ -367,14 +446,14 @@ enum OwnerQuestionValidator {
 
     static func validate(_ answer: OwnerQuestionAnswer, question: String, draft: OwnerDraft) throws {
         let provenance = answer.provenance
-        guard answer.schemaVersion == answerSchema, answer.symbol == draft.company.symbol, answer.versionId == draft.versionId,
-              answer.question == question,
+        guard answer.schemaVersion == answerSchema, exact(answer.symbol, draft.company.symbol), exact(answer.versionId, draft.versionId),
+              exact(answer.question, question),
               answer.facts.count <= 3, answer.interpretations.count <= 2,
               answer.limitations.count <= 8, answer.limitations.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.count <= 600 }),
               !provenance.provider.isEmpty, !provenance.model.isEmpty, provenance.model.unicodeScalars.count <= 120,
               instant(provenance.startedAt), instant(provenance.completedAt),
               provenance.inputTokens >= 0, provenance.outputTokens >= 0,
-              provenance.measuredCostUsd.range(of: #"\A\d+(\.\d+)?\z"#, options: .regularExpression) != nil else {
+              validCost(provenance.measuredCostUsd) else {
             throw OwnerQuestionError.invalidJob
         }
         switch answer.answerStatus {
@@ -382,20 +461,25 @@ enum OwnerQuestionValidator {
         case .insufficientEvidence: guard answer.facts.isEmpty, answer.interpretations.isEmpty, !answer.limitations.isEmpty else { throw OwnerQuestionError.invalidJob }
         }
         var quoted = 0
+        var seenPoints = Set<Data>()
         for (point, isFact) in answer.facts.map({ ($0, true) }) + answer.interpretations.map({ ($0, false) }) {
             guard (1...3).contains(point.citations.count), Set(point.citations).count == point.citations.count,
-                  !point.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OwnerQuestionError.invalidJob }
+                  !stripped(point.text).isEmpty, seenPoints.insert(Data(point.text.utf8)).inserted else { throw OwnerQuestionError.invalidJob }
             if isFact {
-                guard point.qualifier == nil, point.text == point.citations[0].quote else { throw OwnerQuestionError.invalidJob }
+                guard point.qualifier == nil, exact(point.text, point.citations[0].quote) else { throw OwnerQuestionError.invalidJob }
             } else {
-                guard point.qualifier == qualifier, point.text.unicodeScalars.count <= 1_500 else { throw OwnerQuestionError.invalidJob }
+                var normalized = stripped(point.text).lowercased()
+                while normalized.hasSuffix(".") { normalized.removeLast() }
+                guard point.qualifier.map({ exact($0, qualifier) }) == true, point.text.unicodeScalars.count <= 1_500,
+                      !point.text.unicodeScalars.contains(where: { $0.properties.numericType != nil }), uncertain(point.text),
+                      !exact(normalized, String(qualifier.lowercased().dropLast())) else { throw OwnerQuestionError.invalidJob }
             }
             for citation in point.citations {
-                guard let source = draft.sources.first(where: { $0.id == citation.evidenceId }), source.sourceVersion == citation.sourceVersion,
-                      !citation.quote.isEmpty, source.excerpt.range(of: citation.quote, options: .literal) != nil else {
+                guard let source = draft.sources.first(where: { exact($0.id, citation.evidenceId) }), exact(source.sourceVersion, citation.sourceVersion),
+                      !citation.quote.isEmpty, citation.quote.unicodeScalars.count <= 2_000, source.excerpt.range(of: citation.quote, options: .literal) != nil else {
                     throw OwnerQuestionError.unverifiableAnswer
                 }
-                quoted += citation.quote.count
+                quoted += citation.quote.unicodeScalars.count
             }
         }
         guard quoted <= 6_000 else { throw OwnerQuestionError.invalidJob }
@@ -408,7 +492,7 @@ enum OwnerQuestionValidator {
         if job.state == .succeeded {
             guard let result = job.research, result.schemaVersion == "assistant-research-result-v1",
                   OwnerResearchValidator.versionID(result.versionId), !result.eventId.isEmpty, result.eventId.unicodeScalars.count <= 300,
-                  result.previousVersionId == previousVersionID, instant(result.sourceCheckedAt) else {
+                  exact(result.previousVersionId, previousVersionID), instant(result.sourceCheckedAt) else {
                 throw OwnerQuestionError.invalidJob
             }
         }
