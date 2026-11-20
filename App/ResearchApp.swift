@@ -88,7 +88,7 @@ struct ResearchRootView: View {
                 OnboardingView()
             }
         }
-        .sheet(isPresented: $router.showSettings) { SettingsView() }
+        .settingsPanel(isPresented: $router.showSettings)
         .onAppear(perform: restoreNavigation)
         .onChange(of: router.today) { _, _ in persistNavigation() }
         .onChange(of: router.companies) { _, _ in persistNavigation() }
