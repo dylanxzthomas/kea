@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 // Authored metadata only; no actual company filing/source, credential or network call.
 private let registry = ResearchCompany.initial + [.init(symbol:"GOOGL",name:"Authored alias registry entry",cik:"0001652044")]
@@ -116,6 +117,32 @@ private final class FilingHTTP: URLProtocol {
         for symbols in [[],["NVDA","NVDA"],["NOPE"],["NVDA","ANT","AAPL","TSM","GOOG","MSFT"]] {
             check((try? OwnerFilingCheckValidator.groups(symbols:symbols,companies:registry)) == nil,"Invalid symbol plan refused")
         }
+
+        // Readiness can change without changing the session, registry or published results.
+        let readiness = OwnerFilingCheckStore(now:{clock}), readinessSession = UUID()
+        var readinessReads = 0, notices = 0
+        var snapshotsAtNotice:[Bool] = []
+        readiness.adopt(sessionID:readinessSession,companies:registry,checker:nil)
+        let observation = readiness.objectWillChange.sink {
+            notices += 1
+            snapshotsAtNotice.append(readiness.snapshot(for:readinessSession) != nil)
+        }
+        let available:OwnerFilingCheckStore.Checker = { symbols in readinessReads += 1;return try decode(object(symbols)) }
+        readiness.adopt(sessionID:readinessSession,companies:registry,checker:available)
+        check(notices == 1 && snapshotsAtNotice == [false] && readiness.snapshot(for:readinessSession) != nil,
+              "Same-session nil-to-enabled checker publishes before availability changes")
+        let afterEnable = notices
+        for _ in 0..<5 { _ = readiness.snapshot(for:readinessSession) }
+        readiness.adopt(sessionID:readinessSession,companies:registry,checker:available)
+        check(notices == afterEnable && readinessReads == 0,"Snapshot reads and unchanged readiness neither publish nor request metadata")
+        readiness.adopt(sessionID:readinessSession,companies:registry,checker:nil)
+        check(notices > afterEnable && readiness.snapshot(for:readinessSession) == nil && readinessReads == 0,
+              "Disabling availability publishes and hides the snapshot without a read")
+        let replacementSession = UUID(), beforeSession = notices
+        readiness.adopt(sessionID:replacementSession,companies:registry,checker:available)
+        check(notices > beforeSession && readiness.snapshot(for:readinessSession) == nil && readiness.snapshot(for:replacementSession) != nil && readinessReads == 0,
+              "Changed session publishes and exposes readiness only for its own UUID")
+        observation.cancel()
 
         let controlled = ControlledChecks(), store = OwnerFilingCheckStore(now:{clock}), session = UUID()
         store.adopt(sessionID:session,companies:registry,checker:controlled.read)

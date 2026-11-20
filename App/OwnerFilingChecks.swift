@@ -268,7 +268,13 @@ final class OwnerFilingCheckStore: ObservableObject {
             cancel(); baseline = [:]; successful = [:]; observations = []; latestReceipt = nil; phase = .idle
         }
         self.sessionID = sessionID
-        do { try OwnerFilingCheckValidator.registry(companies); self.companies = companies; self.checker = checker }
+        do {
+            try OwnerFilingCheckValidator.registry(companies)
+            // Readiness is private state used by snapshot(for:). Enabling the checker can
+            // leave every @Published value unchanged, so announce it before that transition.
+            if (self.checker == nil) != (checker == nil) { objectWillChange.send() }
+            self.companies = companies; self.checker = checker
+        }
         catch { self.companies = []; self.checker = nil; phase = .failed(OwnerFilingCheckError.invalidSelection.localizedDescription) }
     }
     func cancel() { task?.cancel(); task = nil; operation = UUID(); if phase == .checking { phase = latestReceipt == nil ? .idle : .complete } }
