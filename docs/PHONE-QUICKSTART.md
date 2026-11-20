@@ -1,6 +1,6 @@
-# Research on your iPhone: quickstart
+# Kea personal pilot: iPhone quickstart
 
-A short guide for the personal pilot, as of November 20, 2026. Dylan is the only user.
+A short guide for the personal pilot, as of November 20, 2026. Kea is the project name; the installed iPhone app is still labeled **Research**. Dylan is the only user.
 
 ## The three pieces
 
