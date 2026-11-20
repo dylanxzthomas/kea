@@ -2,6 +2,10 @@
 
 November 19, 2026; updated for the current private integration branch after the live five-company filing checks and reader integration. This is an implementation/procurement priority, not a claim of broad coverage, payment demand or completed release. No credential file, API account, paid call, source purchase or vendor contact was used for this audit. Primary-source product/access pages below were read publicly on this date; actual account access and contractual scope remain separate.
 
+## November20 implementation update
+
+The optional private assistant now acquires bounded supported SEC source selections and generates a new brief through an explicit app job. Cited questions over **one exact version** are implemented, including insufficient-evidence recovery, and passed actual source/model/native HTTP evaluations for all five priority companies. The former two-version question proposal below was not adopted. Retained reading and metadata checks remain separate from generation; no view refresh initiates inference. See the [live-loop evidence](../tasks/GPT-48-LIVE-ASSISTANT-LOOP.md), [closed interface](PRIVATE-ASSISTANT-API.md) and [curated runtime](CURATED-AUTO-RUNTIME.md). Remaining calls/news/price/connectors below are procurement candidates, not connected services. This update supersedes historical statements below that all generation is operator-only or questions are merely proposed.
+
 ## The product to make dependable
 
 **Understand the companies I follow, know what deserves attention, and continue my reasoning without starting over.** These are three moments of one research assistant, not three unrelated feature bundles. The [coded review evidence](DEMAND-EVIDENCE-2026-11-19.md) supports prioritizing company understanding, inspectable reasoning and reliable return; the convenience samples do not establish our price or retention.
