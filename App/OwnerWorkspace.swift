@@ -210,11 +210,6 @@ extension OwnerResearchStore {
         }
     }
 
-    /// The saved version with a reading position, newest save first: one-tap resume after relaunch.
-    var resumable: OwnerSavedSnapshot? {
-        saved.first { $0.anchor != nil && availableSavedDraft($0.id) != nil }
-    }
-
     /// The next priority company, after `symbol` and wrapping, that has a draft readable now.
     func nextDeskDraft(after symbol: String) -> (company: ResearchCompany, title: String, route: OwnerRoute)? {
         let list = priorityCompanies

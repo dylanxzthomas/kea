@@ -184,6 +184,21 @@ import Foundation
         check(aliases.requestedDraftSymbol == nil && aliases.requestedDraftID == nil && aliases.selectedDraft == nil && aliases.detailPhase == .idle,
               "Late alias completion after disconnect cannot restore request identity or content")
 
+        let resumeDisk = files("resume-selection"), resumeStore = store(resumeDisk,ControlledOwner())
+        try resumeStore.save(first)
+        try resumeStore.setAnchor("facts",for:first.versionId)
+        try resumeStore.save(second)
+        check(resumeStore.resumable?.id == second.versionId && resumeStore.resumable?.anchor == nil,
+              "Newest readable save at top wins over an older save with an anchor")
+        try resumeStore.setAnchor("interpretation",for:second.versionId)
+        check(resumeStore.resumable?.id == second.versionId, "Adding a position keeps the newest save selected")
+        try resumeStore.setAnchor(nil,for:second.versionId)
+        check(resumeStore.resumable?.id == second.versionId && resumeStore.resumable?.draft == second,
+              "Clearing the newest anchor does not select older research or rewrite its draft")
+        let resumeRestart = store(resumeDisk,ControlledOwner())
+        check(resumeRestart.resumable?.id == second.versionId && resumeRestart.resumable?.anchor == nil,
+              "Newest top-position selection survives disconnected restart")
+
         let expiryDisk = files("expiry"), expiryStore = store(expiryDisk,ControlledOwner())
         try expiryStore.save(expiring)
         let expiryBytes = try Data(contentsOf:expiryDisk.url("owner-saved.json"))
@@ -191,6 +206,7 @@ import Foundation
         let originalClock = clock
         clock = ISO8601DateFormatter().date(from:expiring.sources[0].permissions.expiresAt!)!.addingTimeInterval(1)
         check(expiryStore.availableSavedDraft(expiring.versionId) == nil && expiryStore.saved.count == 1, "Expiry withholds full text without deleting saved metadata")
+        check(expiryStore.resumable == nil, "Unavailable expired source text is not offered as Continue")
         let expiredRestart = store(expiryDisk,ControlledOwner())
         check(expiredRestart.saved.count == 1 && expiredRestart.availableSavedDraft(expiring.versionId) == nil, "Expired snapshot survives restart but stays unavailable")
         check(try Data(contentsOf:expiryDisk.url("owner-saved.json")) == expiryBytes, "Expiry never rewrites/deletes saved bytes")

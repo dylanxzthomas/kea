@@ -329,6 +329,12 @@ final class OwnerResearchStore: ObservableObject {
         return OwnerReadClock.instant(raw)
     }
 
+    /// Newest readable save, including a version positioned at the top. An anchor
+    /// changing to nil must not switch Continue to an older company's save.
+    var resumable: OwnerSavedSnapshot? {
+        saved.first { availableSavedDraft($0.id) != nil }
+    }
+
     func save(_ draft: OwnerDraft) throws {
         try OwnerResearchValidator.validate(draft, now: now())
         guard !isSaved(draft.versionId) else { return }
