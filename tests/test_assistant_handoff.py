@@ -306,6 +306,33 @@ class HandoffTests(unittest.TestCase):
             db.execute('CREATE TABLE reservations (id INTEGER PRIMARY KEY,call_id TEXT NOT NULL,period_id TEXT NOT NULL,maximum TEXT NOT NULL,actual TEXT,state TEXT NOT NULL)')
         with self.assertRaises(handoff.HandoffError):handoff.preview(self.f.path,**self.options())
 
+    def check_associated_future(self,path):
+        start,end='2026-11-24T00:00:00Z','2026-11-25T00:00:00Z'
+        with PilotBudgetLedger(path,period_start=start,period_end=end,cap_usd=Decimal('.95'),now=lambda:start):pass
+        before=self.rows();legacy_before=self.rows(self.legacy)
+        options=self.options()|{'overall_ceiling':Decimal(1)}
+        result=handoff.preview(self.f.path,**options)
+        self.assertEqual(result['reason'],'unexpired_associated_period')
+        self.assertFalse(result['ready'])
+        self.assertEqual(Decimal(result['successor_cap_usd']),Decimal('.95'))
+        with self.assertRaises(handoff.HandoffError):self.prepare(overall_ceiling=Decimal(1))
+        self.assertEqual(self.rows(),before);self.assertEqual(self.rows(self.legacy),legacy_before)
+        self.assertFalse(self.destination.exists())
+
+    def test_unused_nonoverlapping_canonical_future_allocation_blocks_transfer(self):
+        self.check_associated_future(self.config.cost_db)
+
+    def test_unused_nonoverlapping_legacy_future_allocation_blocks_transfer(self):
+        self.check_associated_future(self.legacy)
+
+    def test_expired_associated_history_permits_carryforward_without_rejecting_own_successor(self):
+        start,end='2026-11-20T00:00:00Z','2026-11-21T00:00:00Z'
+        with PilotBudgetLedger(self.legacy,period_start=start,period_end=end,cap_usd=Decimal('.95'),now=lambda:start) as ledger:
+            charge=ledger.reserve('authored-expired-associated',Decimal('.2'));ledger.settle(charge,Decimal('.1'))
+        result=self.prepare(overall_ceiling=Decimal(1))
+        self.assertEqual(Decimal(result['successor_cap_usd']),Decimal('.85'))
+        self.assertTrue((self.destination/'runtime.json').is_file())
+
 
 if __name__=='__main__':
     unittest.main()

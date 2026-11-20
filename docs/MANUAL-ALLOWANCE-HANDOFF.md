@@ -43,6 +43,11 @@ ready. **Actual preparation requires the current period to have ended on the rea
 UTC clock, and the successor end must still be future.** The CLI has no clock
 override. Time is checked again under exclusive ownership before insertion and
 publication. Unspent future periods cannot be copied into further future grants.
+Every **pre-existing period in every named associated ledger**, including an
+unused nonoverlapping future allocation, must also have ended. Otherwise preview
+reports `unexpired_associated_period`; cost-free future allocations are not free
+money. Repeated checks use the frozen pre-allocation histories, excluding only the
+tool's own new successor row. Existing history-digest checks detect stray inserts.
 
 ## Explicit preparation
 

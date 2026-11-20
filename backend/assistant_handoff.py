@@ -195,16 +195,18 @@ def _check_files(inputs):
             raise HandoffError('An explicit configuration changed during handoff; nothing may be recomputed silently.')
 
 
-def _time_reason(inputs, now):
+def _time_reason(inputs, now, snapshots):
     at = _stamp(now())
     if at < _stamp(inputs.config.period_end): return 'await_current_period_end'
     if at >= _stamp(inputs.end): return 'successor_period_has_ended'
+    if any(_stamp(period[2]) > at for snapshot in snapshots for period in snapshot['periods']):
+        return 'unexpired_associated_period'
     return None
 
 
-def _require_time(inputs, now):
-    if _time_reason(inputs,now) is not None:
-        raise HandoffError('Preparation requires an ended parent period and a still-future successor end.')
+def _require_time(inputs, now, snapshots):
+    if _time_reason(inputs,now,snapshots) is not None:
+        raise HandoffError('Preparation requires all pre-existing associated periods ended and a still-future successor end.')
 
 
 def _evaluate(inputs, snapshots=None, *, now=utc_now):
@@ -229,7 +231,7 @@ def _evaluate(inputs, snapshots=None, *, now=utc_now):
     elif cap <= 0: reason='no_remaining_allowance'
     elif any(limit>cap for limit in attempts): reason='remaining_below_existing_attempt_limit'
     elif queued or running: reason='pending_jobs_require_operator_review'
-    else: reason=_time_reason(inputs,now)
+    else: reason=_time_reason(inputs,now,snapshots)
     return {'schema_version':'assistant-handoff-preview-v1','current_period_start':c.period_start,'current_period_end':c.period_end,
             'successor_start':c.period_end,'successor_end':inputs.end,'overall_ceiling_usd':str(inputs.ceiling),
             'known_committed_usd':str(used),'current_remaining_usd':str(remaining),'successor_cap_usd':str(cap),
@@ -329,7 +331,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                             raise HandoffError('An old ledger changed after preview; no remaining grant may be silently recalculated.')
                     if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared during preparation.')
                 unchanged()
-                _require_time(inputs,now)
+                _require_time(inputs,now,snapshots)
                 start,end,cap = inputs.config.period_end,inputs.end,summary['successor_cap_usd']
                 if connection.execute('SELECT 1 FROM periods WHERE start<? AND end>?',(end,start)).fetchone():
                     raise HandoffError('A successor period already exists or overlaps; no allocation was changed.')
@@ -345,7 +347,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                         raise HandoffError('An old legacy ledger changed during preparation.')
                 _check_files(inputs)
                 if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared during preparation.')
-                _require_time(inputs,now)
+                _require_time(inputs,now,snapshots)
                 try: connection.execute('COMMIT'); committed=True
                 except Exception:
                     committed = not connection.in_transaction
@@ -366,7 +368,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
                     raise HandoffError('Old cost history changed after allocation; the retained stage requires review.')
             _check_files(inputs)
             if _jobs(inputs.config.job_db)!=(0,0): raise HandoffError('Pending jobs appeared after allocation.')
-            _require_time(inputs,now)
+            _require_time(inputs,now,snapshots)
             _publish(stage,destination)
             return {**summary,'schema_version':'assistant-handoff-prepared-v1'}
         except Exception:
