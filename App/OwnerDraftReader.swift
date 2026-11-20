@@ -8,6 +8,35 @@ import SwiftUI
 // recorded limit is retained verbatim. Source text, calculations and AI-written text are
 // labeled separately. There is no share or export control.
 
+// MARK: Contained quotation display (pure)
+
+/// Display indices only: never edits claims or their source record. Call with the actual
+/// visible window so an offscreen quote cannot hide a statement that is being shown.
+private enum OwnerContainedQuoteDisplay {
+    static func retainedIndices(_ facts: [OwnerDraftClaim]) -> [Int] {
+        let text = facts.map { Data($0.text.utf8) }
+        return facts.indices.filter { index in
+            guard !text[index].isEmpty, !facts[index].citations.isEmpty else { return true }
+            return !facts.indices.contains { other in
+                guard other != index, text[other].count >= text[index].count,
+                      // Equal-text duplicates keep their first occurrence. A later equal
+                      // text with additional citations is retained as well, not relabeled.
+                      text[other].count > text[index].count || other < index,
+                      text[other].range(of: text[index]) != nil,
+                      Data(facts[other].qualifier.utf8) == Data(facts[index].qualifier.utf8) else { return false }
+                return facts[index].citations.allSatisfy { citation in
+                    guard !citation.quote.isEmpty else { return false }
+                    return facts[other].citations.contains { covering in
+                        Data(covering.evidenceId.utf8) == Data(citation.evidenceId.utf8) &&
+                        Data(covering.sourceVersion.utf8) == Data(citation.sourceVersion.utf8) &&
+                        Data(covering.quote.utf8).range(of: Data(citation.quote.utf8)) != nil
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Route resolution
 
 /// Resolves one private version: the copy saved on this device first (the exact version with
@@ -486,18 +515,21 @@ struct OwnerDraftReader: View {
                           detail: "Quoted as written, including table rows. A quote is the source's statement, not a checked fact.")
             let facts = draft.draft.facts
             let shown = showAllFacts ? facts : Array(facts.prefix(factLimit))
+            let indices = draft.comparisons.isEmpty ? Array(shown.indices) : OwnerContainedQuoteDisplay.retainedIndices(shown)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { index, claim in
-                    claimRow(claim, index: index + 1, kind: "Source statement", spoken: "Source statement, exact quote")
+                ForEach(Array(indices.enumerated()), id: \.element) { position, index in
+                    claimRow(shown[index], index: position + 1, kind: "Source statement", spoken: "Source statement, exact quote")
                         .id("fact-\(index)")
                         // With no calculated figure, the first exact statement is what arrives.
                         .opacity(index > 0 || !draft.comparisons.isEmpty || figureArrived ? 1 : 0)
                         .offset(y: index > 0 || !draft.comparisons.isEmpty || figureArrived ? 0 : 14)
-                    if index < shown.count - 1 { Hairline(inset: 30) }
+                    if position < indices.count - 1 { Hairline(inset: 30) }
                 }
             }
             if facts.count > factLimit && !showAllFacts {
-                Button("Show all \(facts.count) source statements") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllFacts = true } }
+                Button(draft.comparisons.isEmpty ? "Show all \(facts.count) source statements" : "Show all source context") {
+                    withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAllFacts = true }
+                }
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
