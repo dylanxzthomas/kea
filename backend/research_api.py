@@ -15,8 +15,10 @@ from urllib import error, parse, request
 
 try:
     from backend.http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
+    from backend.sec_receipts import SubmissionsSnapshot
 except ModuleNotFoundError:  # also preserve `python3 backend/research_api.py`
     from http_limits import BoundedHTTPServer, RequestLimiter, local_request_allowed
+    from sec_receipts import SubmissionsSnapshot
 
 
 COMPANIES = (
@@ -162,6 +164,11 @@ class SECClient:
         return body
 
     def submissions(self, company: dict) -> tuple[dict, str]:
+        # Preserve the existing reader/operator tuple API exactly.
+        snapshot = self.submissions_snapshot(company)
+        return snapshot.payload, snapshot.retrieved_at
+
+    def submissions_snapshot(self, company: dict) -> SubmissionsSnapshot:
         self.user_agent = validate_user_agent(self.user_agent)
         path = self.cache_dir / f"{company['cik']}.json"
         # One cache lock also prevents simultaneous duplicate refreshes.
@@ -171,7 +178,7 @@ class SECClient:
                     cached = json.loads(path.read_text(encoding="utf-8"))
                     age = time.time() - cached["cached_at_epoch"]
                     if math.isfinite(age) and 0 <= age < CACHE_TTL_SECONDS and valid_iso_timestamp(cached.get("retrieved_at")) and isinstance(cached.get("payload"), dict):
-                        return cached["payload"], cached["retrieved_at"]
+                        return SubmissionsSnapshot(cached["payload"], cached["retrieved_at"], "cached_snapshot")
             except (OSError, ValueError, TypeError, KeyError, OverflowError):
                 pass
             url = f"https://data.sec.gov/submissions/CIK{company['cik']}.json"
@@ -194,7 +201,7 @@ class SECClient:
             except OSError:
                 # Cache failure does not turn actual retrieved data into fiction.
                 pass
-            return payload, retrieved
+            return SubmissionsSnapshot(payload, retrieved, "network")
 
 
 def normalize_submissions(company: dict, payload: dict, retrieved_at: str) -> tuple[list[dict], list[str]]:
