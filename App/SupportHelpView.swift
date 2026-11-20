@@ -36,7 +36,7 @@ struct SupportHelpView: View {
                 }
 
                 answer("Save and continue private research",
-                       "In a private brief, tap the box icon to save that exact version on this device. Continue, on Today and the private desk, reopens it where you were reading, even without a connection. Settings › Privately saved versions lists every private save. Private saves are kept apart from Saved public research.")
+                       "In a private brief, tap the box icon to save that exact version and its evidence on this device. Continue, on Today and the private desk, reopens it where you were reading, even without a connection. Settings › Privately saved versions lists every private save. Saving doesn't keep its question conversation, which stays in memory for the connection. Private saves are kept apart from Saved public research.")
                 answer("Reconnect after the app restarts", reconnectHelp)
                 answer("What's free and what's paid",
                        "Reading briefs and sources, saving, Continue and Check SEC filings are free. Check SEC filings reads filing metadata only (form, date and a link to the original); it doesn't analyze the filing. Ask and Create a private brief each send one request to your owner server and can use its model budget, only when you tap them. Nothing retries or runs on its own.")

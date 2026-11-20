@@ -179,6 +179,8 @@ struct OwnerAskSheet: View {
             .accessibilityElement(children: .combine)
             Text("Private AI answers · not reviewed. Uses only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts"), without web search or full-filing coverage. The stored brief stays unchanged.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("Questions and answers stay in memory for this connection. Saving keeps the brief and its evidence, not this conversation.")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
