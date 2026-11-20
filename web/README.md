@@ -16,7 +16,7 @@ Support works without JavaScript. Native details/summary controls provide keyboa
 Files:
 
 - `index.html`: task-first support, saved-reading recovery, connection troubleshooting, honest sample/source coverage and a report template.
-- `privacy.html`: incomplete development data map dated November 18, 2026, derived from `docs/PRIVACY-DATA-MAP.md`; clearly not a policy.
+- `privacy.html`: incomplete development data map updated November 20, 2026, derived from `docs/PRIVACY-DATA-MAP.md`; clearly not a policy.
 - `terms.html`: explicit incomplete status and current product scope; no agreement or acceptance action.
 - `cookies.html`: incomplete website cookie/storage inventory; distinguishes native app storage and leaves public host/CDN practices unverified.
 - `assets/`: local neutral black/white/cool-gray system-sans styles and optional copy action. Responsive columns collapse below 700px; dark appearance and reduced-motion preferences are supported in source.

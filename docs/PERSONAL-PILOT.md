@@ -1,6 +1,6 @@
 # Use the personal research pilot
 
-Updated November20,2026 during the overnight run. This is the private **Mac-local iPhone simulator pilot**, covering NVDA, ANT/Anthropic, AAPL, TSM and GOOG. It helps you understand a selected disclosure, ask a cited follow-up and recover the exact research you saved. Physical iPhone access is still unfinished. Current evidence and limits are in [BUILD-STATUS](BUILD-STATUS.md).
+Updated November20,2026 during the continuation through noon. This is the private **Mac-local iPhone simulator pilot**, covering NVDA, ANT/Anthropic, AAPL, TSM and GOOG. It helps you understand a selected disclosure, ask a cited follow-up and recover the exact research you saved. Physical iPhone access is still unfinished. Current evidence and limits are in [BUILD-STATUS](BUILD-STATUS.md).
 
 ## Open and connect
 
@@ -28,7 +28,7 @@ Save a useful version. **Continue** opens the newest readable saved version, and
 
 ## Current examples and limits
 
-- **GOOG:** the newer packet includes management’s quarterly Cloud revenue/cost explanation and distinguishes consolidated quarterly operating growth from the adverse investment-related other-income swing. Quarter and nine-month trends differ; do not combine them. The selected passages do not explain the operating business drivers.
+- **GOOG:** the newer packet includes management’s quarterly Cloud revenue/cost explanation and distinguishes consolidated quarterly operating growth from the adverse investment-related other-income swing. Quarter and nine-month trends differ; do not combine them. The selected passages explain these reported Cloud drivers, but do not establish their future durability or explain every consolidated operating driver.
 - **AAPL:** operations and expense excerpts support an investor follow-up about gross-profit dollars versus operating expenses. Older saved versions retain their original wording and limitations; they are not silently corrected by a new brief.
 - **NVDA:** the current release and future outlook are separate periods. Preserve the range, extra-week and China data-center-compute qualifications.
 - **TSM:** the selected operating table uses TWD thousands and multiple duration/percentage columns. It does not establish USD ADR results, net income, EPS or cash flow.
