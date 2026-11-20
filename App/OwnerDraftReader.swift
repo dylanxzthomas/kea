@@ -843,11 +843,29 @@ struct OwnerDraftReader: View {
             return claim.citations.map(\.quote).filter { seen.insert($0).inserted }
         }()
         if !quotes.isEmpty {
+            let isOpen = expandedQuotes.contains(key)
             let lines = quotes.count == 1 ? "quoted line" : "\(quotes.count) quoted lines"
-            let isOpen = Binding(get: { expandedQuotes.contains(key) },
-                                 set: { open in if open { expandedQuotes.insert(key) } else { expandedQuotes.remove(key) } })
             VStack(alignment: .leading, spacing: 2) {
-                disclosure(isOpen.wrappedValue ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on", isOn: isOpen) {
+                // Opens and closes in one step. The quotes can be screens tall: sliding or
+                // resizing them through this row displaced the sentence and chips above while
+                // it ran. The chevron and label still say which state it is in.
+                Button {
+                    if isOpen { expandedQuotes.remove(key) } else { expandedQuotes.insert(key) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(isOpen ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                            .foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+                .accessibilityHint("Shows the exact quoted source text, unchanged")
+                if isOpen {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
                             // Which acquired source each line is from, and whether it was opened.
@@ -867,7 +885,8 @@ struct OwnerDraftReader: View {
                     }
                     .padding(.bottom, 4)
                 }
-                Text("If these lines don't support it, the interpretation doesn't hold.")
+                Text(quotes.count == 1 ? "If this line doesn't support it, the interpretation doesn't hold."
+                                       : "If these lines don't support it, the interpretation doesn't hold.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
