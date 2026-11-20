@@ -1,10 +1,111 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Presentation
+
+/// Settings enters from the trailing edge as a full-height panel in the app's own visual
+/// language, and leaves the same way. It is not a system sheet. With Reduce Motion it fades.
+/// VoiceOver treats it as modal; the escape gesture closes it.
+private struct SettingsPanel: ViewModifier {
+    @Binding var isPresented: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ZStack {
+            content
+                .accessibilityHidden(isPresented)
+            if isPresented {
+                SettingsView(close: { isPresented = false })
+                    .background(Palette.canvas.ignoresSafeArea())
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Palette.hairline).frame(width: 1).ignoresSafeArea().accessibilityHidden(true)
+                    }
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                    .zIndex(1)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { isPresented = false }
+            }
+        }
+        .animation(reduceMotion ? Motion.fade : .snappy(duration: 0.3), value: isPresented)
+    }
+}
+
+extension View {
+    /// Presents Settings as a panel from the trailing edge over this view.
+    func settingsPanel(isPresented: Binding<Bool>) -> some View { modifier(SettingsPanel(isPresented: isPresented)) }
+}
+
+// MARK: - Building blocks
+
+/// A titled group of rows on the canvas: no grouped inset boxes.
+struct SettingsSection<Content: View>: View {
+    let title: String
+    var footer: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.display(.title3)).foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) { content }
+            if let footer {
+                Text(footer).font(.footnote).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One settings row: symbol, title, and a trailing value, check or chevron. Rows are separated
+/// by a hairline and are at least 52 points tall.
+struct SettingsRow: View {
+    enum Trailing: Equatable { case none, chevron, check, value(String) }
+    let title: String
+    var symbol: String?
+    var trailing: Trailing = .none
+    var tint: Color = Palette.ink
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol).font(.body).foregroundStyle(tint == Palette.ink ? Palette.muted : tint)
+                    .frame(width: 26, alignment: .leading).accessibilityHidden(true)
+            }
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            layout {
+                Text(title).font(.body).foregroundStyle(tint)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                if case .value(let value) = trailing {
+                    Text(value).font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            switch trailing {
+            case .chevron:
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+            case .check:
+                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).accessibilityHidden(true)
+            default:
+                EmptyView()
+            }
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .overlay(alignment: .bottom) { Hairline() }
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Settings
+
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @SceneStorage("research.navigation") private var navigationData: Data?
     @State private var confirmReset = false
@@ -12,120 +113,72 @@ struct SettingsView: View {
     @State private var exportDocument: ReadingDataDocument?
     @State private var dataControlError: String?
     @State private var dataControlStatus: String?
+    /// Closes the panel. Settings is not a system presentation, so `dismiss` does not apply.
+    var close: () -> Void = {}
+
+    private var appearanceBinding: Binding<AppAppearance> {
+        Binding(get: { AppAppearance(rawValue: appearance) ?? .dark }, set: { appearance = $0.rawValue })
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Current source", value: store.mode?.label ?? "Not chosen")
-                    Button {
-                        store.exploreSamples()
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Label(store.mode == .demo ? "Using fictional samples" : "Use fictional samples", systemImage: "flask")
-                            Spacer(minLength: 8)
-                            if store.mode == .demo {
-                                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 34) {
+                    header
+                    source
+                    OwnerSettingsSection()
+                    SettingsSection(title: "Appearance") {
+                        TextTabs(options: [(AppAppearance.dark, "Dark"), (.light, "Light"), (.system, "Match system")], selection: appearanceBinding)
+                            .accessibilityLabel("Theme")
+                        Text("Dark is the default.").font(.footnote).foregroundStyle(Palette.muted).padding(.top, 8)
+                    }
+                    SettingsSection(title: "Help") {
+                        NavigationLink { SupportHelpView() } label: {
+                            SettingsRow(title: "Help & support", symbol: "questionmark.circle", trailing: .chevron)
                         }
+                        .buttonStyle(RowPressStyle())
                     }
-                    .disabled(store.mode == .demo)
-                    .accessibilityValue(store.mode == .demo ? "Current source" : "")
-                    NavigationLink { ConnectionView(onConnected: { dismiss() }) } label: {
-                        Label("Connect research", systemImage: "point.3.connected.trianglepath.dotted")
+                    SettingsSection(title: "Coverage in this build") {
+                        note("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
+                        note("Connected briefs can include selected year-over-year comparisons. Full company financial tables and overviews remain fictional examples.")
                     }
-                } header: {
-                    Text("Research source")
-                } footer: {
-                    Text("Switching sources clears loaded items so samples and connected research never mix. Saved items are kept with their labels.")
+                    SettingsSection(title: "Not in this build") {
+                        SettingsRow(title: "Alerts and background monitoring", symbol: "bell.slash", tint: Palette.muted)
+                        SettingsRow(title: "Stock prices, ratings and estimates", symbol: "chart.line.downtrend.xyaxis", tint: Palette.muted)
+                        SettingsRow(title: "Trading or brokerage connections", symbol: "xmark.circle", tint: Palette.muted)
+                        SettingsRow(title: "Ask-a-question", symbol: "text.bubble", tint: Palette.muted)
+                    }
+                    SettingsSection(title: "Privacy") {
+                        note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Sample mode works without a server.")
+                        note("No app account is created. Device backups and copies you previously exported are outside these local controls.")
+                    }
+                    readingData
+                    #if DEBUG
+                    SettingsSection(title: "Developer", footer: "Synthetic fixtures and fictional local numbers, labeled and read-only. Nothing here touches saved data, follows or the server. Debug builds only.") {
+                        NavigationLink { StatePreviewGallery() } label: {
+                            SettingsRow(title: "Contract state previews", symbol: "testtube.2", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
+                        NavigationLink { FinancialNumberMotionPreview() } label: {
+                            SettingsRow(title: "Number motion preview", symbol: "textformat.123", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
+                        NavigationLink { OwnerWorkspacePreviewGallery() } label: {
+                            SettingsRow(title: "Private desk states (synthetic)", symbol: "lock.doc", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
+                    }
+                    #endif
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
+                            .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                        Text("Research is a working name. Nothing here is investment advice.")
+                            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-
-                OwnerSettingsSection()
-
-                Section("Appearance") {
-                    Picker("Theme", selection: $appearance) {
-                        ForEach(AppAppearance.allCases) { Text($0.label).tag($0.rawValue) }
-                    }
-                }
-
-                Section("Help") {
-                    NavigationLink { SupportHelpView() } label: {
-                        Label("Help & support", systemImage: "questionmark.circle")
-                    }
-                }
-
-                Section("Coverage in this build") {
-                    Text("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
-                    Text("Connected briefs can include selected year-over-year comparisons. Full company financial tables and overviews remain fictional examples.")
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
-
-                Section("Not in this build") {
-                    Label("Alerts and background monitoring", systemImage: "bell.slash")
-                    Label("Stock prices, ratings and estimates", systemImage: "chart.line.downtrend.xyaxis")
-                    Label("Trading or brokerage connections", systemImage: "xmark.circle")
-                    Label("Ask-a-question", systemImage: "text.bubble")
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
-
-                Section("Privacy") {
-                    Text("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Sample mode works without a server.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Text("No app account is created. Device backups and copies you previously exported are outside these local controls.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-
-                Section {
-                    NavigationLink { LocalReadingDataView() } label: {
-                        Label("Review local reading data", systemImage: "doc.text.magnifyingglass")
-                    }
-                    Button(action: prepareReadingDataExport) {
-                        Label("Export reading data", systemImage: "square.and.arrow.up")
-                    }
-                    Button(role: .destructive) { confirmReset = true } label: {
-                        Label("Reset local reading data", systemImage: "trash")
-                    }
-                    if let dataControlError {
-                        Text(dataControlError).font(.footnote).foregroundStyle(Palette.caution)
-                    }
-                    if let dataControlStatus {
-                        Text(dataControlStatus).font(.footnote).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Your reading data")
-                } footer: {
-                    Text("Export includes follows, saved research, reading history and source settings. Reset removes those local records, the downloaded feed cache and app-owned recovery copies. It does not delete server research, earlier exports or device backups. Theme is kept.")
-                }
-
-                #if DEBUG
-                Section {
-                    NavigationLink { StatePreviewGallery() } label: {
-                        Label("Contract state previews", systemImage: "testtube.2")
-                    }
-                    NavigationLink { FinancialNumberMotionPreview() } label: {
-                        Label("Number motion preview", systemImage: "textformat.123")
-                    }
-                    NavigationLink { OwnerWorkspacePreviewGallery() } label: {
-                        Label("Private desk states (synthetic)", systemImage: "lock.doc")
-                    }
-                } header: {
-                    Text("Developer")
-                } footer: {
-                    Text("Synthetic fixtures and fictional local numbers, labeled and read-only. Nothing here touches saved data, follows or the server. Debug builds only.")
-                }
-                #endif
-
-                Section {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
-                    Text("Research is a working name. Nothing here is investment advice.").font(.footnote).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 40)
+                .readableWidth()
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
-            // An alert, not a popover dialog: on current iOS the dialog anchors to the row and
-            // shows no visible Cancel. Destructive confirmation keeps an explicit way out.
+            .canvasBackground()
+            .toolbar(.hidden, for: .navigationBar)
+            // An alert, not a popover dialog: destructive confirmation keeps an explicit way out.
             .alert("Reset reading data on this device?", isPresented: $confirmReset) {
                 Button("Cancel", role: .cancel) {}
                 Button("Reset", role: .destructive, action: resetReadingData)
@@ -144,6 +197,77 @@ struct SettingsView: View {
                 }
             }
         }
+        .tint(Palette.accent)
+    }
+
+    /// The way out is where the panel came from: a back control at the leading edge.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: close) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    Text("Back").font(.body)
+                }
+                .foregroundStyle(Palette.ink)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close Settings")
+            Text("Settings").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var source: some View {
+        SettingsSection(title: "Research source",
+                        footer: "Switching sources clears loaded items so samples and connected research never mix. Saved items are kept with their labels.") {
+            SettingsRow(title: "Current source", trailing: .value(store.mode?.label ?? "Not chosen"))
+                .accessibilityElement(children: .combine)
+            Button {
+                store.exploreSamples()
+                close()
+            } label: {
+                SettingsRow(title: store.mode == .demo ? "Using fictional samples" : "Use fictional samples", symbol: "flask",
+                            trailing: store.mode == .demo ? .check : .none)
+            }
+            .buttonStyle(RowPressStyle())
+            .disabled(store.mode == .demo)
+            .accessibilityValue(store.mode == .demo ? "Current source" : "")
+            NavigationLink { ConnectionView(onConnected: { close() }) } label: {
+                SettingsRow(title: "Connect research", symbol: "point.3.connected.trianglepath.dotted", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+        }
+    }
+
+    private var readingData: some View {
+        SettingsSection(title: "Your reading data",
+                        footer: "Export includes follows, saved research, reading history and source settings. Reset removes those local records, the downloaded feed cache and app-owned recovery copies. It does not delete server research, earlier exports or device backups. Theme is kept.") {
+            NavigationLink { LocalReadingDataView() } label: {
+                SettingsRow(title: "Review local reading data", symbol: "doc.text.magnifyingglass", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            Button(action: prepareReadingDataExport) {
+                SettingsRow(title: "Export reading data", symbol: "square.and.arrow.up")
+            }
+            .buttonStyle(RowPressStyle())
+            Button { confirmReset = true } label: {
+                SettingsRow(title: "Reset local reading data", symbol: "trash", tint: Palette.caution)
+            }
+            .buttonStyle(RowPressStyle())
+            if let dataControlError {
+                NoticeView(text: dataControlError, symbol: "exclamationmark.triangle", tone: .caution).padding(.top, 6)
+            }
+            if let dataControlStatus {
+                NoticeView(text: dataControlStatus, symbol: "checkmark.circle").padding(.top, 6)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
     }
 
     private func prepareReadingDataExport() {
@@ -167,8 +291,7 @@ struct SettingsView: View {
             navigationData = nil
             router.today = []; router.companies = []; router.saved = []
             router.show(.today)
-            router.showSettings = false
-            dismiss()
+            close()
         } catch {
             dataControlError = error.localizedDescription
         }
@@ -281,6 +404,8 @@ struct ConnectionView: View {
                 Text("Errors stay visible. Samples are never substituted for a failed connection. Nothing runs in the background.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

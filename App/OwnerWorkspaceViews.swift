@@ -1027,6 +1027,8 @@ struct OwnerConnectionView: View {
             }
             .font(.subheadline).foregroundStyle(.secondary)
         }
+        .scrollContentBackground(.hidden)
+        .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
@@ -1105,30 +1107,29 @@ struct OwnerSettingsSection: View {
     @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
-        Section {
+        SettingsSection(title: "Private owner workspace",
+                        footer: "Unpublished AI drafts for your own inspection; their review is not verified. They stay out of Today's feed, Saved and the reading-data export, and are stored separately on this device.") {
             Button {
                 showOnToday = true
                 start = .desk
             } label: {
-                HStack {
-                    Label("Open private desk", systemImage: "lock.doc")
-                    Spacer(minLength: 8)
-                    Text(status).foregroundStyle(.secondary)
-                }
+                SettingsRow(title: "Open private desk", symbol: "lock.doc", trailing: .value(status))
             }
+            .buttonStyle(RowPressStyle())
             .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
-            Toggle("Show on Today and company pages", isOn: $showOnToday)
-            NavigationLink { OwnerSavedList() } label: {
-                HStack {
-                    Label("Privately saved versions", systemImage: "archivebox")
-                    Spacer(minLength: 8)
-                    Text("\(owner.saved.count) of 20").foregroundStyle(.secondary).monospacedDigit()
-                }
+            Toggle(isOn: $showOnToday) {
+                Text("Show on Today and company pages").font(.body).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        } header: {
-            Text("Private owner workspace")
-        } footer: {
-            Text("Unpublished AI drafts for your own inspection; their review is not verified. They stay out of Today's feed, Saved and the reading-data export, and are stored separately on this device.")
+            // The app accent is ink; a switch needs a color its knob can be seen against.
+            .tint(Palette.focus)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .overlay(alignment: .bottom) { Hairline() }
+            NavigationLink { OwnerSavedList() } label: {
+                SettingsRow(title: "Privately saved versions", symbol: "archivebox", trailing: .value("\(owner.saved.count) of 20"))
+            }
+            .buttonStyle(RowPressStyle())
         }
     }
 
@@ -1181,6 +1182,8 @@ struct OwnerSavedList: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .canvasBackground()
         .navigationTitle("Privately saved")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Remove all privately saved versions?", isPresented: $confirmRemoveAll) {
