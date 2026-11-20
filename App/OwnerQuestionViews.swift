@@ -228,9 +228,20 @@ struct OwnerAskSheet: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text(another ? "Another question" : "Your question").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            if another {
-                Text("Sent on its own. The earlier question and answer are not sent with it.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(another ? "Each question stands on its own. Earlier questions and answers are not sent with it."
+                         : "Each question stands on its own.")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if thread.turns.isEmpty, thread.text.isEmpty, block == .invalid {
+                Button("Explain this brief") {
+                    // Recheck at the tap: a late render must not overwrite text or an
+                    // unresolved turn, or prefill after this connection became unavailable.
+                    guard thread.turns.isEmpty, thread.text.isEmpty,
+                          questions.submitBlock(symbol: key.symbol, versionID: key.version) == .invalid else { return }
+                    questions.setText("What is the main supported contrast in these excerpts, and what should I avoid concluding from them?",
+                                      symbol: key.symbol, versionID: key.version)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityHint("Fills an editable question in the field. Nothing is sent until you tap Ask.")
             }
             if !another, !draft.draft.questions.isEmpty, thread.text.isEmpty {
                 suggestions
