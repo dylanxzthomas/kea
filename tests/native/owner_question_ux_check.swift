@@ -44,8 +44,26 @@
         let supported = answer(.answered)
         let routes = OwnerAnswerPresentation.sourceRoutes(supported, draft: draft)
         check(table.unicodeScalars.count == 1196 && prose.unicodeScalars.count == 332, "Authored quotations retain reviewed table/prose lengths")
-        check(routes.map(\.source.id) == [third.id, first.id], "Answered source routes preserve actual citation order and exclude uncited sources")
-        check(routes[0].quotes == [third.excerpt] && routes[1].quotes == [first.excerpt], "Duplicate supporting quotes are deduplicated without changing their text")
+        check(routes.map(\.source.id) == [first.id, third.id], "Answered source routes follow the draft's E-label order and exclude uncited sources")
+        check(routes[0].quotes == [first.excerpt] && routes[1].quotes == [third.excerpt], "Duplicate supporting quotes are deduplicated without changing their text")
+        // Three cited sources where the draft's E-label order differs from both citation order and
+        // sorted id order: routes must follow the draft (E1, E2, E3), with each source's exact quotes.
+        var reordered = value
+        reordered["sources"] = Array(authoredSources.reversed())
+        let relabeled = try ResearchJSON.decoder.decode(OwnerDraft.self, from: JSONSerialization.data(withJSONObject: reordered))
+        // E1, E2… are assigned in this source order (OwnerDraft.evidenceLabels).
+        check(relabeled.sources.map(\.id) == [third.id, denied.id, first.id] && third.id > first.id,
+              "Authored relabeled draft puts the highest opaque id first")
+        let threeCited = OwnerQuestionAnswer(symbol: draft.company.symbol, versionId: draft.versionId, question: "Authored question",
+            answerStatus: .answered, facts: [.init(text: first.excerpt, citations: [citation(first)])],
+            interpretations: [.init(text: "The authored sources may differ.", citations: [citation(denied), citation(third), citation(first)],
+                                    qualifier: "Possible interpretation, not a forecast.")],
+            limitations: ["Private authored test; not reviewed."], provenance: provenance)
+        check(threeCited.citedEvidenceIDs == [first.id, denied.id, third.id], "Authored citation order is E3, E2, E1 in the relabeled draft")
+        let ordered = OwnerAnswerPresentation.sourceRoutes(threeCited, draft: relabeled)
+        check(ordered.map(\.source.id) == [third.id, denied.id, first.id],
+              "Cited-source list follows the draft's E1, E2, E3 order, not citation order or sorted opaque ids")
+        check(ordered.map(\.quotes) == [[third.excerpt], [denied.excerpt], [first.excerpt]], "Each reordered source keeps exactly its own unchanged quotations")
         let insufficient = answer(.insufficientEvidence)
         let recovery = OwnerAnswerPresentation.sourceRoutes(insufficient, draft: draft)
         check(recovery.map(\.source.id) == draft.sources.map(\.id), "Empty insufficient result still offers every available excerpt")

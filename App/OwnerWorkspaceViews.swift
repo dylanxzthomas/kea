@@ -1044,7 +1044,9 @@ struct OwnerConnectionView: View {
                 } header: {
                     Text("Connect with a session file")
                 } footer: {
-                    Text("Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The file is not copied. Remembering its verified connection is optional.")
+                    Text(owner.canRememberConnection
+                         ? "Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The file is not copied. Remembering its verified connection is optional."
+                         : "Choose your private owner session file. Local files connect directly; an HTTPS server is shown for review before its token is sent. The file is not copied. On this device the connection is kept in memory only: after the app restarts, choose the file again.")
                 }
             }
             if let entryError {
@@ -1071,7 +1073,9 @@ struct OwnerConnectionView: View {
                 } header: {
                     Text("Session token")
                 } footer: {
-                    Text("Memory-only unless you explicitly choose Remember above. The token is never shown again or included in reading-data export. Use the separate owner session token, never a model-provider key.")
+                    Text(owner.canRememberConnection
+                         ? "Memory-only unless you explicitly choose Remember above. The token is never shown again or included in reading-data export. Use the separate owner session token, never a model-provider key."
+                         : "Kept in memory only on this device; after the app restarts, connect again. The token is never shown again or included in reading-data export. Use the separate owner session token, never a model-provider key.")
                 }
                 Section {
                     Button("Connect", action: connect).fontWeight(.semibold).disabled(!tokenLooksValid)
@@ -1178,7 +1182,9 @@ struct OwnerConnectionView: View {
         } header: {
             Text("Review HTTPS server")
         } footer: {
-            Text("Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. Remember applies only after this exact connection is verified.")
+            Text(owner.canRememberConnection
+                 ? "Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. Remember applies only after this exact connection is verified."
+                 : "Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. This connection is kept in memory only on this device.")
         }
     }
 

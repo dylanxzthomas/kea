@@ -17,7 +17,10 @@ enum OwnerAnswerPresentation {
     static func sourceRoutes(_ answer: OwnerQuestionAnswer, draft: OwnerDraft) -> [SourceRoute] {
         guard matches(answer, draft: draft) else { return [] }
         let recovery = answer.answerStatus == .insufficientEvidence
-        let ids = recovery ? draft.sources.map(\.id) : answer.citedEvidenceIDs
+        // Listed in this draft's own source order, the order its E1, E2… labels follow, never in
+        // citation order or by sorting opaque ids. Only sources the answer cites are listed.
+        let cited = Set(answer.citedEvidenceIDs.map { Data($0.utf8) })
+        let ids = draft.sources.map(\.id).filter { recovery || cited.contains(Data($0.utf8)) }
         let points = answer.facts + answer.interpretations
         return ids.compactMap { id in
             guard let source = draft.sources.first(where: { exact($0.id, id) }) else { return nil }
