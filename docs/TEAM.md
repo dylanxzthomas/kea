@@ -1,5 +1,15 @@
 # GPT + Claude team
 
+## Latest Kea checkpoint — November20, before noon
+
+The user named the overall project **Kea**, after the intelligent bird. The installed iPhone app is still Research. The user confirmed the real phone loop (current GOOG brief, cited Ask answer, Save/Continue) and explicitly deferred installing the prepared newer UI build. Do not repeat the phone/cable request or install while deferred.
+
+Root owns the exact-origin Mac-hosted private HTTPS runtime, session/budget and integration. Background private Serve and encrypted delivery of the app session file to the confirmed phone were explicitly authorized and completed; public Funnel is absent. The original20USD cumulative cap and0.25USD unresolved holds remain, with1.14773200USD committed after the phone Ask. The successor period/cap stays frozen through07:00November21. [BUILD-STATUS](BUILD-STATUS.md) and [phone-loop evidence](../tasks/GPT-59-PHONE-PRIVATE-LOOP.md) separate direct checks from user reports.
+
+Actual Claude20–24 completed native development and normal-app acceptance on included allowance. Task24 verified private HTTPS file review/Connect, top-bar Ask opening without submission, exact evidence return, Help's actual private-desk route, saved Continue and large text. Root integrated the reports and corrected its observed Help alignment plus the OS-hidden Ask label. The final normal simulator build is installed with all3 saved snapshots/timestamps preserved; its signed phone counterpart is verified and staged for later. Actual Claude25's small label/copy check is prepared in the desktop composer; dispatch is pending because controller submission failed again. Do not count a prepared prompt as a running turn. GPT source QA and remote-recovery wording are independently reviewed and integrated. No further paid/source request is part of these checks.
+
+The earlier timestamped sections below retain historical checkpoints.
+
 This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
 ## November20 morning continuation — through noon Pacific

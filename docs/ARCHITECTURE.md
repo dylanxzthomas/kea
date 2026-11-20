@@ -1,4 +1,4 @@
-# Canonical engineering architecture
+# Kea: canonical engineering architecture
 
 Decision record: November 18, updated November 20, 2026 for the private personal-assistant pilot. The main checkout is `/Users/dylanszeto/Projects/investment-research-app`; overnight integration is isolated on `gpt/product-focus-08`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
 

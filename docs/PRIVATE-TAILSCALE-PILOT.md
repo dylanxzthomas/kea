@@ -21,6 +21,8 @@ The user subsequently confirmed companies appearing, the exact newest GOOG brief
 
 This is a personal Mac-hosted pilot. The Mac must remain awake and its research service and Tailscale must be running; the phone must have Tailscale connected. Saved versions remain readable offline. There are no scheduled source/model calls, monitoring promises, brokerage connector or live-price feed.
 
+The verified development provisioning profile expires November27 at18:05:03UTC. This is a development installation, separate from AppStore/TestFlight distribution. The newer signed UI update is prepared, but the user chose to install it later; the currently working phone build remains in place.
+
 The existing successor API period ends at07:00 Pacific November21, with its frozen18.92931100USD cap drawn from the original20USD total grant. Restarting must preserve that exact period/cap and all earlier ledger histories and unknown holds. Do not allocate a fresh20USD budget. Paid work after this period requires a separately reviewed same-grant continuation; server reading and TLS/network lifetime are distinct from API allowance.
 
 Inspect Serve status before changing mappings. The reviewed removal command is `tailscale serve --https=443 off` for the background node mapping. Do not reset unrelated mappings or enable Funnel. The Mac client requires `TAILSCALE_BE_CLI=1` when its app executable is used as the CLI. The operator's private configuration, PID/log and receipts remain Git-ignored; no session file or credential belongs in Git.
