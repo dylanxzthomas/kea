@@ -9,7 +9,7 @@ enum OwnerResearchError: LocalizedError, Equatable {
         case .draftUnavailable: "This private draft is unavailable. Open the company's original sources."
         case .invalidResponse: "The private draft could not be verified. No replacement content was loaded."
         case .offline: "The private owner server is unavailable. Saved research remains separate."
-        case .timedOut: "Private research inspection timed out. No generation was requested."
+        case .timedOut: "The private owner server did not respond in time."
         case .serverStatus(let status): "The private owner server returned an error (\(status))."
         }
     }
