@@ -219,6 +219,10 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(handle.service._thread)
         # Authored explicit job is the only cause of provider work; existing
         # question service tests verify one-attempt/durable call accounting.
+        # A closed service never reopens its gate for old HTTP threads. Explicit
+        # restart constructs a fresh runtime over the same durable stores.
+        handle = runtime.build_runtime(config, api_key="authored-key", token="c"*64)
+        self.addCleanup(handle.close)
         handle.service.now = lambda: "2026-11-19T20:00:00Z"
         handle.service.submit_question({"request_id": str(uuid.uuid4()), "symbol": "NVDA", "version_id": self.version.id,
                                         "question": "What does the source say about revenue?"})
@@ -259,12 +263,13 @@ class RuntimeTests(unittest.TestCase):
         worker = Worker()
         class Service:
             _thread = worker
+            def stop_admission(self): events.append("admission-stop")
             def close(self):
                 events.append("close")
                 if worker.is_alive(): raise runtime.AssistantError("active bounded attempt")
         handle = runtime.AssistantRuntime(config, Service(), "c"*64)
         handle.close()
-        self.assertEqual(events, ["close", "wait", "close"])
+        self.assertEqual(events, ["admission-stop", "close", "wait", "close"])
         self.assertEqual(worker.assert_timeout, 1)
         service = Mock(); service.close.side_effect = ValueError("unrelated failure")
         handle = runtime.AssistantRuntime(config, service, "c"*64)

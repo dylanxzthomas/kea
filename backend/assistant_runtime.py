@@ -334,6 +334,7 @@ class AssistantRuntime:
     def close(self):
         if self._server_thread is threading.current_thread():
             raise RuntimeConfigurationError("Shutdown must run outside the HTTP serving thread.")
+        self.service.stop_admission()
         try:
             if self.server is not None:
                 try:

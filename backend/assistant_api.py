@@ -32,6 +32,10 @@ class AssistantError(ValueError):
     pass
 
 
+class AdmissionClosed(AssistantError):
+    """A valid new request arrived after shutdown admission closed."""
+
+
 @dataclass(frozen=True)
 class QuestionDependencies:
     provider: object
@@ -102,16 +106,30 @@ class PrivateAssistantService:
                     or (question_policy is not None and period != (question_policy.period_start, question_policy.period_end))):
                 raise AssistantError("A matching bounded admission period is required.")
         self.admission_period = period
+        self._admission_lock = threading.RLock()
+        self._closing = False
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread, self._lock_file = None, None
 
     def admission_active(self):
-        if self.admission_period is None:
-            return True
-        try:
-            return _instant(self.admission_period[0]) <= _instant(self.now()) < _instant(self.admission_period[1])
-        except Exception:
-            return False
+        with self._admission_lock:
+            if self._closing:
+                return False
+            if self.admission_period is None:
+                return True
+            try:
+                return _instant(self.admission_period[0]) <= _instant(self.now()) < _instant(self.admission_period[1])
+            except Exception:
+                return False
+
+    def stop_admission(self):
+        """Linearize closure after prior enqueues, before any later new request.
+
+        Existing jobs are untouched. A closed instance never reopens; an explicit
+        restart constructs a fresh service over the same durable stores.
+        """
+        with self._admission_lock:
+            self._closing = True
 
     def capabilities(self):
         active = self.admission_active()
@@ -125,16 +143,19 @@ class PrivateAssistantService:
         validate_question(body["question"])
         if self.question_dependencies is None:
             raise AssistantError("Questions are not enabled for this private service.")
-        if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
-            raise AssistantError("The authorized research window has ended. Existing research remains readable.")
         # Same exact question+version identity as EvidenceQuestion.fingerprint,
         # independent of an inspection timestamp or mutable current-version row.
         fingerprint = hashlib.sha256(json.dumps([MODEL_SCHEMA, body["symbol"], body["version_id"], body["question"]],
                                     ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-        job = self.jobs.submit(request_id=body["request_id"], kind="question", symbol=body["symbol"],
-                               version_id=body["version_id"], payload={"question": body["question"]}, fingerprint=fingerprint)
-        self._wake.set()
-        return job
+        with self._admission_lock:
+            if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
+                if self._closing:
+                    raise AdmissionClosed("New assistant admission is closed.")
+                raise AssistantError("The authorized research window has ended. Existing research remains readable.")
+            job = self.jobs.submit(request_id=body["request_id"], kind="question", symbol=body["symbol"],
+                                   version_id=body["version_id"], payload={"question": body["question"]}, fingerprint=fingerprint)
+            self._wake.set()
+            return job
 
     def submit_research(self, body):
         _request(body, {"request_id", "symbol", "filing_id", "previous_version_id"})
@@ -142,12 +163,15 @@ class PrivateAssistantService:
             _identity(body["previous_version_id"], _VERSION)
         if self.generation is None:
             raise AssistantError("Research execution is not enabled for this private service.")
-        if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
-            raise AssistantError("The authorized research window has ended. Existing research remains readable.")
-        job = self.generation.submit(request_id=body["request_id"], symbol=body["symbol"],
-                                     filing_id=body["filing_id"], previous_version_id=body["previous_version_id"])
-        self._wake.set()
-        return job
+        with self._admission_lock:
+            if not self.admission_active() and self.jobs.get_request(body["request_id"]) is None:
+                if self._closing:
+                    raise AdmissionClosed("New assistant admission is closed.")
+                raise AssistantError("The authorized research window has ended. Existing research remains readable.")
+            job = self.generation.submit(request_id=body["request_id"], symbol=body["symbol"],
+                                         filing_id=body["filing_id"], previous_version_id=body["previous_version_id"])
+            self._wake.set()
+            return job
 
     def _question(self, job):
         version = self.owner.reader.get_version(COMPANY_BY_SYMBOL[job.symbol]["cik"], job.version_id)
@@ -211,6 +235,12 @@ class PrivateAssistantService:
             return self.jobs.finish(job.job_id, state="failed", error_code="generation_failed" if job.kind == "research" else "provider_failed")
 
     def start(self):
+        with self._admission_lock:
+            if self._closing:
+                raise AssistantError("This service is closing. Explicit restart requires a fresh service instance.")
+            self._start_worker()
+
+    def _start_worker(self):
         if self._thread is not None:
             raise AssistantError("The assistant worker is already started.")
         path = self.jobs.path.with_name(self.jobs.path.name + ".worker.lock")
@@ -244,6 +274,7 @@ class PrivateAssistantService:
         self._thread.start()
 
     def close(self):
+        self.stop_admission()
         self._stop.set(); self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout=35)
@@ -320,6 +351,8 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 # A duplicate pending request remains202; completed existing
                 # work is returned200, never submitted a second time.
                 self.send_json(200 if job.state in {"succeeded", "failed", "blocked"} else 202, service.receipt(job.job_id))
+            except AdmissionClosed:
+                self.send_json(503, {"error": "New private assistant requests are temporarily unavailable. Keep this request identity; existing research remains readable."})
             except JobConflict:
                 self.send_json(409, {"error": "This request identity already belongs to different work. No new attempt was made."})
             except JobCapacity:
