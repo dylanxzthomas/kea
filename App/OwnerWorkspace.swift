@@ -342,6 +342,7 @@ struct OwnerSyntheticBanner: View {
 /// Summarizes only what is on this device or already loaded; it makes no request itself.
 struct OwnerDeskEntry: View {
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
@@ -381,13 +382,14 @@ struct OwnerDeskEntry: View {
                     .frame(width: 28, height: 28).background(Palette.cautionWash, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if let kicker { Text(kicker).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted) }
+                    // The whole title at accessibility sizes: a clipped draft title says less than none.
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.leading).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3).fixedSize(horizontal: false, vertical: true)
                     Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
