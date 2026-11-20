@@ -1,0 +1,13 @@
+# Actual five-company filing checks
+
+November19,2026, Root integration. These are real metadata/HTTP/native checks, separate from authored fixtures and AI research quality. No provider request, source body, review, research write or publication occurred in these checks.
+
+The initial actual executable-module CLI check returned network snapshots for NVDA,AAPL,TSM,GOOG and an honest ANT failure. Root identified a final-body socket-close edge; the backend lane reproduced it with real localhost urllib responses and fixed complete/truncated handling. A separate review found missing present-issuer identity validation; the guarded checker now rejects a declared mismatched/malformed CIK without confusing filing-agent accession prefixes with issuer identity.
+
+After those fixes, actual CLI02 succeeded for all five. Four companies were quiet against their prior bounded baseline; ANT established its first successful13-filing snapshot. Immediate CLI03 reused all five cached snapshots and returned quiet bounded-window results, preserving their original retrieval clocks. Cached reads did not claim fresh upstream contact. Those two receipts remain private and unchanged.
+
+The same authenticated loopback session/address was restarted with the explicit optional metadata capability. Actual GET `/owner/v1/filings?symbols=NVDA,ANT,AAPL,TSM,GOOG` returned the exact no-baseline receipt: NVDA88,ANT13,AAPL100,TSM100,GOOG74 descriptors; AAPL/TSM alone hadMore. All were unseen/network, with source acquisition clocks00:38:34–38Z onNovember20. This initial snapshot is not375 new events today. The exact114225-byte receipt passed the independent strict native validator with every descriptor unchanged.
+
+Root then compiled the actual native models/client/Store/filing store with a small temporary live harness. The existing session was supplied only via stdin; no token was printed, placed in arguments or persisted. Actual Swift URLSession acquired the authenticated catalog and five-company receipt. The Store bridge and separate filing store completed explicit first/quiet checks, left foreground draft/list state unchanged, and immediately hid/cleared results after disconnect. Temporary local state was removed. This verifies real HTTP and state, not yet the filing-check button on screen.
+
+At this integration checkpoint,496 backend tests, seven public-v1 fixtures and363 native Foundation checks pass. Both jobs passed CI on pushed5d98182. Fable's filing UI is being developed separately; final combined UI/build acceptance must name its actual integrated head. No public hosted service, broader news monitoring, physical-device use or research approval is implied.
