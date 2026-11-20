@@ -66,3 +66,12 @@ Screenshots (not in Git; session scratch folder, a reboot can clear it):
 - `/private/tmp/claude-501/-Users-dylanszeto--claude-spares-spare-SLGI9d/f14bea48-5ca0-4c58-8b70-d2ce1608c4d4/scratchpad/qa/first23-onboarding.png`
 - `/private/tmp/claude-501/-Users-dylanszeto--claude-spares-spare-SLGI9d/f14bea48-5ca0-4c58-8b70-d2ce1608c4d4/scratchpad/qa/first23-help.png`
 - `/private/tmp/claude-501/-Users-dylanszeto--claude-spares-spare-SLGI9d/f14bea48-5ca0-4c58-8b70-d2ce1608c4d4/scratchpad/qa/first23-help-large.png`
+
+## Read-only first-value review (11:06 AM)
+
+These come from reading source only, plus the live screens from tasks 20 and 21. No files edited.
+
+1. **A failed phone connection doesn't point to the likely cause.** When the HTTPS owner server can't be reached, the desk shows "The private owner server is unavailable. Saved research remains separate. Nothing was substituted." (`OwnerResearchError.offline` in `OwnerResearchAPIClient.swift`, plus the desk's connect prompt). On the phone, the most likely cause is that Tailscale is off on the iPhone or the Mac, or the Mac is asleep, and the message says neither. Suggestion: for a reviewed remote origin only, add one line such as "Check that this iPhone and your Mac are both on your private network and the Mac is awake." Don't name hosts.
+2. **First screen on a new phone with nothing saved.** Until it connects, the desk can only offer original filings: every row reads "Not checked yet · original filings", and Check SEC filings and Ask are hidden. That is honest. The not-connected line ("Not connected, so nothing has been checked…") already names Connect, so I have nothing to fix here. The quickstart already explains the order.
+3. **Ask placement:** the reader already has an `askNearHeader` placement path (Root's). I didn't review when it applies. Live in task 21, GOOG's Ask sat after Open questions, three screens down. If the near-header placement isn't on for comparison-free briefs like current GOOG, Ask is hard to find on a first read.
+4. **Help's public buttons:** at the default size, "Saved public research" wraps to two lines beside "Feed companies". It's readable and not clipped, but the row looks uneven; a shorter label such as "Public saves" would fix it. Minor, and in my file. I left it so the label stays explicit.
