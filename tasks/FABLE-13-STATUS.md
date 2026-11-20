@@ -2,6 +2,31 @@
 
 Claude lane (Fable 5.2), branch `claude/core-workflow-13`, worktree `investment-research-fable-core-13`. Newest entry first. Decision: `tasks/FABLE-13-DECISION.md`. Result: `tasks/FABLE-13-RESULT.md`. Runtime: `tasks/FABLE-13-RUNTIME-HANDOFF.md`.
 
+## 4:52 PM PT — FABLE-17 Check SEC filings: built and run on device against synthetic receipts. Ready for root's real endpoint.
+
+**Head for root: the commit carrying this note; code head `4c81117` plus one wording commit.** Needs one project reference: `App/OwnerFilingCheckViews.swift`.
+
+| Commit | What |
+|---|---|
+| `d2faa84` | AX5 fixes: Settings row symbols no longer collide with titles; Today private entry shows the whole draft title. |
+| `ab7673d` | New `App/OwnerFilingCheckViews.swift` + wiring. `OwnerWorkspaceView` owns one `OwnerFilingCheckStore`, adopts on appear and on `sessionID`, `isConnected` and `companies` changes with `{ try await owner.checkFilings(symbols: $0) }` only while connected. The desk shows `OwnerFilingCheckSection(companies: priority)` only while connected and `snapshot(for: owner.sessionID)` exists. **No request on adopt, render, connect, navigation or pull-to-refresh.** The Debug gallery gets invented receipts. |
+| `4c81117` | Compaction after seeing it: shared explanation and clock stated once; one newest filing per company with the rest behind "Show N more". |
+
+How it reads: scope line + **Check SEC filings**; while checking, "Checking sec.gov… one bounded lookup, up to 12 seconds." with earlier results left in place; then a one-line summary in words and a row per company: `firstSnapshot` → "3 recent filings"; `newToLastCheck` → "1 new since your last check", the filing marked new; `noNewWithinCheckedWindow` → "Nothing new in the checked window"; `failed` → "Couldn't be checked" with the reason for `check_deadline_exceeded` / `metadata_unavailable_or_invalid` and the earlier successful result with **its** clock. Clocks: "sec.gov contacted …" for `network`, "From metadata retrieved …, reused from cache. Not a new SEC contact." for `cached_snapshot`, a neutral line for `unknown`. A filing whose `filingId` equals a stored or saved draft's `eventId` gets "A stored private draft was built from this filing · open it"; I checked the two identifier shapes are the same (`sec:<cik>:<accession>`). Quiet and failed rows always carry a way on to the stored draft or the company page.
+
+Run on `Fable13 iPhone 17e`, Dark, real taps, scratch harness scenario `stored` (invented receipts, labeled synthetic, links disabled):
+
+| Step | Seen |
+|---|---|
+| Desk opened, connected | Section idle with scope line and button. No check had run. |
+| Tap Check SEC filings | Checking line, then "First look this session for 5 companies…" and five rows. |
+| Tap Check again | Earlier results stayed during the check. Then NVDA 1 new (marked), ANT/AAPL/TSM nothing new, GOOG couldn't be checked with its earlier result and the earlier clock (4:46 vs 4:47). |
+| Tap "Open ANT: drafts and filing index" on a quiet row | ANT company page. Back returned to the desk with the filing results still there. |
+| Tap Check again | All quiet; "reused from cache. Not a new SEC contact." |
+| Stored-draft read time | Unchanged throughout (4:46:37 PM). Filing checks and draft reloads are separate. |
+
+**Not yet done for FABLE-17:** the real endpoint (waiting for root to activate it; then first check, quiet repeat, original link and return, and return to a real stored brief by tap); a global failure on device (code path: caution notice + "Your stored drafts are unchanged" + Check again); disconnect clearing on device; the "draft built from this filing" link on real data; "Show N more"; AX5 and Light for this section; VoiceOver.
+
 ## 4:29 PM PT — GPT-28 Settings review addressed; held-cache fix run on device; filing-check section planned
 
 **Head for root: `3344eb0`** plus this note. Device is on that head, Dark, launched normally.
