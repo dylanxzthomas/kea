@@ -1,5 +1,9 @@
 # Native prototype validation
 
+## Kea rename — November 20, 2026
+
+Kea is the native app's display name, target, scheme and built product. Open `Kea.xcodeproj` in the active `kea-development` checkout. The renamed private GitHub repository, support preview, local worktrees and current project docs use Kea. The app retains its bundle identifier, local storage and Keychain identity for an in-place update. The previous signed and installed builds recorded below used their original names. The renamed build's physical installation is pending.
+
 Updated November 20, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 
 ## Morning continuation — November20 through noon

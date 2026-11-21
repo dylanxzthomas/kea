@@ -16,7 +16,7 @@ November 18, 2026; baseline `cc1af81`. This is an internal fact-gathering worksh
 | Rights | Request route, verification, access/correction/export/deletion/restriction/withdrawal as applicable; exception and appeal process where required | Operator + reviewer | Not operationally rehearsed |
 | Security | Measures that actually exist and their limits; roles, permissions, TLS, backups and incident contact | GPT + integration | Offline local checks and scoped source controls; not a production audit |
 | Source rights | Access/storage/excerpts/model processing/derived publication grants, terms limits, expiry and attribution | Research owner | Module permission objects do not independently establish permission |
-| Name/assets | Final cleared app/name/logo, original asset provenance, third-party licenses and non-affiliation wording | Dylan + design | Working name Research; Cosmos references are inspiration, not asset rights |
+| Name/assets | Final cleared app/name/logo, original asset provenance, third-party licenses and non-affiliation wording | Dylan + design | Kea name and original K monogram are in the app. Name clearance and any third-party rights still require review. |
 | Paid terms | Exact available benefits, product IDs, price/duration/trial/renewal/cancellation/refund route, storefront and notice responsibilities | Product + StoreKit reviewer | No paid product or trial exists |
 | Updates | Version/effective date, material-change workflow, consent/basis reassessment and owner | Operator | Define before publication; avoid retroactive policy claims |
 

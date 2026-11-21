@@ -1,6 +1,6 @@
 # Research prototype API v1
 
-The product is a personalized investing research feed. Working name: Research. This interface supports a native first vertical slice, not a complete Seeking Alpha replacement.
+Kea provides a personalized company research feed. This interface supports the native reader and its current source coverage.
 
 GET /health -> {"status":"ok"}
 

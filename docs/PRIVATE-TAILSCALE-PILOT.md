@@ -1,6 +1,6 @@
 # Private iPhone pilot connection
 
-November 20, 2026. Research is installed on the confirmed iPhone and the user reports it opens. The Mac now has the official Tailscale 1.104.7 client, with vendor checksum and code signature verified. The user completed permissions, sign-in and Serve/HTTPS activation. The node name `desktop` is an infrastructure name, independent of the app's working name, Research.
+November 20, 2026. The earlier iPhone pilot build was verified with the user under the display name Research. The next build is Kea and uses the same app identity. The Mac has the official Tailscale 1.104.7 client, with vendor checksum and code signature verified. The user completed permissions, sign-in and Serve/HTTPS activation for the Mac node `desktop`.
 
 ## Verified connection boundary
 
@@ -9,7 +9,7 @@ November 20, 2026. Research is installed on the confirmed iPhone and the user re
 - The runtime allows that one canonical HTTPS origin. Its database paths, owner token, prepared templates, models, per-attempt limits and immutable budget period/cap are preserved. The old process fully exited before its replacement started, with zero queued/running jobs.
 - Unauthenticated requests receive401; the authenticated directory returns200; a mismatched Origin receives403.
 - The actual production Swift URLSession client completed the original question and research request UUID replays, exact-version reads, durable result polling, and temporary two-version save/offline/reopen checks over HTTPS. Both cost ledgers remained unchanged. These checks establish native HTTPS framing and replay behavior on the Mac, not physical-phone gestures.
-- One same-account iOS peer is online. Its network enrollment alone does not prove the Research app imported its session or reached the server.
+- The iPhone registered as a same-account peer. The app's connection was verified separately in the phone loop below.
 
 ## Remaining delivery gates
 
