@@ -1,13 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
-<rect width="1440" height="900" fill="#080F0C"/>
-<rect x="36" y="36" width="1368" height="375" rx="16" fill="#0C2119"/>
-<g transform="translate(118 68) scale(2.7)"><path fill="#BFD358" fill-rule="evenodd" d="M12 97 C13 80 17 65 27 53 L20 55 C28 34 45 19 63 17
-C75 16 85 22 87 31 C97 35 103 43 102 54 C102 61 99 68 94 72
-C96 64 93 58 87 54 L80 50 C81 54 84 56 85 59
-C73 58 63 63 56 73 C42 77 26 87 12 97 Z
-M73 40 A5 5 0 1 0 63 40 A5 5 0 1 0 73 40 Z"/>
-<path fill="#FE8756" d="M30 97 C38 90 46 83 54 78 L59 76 C54 83 52 91 51 98 C44 96 38 96 30 97 Z"/>
-<path transform="translate(123 23)" fill="#F6F1E5" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
+<rect width="1440" height="900" fill="#11121B"/>
+<rect x="36" y="36" width="1368" height="375" rx="16" fill="#1B1C29"/>
+<g transform="translate(118 68) scale(2.7)"><path fill="#BCC9F4" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+C106 32 108 40 105 47 C103 41 99 39 94 40
+C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
+<path fill="#F2A17E" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/>
+<path transform="translate(123 23)" fill="#F6F1E9" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
 M73 19 C87 19 96 29 96 43 V46 H63 C64 52 68 55 74 55
 C79 55 82 53 84 50 H95 C92 59 84 64 74 64 C60 64 52 54 52 42
 C52 29 61 19 73 19 Z M63 38 H85 C84 32 80 28 73 28 C68 28 64 32 63 38 Z
@@ -16,16 +15,15 @@ C130 62 125 64 119 64 C110 64 103 59 103 51 C103 42 110 38 122 37 L132 36
 C132 30 129 28 123 28 C118 28 115 30 114 34 H104 C105 25 112 19 123 19 Z
 M132 44 L123 45 C116 46 114 48 114 51 C114 54 117 56 121 56
 C128 56 132 52 132 47 Z"/></g>
-<text x="945" y="187" fill="#F6F1E5" font-family="Avenir Next, sans-serif" font-weight="600" font-size="39">See what changed.</text>
-<text x="946" y="228" fill="#BECCBC" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
-<rect x="36" y="431" width="523" height="433" rx="16" fill="#F6F1E5"/>
-<g transform="translate(96 512) scale(1.48)"><path fill="#405624" fill-rule="evenodd" d="M12 97 C13 80 17 65 27 53 L20 55 C28 34 45 19 63 17
-C75 16 85 22 87 31 C97 35 103 43 102 54 C102 61 99 68 94 72
-C96 64 93 58 87 54 L80 50 C81 54 84 56 85 59
-C73 58 63 63 56 73 C42 77 26 87 12 97 Z
-M73 40 A5 5 0 1 0 63 40 A5 5 0 1 0 73 40 Z"/>
-<path fill="#BA421D" d="M30 97 C38 90 46 83 54 78 L59 76 C54 83 52 91 51 98 C44 96 38 96 30 97 Z"/>
-<path transform="translate(123 23)" fill="#0C2119" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
+<text x="945" y="187" fill="#F6F1E9" font-family="Avenir Next, sans-serif" font-weight="600" font-size="39">See what changed.</text>
+<text x="946" y="228" fill="#B4B6C7" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
+<rect x="36" y="431" width="523" height="433" rx="16" fill="#F6F1E9"/>
+<g transform="translate(96 512) scale(1.48)"><path fill="#46568E" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+C106 32 108 40 105 47 C103 41 99 39 94 40
+C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
+<path fill="#A84B30" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/>
+<path transform="translate(123 23)" fill="#1B1C29" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
 M73 19 C87 19 96 29 96 43 V46 H63 C64 52 68 55 74 55
 C79 55 82 53 84 50 H95 C92 59 84 64 74 64 C60 64 52 54 52 42
 C52 29 61 19 73 19 Z M63 38 H85 C84 32 80 28 73 28 C68 28 64 32 63 38 Z
@@ -34,28 +32,27 @@ C130 62 125 64 119 64 C110 64 103 59 103 51 C103 42 110 38 122 37 L132 36
 C132 30 129 28 123 28 C118 28 115 30 114 34 H104 C105 25 112 19 123 19 Z
 M132 44 L123 45 C116 46 114 48 114 51 C114 54 117 56 121 56
 C128 56 132 52 132 47 Z"/></g>
-<g fill="#0C2119" font-family="Avenir Next, sans-serif">
+<g fill="#1B1C29" font-family="Avenir Next, sans-serif">
   <text x="102" y="775" font-weight="600" font-size="27">Kea on light</text>
-  <text x="103" y="812" font-size="18">Hooked bill, cutout eye, orange underwing</text>
+  <text x="103" y="812" font-size="18">Swept crown, hooked bill and copper underwing</text>
 </g>
-<rect x="579" y="431" width="467" height="433" rx="16" fill="#14251D"/>
-<g transform="translate(675 489) scale(0.266)"><rect width="1024" height="1024" rx="220" fill="#0C2119"/>
-<g transform="translate(103 101) scale(7.15)"><path fill="#BFD358" fill-rule="evenodd" d="M12 97 C13 80 17 65 27 53 L20 55 C28 34 45 19 63 17
-C75 16 85 22 87 31 C97 35 103 43 102 54 C102 61 99 68 94 72
-C96 64 93 58 87 54 L80 50 C81 54 84 56 85 59
-C73 58 63 63 56 73 C42 77 26 87 12 97 Z
-M73 40 A5 5 0 1 0 63 40 A5 5 0 1 0 73 40 Z"/>
-<path fill="#FE8756" d="M30 97 C38 90 46 83 54 78 L59 76 C54 83 52 91 51 98 C44 96 38 96 30 97 Z"/></g></g>
-<text x="813" y="818" text-anchor="middle" fill="#F6F1E5" font-family="Avenir Next, sans-serif" font-size="21">iPhone icon</text>
-<rect x="1066" y="431" width="338" height="433" rx="16" fill="#111D17"/>
+<rect x="579" y="431" width="467" height="433" rx="16" fill="#292C3E"/>
+<g transform="translate(675 489) scale(0.266)"><rect width="1024" height="1024" rx="220" fill="#1B1C29"/>
+<g transform="translate(103 101) scale(7.15)"><path fill="#BCC9F4" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+C106 32 108 40 105 47 C103 41 99 39 94 40
+C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
+<path fill="#F2A17E" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/></g></g>
+<text x="813" y="818" text-anchor="middle" fill="#F6F1E9" font-family="Avenir Next, sans-serif" font-size="21">iPhone icon</text>
+<rect x="1066" y="431" width="338" height="433" rx="16" fill="#222433"/>
 <g font-family="Avenir Next, sans-serif" font-size="21">
-  <rect x="1098" y="475" width="72" height="64" rx="6" fill="#0C2119" stroke="#54685D"/>
-  <text x="1190" y="514" fill="#F6F1E5">Evergreen</text>
-  <rect x="1098" y="565" width="72" height="64" rx="6" fill="#BFD358"/>
-  <text x="1190" y="604" fill="#F6F1E5">Moss</text>
-  <rect x="1098" y="655" width="72" height="64" rx="6" fill="#FE8756"/>
-  <text x="1190" y="694" fill="#F6F1E5">Underwing</text>
-  <rect x="1098" y="745" width="72" height="64" rx="6" fill="#F6F1E5"/>
-  <text x="1190" y="784" fill="#F6F1E5">Ivory</text>
+  <rect x="1098" y="475" width="72" height="64" rx="6" fill="#1B1C29" stroke="#696B7C"/>
+  <text x="1190" y="514" fill="#F6F1E9">Midnight slate</text>
+  <rect x="1098" y="565" width="72" height="64" rx="6" fill="#BCC9F4"/>
+  <text x="1190" y="604" fill="#F6F1E9">Glacier</text>
+  <rect x="1098" y="655" width="72" height="64" rx="6" fill="#F2A17E"/>
+  <text x="1190" y="694" fill="#F6F1E9">Copper</text>
+  <rect x="1098" y="745" width="72" height="64" rx="6" fill="#F6F1E9"/>
+  <text x="1190" y="784" fill="#F6F1E9">Ivory</text>
 </g>
 </svg>
