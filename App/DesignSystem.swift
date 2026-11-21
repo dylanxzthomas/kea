@@ -756,7 +756,7 @@ struct SkeletonCard: View {
 struct Wordmark: View {
     /// The mark scales with the word so the pair stays proportional at every text size.
     /// Branding, not content: growth is capped and the word never wraps or hyphenates
-    /// (at AX5 it broke as "Re-/search"). The accessibility label carries the name.
+    /// (at AX5 the former longer name broke across lines). The accessibility label carries the name.
     @ScaledMetric(relativeTo: .headline) private var scaledMark: CGFloat = 18
     var body: some View {
         let mark = min(scaledMark, 26)
@@ -765,13 +765,13 @@ struct Wordmark: View {
                 RoundedRectangle(cornerRadius: mark * 0.22, style: .continuous).fill(Palette.ink).frame(width: mark, height: mark)
                 Rectangle().fill(Palette.canvas).frame(width: mark * 0.39, height: mark * 0.39)
             }
-            Text("Research").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
+            Text("Kea").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .fixedSize()
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Research")
+        .accessibilityLabel("Kea")
         .accessibilityAddTraits(.isHeader)
     }
 }

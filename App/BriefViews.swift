@@ -73,7 +73,7 @@ struct BriefReader: View {
                     if !brief.watchNext.isEmpty { questionsSection.id("questions") }
                     if let url = brief.filingURL, !brief.isDemo { originalFiling(url).id("filing") }
                     sourcesSection.id("sources")
-                    Text("Research frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
+                    Text("Kea frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
                         .font(.caption).foregroundStyle(Palette.muted).id("end")
                 }
                 .scrollTargetLayout()

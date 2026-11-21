@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ResearchApp: App {
+struct KeaApp: App {
     @StateObject private var store = ResearchStore()
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()

@@ -280,7 +280,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
                             .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
-                        Text("Research is a working name. Nothing here is investment advice.")
+                        Text("Kea helps you read research. Nothing here is investment advice.")
                             .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -297,7 +297,7 @@ struct SettingsView: View {
             } message: {
                 Text("This removes followed companies, saved snapshots, reading history, source settings, downloaded feed cache and preserved unreadable reading copies from this app. Earlier exports, server research and device backups are not removed. Theme is kept.")
             }
-            .fileExporter(isPresented: $showExport, document: exportDocument, contentType: .json, defaultFilename: "Research-reading-data") { result in
+            .fileExporter(isPresented: $showExport, document: exportDocument, contentType: .json, defaultFilename: "Kea-reading-data") { result in
                 exportDocument = nil
                 switch result {
                 case .success:

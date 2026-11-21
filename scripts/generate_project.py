@@ -5,7 +5,7 @@ import json
 import plistlib
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECT = ROOT / "ResearchApp.xcodeproj"
+PROJECT = ROOT / "Kea.xcodeproj"
 PROJECT.mkdir(exist_ok=True)
 
 
@@ -44,7 +44,7 @@ info_ref = obj("info", "isa = PBXFileReference; lastKnownFileType = text.plist.x
 privacy_ref = obj("privacy-manifest", "isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = \"<group>\";")
 privacy_build = obj("privacy-manifest-build", f"isa = PBXBuildFile; fileRef = {privacy_ref};")
 app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref])}; path = App; sourceTree = \"<group>\";")
-product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Research.app; sourceTree = BUILT_PRODUCTS_DIR;")
+product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
@@ -65,7 +65,7 @@ for config in ("Debug", "Release"):
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
         "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "com.dylanszeto.research",
-        "PRODUCT_NAME": "Research", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "PRODUCT_NAME": "Kea", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks",
     }
@@ -76,14 +76,14 @@ for config in ("Debug", "Release"):
 
 project_list = obj("project-configs", f"isa = XCConfigurationList; buildConfigurations = {array(project_configs)}; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;")
 target_list = obj("target-configs", f"isa = XCConfigurationList; buildConfigurations = {array(target_configs)}; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;")
-target = obj("target", f"isa = PBXNativeTarget; buildConfigurationList = {target_list}; buildPhases = ({sources}, {frameworks}, {resources},); buildRules = (); dependencies = (); name = ResearchApp; productName = Research; productReference = {product}; productType = \"com.apple.product-type.application\";")
+target = obj("target", f"isa = PBXNativeTarget; buildConfigurationList = {target_list}; buildPhases = ({sources}, {frameworks}, {resources},); buildRules = (); dependencies = (); name = Kea; productName = Kea; productReference = {product}; productType = \"com.apple.product-type.application\";")
 project = obj("project", f"isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2700; TargetAttributes = {{ {target} = {{ CreatedOnToolsVersion = 27.0; }}; }}; }}; buildConfigurationList = {project_list}; compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = {main}; productRefGroup = {products}; projectDirPath = \"\"; projectRoot = \"\"; targets = ({target},);")
 (PROJECT / "project.pbxproj").write_text("// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {};\n\tobjectVersion = 56;\n\tobjects = {\n" + "\n".join(objects) + f"\n\t}};\n\trootObject = {project};\n}}\n")
 
 scheme_dir = PROJECT / "xcshareddata" / "xcschemes"
 scheme_dir.mkdir(parents=True, exist_ok=True)
-reference = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="Research.app" BlueprintName="ResearchApp" ReferencedContainer="container:ResearchApp.xcodeproj"/>'
-(scheme_dir / "ResearchApp.xcscheme").write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
+reference = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="Kea.app" BlueprintName="Kea" ReferencedContainer="container:Kea.xcodeproj"/>'
+(scheme_dir / "Kea.xcscheme").write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="2700" version="1.3">
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{reference}</BuildActionEntry></BuildActionEntries></BuildAction>
   <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables/></TestAction>
@@ -95,7 +95,7 @@ reference = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentif
 ''')
 
 info = {
-    "CFBundleDisplayName": "Research", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+    "CFBundleDisplayName": "Kea", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
     "LSRequiresIPhoneOS": True, "UILaunchScreen": {"UIColorName": "LaunchBackground"}, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
