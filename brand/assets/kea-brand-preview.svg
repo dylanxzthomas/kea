@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
-<rect width="1440" height="900" fill="#11121B"/>
-<rect x="36" y="36" width="1368" height="375" rx="16" fill="#1B1C29"/>
-<g transform="translate(118 68) scale(2.7)"><path fill="#BCC9F4" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+<rect width="1440" height="900" fill="#000000"/>
+<rect x="36" y="36" width="1368" height="375" rx="16" fill="#0A0A0A" stroke="#292929"/>
+<g transform="translate(118 68) scale(2.7)"><path fill="#F4F1EA" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
 C106 32 108 40 105 47 C103 41 99 39 94 40
 C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
-<path fill="#F2A17E" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+<path fill="#F04A23" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
 L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/>
-<path transform="translate(123 23)" fill="#F6F1E9" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
+<path transform="translate(123 23)" fill="#F4F1EA" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
 M73 19 C87 19 96 29 96 43 V46 H63 C64 52 68 55 74 55
 C79 55 82 53 84 50 H95 C92 59 84 64 74 64 C60 64 52 54 52 42
 C52 29 61 19 73 19 Z M63 38 H85 C84 32 80 28 73 28 C68 28 64 32 63 38 Z
@@ -15,15 +15,15 @@ C130 62 125 64 119 64 C110 64 103 59 103 51 C103 42 110 38 122 37 L132 36
 C132 30 129 28 123 28 C118 28 115 30 114 34 H104 C105 25 112 19 123 19 Z
 M132 44 L123 45 C116 46 114 48 114 51 C114 54 117 56 121 56
 C128 56 132 52 132 47 Z"/></g>
-<text x="945" y="187" fill="#F6F1E9" font-family="Avenir Next, sans-serif" font-weight="600" font-size="39">See what changed.</text>
-<text x="946" y="228" fill="#B4B6C7" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
-<rect x="36" y="431" width="523" height="433" rx="16" fill="#F6F1E9"/>
-<g transform="translate(96 512) scale(1.48)"><path fill="#46568E" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+<text x="945" y="187" fill="#F4F1EA" font-family="Avenir Next, sans-serif" font-weight="600" font-size="39">See what changed.</text>
+<text x="946" y="228" fill="#B3B0AA" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
+<rect x="36" y="431" width="523" height="433" rx="16" fill="#F4F1EA"/>
+<g transform="translate(96 512) scale(1.48)"><path fill="#0A0A0A" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
 C106 32 108 40 105 47 C103 41 99 39 94 40
 C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
-<path fill="#A84B30" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+<path fill="#B82F19" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
 L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/>
-<path transform="translate(123 23)" fill="#1B1C29" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
+<path transform="translate(123 23)" fill="#0A0A0A" fill-rule="evenodd" d="M0 5 H11 V29 L33 5 H47 L24 31 L48 63 H34 L17 39 L11 46 V63 H0 Z
 M73 19 C87 19 96 29 96 43 V46 H63 C64 52 68 55 74 55
 C79 55 82 53 84 50 H95 C92 59 84 64 74 64 C60 64 52 54 52 42
 C52 29 61 19 73 19 Z M63 38 H85 C84 32 80 28 73 28 C68 28 64 32 63 38 Z
@@ -32,27 +32,27 @@ C130 62 125 64 119 64 C110 64 103 59 103 51 C103 42 110 38 122 37 L132 36
 C132 30 129 28 123 28 C118 28 115 30 114 34 H104 C105 25 112 19 123 19 Z
 M132 44 L123 45 C116 46 114 48 114 51 C114 54 117 56 121 56
 C128 56 132 52 132 47 Z"/></g>
-<g fill="#1B1C29" font-family="Avenir Next, sans-serif">
+<g fill="#0A0A0A" font-family="Avenir Next, sans-serif">
   <text x="102" y="775" font-weight="600" font-size="27">Kea on light</text>
-  <text x="103" y="812" font-size="18">Swept crown, hooked bill and copper underwing</text>
+  <text x="103" y="812" font-size="18">Swept crown, hooked bill and vermilion underwing</text>
 </g>
-<rect x="579" y="431" width="467" height="433" rx="16" fill="#292C3E"/>
-<g transform="translate(675 489) scale(0.266)"><rect width="1024" height="1024" rx="220" fill="#1B1C29"/>
-<g transform="translate(103 101) scale(7.15)"><path fill="#BCC9F4" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
+<rect x="579" y="431" width="467" height="433" rx="16" fill="#1C1C1C"/>
+<g transform="translate(675 489) scale(0.266)"><rect width="1024" height="1024" rx="220" fill="#0A0A0A"/>
+<g transform="translate(103 101) scale(7.15)"><path fill="#F4F1EA" d="M24 69 C42 51 54 37 67 27 C79 18 92 20 100 27
 C106 32 108 40 105 47 C103 41 99 39 94 40
 C91 40 90 42 88 46 C85 53 80 56 72 58 Z"/>
-<path fill="#F2A17E" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
+<path fill="#F04A23" d="M8 92 C15 84 22 78 29 75 C33 73 38 72 44 70
 L84 60 C79 69 75 75 66 78 C51 82 26 87 8 92 Z"/></g></g>
-<text x="813" y="818" text-anchor="middle" fill="#F6F1E9" font-family="Avenir Next, sans-serif" font-size="21">iPhone icon</text>
-<rect x="1066" y="431" width="338" height="433" rx="16" fill="#222433"/>
+<text x="813" y="818" text-anchor="middle" fill="#F4F1EA" font-family="Avenir Next, sans-serif" font-size="21">iPhone icon</text>
+<rect x="1066" y="431" width="338" height="433" rx="16" fill="#151515"/>
 <g font-family="Avenir Next, sans-serif" font-size="21">
-  <rect x="1098" y="475" width="72" height="64" rx="6" fill="#1B1C29" stroke="#696B7C"/>
-  <text x="1190" y="514" fill="#F6F1E9">Midnight slate</text>
-  <rect x="1098" y="565" width="72" height="64" rx="6" fill="#BCC9F4"/>
-  <text x="1190" y="604" fill="#F6F1E9">Glacier</text>
-  <rect x="1098" y="655" width="72" height="64" rx="6" fill="#F2A17E"/>
-  <text x="1190" y="694" fill="#F6F1E9">Copper</text>
-  <rect x="1098" y="745" width="72" height="64" rx="6" fill="#F6F1E9"/>
-  <text x="1190" y="784" fill="#F6F1E9">Ivory</text>
+  <rect x="1098" y="475" width="72" height="64" rx="6" fill="#0A0A0A" stroke="#676767"/>
+  <text x="1190" y="514" fill="#F4F1EA">Carbon black</text>
+  <rect x="1098" y="565" width="72" height="64" rx="6" fill="#F4F1EA"/>
+  <text x="1190" y="604" fill="#F4F1EA">Warm white</text>
+  <rect x="1098" y="655" width="72" height="64" rx="6" fill="#F04A23"/>
+  <text x="1190" y="694" fill="#F4F1EA">Vermilion</text>
+  <rect x="1098" y="745" width="72" height="64" rx="6" fill="#B3B0AA"/>
+  <text x="1190" y="784" fill="#F4F1EA">Ash</text>
 </g>
 </svg>

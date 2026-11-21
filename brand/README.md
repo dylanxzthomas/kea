@@ -1,6 +1,6 @@
 # Kea brand kit
 
-Kea is a private investing research assistant for iPhone. The mark puts the kea’s swept crown and hooked bill above a flash of copper underwing. A diagonal gap keeps the two shapes distinct at small sizes. The mark sits alongside the existing outlined Kea wordmark. **See what changed.** is the short line for brand materials.
+Kea is a private investing research assistant for iPhone. The mark puts the kea’s swept crown and hooked bill above a vermilion underwing. A diagonal gap keeps the two shapes distinct at small sizes. The mark sits alongside the existing outlined Kea wordmark. **See what changed.** is the short line for brand materials.
 
 ![Kea identity, app icon and palette](assets/kea-brand-preview.png)
 
@@ -18,17 +18,17 @@ Kea is a private investing research assistant for iPhone. The mark puts the kea�
 
 | Color | Hex | Usage |
 | --- | --- | --- |
-| Midnight slate | `#1B1C29` | Base for icons and brand materials, wordmark on light |
-| Dark slate | `#11121B` | Dark iOS icon background |
-| Glacier | `#BCC9F4` | Bird on dark |
-| Copper | `#F2A17E` | Underwing on dark |
-| Ivory | `#F6F1E9` | Wordmark on dark, light brand surfaces |
-| Deep glacier | `#46568E` | Bird on light |
-| Deep copper | `#A84B30` | Underwing on light |
-| Mist | `#B4B6C7` | Secondary text on dark brand materials |
+| Carbon black | `#0A0A0A` | Base for standard icons and brand materials, bird and wordmark on light |
+| Black | `#000000` | Dark iOS icon background |
+| Warm white | `#F4F1EA` | Bird and wordmark on dark, light brand surfaces |
+| Vermilion | `#F04A23` | Underwing on dark |
+| Deep vermilion | `#B82F19` | Underwing on light |
+| Ash | `#B3B0AA` | Secondary text on dark brand materials |
+
+Use carbon black and warm white for the large shapes. Reserve vermilion for the underwing in the logo. The darker light-surface accent keeps the mark clear against white and warm white. The one-color exports suit uses where an accent would compete with the surrounding content.
 
 Use the full lockup from 68 pt or CSS px wide and the isolated bird at smaller sizes. Preserve the artwork's aspect ratio and leave room around the bill and tail. Supply “Kea” as the accessible name if the logo is the only label. Use system sans for product text and Avenir Next for the exported presentation graphics. Financial signs, citations and interface feedback retain the app’s semantics and [reading palette](../docs/BRAND-AND-UX.md).
 
-The supplied Kea reference set the direction for the two-piece silhouette. The hooked bill and warm underwing draw from the bird’s profile and plumage. The production paths are original drawings. [New Zealand Birds Online](https://www.nzbirdsonline.org.nz/species/kea).
+The supplied Kea reference set the direction for the two-piece silhouette. The hooked bill and warm underwing draw from the bird’s profile and plumage. Leica’s red badge on black and Teenage Engineering’s orange detail on neutral hardware informed how much color to use. The production paths are original drawings. [New Zealand Birds Online](https://www.nzbirdsonline.org.nz/species/kea), [Leica Q3](https://leica-camera.com/en-int/photography/cameras/q/q3-black), [Teenage Engineering EP–133](https://teenage.engineering/guides/ep-133/power-on).
 
 Regenerate exports from the repository root on macOS with `xcrun swift scripts/render_brand.swift`. The Swift source contains the SVG paths, colors and layout. No font file, stock image or competitor mark is bundled.

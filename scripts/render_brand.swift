@@ -8,14 +8,12 @@ let brand = "brand/assets"
 let web = "web/assets"
 let catalog = "App/Assets.xcassets"
 
-let ink = "#1B1C29"
-let darkInk = "#11121B"
-let glacier = "#BCC9F4"
-let deepGlacier = "#46568E"
-let copper = "#F2A17E"
-let deepCopper = "#A84B30"
-let ivory = "#F6F1E9"
-let mist = "#B4B6C7"
+let ink = "#0A0A0A"
+let darkInk = "#000000"
+let vermilion = "#F04A23"
+let deepVermilion = "#B82F19"
+let ivory = "#F4F1EA"
+let ash = "#B3B0AA"
 
 // A swept crown and hooked bill sit above the underwing, with an open diagonal seam.
 let head = """
@@ -120,12 +118,12 @@ func png(_ relativePath: String, _ source: String, width: Int, height: Int, opaq
     try save(relativePath, bytes as Data)
 }
 
-let darkSurfaceLogo = document(width: 274, height: 112, artwork: wordmark(glacier, copper, ivory))
-let lightSurfaceLogo = document(width: 274, height: 112, artwork: wordmark(deepGlacier, deepCopper, ink))
-let darkSurfaceMark = document(width: 112, height: 112, artwork: bird(glacier, copper))
-let lightSurfaceMark = document(width: 112, height: 112, artwork: bird(deepGlacier, deepCopper))
-let defaultIcon = document(width: 1024, height: 1024, artwork: icon(ink, glacier, copper))
-let darkIcon = document(width: 1024, height: 1024, artwork: icon(darkInk, glacier, copper))
+let darkSurfaceLogo = document(width: 274, height: 112, artwork: wordmark(ivory, vermilion, ivory))
+let lightSurfaceLogo = document(width: 274, height: 112, artwork: wordmark(ink, deepVermilion, ink))
+let darkSurfaceMark = document(width: 112, height: 112, artwork: bird(ivory, vermilion))
+let lightSurfaceMark = document(width: 112, height: 112, artwork: bird(ink, deepVermilion))
+let defaultIcon = document(width: 1024, height: 1024, artwork: icon(ink, ivory, vermilion))
+let darkIcon = document(width: 1024, height: 1024, artwork: icon(darkInk, ivory, vermilion))
 let tintedIcon = document(width: 1024, height: 1024, artwork: icon("#101010", "#F1F1F1", "#ABABAB"))
 
 try svg("\(brand)/kea-mark-on-dark.svg", darkSurfaceMark)
@@ -150,48 +148,48 @@ try png("\(catalog)/AppIcon.appiconset/AppIconTinted.png", tintedIcon, width: 10
 
 try svg("\(web)/kea-wordmark-on-dark.svg", darkSurfaceLogo)
 try svg("\(web)/kea-wordmark-on-light.svg", lightSurfaceLogo)
-let favicon = document(width: 1024, height: 1024, artwork: icon(ink, glacier, copper, radius: 190))
+let favicon = document(width: 1024, height: 1024, artwork: icon(ink, ivory, vermilion, radius: 190))
 try svg("\(web)/favicon.svg", favicon)
 try png("\(web)/favicon.png", favicon, width: 32, height: 32)
 try png("\(web)/apple-touch-icon.png", defaultIcon, width: 180, height: 180, opaque: true)
 
 let social = document(width: 1200, height: 630, artwork: """
 <rect width="1200" height="630" fill="\(ink)"/>
-<path d="M728 630 L1200 292 V630 Z" fill="#242737"/>
-<path d="M860 630 L1200 399 V630 Z" fill="#2A2E40"/>
-<g transform="translate(737 135) scale(3.5)">\(bird(glacier, copper))</g>
+<path d="M728 630 L1200 292 V630 Z" fill="#151515"/>
+<path d="M860 630 L1200 399 V630 Z" fill="#1C1C1C"/>
+<g transform="translate(737 135) scale(3.5)">\(bird(ivory, vermilion))</g>
 <path transform="translate(96 165) scale(2.6)" fill="\(ivory)" fill-rule="evenodd" d="\(lettering)"/>
 <text x="96" y="388" fill="\(ivory)" font-size="49" font-family="Avenir Next, sans-serif" font-weight="600">See what changed.</text>
-<text x="98" y="442" fill="\(mist)" font-size="26" font-family="Avenir Next, sans-serif">Private investing research for iPhone</text>
+<text x="98" y="442" fill="\(ash)" font-size="26" font-family="Avenir Next, sans-serif">Private investing research for iPhone</text>
 """)
 try svg("\(brand)/kea-social.svg", social)
 try png("\(brand)/kea-social.png", social, width: 1200, height: 630, opaque: true)
 
 let board = document(width: 1440, height: 900, artwork: """
 <rect width="1440" height="900" fill="\(darkInk)"/>
-<rect x="36" y="36" width="1368" height="375" rx="16" fill="\(ink)"/>
-<g transform="translate(118 68) scale(2.7)">\(wordmark(glacier, copper, ivory))</g>
+<rect x="36" y="36" width="1368" height="375" rx="16" fill="\(ink)" stroke="#292929"/>
+<g transform="translate(118 68) scale(2.7)">\(wordmark(ivory, vermilion, ivory))</g>
 <text x="945" y="187" fill="\(ivory)" font-family="Avenir Next, sans-serif" font-weight="600" font-size="39">See what changed.</text>
-<text x="946" y="228" fill="\(mist)" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
+<text x="946" y="228" fill="\(ash)" font-family="Avenir Next, sans-serif" font-size="20">Private investing research for iPhone</text>
 <rect x="36" y="431" width="523" height="433" rx="16" fill="\(ivory)"/>
-<g transform="translate(96 512) scale(1.48)">\(wordmark(deepGlacier, deepCopper, ink))</g>
+<g transform="translate(96 512) scale(1.48)">\(wordmark(ink, deepVermilion, ink))</g>
 <g fill="\(ink)" font-family="Avenir Next, sans-serif">
   <text x="102" y="775" font-weight="600" font-size="27">Kea on light</text>
-  <text x="103" y="812" font-size="18">Swept crown, hooked bill and copper underwing</text>
+  <text x="103" y="812" font-size="18">Swept crown, hooked bill and vermilion underwing</text>
 </g>
-<rect x="579" y="431" width="467" height="433" rx="16" fill="#292C3E"/>
-<g transform="translate(675 489) scale(0.266)">\(icon(ink, glacier, copper, radius: 220))</g>
+<rect x="579" y="431" width="467" height="433" rx="16" fill="#1C1C1C"/>
+<g transform="translate(675 489) scale(0.266)">\(icon(ink, ivory, vermilion, radius: 220))</g>
 <text x="813" y="818" text-anchor="middle" fill="\(ivory)" font-family="Avenir Next, sans-serif" font-size="21">iPhone icon</text>
-<rect x="1066" y="431" width="338" height="433" rx="16" fill="#222433"/>
+<rect x="1066" y="431" width="338" height="433" rx="16" fill="#151515"/>
 <g font-family="Avenir Next, sans-serif" font-size="21">
-  <rect x="1098" y="475" width="72" height="64" rx="6" fill="\(ink)" stroke="#696B7C"/>
-  <text x="1190" y="514" fill="\(ivory)">Midnight slate</text>
-  <rect x="1098" y="565" width="72" height="64" rx="6" fill="\(glacier)"/>
-  <text x="1190" y="604" fill="\(ivory)">Glacier</text>
-  <rect x="1098" y="655" width="72" height="64" rx="6" fill="\(copper)"/>
-  <text x="1190" y="694" fill="\(ivory)">Copper</text>
-  <rect x="1098" y="745" width="72" height="64" rx="6" fill="\(ivory)"/>
-  <text x="1190" y="784" fill="\(ivory)">Ivory</text>
+  <rect x="1098" y="475" width="72" height="64" rx="6" fill="\(ink)" stroke="#676767"/>
+  <text x="1190" y="514" fill="\(ivory)">Carbon black</text>
+  <rect x="1098" y="565" width="72" height="64" rx="6" fill="\(ivory)"/>
+  <text x="1190" y="604" fill="\(ivory)">Warm white</text>
+  <rect x="1098" y="655" width="72" height="64" rx="6" fill="\(vermilion)"/>
+  <text x="1190" y="694" fill="\(ivory)">Vermilion</text>
+  <rect x="1098" y="745" width="72" height="64" rx="6" fill="\(ash)"/>
+  <text x="1190" y="784" fill="\(ivory)">Ash</text>
 </g>
 """)
 try svg("\(brand)/kea-brand-preview.svg", board)
