@@ -144,7 +144,7 @@ From the repository root:
 
 ```sh
 python3 scripts/generate_project.py
-xcrun swift scripts/render_icon.swift App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+xcrun swift scripts/render_brand.swift
 xcodebuild -project Kea.xcodeproj -scheme Kea -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath /tmp/kea-build CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-Xfrontend -disable-sandbox' build
 xcodebuild -project Kea.xcodeproj -scheme Kea -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/kea-build CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-Xfrontend -disable-sandbox' build
 ```
@@ -163,7 +163,7 @@ These are unsigned builds. No developer team, provisioning profile, App Store Co
 
 ## File interfaces
 
-- `App/ResearchApp.swift`: `@main ResearchApp`, shared `ResearchStore`.
+- `App/KeaApp.swift`: `@main KeaApp`, shared `ResearchStore`.
 - `App/ResearchModels.swift`: Codable API models, explicit fictional local sample factory.
 - `App/ResearchAPI.swift`: configurable URLSession client, feed mode/data validation, HTTPS except loopback.
 - `App/ResearchStore.swift`: Combine observable state, async refresh/cancellation, watchlist/saved JSON persistence.
@@ -171,7 +171,7 @@ These are unsigned builds. No developer team, provisioning profile, App Store Co
 - `App/ResearchLibraryViews.swift`: watchlist/company, saved, settings and connection screens.
 - `Kea.xcodeproj`: one application target and shared `Kea` scheme.
 - `scripts/generate_project.py`: deterministic project/Info.plist/asset metadata generation.
-- `scripts/render_icon.swift`: original icon renderer; vector source is in the icon asset folder.
+- `scripts/render_brand.swift`: original vector source and renderer for the Kea brand kit, app icons and web graphics.
 - `scripts/native_api_smoke.swift`: optional native HTTP or offline fixture compatibility check.
 
 Current worker/branch status is recorded in TEAM.md. Do not infer an active worker, timer or successful runtime test from a prepared task file.

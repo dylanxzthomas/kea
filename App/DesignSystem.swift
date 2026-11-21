@@ -751,28 +751,17 @@ struct SkeletonCard: View {
 
 // MARK: - Brand
 
-/// Original mark: a solid square with a cut corner (a page / ledger tab) beside a plain sans
-/// wordmark. No ornament; renders in black or white.
+/// The lockup uses separate light and dark vector assets so it stays legible on the app canvas.
 struct Wordmark: View {
-    /// The mark scales with the word so the pair stays proportional at every text size.
-    /// Branding, not content: growth is capped and the word never wraps or hyphenates
-    /// (at AX5 the former longer name broke across lines). The accessibility label carries the name.
-    @ScaledMetric(relativeTo: .headline) private var scaledMark: CGFloat = 18
+    @ScaledMetric(relativeTo: .headline) private var scaledHeight: CGFloat = 28
     var body: some View {
-        let mark = min(scaledMark, 26)
-        HStack(spacing: mark * 0.44) {
-            ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: mark * 0.22, style: .continuous).fill(Palette.ink).frame(width: mark, height: mark)
-                Rectangle().fill(Palette.canvas).frame(width: mark * 0.39, height: mark * 0.39)
-            }
-            Text("Kea").font(.system(.headline, weight: .bold)).tracking(-0.2).foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Kea")
-        .accessibilityAddTraits(.isHeader)
+        let height = min(scaledHeight, 34)
+        Image("KeaWordmark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: height * 274 / 112, height: height)
+            .accessibilityLabel("Kea")
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

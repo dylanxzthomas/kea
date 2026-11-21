@@ -1,6 +1,6 @@
 # Private support-site foundation
 
-This dependency-free static site is the Kea support preview. It is a private development preview, not a deployed website, operative privacy policy, cookie policy or terms agreement. The working product name is Research. No legal identity, support email, price, retention period or legal guarantee is invented.
+This dependency-free static site is the Kea support preview. It is a private development preview, not a deployed website, operative privacy policy, cookie policy or terms agreement. No legal identity, support email, price, retention period or legal guarantee is invented.
 
 ## Preview
 

@@ -107,7 +107,16 @@ info = {
 }
 (ROOT / "App" / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
 (ROOT / "App" / "Assets.xcassets" / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
-(ROOT / "App" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").write_text(json.dumps({"images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}], "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
+app_icon_images = []
+for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"), ("AppIconTinted.png", "tinted")]:
+    image = {"filename": filename, "idiom": "universal", "platform": "ios", "size": "1024x1024"}
+    if appearance:
+        image["appearances"] = [{"appearance": "luminosity", "value": appearance}]
+    app_icon_images.append(image)
+(ROOT / "App" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").write_text(json.dumps({
+    "images": app_icon_images,
+    "info": {"author": "xcode", "version": 1},
+}, indent=2) + "\n")
 
 # The app defaults to its own Dark appearance, independently of the device setting.
 # Match that initial canvas instead of flashing systemBackground in Light devices.

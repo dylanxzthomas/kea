@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" fill="#0C0D10"/>
-  <g transform="translate(0 1024) scale(1 -1)">
-    <path fill="#F2F3F5" fill-rule="evenodd" d="M285 221H375V416L435 484L625 221H738L500 546L718 802H610L375 526V802H285Z"/>
-    <circle cx="206" cy="765" r="21" fill="#A1B5E2"/>
-  </g>
-</svg>

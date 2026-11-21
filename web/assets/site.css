@@ -68,10 +68,13 @@ header {
   border-bottom:1px solid var(--line);
 }
 .wordmark {
-  font-size:1.1rem;
-  font-weight:650;
-  letter-spacing:-.04em;
-  text-decoration:none;
+  flex:none;
+  display:inline-block;
+}
+.wordmark img {
+  display:block;
+  width:5rem;
+  height:auto;
 }
 nav {
   display:flex;

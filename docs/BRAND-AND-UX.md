@@ -1,6 +1,6 @@
 # Kea: brand and UX
 
-Current direction, November 20, 2026. The **Kea** name applies to the app, project and support site. It comes from the kea parrot. The Cosmos-led visual system below remains current.
+Current direction, November 20, 2026. The **Kea** name and original parrot mark apply to the app, project and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos-led product interface uses the reading and interaction system below.
 
 ## Reference translation
 
