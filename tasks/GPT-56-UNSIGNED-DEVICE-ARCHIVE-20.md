@@ -20,7 +20,7 @@ The device executable SHA-256 is **`1ec9e69d8029fc3875e1dcb13767da8434af7a668c95
 
 ## Exact build command
 
-Run from `/Users/dylanszeto/Projects/investment-research-research-action-20` at the frozen revision above:
+Run from `/Users/dylanszeto/Projects/kea-research-action-20` at the frozen revision above:
 
 ```sh
 xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp \

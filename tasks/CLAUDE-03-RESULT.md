@@ -1,6 +1,6 @@
 # CLAUDE-03 result: integrated runtime QA
 
-Executed November 18, 2026 on branch `claude/integrated-qa-03`, base `cbf58e7`, in `/Users/dylanszeto/Projects/investment-research-claude`. Not merged, not published. No account, payment, SDK or permission was added.
+Executed November 18, 2026 on branch `claude/integrated-qa-03`, base `cbf58e7`, in `/Users/dylanszeto/Projects/kea-claude`. Not merged, not published. No account, payment, SDK or permission was added.
 
 These files are unchanged: `OnboardingViews.swift`, `ResearchStore`, `ResearchPersistence`, `ResearchModels`, `ResearchAPI`, `ResearchSamples`, `backend/`, `contracts/`, `scripts/` and project generation. Root's state fix `43f74b9` and API validation `9f6db30` were not touched or merged here.
 

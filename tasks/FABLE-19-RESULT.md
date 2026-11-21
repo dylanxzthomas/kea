@@ -2,7 +2,7 @@
 
 Status at 10:25 PM PT, November 19, 2026: **real gestures were made on Root's combined normal Debug build; the one defect they showed was fixed in `0fb55bf`, and that fix was then checked on the installed app (final section below).**
 
-- Branch `claude/reader-usability-19`, worktree `/Users/dylanszeto/Projects/investment-research-reader-19`, base `e54431b`.
+- Branch `claude/reader-usability-19`, worktree `/Users/dylanszeto/Projects/kea-reader-19`, base `e54431b`.
 - Code commits, both only `App/OwnerDraftReader.swift`:
   - `eb48f2268bee9d5e6f5d7c2986196eaf27ee83c2`: chips before folded quotes, section checkpoint, restoration. **This is what the real gestures below ran on** (Root's cherry-pick `22f9228`, same file content).
   - `0fb55bf01c11d2528f3b44163126d540686627a2`: the quote disclosure opens in one step. Installed by Root as `983070e` and checked in the final acceptance section.

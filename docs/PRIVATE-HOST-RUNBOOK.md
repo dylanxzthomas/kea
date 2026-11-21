@@ -105,7 +105,7 @@ Apple requires device signing/provisioning and [Developer Mode](https://develope
 
 ```sh
 xcrun devicectl list devices
-xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp -showdestinations
+xcodebuild -project Kea.xcodeproj -scheme Kea -showdestinations
 ```
 
 Select the **available paired physical iPhone**, not a simulator/unavailable remembered device. The operator supplies its actual identifier and an **already existing** development profile name/UUID. Missing eligible signing assets remain a blocker; the public team ID is insufficient by itself. The following is a future build recipe, **not executed in this phase**:
@@ -114,7 +114,7 @@ Select the **available paired physical iPhone**, not a simulator/unavailable rem
 : "${OWNER_DEVICE_ID:?Set the available paired physical iPhone identifier}"
 : "${OWNER_EXISTING_PROFILE:?Set an existing eligible development profile name or UUID}"
 OWNER_DEVICE_BUILD=/private/tmp/research-existing-assets-iphone
-xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp \
+xcodebuild -project Kea.xcodeproj -scheme Kea \
   -configuration Debug -destination "platform=iOS,id=$OWNER_DEVICE_ID" \
   -derivedDataPath "$OWNER_DEVICE_BUILD" \
   CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=LTXW9NBF3F \
@@ -129,7 +129,7 @@ After a separately confirmed successful signed build and authorized install:
 
 ```sh
 xcrun devicectl device install app --device "$OWNER_DEVICE_ID" \
-  "$OWNER_DEVICE_BUILD/Build/Products/Debug-iphoneos/Research.app"
+  "$OWNER_DEVICE_BUILD/Build/Products/Debug-iphoneos/Kea.app"
 xcrun devicectl device process launch --device "$OWNER_DEVICE_ID" com.dylanszeto.research
 ```
 

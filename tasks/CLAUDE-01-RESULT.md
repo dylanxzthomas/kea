@@ -1,6 +1,6 @@
 # NATIVE-01 result — Claude native experience
 
-Executed November 18, 2026 in `/Users/dylanszeto/Projects/investment-research-claude` on branch `claude/native-experience` (base `315c9f3`). Not merged; nothing published to Apple; no subscriptions, accounts, prices or trading added. `backend/`, `contracts/` and the v1 API contract are unchanged.
+Executed November 18, 2026 in `/Users/dylanszeto/Projects/kea-claude` on branch `claude/native-experience` (base `315c9f3`). Not merged; nothing published to Apple; no subscriptions, accounts, prices or trading added. `backend/`, `contracts/` and the v1 API contract are unchanged.
 
 This is a **native design proof** (WORKFLOWS.md release stage 2): the original Today / Companies / Saved experience with full company, reader, evidence and Saved states. Company overview and financial evidence are shown **only as fictional demonstrations** in sample mode and as explicit "not available yet" sections in connected mode. No company research, prices, ratings or forecasts are implied.
 

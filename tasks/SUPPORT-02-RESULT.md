@@ -1,6 +1,6 @@
 # SUPPORT-02 result
 
-Completed November 18, 2026 on `gpt/support-site-02` in `/Users/dylanszeto/Projects/investment-research-support`, based on canonical main `cc1af81`. Only `web/` and this task result are owned by this change. The old analyst repository was not used.
+Completed November 18, 2026 on `gpt/support-site-02` in `/Users/dylanszeto/Projects/kea-support`, based on canonical main `cc1af81`. Only `web/` and this task result are owned by this change. The old analyst repository was not used.
 
 ## Implemented
 

@@ -1,6 +1,6 @@
 # Fable19: make the iPhone research reader dependable
 
-User said continue and explicitly prioritizes the iPhone app. Work in `/Users/dylanszeto/Projects/investment-research-reader-19`, branch `claude/reader-usability-19`, based on Root e54431b (all Foundation files and Continue fix included). Root integrates in separate focus-08 checkout. Read AGENTS, PRODUCT, and FABLE-18-RESULT. This is actual Fable5.2 High work; use included allowance only, no credits/billing changes. Check remaining allowance before starting; stop if included allowance unavailable and report. No provider/model API calls, source purchases, publication, token/key reads, or main merge.
+User said continue and explicitly prioritizes the iPhone app. Work in `/Users/dylanszeto/Projects/kea-reader-19`, branch `claude/reader-usability-19`, based on Root e54431b (all Foundation files and Continue fix included). Root integrates in separate focus-08 checkout. Read AGENTS, PRODUCT, and FABLE-18-RESULT. This is actual Fable5.2 High work; use included allowance only, no credits/billing changes. Check remaining allowance before starting; stop if included allowance unavailable and report. No provider/model API calls, source purchases, publication, token/key reads, or main merge.
 
 ## Ownership and deliverables
 

@@ -1,6 +1,6 @@
 # Kea: canonical engineering architecture
 
-Decision record: November 18, updated November 20, 2026 for the private personal-assistant pilot. The main checkout is `/Users/dylanszeto/Projects/investment-research-app`; overnight integration is isolated on `gpt/product-focus-08`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
+Decision record: November 18, updated November 20, 2026 for the private personal-assistant pilot. The main checkout is `/Users/dylanszeto/Projects/kea`; overnight integration is isolated on `gpt/product-focus-08`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.
 

@@ -1,6 +1,6 @@
 # Kea
 
-Kea is a private investing research assistant with an original native iPhone reading experience. The user chose the project name on November20, 2026, after the intelligent bird. The current installed iPhone app still appears as Research; its prepared update is deferred at the user's request.
+Kea is a private investing research assistant for iPhone, named after the kea parrot. The next iPhone build carries the Kea name and uses the existing app identity so it can be installed as an update.
 
 The product has three jobs: identify which followed company needs attention, understand a material disclosure with inspectable evidence, and preserve research for a useful return. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
 
@@ -16,7 +16,7 @@ The pipeline has acquired real filings/exhibits and generated private, unpublish
 
 ## Run and verify
 
-Open `ResearchApp.xcodeproj` and the shared ResearchApp scheme. For the current private flow, follow [the phone quickstart](docs/PHONE-QUICKSTART.md), [personal pilot guide](docs/PERSONAL-PILOT.md) and [private assistant interface](docs/PRIVATE-ASSISTANT-API.md). Source/model configuration and credentials remain server-side. The signed phone app reaches the Mac through an authenticated private [Tailscale HTTPS route](docs/PRIVATE-TAILSCALE-PILOT.md); the Mac must stay awake with its service running. Fictional samples run without a backend. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis. [Reviewed-public pilot](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md) remain separate workflows.
+Open `Kea.xcodeproj` and the shared Kea scheme. For the current private flow, follow [the phone quickstart](docs/PHONE-QUICKSTART.md), [personal pilot guide](docs/PERSONAL-PILOT.md) and [private assistant interface](docs/PRIVATE-ASSISTANT-API.md). Source/model configuration and credentials remain server-side. The signed phone app reaches the Mac through an authenticated private [Tailscale HTTPS route](docs/PRIVATE-TAILSCALE-PILOT.md); the Mac must stay awake with its service running. Fictional samples run without a backend. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis. [Reviewed-public pilot](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md) remain separate workflows.
 
 ```sh
 python3 scripts/check_contracts.py

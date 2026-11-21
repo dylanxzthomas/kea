@@ -1,6 +1,6 @@
 # Assistant async audit and bounded question polling — November 20
 
-Base: `eaab0ac`, branch `gpt/assistant-reliability-audit-20`, isolated worktree `/Users/dylanszeto/Projects/investment-research-research-action-20`.
+Base: `eaab0ac`, branch `gpt/assistant-reliability-audit-20`, isolated worktree `/Users/dylanszeto/Projects/kea-research-action-20`.
 
 ## Concrete finding
 

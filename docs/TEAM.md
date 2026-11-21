@@ -10,13 +10,13 @@ Actual Claude20–26 completed native development, normal-app acceptance and pro
 
 The earlier timestamped sections below retain historical checkpoints.
 
-This is the **first-app repository**, `/Users/dylanszeto/Projects/investment-research-app`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
+This is the **first-app repository**, `/Users/dylanszeto/Projects/kea`, with independent Git history. The old analyst repository at `/Users/dylanszeto/finance/investing/ai-investment-analyst` is outside this project and must remain unchanged. No runtime import, symlink or submodule points to it.
 
 ## November20 morning continuation — through noon Pacific
 
 The user extended active work through **12:00PM Pacific November20**. Root integrates on `gpt/product-focus-08`, owns the live private runtime/credentials/budget and confirmed-phone readiness. The current8788 service uses the frozen same-grant manual-use period through07:00November21; no new20USD grant is created. At09:15 known commitment remains1.07068900USD including0.25USD unknown holds. Current authoritative operations/tests are in [BUILD-STATUS](BUILD-STATUS.md).
 
-GPT first-use lane delivered explicit disabled-Ask availability recovery and is implementing optional remembered connection in `gpt/remembered-connection-20`, `/Users/dylanszeto/Projects/investment-research-first-use-20`. Memory-only remains default; no automatic network/model action or real Keychain access is part of authored tests. GPT core independently reviews lifecycle/security, after its729-test backend audit and private Tailscale route proposal. Root owns integration, canonical docs, privacy manifest and final build/CI checks. These are GPT lanes.
+GPT first-use lane delivered explicit disabled-Ask availability recovery and is implementing optional remembered connection in `gpt/remembered-connection-20`, `/Users/dylanszeto/Projects/kea-first-use-20`. Memory-only remains default; no automatic network/model action or real Keychain access is part of authored tests. GPT core independently reviews lifecycle/security, after its729-test backend audit and private Tailscale route proposal. Root owns integration, canonical docs, privacy manifest and final build/CI checks. These are GPT lanes.
 
 Actual Claude Opus5.5 completed the installed-app walkthrough9:20–9:35 on included allowance: one live Ask, one live Create, source return, all five first screens, third GOOG save and offline relaunch. Report aef76f5 is integrated. Root independently verified both original draft snapshots/save timestamps remain exact. At09:44 cumulative API commitment is1.11344900USD including0.25USD holds. The two UI defects it found are being fixed by Root. Subsequent desktop dispatch again reports a locked Mac, so the next prepared task is not counted as running. Task20 is marked completed to prevent accidental repeat paid actions; no usage credits are authorized.
 
@@ -46,19 +46,19 @@ The optional manual SEC check passed real CLI, authenticated HTTP and actual Swi
 
 ### November 18 handoff (historical)
 
-The separate **private** GitHub repository exists at https://github.com/dylanxzthomas/investment-research-app. Integrated main `7a605fd` and GPT/Claude working branches were pushed. Its GitHub Offline checks passed: https://github.com/dylanxzthomas/investment-research-app/actions/runs/44475876310 . This is implementation verification, not live-source or research-quality validation. The old analyst repository remains separate and untouched.
+The separate **private** GitHub repository exists at https://github.com/dylanxzthomas/kea. Integrated main `7a605fd` and GPT/Claude working branches were pushed. Its GitHub Offline checks passed: https://github.com/dylanxzthomas/kea/actions/runs/44475876310 . This is implementation verification, not live-source or research-quality validation. The old analyst repository remains separate and untouched.
 
 - Lead GPT is on `gpt/mvp-validation-07` in the product-05 worktree: focused real-company evaluation protocol, current feature boundaries and integration.
 - Actual Claude completed `8a81eee`: analysis/evidence/return-context QA and scoped accessibility fixes, now integrated. Its next branch `claude/accessibility-qa-07` and task `CLAUDE-07-ACCESSIBILITY-QA.md` are prepared at main `7a605fd`, but the Mac is locked and execution could not be started. Do not call a prepared task an active worker.
-- GPT completed `02431dd` on `gpt/source-preview-07` in `/Users/dylanszeto/Projects/investment-research-source-preview-07`: explicit bounded model-free source inspection, 259 offline Python tests and six fixtures. Lead reviewed/integrated it and reran focused tests. No live/model call ran. This is operator evidence inspection, not a completed company-research product.
+- GPT completed `02431dd` on `gpt/source-preview-07` in `/Users/dylanszeto/Projects/kea-source-preview-07`: explicit bounded model-free source inspection, 259 offline Python tests and six fixtures. Lead reviewed/integrated it and reran focused tests. No live/model call ran. This is operator evidence inspection, not a completed company-research product.
 - GPT source-selection `c8eb7b6` completed separately with 246 offline tests; the integration includes explicit relevant excerpt selection and retained source receipts. No live source/model request or actual corpus was fabricated.
 - The research lanes completed 150 unique Apple written reviews with reproducible coding and targeted self-described subscription examples. Evidence is in research/reviews and SEEKING-ALPHA-VALUE-RESEARCH.md. No need to keep crawling indefinitely instead of building the supported research loop.
 - Another desktop heartbeat registration failed; no recurring automation is confirmed. Do not claim unattended continuation.
 
 ## Prior integrated lanes — November 18, 2026
 
-- Lead GPT integration: `gpt/product-integration-05`, `/Users/dylanszeto/Projects/investment-research-product-05`; reader state, company/feed validation, transport policy, neutral-analysis native model/presentation and integration review.
-- GPT backend: `gpt/reader-analysis-05`, `/Users/dylanszeto/Projects/investment-research-analysis-05`; `cda3f10`, reviewed qualified neutral analysis projection + shared schema/fixture, 237 offline tests. Integrated and cross-reviewed.
+- Lead GPT integration: `gpt/product-integration-05`, `/Users/dylanszeto/Projects/kea-product-05`; reader state, company/feed validation, transport policy, neutral-analysis native model/presentation and integration review.
+- GPT backend: `gpt/reader-analysis-05`, `/Users/dylanszeto/Projects/kea-analysis-05`; `cda3f10`, reviewed qualified neutral analysis projection + shared schema/fixture, 237 offline tests. Integrated and cross-reviewed.
 - GPT news procurement research: `gpt/news-data-options-05`; `2d6a895`, official-source licensing/options report, integrated. No purchase/contact.
 - Actual Claude: `claude/motion-polish-04`, `2c8d00c`, motion/onboarding/recovery fixes with 12 simulator frames, integrated. Root subsequently disabled generic reduced-motion interpolation after code review.
 - Claude follow-up worktree is now `claude/analysis-reader-05` at the reviewed combined base, with `tasks/CLAUDE-05-ANALYSIS.md`. Desktop controls stopped accepting input; follow-up execution is unconfirmed. Root took ownership of its pending BriefViews/CompanyViews implementation so product work did not stall. The remaining Claude task is runtime/cross-review after the updated base is provided; do not assume its branch already contains the root presentation changes.
@@ -70,11 +70,11 @@ The rows below record earlier lanes and conventions, not current active-worker s
 
 | Lane | Branch | Absolute worktree | Responsibility |
 |---|---|---|---|
-| Integration / lead GPT | main | /Users/dylanszeto/Projects/investment-research-app | Canonical decisions, contract review, CI, integration tests and merges |
-| GPT architecture | gpt/architecture | /Users/dylanszeto/Projects/investment-research-architecture | Architecture, user workflows and staged implementation plan |
-| GPT contracts | gpt/contracts | /Users/dylanszeto/Projects/investment-research-contracts | Shared wire schema, clearly synthetic fixtures and semantic validation |
-| GPT ingestion | gpt/filing-documents | /Users/dylanszeto/Projects/investment-research-documents | Bounded SEC document acquisition and evidence extraction with offline tests |
-| Claude native experience | claude/native-experience | /Users/dylanszeto/Projects/investment-research-claude | Brand/design system, Today/Companies/Saved, company/brief/evidence reading, UI state and accessibility |
+| Integration / lead GPT | main | /Users/dylanszeto/Projects/kea | Canonical decisions, contract review, CI, integration tests and merges |
+| GPT architecture | gpt/architecture | /Users/dylanszeto/Projects/kea-architecture | Architecture, user workflows and staged implementation plan |
+| GPT contracts | gpt/contracts | /Users/dylanszeto/Projects/kea-contracts | Shared wire schema, clearly synthetic fixtures and semantic validation |
+| GPT ingestion | gpt/filing-documents | /Users/dylanszeto/Projects/kea-documents | Bounded SEC document acquisition and evidence extraction with offline tests |
+| Claude native experience | claude/native-experience | /Users/dylanszeto/Projects/kea-claude | Brand/design system, Today/Companies/Saved, company/brief/evidence reading, UI state and accessibility |
 
 Agents in different worktrees never edit the same checkout. GPT workers implemented ingestion, evidence binding, research validation, storage, reader export/API, budget, model provider and operator workflows. Actual Claude Desktop Code executed the native task in the `First App Native` environment on `claude/native-experience`, returning native commit `42981bd48d88c40bc898ac1756b79f6d8ce704c4` and refinement `c21b4ccdd65c05a3a99a9a15dcf706c3821f451b`, both integrated. It inspected Dylan's Cosmos board and delivered build/native/simulator evidence in `tasks/CLAUDE-01-RESULT.md`. The CLI remained unauthenticated; this was the signed-in desktop Claude worker, not a relabeled GPT agent. GPT integrated the reviewed native refinement, privacy manifest and native CI checks on separate branches. See BUILD-STATUS.md for the actual merged verification and remaining release gates.
 

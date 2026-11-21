@@ -68,14 +68,14 @@ jobs:
         run: python3 -m unittest tests.test_owner_quote_display tests.test_owner_reader_layout -q
       - name: Build unsigned iOS app
         run: >-
-          xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp
+          xcodebuild -project Kea.xcodeproj -scheme Kea
           -configuration Release -destination 'generic/platform=iOS'
           -derivedDataPath "$RUNNER_TEMP/research-build"
           CODE_SIGNING_ALLOWED=NO build
       - name: Verify bundled privacy manifest
         run: |
-          plutil -lint "$RUNNER_TEMP/research-build/Build/Products/Release-iphoneos/Research.app/PrivacyInfo.xcprivacy"
-          python3 - "$RUNNER_TEMP/research-build/Build/Products/Release-iphoneos/Research.app/PrivacyInfo.xcprivacy" <<'PY'
+          plutil -lint "$RUNNER_TEMP/research-build/Build/Products/Release-iphoneos/Kea.app/PrivacyInfo.xcprivacy"
+          python3 - "$RUNNER_TEMP/research-build/Build/Products/Release-iphoneos/Kea.app/PrivacyInfo.xcprivacy" <<'PY'
           import plistlib, sys
           with open(sys.argv[1], 'rb') as source:
               entries = plistlib.load(source)['NSPrivacyAccessedAPITypes']

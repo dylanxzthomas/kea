@@ -4,7 +4,7 @@ Start after committing task11, on the separate branch/base root supplies. This i
 
 ## Exact read-only inputs
 
-- Root checkout: `/Users/dylanszeto/Projects/investment-research-focus-08`.
+- Root checkout: `/Users/dylanszeto/Projects/kea-development`.
 - `research/drafts/MSFT-2026-11-19-source-QA.md` and `docs/BRIEF-COMPARISONS.md`.
 - Root `.cache/source-evaluation/msft-2026-11-19-source-only.json`: the retained, unpublished full internal source/figure/calculation proof. Its false permissions and source-only identity are deliberate. It is not a generated research version or reader publication.
 - `/tmp/investment-source08/msft-statement-context-preview.json` and `/tmp/investment-source08/msft-unit-inspection.json`: actual acquired source-window/unit receipts. Only selected source text and bounded inspection receipts are retained; do not claim an independent download, full XBRL audit or full filing inspection.

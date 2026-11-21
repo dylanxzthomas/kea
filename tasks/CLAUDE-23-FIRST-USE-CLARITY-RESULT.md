@@ -1,6 +1,6 @@
 # CLAUDE-23 result: first use and Help lead to real research
 
-Branch `claude/noon-first-use-23`, worktree `/Users/dylanszeto/Projects/investment-research-claude-first-use-23`, base `d12e34d`. Done 10:54–11:05 AM PT, November 20, 2026, by Claude (Opus 5.5, included allowance). Only `App/OnboardingViews.swift`, `App/SupportHelpView.swift` and this file changed.
+Branch `claude/noon-first-use-23`, worktree `/Users/dylanszeto/Projects/kea-claude-first-use-23`, base `d12e34d`. Done 10:54–11:05 AM PT, November 20, 2026, by Claude (Opus 5.5, included allowance). Only `App/OnboardingViews.swift`, `App/SupportHelpView.swift` and this file changed.
 
 - No paid call and no network or runtime change.
 - No credential, Keychain, cache or app-container reads.

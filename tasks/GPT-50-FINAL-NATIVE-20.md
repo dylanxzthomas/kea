@@ -2,7 +2,7 @@
 
 Completed by **04:31 Pacific**, before the requested 05:15 checkpoint.
 
-Source base: `aa65a582a9cb2acd62165e409de3f7fd9a407e0f`. Worktree: `/Users/dylanszeto/Projects/investment-research-research-action-20`, branch `gpt/final-native-check-20`. The authorized presentation changes are committed as **`211835ce036d210d9b25a8125c5d3a016690c23e`**. Both builds used these exact app-source bytes; no app source changed after building. Other pending files in Root's worktree were not copied or built.
+Source base: `aa65a582a9cb2acd62165e409de3f7fd9a407e0f`. Worktree: `/Users/dylanszeto/Projects/kea-research-action-20`, branch `gpt/final-native-check-20`. The authorized presentation changes are committed as **`211835ce036d210d9b25a8125c5d3a016690c23e`**. Both builds used these exact app-source bytes; no app source changed after building. Other pending files in Root's worktree were not copied or built.
 
 ## Delivered presentation change
 
@@ -79,7 +79,7 @@ The exact final assertion command read only these source/build plists:
 python3 - <<'PY' > /tmp/investment-final-native-aa65a58-manifests20.log
 from pathlib import Path
 import plistlib
-source=Path('/Users/dylanszeto/Projects/investment-research-research-action-20/App/Info.plist')
+source=Path('/Users/dylanszeto/Projects/kea-research-action-20/App/Info.plist')
 debug=Path('/tmp/investment-final-native-aa65a58-debug20/Build/Products/Debug-iphonesimulator/Research.app/Info.plist')
 release=Path('/tmp/investment-final-native-aa65a58-release20/Build/Products/Release-iphoneos/Research.app/Info.plist')
 purpose='Connect to the private research server you choose on your local network.'

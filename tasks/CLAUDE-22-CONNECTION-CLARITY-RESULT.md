@@ -1,6 +1,6 @@
 # CLAUDE-22 result: connection clarity, cited-source order, phone quickstart
 
-Branch `claude/noon-connection-22`, worktree `/Users/dylanszeto/Projects/investment-research-claude-connection-22`, base `ceee37b`. Done 10:41–10:50 AM PT, November 20, 2026, by Claude (Opus 5.5, included allowance).
+Branch `claude/noon-connection-22`, worktree `/Users/dylanszeto/Projects/kea-claude-connection-22`, base `ceee37b`. Done 10:41–10:50 AM PT, November 20, 2026, by Claude (Opus 5.5, included allowance).
 
 - No paid call, no gestures, and no install or relaunch on the dedicated device.
 - No credential, Keychain, cache or app-container reads.

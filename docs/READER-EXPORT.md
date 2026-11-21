@@ -46,7 +46,7 @@ python3 -m unittest discover -s tests -p 'test_reader_export.py' -v
 Before the independent pipeline branch is merged, a temporary namespace-package overlay can resolve its module without copying any code or changing the shared checkout:
 
 ```sh
-PYTHONPATH=/Users/dylanszeto/Projects/investment-research-export:/Users/dylanszeto/Projects/investment-research-pipeline python3 -m unittest discover -s /Users/dylanszeto/Projects/investment-research-export/tests -p 'test_reader_export.py' -v
+PYTHONPATH=/Users/dylanszeto/Projects/kea-export:/Users/dylanszeto/Projects/kea-pipeline python3 -m unittest discover -s /Users/dylanszeto/Projects/kea-export/tests -p 'test_reader_export.py' -v
 ```
 
 Tests use explicitly fictional inputs and a test callback. To exercise the live export boundary, some fixtures deliberately use a non-test provider identity and live-shaped official SEC URLs without making requests. They do not claim actual acquisition, real model use, authenticated human review or public publication. The actual reader v1 semantic validator is run against accepted export output. No source or model network calls occur.

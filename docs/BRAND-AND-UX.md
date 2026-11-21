@@ -1,6 +1,6 @@
 # Kea: brand and UX
 
-Current direction: November20, 2026. The user chose **Kea** for the overall project, after the intelligent bird. The installed iPhone app still displays Research; its update is deferred. The earlier lime/violet/paper palette was rejected; the Cosmos-led visual system below remains current.
+Current direction, November 20, 2026. The **Kea** name applies to the app, project and support site. It comes from the kea parrot. The Cosmos-led visual system below remains current.
 
 ## Reference translation
 

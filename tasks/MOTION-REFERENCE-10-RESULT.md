@@ -1,6 +1,6 @@
 # Exact motion-reference audit result
 
-November 19, 2026. Branch `gpt/number-motion-reference-10`, worktree `/Users/dylanszeto/Projects/investment-research-motion-reference-10`, base `f0990d8`. Owned documents only; no application implementation, design-system edits or native app manipulation.
+November 19, 2026. Branch `gpt/number-motion-reference-10`, worktree `/Users/dylanszeto/Projects/kea-motion-reference-10`, base `f0990d8`. Owned documents only; no application implementation, design-system edits or native app manipulation.
 
 ## Actual acquisition and observation
 

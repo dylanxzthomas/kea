@@ -1,6 +1,6 @@
 # Number motion and callsite audit
 
-November 19, 2026, 10:07 AM Pacific. Reviewed helper `c401532` (root integrated as `5a0ff2d`) in `/Users/dylanszeto/Projects/investment-research-number-motion-10`. Read actual Claude's evolving task10 presentation diff and screenshots without editing its worktree or controlling its simulator. No helper change was warranted by this audit.
+November 19, 2026, 10:07 AM Pacific. Reviewed helper `c401532` (root integrated as `5a0ff2d`) in `/Users/dylanszeto/Projects/kea-number-motion-10`. Read actual Claude's evolving task10 presentation diff and screenshots without editing its worktree or controlling its simulator. No helper change was warranted by this audit.
 
 ## Actionable callsite finding — result context omits financial identity
 

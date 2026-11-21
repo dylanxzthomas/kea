@@ -2,7 +2,7 @@
 
 ## Open this checkout
 
-`/Users/dylanszeto/Projects/investment-research-claude`
+`/Users/dylanszeto/Projects/kea-claude`
 
 Required branch: `claude/native-experience`. This is a worktree of the new first-app repository. **Do not open or edit the old AI investment analyst repository.**
 

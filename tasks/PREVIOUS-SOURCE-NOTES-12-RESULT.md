@@ -1,6 +1,6 @@
 # Dated previous-response notes after refresh failure
 
-November 19, 2026. Branch `gpt/previous-source-notes-12`, isolated worktree `/Users/dylanszeto/Projects/investment-research-previous-notes-12`, from root `9806c66`.
+November 19, 2026. Branch `gpt/previous-source-notes-12`, isolated worktree `/Users/dylanszeto/Projects/kea-previous-notes-12`, from root `9806c66`.
 
 A successful empty response can explain missing coverage through its notes. Previously, a later failed refresh discarded those notes when no items were retained; with retained items, older warnings could still appear without their own historical label. This change keeps one dated successful-response snapshot and presents it explicitly as previous context, while preserving failure and recovery behavior.
 

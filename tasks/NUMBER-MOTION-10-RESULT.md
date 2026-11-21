@@ -1,6 +1,6 @@
 # Exact financial-number motion primitive
 
-November 19, 2026. Branch `gpt/number-motion-10`, isolated worktree `/Users/dylanszeto/Projects/investment-research-number-motion-10`, base `f0990d8`. Owned implementation: `App/DesignSystem.swift` only. No company/brief/evidence view, model, store, API, project or live data changes.
+November 19, 2026. Branch `gpt/number-motion-10`, isolated worktree `/Users/dylanszeto/Projects/kea-number-motion-10`, base `f0990d8`. Owned implementation: `App/DesignSystem.swift` only. No company/brief/evidence view, model, store, API, project or live data changes.
 
 ## API and behavior
 

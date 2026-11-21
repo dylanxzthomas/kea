@@ -1,6 +1,6 @@
 # Reader cross-review fixes
 
-Worktree: `/Users/dylanszeto/Projects/investment-research-integration-04`.
+Worktree: `/Users/dylanszeto/Projects/kea-integration-04`.
 Branch: `gpt/integration-04`; starting commit `c400961`.
 
 Root explicitly authorized this shared-worktree exception. This change owns only `App/ResearchStore.swift`, the two native checkers below and this report. No persistence, API transport implementation, SwiftUI, shared contract, backend or privacy-document changes are included.

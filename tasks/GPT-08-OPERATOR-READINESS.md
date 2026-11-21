@@ -6,7 +6,7 @@ November 19, 2026. Audited code at `c88d56e` in a separate clean worktree, branc
 
 ## Exact selected source-only package
 
-The private local artifacts are in `/Users/dylanszeto/Projects/investment-research-focus-08/.cache/source-evaluation/` and remain ignored local files, not committed prompts or a public reader feed:
+The private local artifacts are in `/Users/dylanszeto/Projects/kea-development/.cache/source-evaluation/` and remain ignored local files, not committed prompts or a public reader feed:
 
 - `msft-2026-11-19-operating-source-only.json`
 - `msft-operating-financial-context.json`
@@ -40,7 +40,7 @@ This source-only packet is **not** an `operator-generation-v1` configuration, sa
 Run from the integration checkout, or another checkout containing the audited implementation. This command reads the explicitly named local inspection file and validates the exact source-selection plan. There is intentionally no `--fetch`:
 
 ```sh
-cd /Users/dylanszeto/Projects/investment-research-focus-08
+cd /Users/dylanszeto/Projects/kea-development
 python3 - <<'PY'
 import json
 from pathlib import Path

@@ -10,7 +10,7 @@ The separate wording audit found no further material change to make: Create is f
 
 Both incremental unsigned builds passed at **04:38 Pacific**. The previous 905 Foundation checks were not repeated for this Today-only copy/layout change; no test that mirrors the literal copy was added. Source review confirms that only the empty-follow branch and its layout differ.
 
-Run from `/Users/dylanszeto/Projects/investment-research-research-action-20`, branch `gpt/today-feed-clarification-20`:
+Run from `/Users/dylanszeto/Projects/kea-research-action-20`, branch `gpt/today-feed-clarification-20`:
 
 ```sh
 xcodebuild -project ResearchApp.xcodeproj -scheme ResearchApp \

@@ -1,6 +1,6 @@
 # FABLE-20 result: cited questions and return updates (native)
 
-Branch `claude/personal-assistant-20`, worktree `/Users/dylanszeto/Projects/investment-research-assistant-20`, base `8191aea`. Started 12:48 AM PT, November 20, 2026. Model: Opus 5.5 as selected by the user; included allowance (5-hour window 0% used at start). No model, provider or source calls, no credential reads, no billing change.
+Branch `claude/personal-assistant-20`, worktree `/Users/dylanszeto/Projects/kea-assistant-20`, base `8191aea`. Started 12:48 AM PT, November 20, 2026. Model: Opus 5.5 as selected by the user; included allowance (5-hour window 0% used at start). No model, provider or source calls, no credential reads, no billing change.
 
 ## Proposed files and seams (12:55 AM)
 

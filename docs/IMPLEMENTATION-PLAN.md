@@ -1,6 +1,6 @@
 # Implementation plan and parallel handoff
 
-Decision record: November 18, 2026. This plan implements [ARCHITECTURE.md](ARCHITECTURE.md) and the user journeys in [WORKFLOWS.md](WORKFLOWS.md). The working repository is the **new** `/Users/dylanszeto/Projects/investment-research-app`; do not modify the old AI Investment Analyst. The existing native reader and SEC metadata server are scaffolding, not a finished company-research product.
+Decision record: November 18, 2026. This plan implements [ARCHITECTURE.md](ARCHITECTURE.md) and the user journeys in [WORKFLOWS.md](WORKFLOWS.md). The working repository is the **new** `/Users/dylanszeto/Projects/kea`; do not modify the old AI Investment Analyst. The existing native reader and SEC metadata server are scaffolding, not a finished company-research product.
 
 ## Ownership and sequence
 

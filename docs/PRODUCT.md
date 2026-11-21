@@ -1,6 +1,6 @@
 # Kea: product definition
 
-**Project name: Kea.** Chosen by the user on November20, 2026 after the intelligent bird. This names the overall investing-assistant project. The current installed iPhone app continues to display Research while its update is deferred.
+**Kea** is the name of the investing assistant, its iPhone app and its support site. The name comes from the kea parrot.
 
 The [final November20 product/connector review](../tasks/CLAUDE-26-KEA-CORE-PRODUCTS.md#root-integration-decision) keeps the next usefulness test on those five user-selected companies. Improve supported understanding, evidence access and return before expanding symbols/providers. Saved answers and structured XBRL context are candidates to validate against an observed need; no new feature, source purchase or API call is authorized merely by that review.
 

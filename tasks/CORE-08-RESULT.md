@@ -1,6 +1,6 @@
 # CORE-08: explicit earlier-source context
 
-November 19, 2026. Worktree `/Users/dylanszeto/Projects/investment-research-core-08`; branch `gpt/core-research-08`; base `792de66`.
+November 19, 2026. Worktree `/Users/dylanszeto/Projects/kea-core-08`; branch `gpt/core-research-08`; base `792de66`.
 
 ## Implemented slice
 

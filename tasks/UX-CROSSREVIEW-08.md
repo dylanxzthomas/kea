@@ -1,6 +1,6 @@
 # Independent first-value / recovery cross-review
 
-November 19, 2026, 9:06 AM Pacific. Read-only inspection of actual Claude's uncommitted `claude/first-value-08` presentation diff in `/Users/dylanszeto/Projects/investment-research-claude`, plus its saved simulator screenshots and the existing Swift store and Python metadata/pilot response semantics. No presentation edits or runtime interactions performed by this reviewer. Line numbers below refer to that inspected Claude working tree; it was still changing.
+November 19, 2026, 9:06 AM Pacific. Read-only inspection of actual Claude's uncommitted `claude/first-value-08` presentation diff in `/Users/dylanszeto/Projects/kea-claude`, plus its saved simulator screenshots and the existing Swift store and Python metadata/pilot response semantics. No presentation edits or runtime interactions performed by this reviewer. Line numbers below refer to that inspected Claude working tree; it was still changing.
 
 ## Findings
 
