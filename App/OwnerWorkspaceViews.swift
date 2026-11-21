@@ -627,7 +627,7 @@ struct OwnerCompanyPage: View {
         if let lead {
             OwnerDraftHero(draft: lead.draft, saved: lead.saved)
             staleNote
-            versions(hasLead: true)
+            versions(company, hasLead: true)
         } else if let newest = stored.first {
             // The list answered; the newest detail is on its way or failed.
             if let heroFailure, heroFailure.versionID == newest.versionId {
@@ -639,7 +639,7 @@ struct OwnerCompanyPage: View {
                 problem(title: "The newest stored draft can't be shown now",
                         message: "Its text is not available at the moment, usually because source access has ended.") { heroAttempt += 1 }
             }
-            versions(hasLead: false)
+            versions(company, hasLead: false)
         } else {
             switch owner.coverage(symbol) {
             case .none(let inspectedAt, let refreshError):
@@ -708,7 +708,10 @@ struct OwnerCompanyPage: View {
         }
     }
 
-    @ViewBuilder private func versions(hasLead: Bool) -> some View {
+    @ViewBuilder private func versions(_ company: ResearchCompany, hasLead: Bool) -> some View {
+        let newestFiling = stored.first.flatMap { newest in
+            OwnerResearchJobStore.key(company: company, filingID: newest.eventId, previousVersionID: newest.versionId)?.filingID
+        }
         let rows = stored.count + savedNotListed.count
         if rows > 1 || (!hasLead && rows > 0) || list?.hasMore == true {
             VStack(alignment: .leading, spacing: 0) {
@@ -716,9 +719,10 @@ struct OwnerCompanyPage: View {
                     .padding(.top, 4).accessibilityAddTraits(.isHeader)
                 ForEach(Array(stored.enumerated()), id: \.element.id) { index, summary in
                     let saved = owner.availableSavedDraft(summary.versionId) != nil
+                    let filingMarks = index > 0 && summary.eventId == newestFiling ? ["Same SEC filing as newest draft"] : []
                     OwnerVersionRow(route: .draft(symbol: symbol, versionID: summary.versionId, preferSaved: saved),
                                     title: summary.title, detail: "Generated \(ownerClock(summary.generatedAt))",
-                                    marks: (index == 0 ? ["Newest stored"] : []) + (saved ? ["Saved privately"] : []))
+                                    marks: (index == 0 ? ["Newest stored"] : []) + filingMarks + (saved ? ["Saved privately"] : []))
                     Hairline()
                 }
                 ForEach(savedNotListed) { snapshot in
