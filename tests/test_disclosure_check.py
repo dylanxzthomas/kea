@@ -108,6 +108,30 @@ class DisclosureTests(unittest.TestCase):
         self.assertIn("100_supported_recent", result["scope"])
         self.assertNotIn("raw_sha256", json.dumps(result))
 
+    def test_internal_overflow_observer_keeps_manual_receipt_exact_and_requires_verified_rows(self):
+        data = payload(103)
+        recent = data["filings"]["recent"]
+        recent["form"][100] = "OTHER"
+        snapshot = SubmissionsSnapshot(data, RETRIEVED, "network")
+        observer = Mock()
+        sec = SEC({"0001045810": snapshot})
+        manual = check(sec=sec)
+        watched = d.check_disclosures(config(), sec_client=sec, now=lambda: NOW, observe_network_overflow=observer)
+        self.assertEqual(watched, manual)
+        self.assertEqual(sec.calls, ["0001045810"] * 2)
+        overflow = observer.call_args.args[1]
+        self.assertEqual([item["filing_id"] for item in overflow], [f"sec:0001045810:{accession}" for accession in recent["accessionNumber"][101:]])
+        self.assertNotIn(overflow[0]["filing_id"], manual["results"][0]["current_filing_ids"])
+        for acquisition, body in (("cached_snapshot", data), ("network", deepcopy(data))):
+            if acquisition == "network":
+                body["filings"]["recent"]["primaryDocument"][-1] = "../unverified.htm"
+            observer.reset_mock()
+            source = SEC({"0001045810": SubmissionsSnapshot(body, RETRIEVED, acquisition)})
+            result = d.check_disclosures(config(), sec_client=source, now=lambda: NOW, observe_network_overflow=observer)
+            observer.assert_not_called()
+            if acquisition == "network":
+                self.assertEqual(result["results"][0]["status"], "failed")
+
     def test_empty_supported_window_and_amendment_identity(self):
         empty = check(sec=SEC({"0001045810": SubmissionsSnapshot(payload(0), RETRIEVED, "network")}))
         self.assertEqual(empty["results"][0]["status"], "unseen")

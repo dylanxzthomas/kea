@@ -67,7 +67,7 @@ class DisclosureCheckConfig:
         object.__setattr__(self, "baseline", tuple(baseline.items()))
 
 
-def _strict_window(symbol, snapshot):
+def _strict_window(symbol, snapshot, *, overflow=None):
     """Reuse the bounded recent parser, refusing ambiguous supported rows."""
     if (not isinstance(snapshot, SubmissionsSnapshot) or not valid_iso_timestamp(snapshot.retrieved_at)
             or snapshot.acquisition not in {"network", "cached_snapshot", "unknown"}):
@@ -98,10 +98,18 @@ def _strict_window(symbol, snapshot):
             normalized, _ = normalize_submissions(COMPANY_BY_SYMBOL[symbol], {"filings": {"recent": row}}, snapshot.retrieved_at)
             if len(normalized) != 1 or _instant(normalized[0]["published_at"]) > _instant(snapshot.retrieved_at):
                 raise DisclosureCheckError("A supported recent metadata row is invalid.")
+            if overflow is not None and supported > 100:
+                overflow.append(_filing_descriptor(normalized[0]))
     return selected, supported > 100
 
 
-def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic, observe_network_window=None):
+def _filing_descriptor(item):
+    return {"filing_id": item["id"], "form": item["sources"][0]["excerpt"],
+            "published_at": item["published_at"], "primary_url": item["filing_url"]}
+
+
+def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic,
+                      observe_network_window=None, observe_network_overflow=None):
     if not isinstance(config, DisclosureCheckConfig):
         raise DisclosureCheckError("A validated disclosure-check plan is required.")
     deadline = monotonic() + CHECK_SECONDS
@@ -121,16 +129,18 @@ def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monoton
             snapshot = sec_client.submissions_snapshot(COMPANY_BY_SYMBOL[symbol], deadline=deadline)
             if monotonic() >= deadline:
                 raise SECDeadlineError("The overall filing-check deadline was reached.")
-            selected, has_more = _strict_window(symbol, snapshot)
+            overflow = [] if observe_network_overflow is not None and snapshot.acquisition == "network" else None
+            selected, has_more = _strict_window(symbol, snapshot, overflow=overflow)
             if monotonic() >= deadline:
                 raise SECDeadlineError("The overall filing-check deadline was reached.")
             completed = now()
             if not valid_iso_timestamp(completed) or not _instant(started) <= _instant(completed) or _instant(snapshot.retrieved_at) > _instant(completed):
                 raise DisclosureCheckError("Metadata/check clocks conflict.")
-            items = [{"filing_id": item["id"], "form": item["sources"][0]["excerpt"],
-                      "published_at": item["published_at"], "primary_url": item["filing_url"]} for item in selected["items"]]
+            items = [_filing_descriptor(item) for item in selected["items"]]
             if observe_network_window is not None and snapshot.acquisition == "network":
                 observe_network_window(cik, items, snapshot.payload["filings"]["recent"])
+            if overflow:
+                observe_network_overflow(cik, tuple(overflow), snapshot.payload["filings"]["recent"])
             current = [item["filing_id"] for item in items]
             previous = set(baseline.get(cik, ()))
             unseen = [item for item in items if item["filing_id"] not in previous]

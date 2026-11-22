@@ -9,10 +9,10 @@ import tempfile
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
 from .earnings_headline import EarningsHeadline
-from .filing_watch import plan_filing_watch
+from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
-from .source_documents import FilingIdentity
+from .source_documents import FilingIdentity, SourceDocumentError
 from .storage import PilotStore
 from .research import _instant
 from .tsm_monthly_revenue import MAX_TSM_MONTHLY_BYTES, extract_tsm_monthly_revenue
@@ -29,6 +29,8 @@ _TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
 _SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
 _SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
                 ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
+_SCHEDULE_STATES = {WatchState.QUIET, WatchState.BASELINE, WatchState.NO_ELIGIBLE_FILING,
+                    WatchState.REQUIRES_SOURCE_VERIFICATION}
 
 
 def _stamp(moment):
@@ -53,6 +55,8 @@ def _sec_notice_kinds(cik, recent, items):
     if not isinstance(raw_codes, list) or len(raw_codes) != len(accessions):
         return {}
     bound_ids = {item["filing_id"] for item in items if item["form"] in {"8-K", "8-K/A"}}
+    if not bound_ids:
+        return {}
     kinds = {}
     for accession, codes in zip(accessions, raw_codes):
         event = f"sec:{cik}:{accession}"
@@ -63,6 +67,27 @@ def _sec_notice_kinds(cik, recent, items):
         if kind is not None:
             kinds[event] = kind
     return kinds
+
+
+def _overflow_candidate(rows, *, cik, policy, lower, upper, excluded, notice_kinds, monthly_enabled):
+    if policy is None:
+        return None
+    eligible = []
+    for row in rows:
+        event, form = row["filing_id"], row["form"]
+        published = _instant(row["published_at"], date_allowed=True)
+        if (not lower < published <= upper or event in excluded or policy.rule_for(form) is None
+                or (form == "8-K" and notice_kinds.get(event) not in {None, "earnings_release"})
+                or (monthly_enabled and cik == _TSM_CIK and _tsm_monthly_filing(row) is not None)):
+            continue
+        filename = row["primary_url"].rsplit("/", 1)[-1]
+        try:
+            filing = FilingIdentity(cik, event.rsplit(":", 1)[-1], form, filename, row["published_at"])
+        except SourceDocumentError:
+            continue
+        if filing.filing_id == event and filing.document_url(filename) == row["primary_url"]:
+            eligible.append((published, event, row))
+    return max(eligible, key=lambda entry: entry[:2])[-1] if eligible else None
 
 
 class OwnerFilingWatch:
@@ -113,25 +138,39 @@ class OwnerFilingWatch:
         config = DisclosureCheckConfig(WATCH_SYMBOLS, self.source_basis, previous)
         monthly_candidates = []
         notice_kinds = {}
+        overflow_by_issuer = {}
 
         def observe_network_window(cik, items, recent):
             notice_kinds.update(_sec_notice_kinds(cik, recent, items))
             if self.monthly_documents is not None and cik == _TSM_CIK:
                 monthly_candidates.extend(filing for item in items if (filing := _tsm_monthly_filing(item)) is not None)
 
+        def observe_network_overflow(cik, rows, recent):
+            overflow_by_issuer[cik] = rows
+            notice_kinds.update(_sec_notice_kinds(cik, recent, rows))
+
         receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now,
-                                    observe_network_window=observe_network_window)
+                                    observe_network_window=observe_network_window, observe_network_overflow=observe_network_overflow)
         completed = self.now()
-        recent_from = _instant(completed) - timedelta(days=7)
+        current_time, watch_start = _instant(completed), _instant(started)
+        recent_from = current_time - timedelta(days=7)
         items = {item["event_id"]: item for item in state["items"]}
         issuers = []
         next_baseline = dict(state["baseline"])
+        # Carry last direct retrieval across outages. The current issuer row
+        # intentionally shows no checked_at when its most recent check failed.
+        verified_checks = {item["cik"]: item["checked_at"] for item in state["issuers"] if item.get("checked_at") is not None}
+        previous_checks = state.get("last_verified_checks")
+        if isinstance(previous_checks, dict):
+            verified_checks.update(previous_checks)
+        verified_checks = {cik: stamp for cik, stamp in verified_checks.items() if cik in next_baseline
+                           and valid_iso_timestamp(stamp) and watch_start <= _instant(stamp) <= current_time}
         # A verified first check remains notice-only. A failed first check
         # records its original start so a later recovery can catch up safely.
         first_gaps = state.get("first_check_gaps")
         first_gaps = {cik: stamp for cik, stamp in (first_gaps.items() if isinstance(first_gaps, dict) else ())
                       if cik not in next_baseline and valid_iso_timestamp(stamp)
-                      and _instant(started) <= _instant(stamp) <= _instant(completed)}
+                      and watch_start <= _instant(stamp) <= current_time}
         for group in receipt["results"]:
             cik = group["company_cik"]
             scope = {"schema": receipt["schema"], "scope": receipt["scope"], "results": [group],
@@ -139,6 +178,7 @@ class OwnerFilingWatch:
                          key: value for key, value in receipt["next_baseline"]["issuers"].items() if key == cik}}}
             excluded = frozenset(items)
             gap = first_gaps.get(cik)
+            lower = verified_checks.get(cik) or gap
             plan = self._plan(scope, excluded, window, completed, first_gap_from=gap)
             verified = group["acquisition"] == "network" and plan.state.value != "unverified_observation"
             checked = group["source_checked_at"] if verified else None
@@ -151,13 +191,31 @@ class OwnerFilingWatch:
                 continue
             next_baseline[cik] = group["current_filing_ids"]
             first_gaps.pop(cik, None)
+            overflow = None
+            policy = self.policies.get(cik)
+            if (lower is not None and policy is not None and plan.state in _SCHEDULE_STATES
+                    and watch_start <= _instant(lower) <= _instant(checked)
+                    and _instant(policy.template.period_start) <= current_time
+                    and (self.open_ended or current_time < _instant(policy.template.period_end))
+                    and policy.template.source_permissions.permits_model(completed)):
+                overflow = _overflow_candidate(overflow_by_issuer.get(cik, ()), cik=cik, policy=policy,
+                    lower=_instant(lower), upper=_instant(checked), excluded=excluded | frozenset(state["baseline"].get(cik, ())),
+                    notice_kinds=notice_kinds, monthly_enabled=self.monthly_documents is not None)
+            verified_checks[cik] = checked
             # The pure planner selects one candidate at a time. Repeat with
             # prior picks excluded so two filings in one poll are both seen.
             eligible = set()
             while plan.candidate is not None:
                 eligible.add(plan.candidate.event_id)
                 plan = self._plan(scope, excluded | eligible, window, completed, first_gap_from=gap)
-            for item in group["items"]:
+            discovered = group["items"]
+            if overflow is not None:
+                # Keep the normal SEC-order window intact and discover at
+                # most one extra eligible filing per issuer in this poll.
+                discovered = [*discovered, overflow]
+                eligible.add(overflow["filing_id"])
+                issuers[-1]["state"] = WatchState.REQUIRES_SOURCE_VERIFICATION.value
+            for item in discovered:
                 event = item["filing_id"]
                 published = _instant(item["published_at"], date_allowed=True)
                 cutoff = recent_from if group["status"] == "unseen" else _instant(window)
@@ -183,6 +241,8 @@ class OwnerFilingWatch:
                 "baseline": next_baseline, "issuers": issuers, "items": ordered[:MAX_ITEMS]}
         if first_gaps:
             checked["first_check_gaps"] = first_gaps
+        if verified_checks:
+            checked["last_verified_checks"] = verified_checks
         for key in ("tsm_monthly_revenue", "tsm_monthly_attempt"):
             if key in state:
                 checked[key] = state[key]

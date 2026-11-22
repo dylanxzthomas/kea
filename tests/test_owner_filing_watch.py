@@ -63,6 +63,9 @@ class OwnerFilingWatchTests(unittest.TestCase):
     def first(self):
         self.tick_at(0, [(1, "10-Q", "2026-11-18T19:00:00Z", "old.htm")])
 
+    def routine_window(self, *, stamp="2026-11-18T20:28:00Z"):
+        return [(i, "8-K", stamp, f"notice{i}.htm") for i in range(100, 200)]
+
     def test_baseline_quiet_and_restart_with_two_prior_unseen_filings(self):
         self.first()
         self.assertEqual([item["status"] for item in self.watch().snapshot(self.service)["items"]],
@@ -98,6 +101,73 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in watch.snapshot(self.service)["items"]], ["filing_available"] * 2)
         self.assertNotIn("first_check_gaps", watch._load())
         self.generation.submit.assert_not_called()
+
+    def test_curated_filing_outside_first_100_recovers_once_after_cached_poll(self):
+        self.first()
+        first_clock = self.now()
+        watch = self.watch()
+        old_checkpoint = watch._load()
+        del old_checkpoint["last_verified_checks"]
+        watch._save(old_checkpoint)
+        routine = self.routine_window()
+        rows = routine + [(3, "10-Q", "2026-11-18T20:25:00Z", "exact-quarter.htm"),
+                          (2, "10-Q", "2026-11-18T19:58:00Z", "never-new.htm")]
+        self.tick_at(30, rows, acquisition="cached_snapshot")
+        self.assertEqual(self.watch()._load()["last_verified_checks"][NVDA], first_clock)
+        self.generation.submit.assert_not_called()
+        self.tick_at(15, rows)
+        state = self.watch()._load()
+        self.assertEqual(state["last_verified_checks"][NVDA], self.now())
+        self.assertEqual(state["baseline"][NVDA], [filing_id(NVDA, number) for number, *_ in routine])
+        self.assertEqual(len(state["items"]), 100)
+        self.assertEqual(next(issuer for issuer in state["issuers"] if issuer["cik"] == NVDA)["state"], "requires_source_verification")
+        queued, = self.jobs.research_for_filing(filing_id(NVDA, 3))
+        self.assertEqual(queued.state, "queued")
+        self.assertEqual(self.generation.submit.call_args.kwargs["watch_filing"]["source_url"].rsplit("/", 1)[-1], "exact-quarter.htm")
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 2)), ())
+        self.tick_at(30, rows)
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 3)), (queued,))
+        self.generation.submit.assert_called_once()
+        self.assertEqual(len(self.sec.calls), len(WATCH_SYMBOLS) * 4)
+
+    def test_first_full_snapshot_does_not_backfill_eligible_overflow(self):
+        routine = self.routine_window(stamp="2026-11-18T19:55:00Z")
+        rows = routine + [(2, "10-Q", "2026-11-18T19:57:00Z", "past-quarter.htm")]
+        self.tick_at(0, rows)
+        self.tick_at(30, rows)
+        self.generation.submit.assert_not_called()
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 2)), ())
+
+    def test_first_gap_can_catch_a_proven_new_filing_outside_first_100(self):
+        self.tick_at(0, [], acquisition="cached_snapshot")
+        rows = self.routine_window(stamp="2026-11-18T20:13:00Z") + [
+            (2, "10-Q", "2026-11-18T19:59:59Z", "old-quarter.htm"),
+            (3, "10-Q", "2026-11-18T20:10:00Z", "first-gap-quarter.htm")]
+        self.tick_at(15, rows)
+        self.assertEqual(self.generation.submit.call_args.kwargs["filing_id"], filing_id(NVDA, 3))
+        self.generation.submit.assert_called_once()
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 2)), ())
+
+    def test_overflow_must_follow_strict_baseline_and_match_notice_and_source_identity(self):
+        policy = watched("NVDA", form="8-K")
+        watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                 source_basis=BASIS, policies=(policy,), now=self.now,
+                                 budget_snapshot=lambda: {"remaining_usd": self.balance})
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+        watch.tick(self.service)
+        self.clock += timedelta(minutes=30)
+        first_100 = self.routine_window()
+        overflow = [(3, "8-K", "2026-11-18T20:28:00Z", "unrelated-officer.htm"),
+                    (4, "8-K", "2026-11-18T20:27:00Z", "unsupported-pdf.pdf"),
+                    (5, "8-K", "2026-11-18T20:25:00Z", "verified-earnings.htm"),
+                    (6, "8-K", "2026-11-18T20:00:00Z", "equal-boundary.htm"),
+                    (7, "8-K", "2026-11-18", "date-only.htm")]
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, first_100 + overflow if symbol == "NVDA" else [], retrieved=self.now())
+                              for symbol in WATCH_SYMBOLS}
+        self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["5.02"] * 101 + ["2.02,9.01"] * 4
+        watch.tick(self.service)
+        self.generation.submit.assert_called_once()
+        self.assertEqual(self.generation.submit.call_args.kwargs["filing_id"], filing_id(NVDA, 5))
 
     def test_startup_outage_recovers_only_proven_new_filings_across_restarts(self):
         def watch():
