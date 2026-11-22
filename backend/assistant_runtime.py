@@ -27,6 +27,7 @@ from .http_limits import PrivateHTTPSOriginPolicy
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
+from .owner_filing_watch import OwnerFilingWatch
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
@@ -114,6 +115,7 @@ class RuntimeConfig:
     https_origins: tuple[str, ...] = ()
     port: int = 8788
     auto_policies: tuple[AutoIssuerPolicy, ...] = ()
+    filing_watch_enabled: bool = False
 
     def __post_init__(self):
         if (_stamp(self.period_start) >= _stamp(self.period_end)
@@ -122,6 +124,8 @@ class RuntimeConfig:
             raise RuntimeConfigurationError("An explicit initial grant ceiling and matching bounded period cap are required.")
         if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise RuntimeConfigurationError("Choose an explicit valid loopback port.")
+        if type(self.filing_watch_enabled) is not bool or (self.filing_watch_enabled and not self.auto_policies):
+            raise RuntimeConfigurationError("Filing watch requires explicit curated source policies.")
         validate_user_agent(self.user_agent)
         OwnerFilingChecker(None, source_basis=self.source_basis)  # pure basis validation
         if (self.api_key_file is None) == (self.api_key_env is None):
@@ -245,7 +249,7 @@ def load_runtime_config(path):
         raise RuntimeConfigurationError("The runtime manifest exceeds its bounded size.")
     value = json.loads(raw, object_pairs_hook=_pairs,
                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port", "auto_policies"})
+    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port", "auto_policies", "filing_watch_enabled"})
     if value["schema"] != SCHEMA:
         raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
     base = path.parent
@@ -281,7 +285,8 @@ def load_runtime_config(path):
                          sec["user_agent"], sec["source_basis"], questions, tuple(plans),
                          _path(credentials["api_key_file"], base) if "api_key_file" in credentials else None,
                          credentials.get("api_key_env"), tuple(origins), value.get("port", 8788),
-                         _auto_policies(value["auto_policies"], base) if "auto_policies" in value else ())
+                         _auto_policies(value["auto_policies"], base) if "auto_policies" in value else (),
+                         value.get("filing_watch_enabled", False))
 
 
 def _active_period(config, at):
@@ -407,9 +412,15 @@ def build_runtime(config, *, api_key, token):
                                 quarter_report=OwnerQuarterReport(sec, documents),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
+    def balance():
+        with budget() as ledger:
+            return ledger.snapshot()
+    watch = OwnerFilingWatch(path=config.job_db.with_name(config.job_db.name + ".filing-watch.json"),
+                            research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
+                            policies=config.auto_policies, budget_snapshot=balance) if config.filing_watch_enabled else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,
-                                      admission_period=(config.period_start, config.period_end))
+                                      admission_period=(config.period_start, config.period_end), filing_watch=watch)
     return AssistantRuntime(config, service, token)
 
 

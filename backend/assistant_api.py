@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import re
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, validate_question, validate_answer_result
@@ -88,7 +89,7 @@ def _request(body, fields):
 
 class PrivateAssistantService:
     def __init__(self, owner, jobs, *, question_dependencies=None, question_policy=None,
-                 generation=None, now=utc_now, admission_period=None):
+                 generation=None, now=utc_now, admission_period=None, filing_watch=None):
         if not isinstance(jobs, JobStore):
             raise AssistantError("An explicit separate durable job store is required.")
         if (question_dependencies is None) != (question_policy is None):
@@ -98,6 +99,8 @@ class PrivateAssistantService:
         self.owner, self.jobs = owner, jobs
         self.question_dependencies, self.question_policy = question_dependencies, question_policy
         self.generation, self.now = generation, now
+        self.filing_watch = filing_watch
+        self._filing_watch_failed = False
         period = admission_period
         if period is None and question_policy is not None:
             period = (question_policy.period_start, question_policy.period_end)
@@ -255,8 +258,18 @@ class PrivateAssistantService:
         self._lock_file = lock_file
         self._stop.clear()
         def work():
+            next_watch_tick = 0
             try:
                 while not self._stop.is_set():
+                    if self.filing_watch is not None and time.monotonic() >= next_watch_tick:
+                        try:
+                            self.filing_watch.tick(self)
+                            self._filing_watch_failed = False
+                        except Exception:
+                            # Watch state/SEC trouble should not stop Ask, Create,
+                            # or existing reads. A job remains durable if admitted.
+                            self._filing_watch_failed = True
+                        next_watch_tick = time.monotonic() + 60
                     try:
                         while not self._stop.is_set() and self.run_one() is not None:
                             pass
@@ -299,6 +312,19 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                          request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES)
     class Handler(Base):
         def do_GET(self):
+            if self.path == "/owner/v1/filing-watch":
+                if service.filing_watch is None:
+                    self.send_json(404, {"error": "Filing monitoring is not enabled."})
+                    return
+                try:
+                    snapshot = service.filing_watch.snapshot(service)
+                    if service._filing_watch_failed:
+                        snapshot["status"] = "check_failed"
+                except Exception:
+                    self.send_json(503, {"error": "The automatic filing watch is temporarily unavailable."})
+                    return
+                self.send_json(200, snapshot)
+                return
             if not self.path.startswith("/assistant/"):
                 return super().do_GET()
             try:

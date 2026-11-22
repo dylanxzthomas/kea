@@ -220,6 +220,14 @@ class JobStore:
         with self._connection() as connection:
             return self._record(connection.execute(f'SELECT {_COLUMNS} FROM jobs WHERE request_id=?', (request_id,)).fetchone())
 
+    def research_for_filing(self, event_id):
+        """Find an existing filing attempt independently of policy or ticker aliases."""
+        with self._connection() as connection:
+            rows = connection.execute(f"SELECT {_COLUMNS} FROM jobs WHERE kind='research' "
+                                      "AND json_extract(payload, '$.filing_id')=? ORDER BY rowid DESC",
+                                      (event_id,)).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def find(self, kind, symbol, fingerprint, *, states=None, exclude_job_id=None):
         if not isinstance(kind, str) or kind not in {'question', 'research'} or (symbol is not None and not isinstance(symbol, str)) or not isinstance(fingerprint, str) or not _HASH.fullmatch(fingerprint):
             raise JobError('A bounded server-owned job identity is required.')

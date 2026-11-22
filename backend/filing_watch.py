@@ -118,6 +118,7 @@ def plan_filing_watch(
     attempted_events: frozenset[str],
     published_from: str,
     as_of: str,
+    open_ended: bool = False,
 ) -> FilingWatchPlan:
     """Select one metadata candidate per issuer for a future layout preflight.
 
@@ -139,14 +140,14 @@ def plan_filing_watch(
         _identity(event)
 
     try:
-        return _plan(receipt, policies, excluded, published_from, as_of, window_start, now)
+        return _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended)
     except FilingWatchError:
         raise
     except (KeyError, TypeError, ValueError, OverflowError, ResearchError) as exc:
         raise FilingWatchError("The bounded disclosure receipt is invalid.") from exc
 
 
-def _plan(receipt, policies, excluded, published_from, as_of, window_start, now):
+def _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended):
     if (not isinstance(receipt, dict) or receipt.get("schema") != "sec-disclosure-check-v1"
             or receipt.get("scope") != _SCOPE or type(receipt.get("results")) is not list
             or not 1 <= len(receipt["results"]) <= 5):
@@ -166,12 +167,13 @@ def _plan(receipt, policies, excluded, published_from, as_of, window_start, now)
         symbol_count += len(raw_symbols)
         if symbol_count > 5:
             raise FilingWatchError("A disclosure receipt supports at most five watched symbols.")
-        candidate, state = _issuer_plan(group, cik, current_baseline, policies.get(cik), excluded, as_of, window_start, now)
+        candidate, state = _issuer_plan(group, cik, current_baseline, policies.get(cik), excluded, as_of, window_start, now,
+                                        open_ended)
         issuers.append(IssuerWatchPlan(cik, tuple(raw_symbols), state, candidate))
     return FilingWatchPlan(published_from, as_of, tuple(issuers))
 
 
-def _issuer_plan(group, cik, baseline, policy, excluded, as_of, window_start, now):
+def _issuer_plan(group, cik, baseline, policy, excluded, as_of, window_start, now, open_ended):
     status = group["status"]
     if status == "failed":
         return None, WatchState.CHECK_FAILED
@@ -192,7 +194,8 @@ def _issuer_plan(group, cik, baseline, policy, excluded, as_of, window_start, no
         return None, WatchState.UNVERIFIED_OBSERVATION
     if status == "no_new_within_window":
         return None, WatchState.QUIET
-    if (policy is None or not _clock(policy.template.period_start) <= now < _clock(policy.template.period_end)
+    if (policy is None or now < _clock(policy.template.period_start)
+            or (not open_ended and now >= _clock(policy.template.period_end))
             or not policy.template.source_permissions.permits_model(as_of)):
         return None, WatchState.POLICY_UNAVAILABLE
     candidate = _candidate(group, cik, window_start, retrieved, excluded, policy)

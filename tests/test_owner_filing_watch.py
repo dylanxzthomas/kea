@@ -1,0 +1,123 @@
+"""Exercise the durable watch with ordinary jobs and authored SEC receipts."""
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock
+from uuid import uuid4
+
+from backend.assistant_api import PrivateAssistantService
+from backend.owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS, _stamp
+from backend.owner_jobs import JobStore
+from backend.research import _instant
+from backend.research_api import COMPANY_BY_SYMBOL
+from backend.storage import PilotStore
+from tests.test_assistant_api import request
+from tests.test_disclosure_check import BASIS, SEC
+from tests.test_filing_watch import NVDA, filing_id, fixture, watched
+
+
+class OwnerFilingWatchTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path, self.research = root / "watch.json", root / "research.sqlite3"
+        with PilotStore(self.research):
+            pass
+        self.clock = _instant("2026-11-18T20:00:00Z")
+        self.sec, self.balance = SEC(), Decimal("1")
+        self.owner = Mock()
+        self.owner.drafts.return_value = {"items": []}
+        self.jobs = JobStore(root / "jobs.sqlite3", now=self.now)
+        self.generation = Mock()
+        self.generation.submit.side_effect = self.submit
+        self.service = PrivateAssistantService(self.owner, self.jobs, generation=self.generation, now=self.now)
+
+    def now(self):
+        return _stamp(self.clock)
+
+    def tick_at(self, minutes, rows, *, acquisition="network"):
+        self.clock += timedelta(minutes=minutes)
+        self.sec.snapshots = {
+            COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, rows if symbol == "NVDA" else [],
+                                                        retrieved=self.now(), acquisition=acquisition)
+            for symbol in WATCH_SYMBOLS
+        }
+        self.watch().tick(self.service)
+
+    def watch(self):
+        return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                source_basis=BASIS, policies=(watched("NVDA"),), now=self.now,
+                                budget_snapshot=lambda: {"remaining_usd": self.balance})
+
+    def submit(self, **work):
+        return self.jobs.submit(request_id=work["request_id"], kind="research", symbol=work["symbol"],
+                                version_id=work["previous_version_id"], payload={"filing_id": work["filing_id"]},
+                                fingerprint="a" * 64)
+
+    def first(self):
+        self.tick_at(0, [(1, "10-Q", "2026-11-18T19:00:00Z", "old.htm")])
+
+    def test_baseline_quiet_and_restart_with_two_prior_unseen_filings(self):
+        self.first()
+        self.assertEqual([item["status"] for item in self.watch().snapshot(self.service)["items"]],
+                         ["filing_available"])
+        self.assertFalse(self.generation.submit.called)
+        self.tick_at(30, [(2, "10-Q", "2026-11-18T20:05:00Z", "new.htm"),
+                          (3, "10-Q", "2026-11-18T20:15:00Z", "also-new.htm"),
+                          (4, "8-K", "2026-11-18T20:20:00Z", "notice.htm")])
+        self.assertEqual(self.generation.submit.call_count, 2)
+        viewed = self.watch().snapshot(self.service)
+        self.assertEqual([item["status"] for item in viewed["items"]], ["filing_available", "queued", "queued", "filing_available"])
+        self.assertEqual(viewed["last_checked_at"], self.now())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.tick_at(30, [(2, "10-Q", "2026-11-18T20:05:00Z", "new.htm"),
+                          (3, "10-Q", "2026-11-18T20:15:00Z", "also-new.htm")])
+        self.assertEqual(self.generation.submit.call_count, 2)
+        self.assertEqual(self.watch().snapshot(self.service)["issuers"][0]["state"], "quiet")
+
+    def test_cached_observation_does_not_advance_baseline(self):
+        self.first()
+        new = [(2, "10-Q", "2026-11-18T20:05:00Z", "new.htm")]
+        self.tick_at(30, new, acquisition="cached_snapshot")
+        self.assertEqual(self.watch().snapshot(self.service)["status"], "check_failed")
+        self.assertFalse(self.generation.submit.called)
+        self.tick_at(15, new)
+        self.assertEqual(self.generation.submit.call_count, 1)
+
+    def test_known_failure_and_exhausted_balance_are_visible_without_retry(self):
+        self.first()
+        job = self.submit(request_id=str(uuid4()), symbol="NVDA", filing_id=filing_id(NVDA, 2), previous_version_id=None)
+        self.jobs.claim(job.job_id)
+        self.jobs.finish(job.job_id, state="blocked", error_code="needs_source_selection")
+        self.balance = Decimal("0.001")
+        self.tick_at(30, [(2, "10-Q", "2026-11-18T20:05:00Z", "known.htm"),
+                          (3, "10-Q", "2026-11-18T20:06:00Z", "unfunded.htm")])
+        response = self.watch().snapshot(self.service)
+        self.assertEqual(response["budget_status"], "exhausted")
+        self.assertEqual([item["status"] for item in response["items"]],
+                         ["budget_exhausted", "needs_source_selection", "filing_available"])
+        self.assertFalse(self.generation.submit.called)
+
+    def test_crash_after_admission_finds_existing_job_on_restart(self):
+        self.first()
+        self.clock += timedelta(minutes=30)
+        self.sec.snapshots[NVDA] = fixture("NVDA", [(2, "10-Q", "2026-11-18T20:05:00Z", "new.htm")],
+                                          retrieved=self.now())
+        watch = self.watch()
+        state = watch._checked(watch._load())
+        watch._save(state)
+        self.assertEqual(watch._admit(self.service, state["items"][0]), "admitted")
+        self.watch().tick(self.service)
+        self.assertEqual(self.generation.submit.call_count, 1)
+        self.assertEqual(self.watch().snapshot(self.service)["items"][0]["status"], "queued")
+
+    def test_private_http_snapshot_never_starts_a_check(self):
+        self.service.filing_watch = self.watch()
+        path = "/owner/v1/filing-watch"
+        self.assertEqual(request(self.service, path, authorization=False)[0], 401)
+        status, payload, _ = request(self.service, path)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"], "starting")
+        self.assertEqual(self.sec.calls, [])
+        self.assertFalse(self.generation.submit.called)

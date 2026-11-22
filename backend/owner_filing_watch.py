@@ -1,0 +1,218 @@
+"""Durable private filing monitoring using the existing single research worker."""
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+import tempfile
+from uuid import NAMESPACE_URL, uuid5
+
+from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
+from .filing_watch import plan_filing_watch
+from .owner_jobs import JobCapacity
+from .research_api import COMPANY_BY_SYMBOL, utc_now
+from .storage import PilotStore
+from .research import _instant
+
+
+WATCH_SYMBOLS = ("NVDA", "AAPL", "GOOG", "TSM", "ANT")
+WATCH_INTERVAL = timedelta(minutes=30)
+RETRY_INTERVAL = timedelta(minutes=15)
+MAX_ITEMS = 100
+VISIBLE_ITEMS = 30
+MAX_STATE_BYTES = 256 * 1024
+
+
+def _stamp(moment):
+    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+class OwnerFilingWatch:
+    """Called only while the existing durable worker lock is held.
+
+    Each poll atomically retains its observations and pending admissions. A
+    deterministic request ID closes the crash gap around job submission.
+    Normal HTTP reads do not perform an SEC check or admit any work.
+    """
+    def __init__(self, *, path, research_db, sec_client, source_basis, policies,
+                 budget_snapshot, open_ended=False, now=utc_now):
+        self.path, self.research_db = Path(path), research_db
+        self.sec_client, self.source_basis = sec_client, source_basis
+        self.policies = {policy.cik: policy for policy in policies}
+        self.budget_snapshot = budget_snapshot
+        self.open_ended, self.now = open_ended, now
+
+    def _load(self):
+        try:
+            with self.path.open("rb") as stream:
+                raw = stream.read(MAX_STATE_BYTES + 1)
+        except FileNotFoundError:
+            return {"started_at": None, "last_checked_at": None, "next_check_at": None,
+                    "status": "starting", "baseline": {}, "issuers": [], "items": []}
+        if len(raw) > MAX_STATE_BYTES:
+            raise ValueError("The filing watch checkpoint exceeds its bound.")
+        return json.loads(raw)
+
+    def _save(self, state):
+        raw = json.dumps(state, separators=(",", ":"), allow_nan=False).encode()
+        if len(raw) > MAX_STATE_BYTES:
+            raise ValueError("The filing watch checkpoint exceeds its bound.")
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            try:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+                temp.replace(self.path)
+            finally:
+                temp.unlink(missing_ok=True)
+
+    def _checked(self, state):
+        started = state["started_at"] or self.now()
+        window = _stamp(_instant(started).replace(hour=0, minute=0, second=0, microsecond=0))
+        previous = {"schema": BASELINE_SCHEMA, "issuers": state["baseline"]}
+        config = DisclosureCheckConfig(WATCH_SYMBOLS, self.source_basis, previous)
+        receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now)
+        completed = self.now()
+        recent_from = _instant(completed) - timedelta(days=7)
+        items = {item["event_id"]: item for item in state["items"]}
+        issuers = []
+        next_baseline = dict(state["baseline"])
+        for group in receipt["results"]:
+            cik = group["company_cik"]
+            scope = {"schema": receipt["schema"], "scope": receipt["scope"], "results": [group],
+                     "next_baseline": {"schema": BASELINE_SCHEMA, "issuers": {
+                         key: value for key, value in receipt["next_baseline"]["issuers"].items() if key == cik}}}
+            excluded = frozenset(items)
+            plan = self._plan(scope, excluded, window, completed)
+            verified = group["acquisition"] == "network" and plan.state.value != "unverified_observation"
+            checked = group["source_checked_at"] if verified else None
+            status = plan.state.value if verified or plan.state.value == "check_failed" else "unverified_observation"
+            issuers.append({"cik": cik, "symbols": group["symbols"], "state": status, "checked_at": checked})
+            if not verified:
+                continue
+            next_baseline[cik] = group["current_filing_ids"]
+            # The pure planner selects one candidate at a time. Repeat with
+            # prior picks excluded so two filings in one poll are both seen.
+            eligible = set()
+            while plan.candidate is not None:
+                eligible.add(plan.candidate.event_id)
+                plan = self._plan(scope, excluded | eligible, window, completed)
+            for item in group["items"]:
+                event = item["filing_id"]
+                published = _instant(item["published_at"], date_allowed=True)
+                cutoff = recent_from if group["status"] == "unseen" else _instant(window)
+                if event in items or published < cutoff:
+                    continue
+                items[event] = {"symbol": group["symbols"][0], "event_id": event, "form": item["form"],
+                                "published_at": item["published_at"], "source_url": item["primary_url"],
+                                "status": "pending" if event in eligible else "filing_available"}
+        ordered = sorted(items.values(), key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
+        # Keep pending work until its durable admission is resolved.
+        ordered.sort(key=lambda item: item["status"] != "pending")
+        checked_count = sum(issuer["checked_at"] is not None for issuer in issuers)
+        return {"started_at": started, "last_checked_at": completed,
+                "next_check_at": _stamp(_instant(completed) + (
+                    WATCH_INTERVAL if checked_count == len(issuers) else RETRY_INTERVAL)),
+                "status": "active" if checked_count else "check_failed",
+                "baseline": next_baseline, "issuers": issuers, "items": ordered[:MAX_ITEMS]}
+
+    def _plan(self, receipt, excluded, window, completed):
+        return plan_filing_watch(receipt, policies=self.policies, retained_events=excluded,
+                                 attempted_events=frozenset(), published_from=window, as_of=completed,
+                                 open_ended=self.open_ended).issuers[0]
+
+    def _existing(self, assistant, item):
+        """Verify exact retained briefs, including versions outside the latest three."""
+        cik = COMPANY_BY_SYMBOL[item["symbol"]]["cik"]
+        with PilotStore(self.research_db, read_only=True) as store:
+            version_ids = store.connection.execute(
+                "SELECT r.id FROM research r WHERE r.company_id=? AND json_extract(r.snapshot,'$.packet.event_id')=? "
+                "AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.version_id=r.id) ORDER BY r.rowid DESC LIMIT 5",
+                (cik, item["event_id"]),
+            ).fetchall()
+        for (identifier,) in version_ids:
+            try:
+                draft = assistant.owner.draft(item["symbol"], identifier)
+            except ValueError:
+                continue
+            if draft["event_id"] == item["event_id"]:
+                return identifier
+        return None
+
+    def _admit(self, assistant, item):
+        if self._existing(assistant, item):
+            return "ready"
+        # Share admission ordering with explicit Create. Any previously
+        # recorded attempt, including a failed one, disqualifies auto retry.
+        with assistant._admission_lock:
+            if assistant.jobs.research_for_filing(item["event_id"]):
+                return "admitted"
+            if assistant._closing:
+                return "pending"
+            if not assistant.admission_active():
+                return "budget_exhausted"
+            policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
+            if policy is None or policy.rule_for(item["form"]) is None:
+                return "needs_source_selection"
+            balance = self.budget_snapshot()["remaining_usd"]
+            if balance < policy.template.execution.maximum_cost_usd:
+                return "budget_exhausted"
+            latest = None
+            for summary in assistant.owner.drafts(item["symbol"])["items"]:
+                try:
+                    assistant.owner.draft(item["symbol"], summary["version_id"])
+                except ValueError:
+                    continue
+                latest = summary["version_id"]
+                break
+            try:
+                assistant.submit_research({
+                    "request_id": str(uuid5(NAMESPACE_URL, "kea:filing-watch:" + item["event_id"])),
+                    "symbol": item["symbol"], "filing_id": item["event_id"],
+                    "previous_version_id": latest,
+                })
+            except JobCapacity:
+                return "pending"
+            return "admitted"
+
+    def tick(self, assistant):
+        state = self._load()
+        if state["next_check_at"] is None or _instant(self.now()) >= _instant(state["next_check_at"]):
+            state = self._checked(state)
+            self._save(state)
+        for item in state["items"]:
+            if item["status"] == "pending":
+                item["status"] = self._admit(assistant, item)
+                if item["status"] != "pending":
+                    self._save(state)
+
+    def snapshot(self, assistant):
+        state = self._load()
+        ordered = sorted(state["items"], key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
+        items = []
+        for item in ordered[:VISIBLE_ITEMS]:
+            status = item["status"]
+            version = self._existing(assistant, item)
+            jobs = assistant.jobs.research_for_filing(item["event_id"])
+            if version is not None:
+                status = "ready"
+            elif jobs:
+                job = jobs[0]
+                status = job.state if job.state in {"queued", "running"} else "failed"
+                if job.error_code in {"needs_source_selection", "source_changed", "budget_exhausted"}:
+                    status = "budget_exhausted" if job.error_code == "budget_exhausted" else "needs_source_selection"
+            elif status in {"admitted", "ready"}:
+                status = "filing_available"
+            elif status == "pending":
+                status = "queued"
+            items.append({**item, "status": status, "version_id": version})
+        try:
+            balance = self.budget_snapshot()["remaining_usd"]
+            threshold = min((policy.template.execution.maximum_cost_usd for policy in self.policies.values()), default=0)
+            budget_status = "available" if balance > 0 and balance >= threshold else "exhausted"
+        except (ValueError, OSError):
+            balance, budget_status = None, "unavailable"
+        return {"schema_version": "owner-filing-watch-v1", "last_checked_at": state["last_checked_at"],
+                "next_check_at": state["next_check_at"], "status": state["status"], "issuers": state["issuers"],
+                "items": items, "budget_status": budget_status,
+                "budget_remaining_usd": str(balance) if balance is not None else None}
