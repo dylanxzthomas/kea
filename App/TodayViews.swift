@@ -17,6 +17,7 @@ enum TodayFilter: String, CaseIterable, Identifiable {
 
 struct TodayView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @SceneStorage("today.filter") private var filterRaw = TodayFilter.all.rawValue
     @State private var scrollAnchor: String?
@@ -28,6 +29,7 @@ struct TodayView: View {
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
     private var contentState: String {
+        if showsWatchedCompanies { return "watched-companies" }
         if store.symbols.isEmpty { return "no-companies" }
         if store.mode == nil { return "no-source" }
         if store.items.isEmpty {
@@ -43,6 +45,7 @@ struct TodayView: View {
     private var filter: TodayFilter { TodayFilter(rawValue: filterRaw) ?? .all }
     private var filtered: [ResearchBrief] { store.items.filter { filter.matches($0, isRead: store.isRead($0.id)) } }
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
+    private var showsWatchedCompanies: Bool { owner.isConnected && store.mode == nil }
 
     var body: some View {
         ScrollView {
@@ -52,7 +55,7 @@ struct TodayView: View {
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
-                    if showOwnerDesk { OwnerDeskEntry() }
+                    if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
                     statusArea
                 }
                 .padding(.bottom, 8)
@@ -123,7 +126,9 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if store.symbols.isEmpty {
+        if showsWatchedCompanies {
+            watchedCompanies
+        } else if store.symbols.isEmpty {
             if showOwnerDesk {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Optional feed").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
@@ -199,6 +204,35 @@ struct TodayView: View {
                 .id(brief.id)
             }
         }
+    }
+
+    private var watchedCompanies: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let companies = owner.priorityCompanies
+            SectionHeader(title: companies.isEmpty ? "Companies" : "Watched companies",
+                          trailing: ("Browse all", { router.companies = []; router.show(.companies) }))
+            ForEach(companies) { company in
+                Button { router.push(.company(company.symbol)) } label: {
+                    HStack(spacing: 12) {
+                        Text(company.displayName)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        Image(systemName: "chevron.right").font(.caption.weight(.medium)).foregroundStyle(Palette.faint)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("\(company.displayName), ticker \(company.symbol)")
+                .accessibilityHint("Opens company research")
+                .accessibilityIdentifier("today.watch.\(company.symbol)")
+                if company.id != companies.last?.id { Hairline() }
+            }
+        }
+        .padding(.top, 12)
     }
 
     private var notesExplainEmptyFeed: Bool {
