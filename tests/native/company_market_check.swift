@@ -1,7 +1,8 @@
 import Foundation
 
-// Authored-fixture checks for App/CompanyMarket.swift. Every payload is hand-written
-// SYNTHETIC TEST DATA under fictional values; none is a price for any company.
+// Authored-fixture checks for App/CompanyMarket.swift against the confirmed contract
+// (GET /owner/v1/market/{ticker}). Every payload is hand-written SYNTHETIC TEST DATA;
+// none is a price for any company.
 
 @main
 struct CompanyMarketCheck {
@@ -13,8 +14,11 @@ struct CompanyMarketCheck {
     }
 
     static func payload(_ fields: String) -> Data { Data("{\(fields)}".utf8) }
-    static let head = #""ticker":"NVDA","currency":"USD","range":"1M","feed":"Synthetic test feed","as_of":"2026-11-20T21:00:00Z","session":"regular""#
-    static let points = #""points":[{"time":"2026-11-18T21:00:00Z","price":"100.10"},{"time":"2026-11-19T21:00:00Z","price":101.5},{"time":"2026-11-20T21:00:00Z","price":"99.875"}]"#
+    static let head = #""ticker":"NVDA","currency":"USD","range":"1M","session":null"#
+    static let feed = #""feed":"Synthetic test feed""#
+    static let snapshot = #""as_of":"2026-11-20T21:00:00Z","price":104.5,"change":4.5,"change_percent":4.5"#
+    static let noSnapshot = #""as_of":null,"price":null,"change":null,"change_percent":null"#
+    static let points = #""points":[{"time":"2026-11-18T21:00:00Z","price":100.1},{"time":"2026-11-19T21:00:00Z","price":101.5},{"time":"2026-11-20T21:00:00Z","price":99.875}]"#
 
     static func decodes(_ data: Data, symbol: String = "NVDA", range: MarketRange = .month) -> MarketSnapshot? {
         try? MarketSnapshotValidator.decode(data, symbol: symbol, range: range)
@@ -29,51 +33,64 @@ struct CompanyMarketCheck {
     static func main() {
         let us = Locale(identifier: "en_US")
 
-        // Available response: exact values, string and number forms, ascending points.
-        let full = decodes(payload(#"\#(head),"status":"available","price":"99.875","change":"-0.225","change_percent":"-0.22",\#(points)"#))
+        // Available: latest trade vs. previous close, plus chart points, all JSON numbers.
+        let full = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),\#(points)"#))
         check(full != nil, "valid response decodes")
-        check(full?.price?.value == Decimal(string: "99.875"), "price is exact")
-        check(full?.price?.scale == 3, "price keeps its delivered precision")
-        check(full?.points.count == 3, "all points kept")
-        check(full?.points[1].price.value == Decimal(string: "101.5"), "JSON number read through its exact text")
+        check(full?.price?.value == Decimal(string: "104.5"), "price is exact")
+        check(full?.change?.value == Decimal(string: "4.5") && full?.changePercent?.value == Decimal(string: "4.5"), "change and percent kept as delivered")
+        check(full?.asOf != nil && full?.feed == "Synthetic test feed", "trade time and feed kept")
+        check(full?.session == nil, "null session stays absent, nothing inferred")
+        check(full?.points.count == 3 && full?.points[2].price.value == Decimal(string: "99.875"), "points exact")
         check(full?.hasDisplayablePrice == true, "available response is displayable")
-        check(full.map { MarketFormat.money($0.price!, currency: "USD", locale: us) } == "$99.875", "money keeps three decimals")
-        check(full.map { MarketFormat.money($0.change!, currency: "USD", signed: true, locale: us) } == "-$0.225", "signed negative change")
-        check(full.map { MarketFormat.percent($0.changePercent!, locale: us) } == "-0.22%", "percent in percent units")
-        check(MarketFormat.money(try! MarketDecimal("12"), currency: "USD", signed: true, locale: us) == "+$12.00", "signed positive change, two decimals minimum")
+        check(full.map { MarketFormat.money($0.price!, currency: "USD", locale: us) } == "$104.50", "money shows two decimals")
+        check(MarketFormat.money(try! MarketDecimal("99.875"), currency: "USD", locale: us) == "$99.875", "money keeps delivered precision")
+        check(full.map { MarketFormat.money($0.change!, currency: "USD", signed: true, locale: us) } == "+$4.50", "signed positive change")
+        check(MarketFormat.money(try! MarketDecimal("-0.225"), currency: "USD", signed: true, locale: us) == "-$0.225", "signed negative change")
+        check(full.map { MarketFormat.percent($0.changePercent!, locale: us) } == "+4.50%", "percent in percent units")
         let split = MarketFormat.splitFraction("$1,234.56", locale: us)
         check(split.whole == "$1,234" && split.fraction == ".56", "fraction split for display weight")
         check(MarketFormat.splitFraction("¥1,234", locale: us).fraction == "", "no fraction stays whole")
         check(MarketFormat.splitFraction("1.234,56 €", locale: Locale(identifier: "de_DE")) == ("1.234", ",56 €"), "locale decimal separator")
-        check(MarketFormat.session("after_hours") == "After hours", "session label")
+        check(MarketFormat.session("regular") == "Regular session", "stated session label")
         check(MarketFormat.session(nil) == nil, "absent session stays absent")
 
-        // Honest unavailable answer keeps nothing priced.
-        let unavailable = decodes(payload(#"\#(head),"status":"unavailable","reason":"No licensed history","price":"5",\#(points)"#))
-        check(unavailable?.hasDisplayablePrice == false, "unavailable is not displayable")
-        check(unavailable?.price == nil && unavailable?.points.isEmpty == true, "unavailable drops any priced fields")
-        check(unavailable?.availability == .unavailable(reason: "No licensed history"), "unavailable reason kept")
+        // Chart without a latest trade, and a latest trade without chart points.
+        let chartOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),\#(points)"#))
+        check(chartOnly?.price == nil && chartOnly?.points.count == 3 && chartOnly?.hasDisplayablePrice == true, "chart alone is displayable")
+        let snapshotOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),"points":[]"#))
+        check(snapshotOnly?.price != nil && snapshotOnly?.points.isEmpty == true && snapshotOnly?.hasDisplayablePrice == true, "latest trade alone is displayable")
+        let empty = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[]"#))
+        check(empty?.hasDisplayablePrice == false, "nothing priced is not displayable")
 
-        // A change without its price is dropped; a chart without a price is still genuine.
-        let chartOnly = decodes(payload(#"\#(head),"change":"1.00",\#(points)"#))
-        check(chartOnly?.change == nil && chartOnly?.price == nil, "change without price dropped")
-        check(chartOnly?.hasDisplayablePrice == true, "points alone are displayable")
-        let empty = decodes(payload(#"\#(head),"status":"available","points":[]"#))
-        check(empty?.hasDisplayablePrice == false, "no price and no points is not displayable")
+        // A price without its trade time is dropped; a change without its price is dropped.
+        let untimed = decodes(payload(#"\#(head),"status":"available",\#(feed),"as_of":null,"price":104.5,"change":4.5,"change_percent":4.5,\#(points)"#))
+        check(untimed?.price == nil && untimed?.change == nil && untimed?.changePercent == nil, "untimed price and change dropped")
+        check(untimed?.points.count == 3, "chart kept when the price is dropped")
+        let orphanChange = decodes(payload(#"\#(head),"status":"available",\#(feed),"as_of":"2026-11-20T21:00:00Z","price":null,"change":1.0,"change_percent":1.0,\#(points)"#))
+        check(orphanChange?.change == nil && orphanChange?.asOf == nil, "change without price dropped")
+
+        // not_configured and unavailable keep nothing priced.
+        let notConfigured = decodes(payload(#"\#(head),"status":"not_configured","feed":null,\#(noSnapshot),"points":[]"#))
+        check(notConfigured?.availability == .notConfigured && notConfigured?.hasDisplayablePrice == false, "not configured decodes as its own state")
+        let unavailable = decodes(payload(#"\#(head),"status":"unavailable",\#(feed),\#(snapshot),\#(points)"#))
+        check(unavailable?.availability == .unavailable(reason: nil), "unavailable state")
+        check(unavailable?.price == nil && unavailable?.points.isEmpty == true, "unavailable drops any priced fields")
 
         // Rejections: never repaired, never shown.
-        check(rejects(payload(#"\#(head),\#(points)"#), .mismatchedTicker, symbol: "AAPL"), "other ticker rejected")
-        check(rejects(payload(#"\#(head),\#(points)"#), .mismatchedRange, range: .day), "other range rejected")
-        check(rejects(payload(head.replacingOccurrences(of: "\"USD\"", with: "\"usd\"") + "," + points), .invalidCurrency), "bad currency rejected")
-        check(rejects(payload(head.replacingOccurrences(of: "Synthetic test feed", with: " ") + "," + points), .missingFeed), "blank feed rejected")
-        check(rejects(payload(head.replacingOccurrences(of: "2026-11-20T21:00:00Z", with: "2026-11-20") + "," + points), .invalidTimestamp), "date-only as_of rejected")
-        check(rejects(payload(#"\#(head),"status":"stale""#), .invalidStatus), "unknown status rejected")
-        check(rejects(payload(#"\#(head),"points":[{"time":"2026-11-19T21:00:00Z","price":"1"},{"time":"2026-11-18T21:00:00Z","price":"2"}]"#), .invalidPoints), "descending points rejected")
-        check(rejects(payload(#"\#(head),"points":[{"time":"2026-11-19T21:00:00Z","price":"1"},{"time":"2026-11-19T21:00:00Z","price":"2"}]"#), .invalidPoints), "duplicate times rejected")
-        check(rejects(payload(#"\#(head),"points":[{"time":"2026-11-19T21:00:00Z","price":"0"}]"#), .invalidPoints), "zero point price rejected")
-        check(rejects(payload(#"\#(head),"price":"-3""#), .invalidNumber), "negative price rejected")
-        check(rejects(payload(#"\#(head),"price":"1e3""#), .invalidNumber), "exponent text rejected")
-        check(rejects(payload(#"\#(head),"price":"12.5abc""#), .invalidNumber), "malformed number rejected")
+        let ok = #""status":"available",\#(feed),\#(snapshot),\#(points)"#
+        check(rejects(payload(#"\#(head),\#(ok)"#), .mismatchedTicker, symbol: "AAPL"), "other ticker rejected")
+        check(rejects(payload(#"\#(head),\#(ok)"#), .mismatchedRange, range: .day), "other range rejected")
+        check(rejects(payload(head.replacingOccurrences(of: "\"USD\"", with: "\"usd\"") + "," + ok), .invalidCurrency), "bad currency rejected")
+        check(rejects(payload(#"\#(head),"status":"available","feed":null,\#(snapshot),\#(points)"#), .missingFeed), "priced data without a feed rejected")
+        check(rejects(payload(#"\#(head),"status":"available","feed":"  ",\#(noSnapshot),\#(points)"#), .missingFeed), "blank feed rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),"as_of":"2026-11-20","price":1,"change":null,"change_percent":null,"points":[]"#), .invalidTimestamp), "date-only as_of rejected")
+        check(rejects(payload(#"\#(head),"status":"stale",\#(feed),\#(noSnapshot),"points":[]"#), .invalidStatus), "unknown status rejected")
+        check(decodes(payload(#"\#(head),\#(feed),\#(snapshot),\#(points)"#)) == nil, "missing status rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[{"time":"2026-11-19T21:00:00Z","price":1},{"time":"2026-11-18T21:00:00Z","price":2}]"#), .invalidPoints), "descending points rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[{"time":"2026-11-19T21:00:00Z","price":1},{"time":"2026-11-19T21:00:00Z","price":2}]"#), .invalidPoints), "duplicate times rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[{"time":"2026-11-19T21:00:00Z","price":0}]"#), .invalidPoints), "zero point price rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),"as_of":"2026-11-20T21:00:00Z","price":-3,"change":null,"change_percent":null,"points":[]"#), .invalidNumber), "negative price rejected")
+        check(rejects(payload(#"\#(head),"status":"available",\#(feed),"as_of":"2026-11-20T21:00:00Z","price":"1e3","change":null,"change_percent":null,"points":[]"#), .invalidNumber), "exponent text rejected")
 
         // Scrub: nearest genuine point, ties to the earlier one, empty is nil.
         if let snapshot = full {

@@ -2,11 +2,14 @@ import Foundation
 
 // Company market data — the decoded, validated shape of one price response.
 //
-// Expected additive read (owned by the integration/backend lane, not yet confirmed):
-//   GET /v1/owner/market/{symbol}?range=1D|1W|1M|3M|1Y
-// Nothing here performs a request. A response that fails validation is never shown: the
-// screen states that the price couldn't be verified instead. No value is estimated,
-// interpolated or carried over from another company, range or feed.
+// Confirmed additive read (integration owner, November 22):
+//   GET /owner/v1/market/{ticker}?range=1D|1W|1M|3M|1Y   (same session and origin as Financials)
+// status is available | not_configured | unavailable. feed, as_of, session, price, change and
+// change_percent are nullable; prices are JSON numbers; change is the latest single-exchange
+// trade vs. the previous daily close, independent of the chart range; change_percent is in
+// percent units. Chart points and the latest-trade snapshot can each be missing on their own.
+// Nothing here performs a request. A response that fails validation is never shown, and no
+// value is estimated, interpolated or carried over from another company, range or feed.
 
 enum MarketRange: String, CaseIterable, Codable, Identifiable, Sendable {
     case day = "1D", week = "1W", month = "1M", quarter = "3M", year = "1Y"
@@ -84,6 +87,8 @@ struct MarketSnapshot: Equatable, Sendable {
 
     enum Availability: Equatable, Sendable {
         case available
+        /// No market feed is set up on the private service: the same compact state as no feed.
+        case notConfigured
         /// The feed answered honestly that it has nothing to show, optionally saying why.
         case unavailable(reason: String?)
     }
@@ -91,19 +96,23 @@ struct MarketSnapshot: Equatable, Sendable {
     let ticker: String
     let currency: String
     let range: MarketRange
-    let feed: String
-    let asOf: Date
-    let asOfText: String
+    /// Display name of the feed, e.g. "Alpaca IEX". Present whenever anything priced is kept.
+    let feed: String?
+    /// Time of the latest trade. Present whenever `price` is.
+    let asOf: Date?
+    let asOfText: String?
+    /// Shown only as delivered; open or closed is never inferred from a timestamp.
     let session: String?
     let price: MarketDecimal?
+    /// Latest trade vs. the previous daily close. Never tied to the chart range.
     let change: MarketDecimal?
-    /// Percent units as delivered (1.25 means 1.25 %). To be confirmed with the API owner.
+    /// Percent units as delivered (4.5 means 4.5 %).
     let changePercent: MarketDecimal?
     let points: [Point]
     let availability: Availability
 
     var hasDisplayablePrice: Bool {
-        if case .unavailable = availability { return false }
+        guard availability == .available else { return false }
         return price != nil || !points.isEmpty
     }
 }
@@ -114,10 +123,10 @@ private struct MarketWire: Decodable {
     let ticker: String
     let currency: String
     let range: String
-    let feed: String
-    let asOf: String
+    let feed: String?
+    let asOf: String?
     let session: String?
-    let status: String?
+    let status: String
     let reason: String?
     let price: MarketDecimal?
     let change: MarketDecimal?
@@ -132,7 +141,8 @@ private struct MarketWire: Decodable {
 }
 
 enum MarketSnapshotValidator {
-    static let maximumPoints = 5_000
+    /// The service caps a range at 650 points; anything far beyond that is not this contract.
+    static let maximumPoints = 2_000
 
     /// Decodes and checks one response against the exact request. Throws rather than repair.
     static func decode(_ data: Data, symbol: String, range: MarketRange) throws -> MarketSnapshot {
@@ -140,23 +150,29 @@ enum MarketSnapshotValidator {
         guard wire.ticker.uppercased() == symbol.uppercased() else { throw MarketDataError.mismatchedTicker }
         guard wire.range == range.rawValue else { throw MarketDataError.mismatchedRange }
         guard wire.currency.range(of: #"^[A-Z]{3}$"#, options: .regularExpression) != nil else { throw MarketDataError.invalidCurrency }
-        let feed = wire.feed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !feed.isEmpty else { throw MarketDataError.missingFeed }
-        guard let asOf = instant(wire.asOf) else { throw MarketDataError.invalidTimestamp }
+        let feedText = wire.feed?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let feed = feedText?.isEmpty == false ? feedText : nil
+        var asOf: Date?
+        if let text = wire.asOf {
+            guard let date = instant(text) else { throw MarketDataError.invalidTimestamp }
+            asOf = date
+        }
+        let session = wire.session.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
 
         let availability: MarketSnapshot.Availability
-        switch wire.status?.lowercased() {
-        case nil, "available", "ok": availability = .available
+        switch wire.status {
+        case "available": availability = .available
+        case "not_configured": availability = .notConfigured
         case "unavailable":
             let reason = wire.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
             availability = .unavailable(reason: reason?.isEmpty == false ? reason : nil)
         default: throw MarketDataError.invalidStatus
         }
 
-        if case .unavailable = availability {
-            // Nothing priced is kept from an unavailable answer.
+        guard availability == .available else {
+            // Nothing priced is kept from a not-configured or unavailable answer.
             return MarketSnapshot(ticker: symbol.uppercased(), currency: wire.currency, range: range, feed: feed,
-                                  asOf: asOf, asOfText: wire.asOf, session: wire.session, price: nil, change: nil,
+                                  asOf: nil, asOfText: nil, session: nil, price: nil, change: nil,
                                   changePercent: nil, points: [], availability: availability)
         }
 
@@ -170,12 +186,16 @@ enum MarketSnapshotValidator {
             points.append(.init(time: time, timeText: item.time, price: item.price))
         }
         if let price = wire.price, price.value <= 0 { throw MarketDataError.invalidNumber }
-        // A change without the price it describes cannot be read honestly.
-        let change = wire.price == nil ? nil : wire.change
-        let percent = wire.price == nil ? nil : wire.changePercent
+        // A latest price is shown only with its trade time; a change only with the price it describes.
+        let price = asOf == nil ? nil : wire.price
+        let change = price == nil ? nil : wire.change
+        let percent = price == nil ? nil : wire.changePercent
+        // Every kept number names its feed.
+        if (price != nil || !points.isEmpty) && feed == nil { throw MarketDataError.missingFeed }
         return MarketSnapshot(ticker: symbol.uppercased(), currency: wire.currency, range: range, feed: feed,
-                              asOf: asOf, asOfText: wire.asOf, session: wire.session, price: wire.price,
-                              change: change, changePercent: percent, points: points, availability: .available)
+                              asOf: price == nil ? nil : asOf, asOfText: price == nil ? nil : wire.asOf,
+                              session: session, price: price, change: change, changePercent: percent,
+                              points: points, availability: .available)
     }
 
     /// Instants only: a date without a time cannot timestamp a price.

@@ -172,6 +172,7 @@ struct CompanyHub: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     identity.padding(.bottom, 12).id(ScrollTarget.identity)
+                    Color.clear.frame(height: 0).id(ScrollTarget.tabs)
                     Section {
                         VStack(alignment: .leading, spacing: 26) {
                             switch tab {
@@ -185,7 +186,6 @@ struct CompanyHub: View {
                     } header: {
                         TextTabs(options: [(.overview, "Overview"), (.research, "Research"), (.financials, "Financials"), (.sources, "Sources")], selection: $tab)
                             .background(Palette.canvas)
-                            .id(ScrollTarget.tabs)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -273,7 +273,11 @@ struct CompanyHub: View {
     }
 
     @ViewBuilder private var overview: some View {
-        CompanyMarketSection(company: company, isSample: isDemo)
+        CompanyMarketSection(company: company, isSample: isDemo,
+                             nextAction: isDemo || company.cik.isEmpty ? nil
+                                : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
+                                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
+                                })
         if isDemo {
             business
             latestPreview
@@ -289,20 +293,15 @@ struct CompanyHub: View {
         coverageLine
     }
 
-    /// The obvious next steps: the latest private brief, reported figures and all research.
     private var nextInKea: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Kea research")
             if showOwnerEntry { OwnerCompanyEntry(company: company) }
-            VStack(spacing: 0) {
-                pathRow(symbol: "chart.bar.xaxis", title: "Financials",
-                        detail: "Reported revenue, income and cash flow from SEC filings") { tab = .financials }
-                Hairline(inset: 40)
-                pathRow(symbol: "doc.text.magnifyingglass", title: "Research",
-                        detail: briefs.isEmpty ? "Briefs and the private desk for \(company.symbol)" : "\(briefs.count) loaded · briefs and the private desk") { tab = .research }
-            }
-            .padding(.horizontal, 12)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            pathRow(symbol: "doc.text.magnifyingglass", title: "Research",
+                    detail: briefs.isEmpty ? "Briefs and the private desk for \(company.symbol)"
+                        : "\(briefs.count) loaded · briefs and the private desk") { tab = .research }
+                .padding(.horizontal, 12)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 

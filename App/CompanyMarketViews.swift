@@ -25,9 +25,17 @@ enum MarketTint {
     static let dot = Color(light: 0x1D45D8, dark: 0xE8F6FF)
 }
 
+/// The research step offered directly beneath a compact no-price state.
+struct MarketNextAction {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+}
+
 struct CompanyMarketSection: View {
     let company: ResearchCompany
     var isSample = false
+    var nextAction: MarketNextAction?
 
     @Environment(\.companyMarketLoader) private var loader
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,6 +46,7 @@ struct CompanyMarketSection: View {
 
     private enum Phase {
         case loaded(MarketSnapshot)
+        case notConfigured
         case unavailable(MarketSnapshot)
         case failed(String)
     }
@@ -50,35 +59,30 @@ struct CompanyMarketSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if isSample {
-                SectionStatusView(status: .unavailable, title: "Prices aren't part of the sample",
-                                  message: "The fictional sample has no price or chart. Kea shows a price only from a connected feed, with its time.")
+                compact(title: "Prices aren't part of the sample",
+                        message: "The fictional sample has no price or chart. Kea shows a price only from a connected feed, with its trade time.")
             } else if loader == nil {
-                SectionStatusView(status: .unavailable, title: "No price feed connected",
-                                  message: "Kea shows a price only with its feed and time, and never estimates one. Reported figures for \(company.symbol) are in Financials.")
+                noFeed
             } else {
                 switch phase {
                 case nil:
-                    loading
-                case .loaded(let snapshot):
+                    // Compact on purpose: most answers today are "not configured", and a
+                    // chart-sized placeholder would collapse when that arrives.
+                    ProgressView("Checking for a price").tint(Palette.accent).foregroundStyle(Palette.muted).font(.footnote)
+                        .frame(minHeight: 44, alignment: .leading)
+                case .notConfigured?:
+                    noFeed
+                case .loaded(let snapshot)?:
                     MarketPriceChart(snapshot: snapshot)
-                case .unavailable(let snapshot):
-                    SectionStatusView(status: .unavailable, title: "No \(range.spoken) price for \(company.symbol)",
-                                      message: unavailableMessage(snapshot))
-                case .failed(let message):
-                    SectionStatusView(status: .unavailable, title: "Price couldn't load",
-                                      message: "\(message) Nothing is shown in its place.")
-                    Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                }
-                MarketRangePicker(selection: Binding(
-                    get: { range },
-                    set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }))
-                switch phase {
-                case .loaded(let snapshot)?, .unavailable(let snapshot)?:
-                    MarketSourceLine(snapshot: snapshot, showsTime: true)
-                default:
-                    EmptyView()
+                    rangePicker
+                    MarketSourceLine(snapshot: snapshot)
+                case .unavailable(let snapshot)?:
+                    compact(title: "No \(range.spoken) price for \(company.symbol)", message: unavailableMessage(snapshot))
+                    rangePicker
+                case .failed(let message)?:
+                    compact(title: "Price couldn't load", message: "\(message) Nothing is shown in its place.", retry: true)
                 }
             }
         }
@@ -86,18 +90,44 @@ struct CompanyMarketSection: View {
         .task(id: loader == nil || isSample ? "none" : key) { await load() }
     }
 
-    private var loading: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ProgressView("Loading \(range.spoken) price").tint(Palette.accent).foregroundStyle(Palette.muted).font(.footnote)
-            // Reserves the chart's height so the page doesn't jump when the price arrives.
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface)
-                .frame(height: MarketPriceChart.chartHeight).accessibilityHidden(true)
+    /// The same compact state whether the app has no market path or the service has no feed set up.
+    private var noFeed: some View {
+        compact(title: "No market price",
+                message: "Kea shows a price only with its feed and trade time, and never estimates one.")
+    }
+
+    @ViewBuilder
+    private func compact(title: String, message: String, retry: Bool = false) -> some View {
+        SectionStatusView(status: .unavailable, title: title, message: message)
+        // The next research step sits directly under the state, so a missing price is never a dead end.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { compactActions(retry: retry) }
+            VStack(alignment: .leading, spacing: 10) { compactActions(retry: retry) }
         }
     }
 
+    @ViewBuilder
+    private func compactActions(retry: Bool) -> some View {
+        if let nextAction {
+            Button(action: nextAction.action) {
+                Label(nextAction.title, systemImage: nextAction.symbol)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+        if retry {
+            Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var rangePicker: some View {
+        MarketRangePicker(selection: Binding(
+            get: { range },
+            set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }))
+    }
+
     private func unavailableMessage(_ snapshot: MarketSnapshot) -> String {
-        if case .unavailable(let reason?) = snapshot.availability { return "The feed says: \(reason)" }
-        return "The feed returned no price for this range. Nothing is estimated in its place."
+        if case .unavailable(let reason?) = snapshot.availability { return "The service says: \(reason)" }
+        return "The service returned no price for this range. Nothing is estimated in its place."
     }
 
     private func load() async {
@@ -113,7 +143,12 @@ struct CompanyMarketSection: View {
                 result = (requested, .failed(MarketDataError.mismatchedTicker.errorDescription ?? ""))
                 return
             }
-            result = (requested, snapshot.hasDisplayablePrice ? .loaded(snapshot) : .unavailable(snapshot))
+            let phase: Phase = switch snapshot.availability {
+            case .notConfigured: .notConfigured
+            case .available where snapshot.hasDisplayablePrice: .loaded(snapshot)
+            default: .unavailable(snapshot)
+            }
+            result = (requested, phase)
         } catch is CancellationError {
             return
         } catch {
@@ -192,21 +227,24 @@ private struct MarketPriceChart: View {
 
     @ViewBuilder private func changeLine(lastPoint: Bool) -> some View {
         if lastPoint {
-            Text("Last chart point · no current price from this feed").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Last chart point · no latest trade from this feed").font(.subheadline).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         } else if snapshot.change != nil || snapshot.changePercent != nil {
             let parts = [snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) },
                          snapshot.changePercent.map { "(\(MarketFormat.percent($0)))" }].compactMap { $0 }
-            let direction = (snapshot.change ?? snapshot.changePercent)?.value.sign == .minus ? "arrow.down.right" : "arrow.up.right"
+            let down = (snapshot.change ?? snapshot.changePercent)?.value.sign == .minus
+            // Always against the previous daily close, whatever chart range is selected.
             // One flowing text, so it wraps as a sentence at large sizes.
-            (Text(Image(systemName: direction)).font(.caption.weight(.semibold))
+            (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.caption.weight(.semibold))
              + Text(" " + parts.joined(separator: " ")).monospacedDigit()
-             + Text(" " + snapshot.range.rawValue).foregroundStyle(Palette.muted))
+             + Text(" vs. previous close").foregroundStyle(Palette.muted))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("\((snapshot.change ?? snapshot.changePercent)?.value.sign == .minus ? "Down" : "Up") \(parts.joined(separator: " ")) over \(snapshot.range.spoken)")
+                .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " ")) versus previous close")
         } else {
-            Text("No change reported for \(snapshot.range.spoken)").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("No change vs. previous close from this feed").font(.subheadline).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -303,20 +341,21 @@ private struct MarketPriceChart: View {
     }
 }
 
-/// "As of Nov 21, 3:59 PM CST · Regular session · Feed". Every price carries its time and source.
+/// "Last trade Nov 20, 3:59 PM CST · Alpaca IEX · USD". A price never appears without its trade
+/// time and feed. Session shows only when the service states one; it is never inferred.
 private struct MarketSourceLine: View {
     let snapshot: MarketSnapshot
-    var showsTime: Bool
 
     var body: some View {
-        let parts = [showsTime ? "As of \(MarketFormat.instant(snapshot.asOf, range: .day))" : nil,
+        let parts = [snapshot.asOf.map { "Last trade \(MarketFormat.instant($0, range: .day))" },
                      MarketFormat.session(snapshot.session),
                      snapshot.feed,
                      snapshot.currency]
-        Text(parts.compactMap { $0 }.joined(separator: " · "))
+            .compactMap { $0 }
+        Text(parts.joined(separator: " · "))
             .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("Price source: " + parts.compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel("Price source: " + parts.joined(separator: ", "))
     }
 }
 
@@ -360,14 +399,16 @@ struct MarketRangePicker: View {
 /// Debug-only chart states driven through the real validator and section. Ticker SAMPLE,
 /// currency XXX (the ISO code for "no currency") and an invented series: never a price.
 enum MarketSyntheticScenario: String, CaseIterable, Identifiable {
-    case available, noChange, feedUnavailable, failure, wrongTicker, slow
+    case available, chartOnly, snapshotOnly, notConfigured, unavailable, failure, wrongTicker, slow
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .available: "Price, change and chart"
-        case .noChange: "Chart only, no current price"
-        case .feedUnavailable: "Feed answers unavailable"
+        case .available: "Latest trade, change and chart"
+        case .chartOnly: "Chart only, no latest trade"
+        case .snapshotOnly: "Latest trade, no chart points"
+        case .notConfigured: "Service has no feed set up"
+        case .unavailable: "Service answers unavailable"
         case .failure: "Request fails"
         case .wrongTicker: "Response for another ticker"
         case .slow: "Slow response"
@@ -386,6 +427,7 @@ enum MarketSyntheticScenario: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Same field set and JSON-number types as the confirmed contract.
     private static func json(ticker: String, range: MarketRange, scenario: Self) -> Data {
         let base = ISO8601DateFormatter().date(from: "2026-11-20T21:00:00Z")!
         let (count, step): (Int, TimeInterval) = switch range {
@@ -401,14 +443,19 @@ enum MarketSyntheticScenario: String, CaseIterable, Identifiable {
             return String(format: "%.2f", 100 + 6 * sin(x / 7) + 2.5 * sin(x / 2.3) + x * 0.04)
         }
         let points = prices.enumerated().map { index, price in
-            #"{"time":"\#(iso.string(from: base.addingTimeInterval(-Double(count - 1 - index) * step)))","price":"\#(price)"}"#
+            #"{"time":"\#(iso.string(from: base.addingTimeInterval(-Double(count - 1 - index) * step)))","price":\#(price)}"#
         }.joined(separator: ",")
-        let first = Double(prices.first!)!, last = Double(prices.last!)!
-        let head = #""ticker":"\#(ticker)","currency":"XXX","range":"\#(range.rawValue)","feed":"Synthetic fixture, not a price","as_of":"2026-11-20T21:00:00Z","session":"closed""#
+        // A fixed invented previous close, so the change does not depend on the chart range.
+        let latest = 102.41, previousClose = 101.12
+        let snapshot = #""as_of":"2026-11-20T21:00:00Z","price":\#(latest),"change":\#(String(format: "%.2f", latest - previousClose)),"change_percent":\#(String(format: "%.2f", (latest - previousClose) / previousClose * 100))"#
+        let empty = #""as_of":null,"price":null,"change":null,"change_percent":null"#
+        let head = #""ticker":"\#(ticker)","currency":"XXX","range":"\#(range.rawValue)","session":null"#
         let body: String = switch scenario {
-        case .feedUnavailable: #""status":"unavailable","reason":"Synthetic: this feed has no history for the requested range.""#
-        case .noChange: #""status":"available","points":[\#(points)]"#
-        default: #""status":"available","price":"\#(prices.last!)","change":"\#(String(format: "%.2f", last - first))","change_percent":"\#(String(format: "%.2f", (last - first) / first * 100))","points":[\#(points)]"#
+        case .notConfigured: #""status":"not_configured","feed":null,\#(empty),"points":[]"#
+        case .unavailable: #""status":"unavailable","feed":"Synthetic fixture, not a price",\#(empty),"points":[]"#
+        case .chartOnly: #""status":"available","feed":"Synthetic fixture, not a price",\#(empty),"points":[\#(points)]"#
+        case .snapshotOnly: #""status":"available","feed":"Synthetic fixture, not a price",\#(snapshot),"points":[]"#
+        default: #""status":"available","feed":"Synthetic fixture, not a price",\#(snapshot),"points":[\#(points)]"#
         }
         return Data("{\(head),\(body)}".utf8)
     }
@@ -426,7 +473,8 @@ struct MarketPreviewGallery: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             NoticeView(text: "SYNTHETIC FIXTURE. Invented values, not a price.", symbol: "testtube.2", tone: .sample)
-                            CompanyMarketSection(company: MarketSyntheticScenario.company)
+                            CompanyMarketSection(company: MarketSyntheticScenario.company,
+                                                 nextAction: .init(title: "Open Financials", symbol: "chart.bar.xaxis", action: {}))
                                 .environment(\.companyMarketLoader, scenario.loader)
                         }
                         .padding(20)
