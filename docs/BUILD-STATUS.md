@@ -12,6 +12,8 @@ Verified 768 offline backend tests, seven reader wire examples, the private nati
 
 One private HTTPS run reached the first cited GOOG finding in 108 ms from the initial catalog request. With the connection open, reading the list and then the first valid cited finding took 22–36 ms across the five priority issuers. These timings cover Swift HTTP reads, decoding and citation validation. The updated iPhone gesture walkthrough remains pending.
 
+At 15:00 UTC on November 22, the private service carried $18.852268 of the original grant through November 23 at 15:00 UTC. After a 0.73-second listener transition, the authenticated company catalog, five latest supported briefs and both filed financial reports opened. Ask and Create reported available. The handoff recorded zero new model charges or reservations.
+
 ## Kea rename — November 20, 2026
 
 Kea is the native app's display name, target, scheme and built product. Open `Kea.xcodeproj` in the active `kea-development` checkout. The renamed private GitHub repository, support preview, local worktrees and current project docs use Kea. The app retains its bundle identifier, local storage and Keychain identity for in-place updates. The older builds in the historical sections used their original names.
