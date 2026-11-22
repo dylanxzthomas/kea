@@ -1,14 +1,19 @@
-"""Private report route with authored metadata and exact bound SEC response fixtures."""
+"""Private report route with authored fixtures and retained official SEC replays."""
+import json
+import os
+import re
 import unittest
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from backend.documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient
+from backend.documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient, FetchResponse
 from backend.owner_api import OwnerResearchService
-from backend.owner_quarter_report import RECEIPT_NAME, OwnerQuarterReport, QuarterReportUnavailable
+from backend.owner_quarter_report import HISTORY_RECEIPT_NAME, RECEIPT_NAME, OwnerQuarterReport, QuarterReportUnavailable
 from backend.research_api import CACHE_TTL_SECONDS, ResearchError, SECClient, SubmissionsSnapshot
+from backend.source_documents import FilingIdentity
 from backend.tsm_quarter import TSMQuarterError
 from tests.test_owner_api import request
 from tests.test_tsm_quarter import FILENAME, FILING, INDEX_AT, REPORT_AT, index_response, report_response, table
@@ -19,6 +24,8 @@ CONTACT = "Offline quarter fixture fixture@unit.invalid"
 CIK = "0001046179"
 PRIMARY = "tsm-fsx20271112x6k.htm"
 PARENT = replace(FILING, primary_filename=PRIMARY)
+_PUBLIC_HISTORY_CAPTURES = os.environ.get("KEA_TSM_QUARTER_HISTORY_CAPTURE_DIR")
+_PUBLIC_LATEST_CAPTURE = os.environ.get("KEA_TSM_QUARTER_LATEST_CAPTURE_DIR")
 
 
 def snapshot(*rows, acquisition="network", cik=CIK):
@@ -31,6 +38,25 @@ def snapshot(*rows, acquisition="network", cik=CIK):
 REPORT_ROW = (PARENT.accession, "6-K", "2027-11-12", PRIMARY, PARENT.published_at)
 OLDER = ("0001046179-27-777777", "6-K", "2027-08-12", "tsm-fsx20270812x6k.htm", "2027-08-12T11:00:00Z")
 OTHER = ("0001046179-27-888888", "6-K", "2027-11-12", "ordinary-notice.htm", "2027-11-12T12:00:00Z")
+Q1 = ("0001046179-27-111111", "6-K", "2027-05-14", "tsm-fsx20270514x6k.htm", "2027-05-14T11:00:00Z")
+ANNUAL = ("0001046179-27-444444", "6-K", "2027-02-12", "tsm-fsx20270212x6k.htm", "2027-02-12T11:00:00Z")
+OLDER_Q3 = ("0001046179-26-555555", "6-K", "2026-11-13", "tsm-fsx20261113x6k.htm", "2026-11-13T11:00:00Z")
+
+
+def history_snapshot(*candidates):
+    result = snapshot(*(row for row, _ in candidates))
+    result.payload["filings"]["recent"]["reportDate"] = [end for _, end in candidates]
+    return result
+
+
+def responses(row, end, month, aggregate, *, years=(2027, 2026)):
+    accession, form, filed, primary, accepted = row
+    filing = FilingIdentity(CIK, accession, form, primary, accepted)
+    replacements = dict(zip(("2027", "2026"), map(str, years)))
+    statement = re.sub(r"202[67]", lambda match: replacements[match[0]], table(month=month, aggregate=aggregate))
+    local_hour = "06" if filed[5:7] == "11" else "07"
+    return [index_response(filing=filing, period=end, filed=filed, accepted=filed + f" {local_hour}:00:00"),
+            report_response(statement=statement, url=filing.document_url(FILENAME))]
 
 
 class OwnerQuarterReportTests(unittest.TestCase):
@@ -135,6 +161,7 @@ class OwnerQuarterReceiptTests(unittest.TestCase):
         self.clock = 20.0
         self.now = "2027-11-13T00:00:00Z"
         self.sec = SECClient(CONTACT, monotonic=lambda: self.clock)
+        self.sec.throttle = Mock()
         self.sec.submissions_snapshot = Mock(return_value=snapshot(OLDER, REPORT_ROW))
         self.foreground_fetch = Mock(side_effect=ResearchError())
         self.foreground = DocumentClient(CONTACT, throttle=self.sec.throttle, fetcher=self.foreground_fetch)
@@ -232,4 +259,130 @@ class OwnerQuarterReceiptTests(unittest.TestCase):
         other = DocumentClient(CONTACT, throttle=Mock(), fetcher=Mock())
         with self.assertRaises(QuarterReportUnavailable):
             self.owner().prewarm(document_client=other)
+        with self.assertRaises(QuarterReportUnavailable):
+            self.owner().prewarm_history(document_client=other)
         self.sec.submissions_snapshot.assert_not_called()
+
+    def _prepare_history(self, documents, *candidates):
+        self.background_fetch.reset_mock()
+        self.background_fetch.side_effect = documents
+        self.background.now = Mock(side_effect=[INDEX_AT, REPORT_AT] * len(documents))
+        self.sec.submissions_snapshot.return_value = history_snapshot((REPORT_ROW, "2027-09-30"), *candidates)
+
+    def test_prewarm_history_beyond_feed_limit_preserves_exact_reports_across_restart(self):
+        owner = self.owner()
+        latest = owner.prewarm(document_client=self.background)["report"]
+        distant = [(replace_accession, "2027-11-12") for replace_accession in (
+            (f"0001046179-27-{number:06d}", *OTHER[1:]) for number in range(1, 161)
+        )]
+        self._prepare_history(responses(OLDER, "2027-06-30", "June 30", "Six")
+                              + responses(Q1, "2027-03-31", "March 31", None), *distant,
+                              (OLDER, "2027-06-30"), (Q1, "2027-03-31"), (ANNUAL, "2026-12-31"))
+        result = owner.prewarm_history(document_client=self.background)
+        self.assertEqual(result["report"], latest)
+        history = result["quarter_history"]
+        self.assertEqual([report["accession"] for report in history], [OLDER[0], Q1[0]])
+        self.assertEqual([report["current"]["period_end"] for report in history], ["2027-06-30", "2027-03-31"])
+        self.assertEqual([report["prior"]["period_end"] for report in history], ["2026-06-30", "2026-03-31"])
+        self.assertEqual([report["retrieved_at"] for report in history], [REPORT_AT, REPORT_AT])
+        self.assertTrue(all(set(report) == set(latest) for report in history))
+        self.assertEqual((self.directory / HISTORY_RECEIPT_NAME).stat().st_mode & 0o777, 0o400)
+        self.assertEqual(self.background_fetch.call_count, 4)
+        self.assertEqual(owner.prewarm_history(document_client=self.background), result)
+        self.assertEqual(self.background_fetch.call_count, 4)
+        self.sec.submissions_snapshot.reset_mock(side_effect=True)
+        self.sec.submissions_snapshot.side_effect = ResearchError()
+        restarted = self.owner()
+        with restarted._lock:
+            service = OwnerResearchService(Mock(), owner_inspection=True, quarter_report=restarted)
+            self.assertEqual(request(service, TARGET)[:2], (200, result))
+        self.sec.submissions_snapshot.assert_not_called()
+        self.foreground_fetch.assert_not_called()
+
+        path = self.directory / HISTORY_RECEIPT_NAME
+        receipts = json.loads(path.read_text())
+        receipts[0] = receipts[0].replace("1398000", "1398001")
+        path.chmod(0o600)
+        path.write_text(json.dumps(receipts))
+        path.chmod(0o400)
+        damaged = self.owner().report()
+        self.assertEqual(damaged["report"], latest)
+        self.assertEqual(damaged["quarter_history"], history[1:])
+
+    def test_failed_history_acquisition_keeps_other_receipts_and_budget(self):
+        owner = self.owner()
+        latest = owner.prewarm(document_client=self.background)["report"]
+        ambiguous = ("0001046179-27-222222", *OLDER[1:])
+        self._prepare_history([ResearchError()] + responses(OLDER_Q3, "2026-09-30", "September 30", "Nine", years=(2026, 2025)),
+                              (OLDER, "2027-06-30"), (ambiguous, "2027-06-30"), (Q1, "2027-03-31"),
+                              (ANNUAL, "2026-12-31"), (OLDER_Q3, "2026-09-30"),
+                              (("0001046179-26-666666", *OLDER_Q3[1:]), "2026-06-30"))
+        result = owner.prewarm_history(document_client=self.background)
+        self.assertEqual(result["report"], latest)
+        self.assertEqual([report["accession"] for report in result["quarter_history"]], [OLDER_Q3[0]])
+        self.assertEqual(self.background_fetch.call_count, 3)
+        self.sec.submissions_snapshot.side_effect = ResearchError()
+        self.assertEqual(owner.prewarm_history(document_client=self.background), result)
+        self.assertEqual(self.background_fetch.call_count, 3)
+
+    def test_rotation_keeps_previously_latest_quarter_with_original_clocks(self):
+        owner = self.owner()
+        latest = owner.prewarm(document_client=self.background)["report"]
+        self._prepare_history(responses(OLDER, "2027-06-30", "June 30", "Six"), (OLDER, "2027-06-30"))
+        history = owner.prewarm_history(document_client=self.background)["quarter_history"]
+        new = ("0001046179-28-225555", "6-K", "2028-05-12", "tsm-fsx20280512x6k.htm", "2028-05-12T11:00:00Z")
+        acquisition = "2028-05-12T14:00:00Z"
+        self.now = "2028-05-13T00:00:00Z"
+        self.sec.submissions_snapshot.return_value = replace(snapshot(new), retrieved_at=acquisition)
+        self.background.now = Mock(side_effect=[acquisition, acquisition])
+        march = responses(new, "2028-03-31", "March 31", None, years=(2028, 2027))
+        self.background_fetch.side_effect = march
+        updated = owner.prewarm(document_client=self.background)
+        self.assertEqual(updated["report"]["accession"], new[0])
+        self.assertEqual(updated["quarter_history"], [latest, *history])
+        self.assertEqual(self.owner().report(), updated)
+
+    @unittest.skipUnless(_PUBLIC_HISTORY_CAPTURES and _PUBLIC_LATEST_CAPTURE, "Supply retained public quarter index and exhibit captures.")
+    def test_replays_exact_public_history_with_full_metadata_window(self):
+        directory = Path(_PUBLIC_HISTORY_CAPTURES)
+        latest_directory = Path(_PUBLIC_LATEST_CAPTURE)
+        expected = {
+            "0001046179-26-000801": ("2026-09-30", "1494243284000", "2025-09-30", "989918318000"),
+            "0001046179-26-000541": ("2026-06-30", "1270380250000", "2025-06-30", "933791869000"),
+            "0001046179-26-000278": ("2026-03-31", "1134103440000", "2025-03-31", "839253664000"),
+        }
+        owner = self.owner()
+        source = json.loads((latest_directory / "0001046179.json").read_text())
+        self.sec.submissions_snapshot.return_value = SubmissionsSnapshot(source["payload"], source["retrieved_at"], "cached_snapshot")
+        self.assertGreater(len(source["payload"]["filings"]["recent"]["reportDate"]), 250)
+        documents = {}
+        captures = {}
+        for folder in (latest_directory, directory):
+            for accession, metadata in json.loads((folder / "capture.json").read_text()).items():
+                filing = FilingIdentity(**metadata["filing"])
+                self.assertEqual(filing.accession, accession)
+                captures[accession] = metadata
+                for role, suffix in (("index", "index"), ("exhibit", "body")):
+                    receipt = metadata[role]
+                    body = (folder / f"{accession}.{suffix}").read_bytes()
+                    self.assertEqual(sha256(body).hexdigest(), receipt["sha256"])
+                    documents[receipt["url"]] = (FetchResponse(200, body, receipt["url"], receipt["content_type"]), receipt["timestamp"])
+        self.assertEqual(set(captures), set(expected))
+        self.background._acquire = Mock(side_effect=lambda url, **kwargs: documents[url])
+        self.now = "2026-11-22T21:00:00Z"
+        latest = owner.prewarm(document_client=self.background)["report"]
+        result = owner.prewarm_history(document_client=self.background)
+        self.assertEqual(result["report"], latest)
+        self.assertEqual(self.background._acquire.call_count, 6)
+        reports = [result["report"], *result["quarter_history"]]
+        self.assertEqual([item["accession"] for item in reports], list(expected))
+        for item in reports:
+            accession = item["accession"]
+            self.assertEqual((item["current"]["period_end"], item["current"]["value"],
+                              item["prior"]["period_end"], item["prior"]["value"]), expected[accession])
+            self.assertEqual(item["retrieved_at"], captures[accession]["exhibit"]["timestamp"])
+            self.assertEqual(item["exhibit_url"], captures[accession]["exhibit"]["url"])
+        self.sec.submissions_snapshot.reset_mock()
+        self.assertEqual(self.owner().report(), result)
+        self.sec.submissions_snapshot.assert_not_called()
+        self.foreground_fetch.assert_not_called()

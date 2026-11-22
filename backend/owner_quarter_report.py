@@ -1,4 +1,4 @@
-"""Read-only owner projection of one verified TSM interim financial report."""
+"""Owner projection of the latest verified TSM interim report and recent history."""
 from calendar import monthrange
 from copy import deepcopy
 from dataclasses import asdict, dataclass
@@ -17,8 +17,12 @@ import threading
 from .disclosure_check import DisclosureCheckError, _instant, _strict_window
 from .documents import MAX_DOCUMENT_BYTES, DocumentClient
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
-from .research_api import CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, ResearchError, SECClient, utc_now, valid_filing_date
+from .research_api import (
+    CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, ResearchError, SECClient, SubmissionsSnapshot, utc_now,
+    valid_filing_date, valid_iso_timestamp,
+)
 from .source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp
+from .source_selection import select_recent
 from .tsm_quarter import _EDGAR_ZONE, acquire_tsm_quarter
 
 
@@ -28,7 +32,12 @@ _METADATA_SECONDS = 6.0
 _PREWARM_METADATA_SECONDS = 12.0
 _RECEIPT_TYPE = "tsm-quarter-source-receipt-v1"
 RECEIPT_NAME = "tsm-quarter-report-v1.receipt"
+HISTORY_RECEIPT_NAME = "tsm-quarter-history-v1.receipt"
 _MAX_RECEIPT_BYTES = 8192
+_MAX_HISTORY = 2
+# Keep the outgoing latest report alongside two earlier reports while rotating it.
+_MAX_HISTORY_RECEIPTS = _MAX_HISTORY + 1
+_MAX_HISTORY_BYTES = _MAX_HISTORY_RECEIPTS * (_MAX_RECEIPT_BYTES * 2 + 8) + 2
 _VALUE = re.compile(r"[1-9][0-9]{0,17}000\Z", re.ASCII)
 _REPORT_FIELDS = {"accession", "filing_url", "exhibit_url", "filed_at", "retrieved_at", "currency",
                   "accounting_basis", "current", "prior"}
@@ -40,6 +49,52 @@ class QuarterReportBusy(ValueError):
 
 class QuarterReportUnavailable(ValueError):
     """The private quarter report capability is not configured."""
+
+
+def _history_candidates(snapshot, latest_end):
+    if (not isinstance(snapshot, SubmissionsSnapshot) or snapshot.acquisition not in {"network", "cached_snapshot"}
+            or not isinstance(snapshot.payload, dict) or "cik" not in snapshot.payload):
+        raise QuarterReportUnavailable()
+    _strict_window("TSM", snapshot)
+    recent = snapshot.payload["filings"]["recent"]
+    report_dates = recent.get("reportDate")
+    if not isinstance(report_dates, list) or len(report_dates) != len(recent["accessionNumber"]):
+        return ()
+    candidates = {}
+    acceptances = recent.get("acceptanceDateTime", (None,) * len(report_dates))
+    for accession, form, filed, filename, end, accepted in zip(recent["accessionNumber"], recent["form"],
+            recent["filingDate"], recent["primaryDocument"], report_dates, acceptances):
+        if form != "6-K" or not isinstance(filename, str) or not valid_filing_date(end):
+            continue
+        family = _STATEMENT_FILENAME.fullmatch(filename)
+        if family is None or filed != "-".join(family.groups()) or not end < latest_end or not end <= filed:
+            continue
+        period = date.fromisoformat(end)
+        if period.month not in (3, 6, 9) or period.day != monthrange(period.year, period.month)[1]:
+            continue
+        publication = _instant(accepted if valid_iso_timestamp(accepted) else filed)
+        candidates.setdefault(end, []).append(((filed, publication), accession))
+    return tuple((end, tuple(candidates[end])) for end in sorted(candidates, reverse=True))
+
+
+def _history_filing(snapshot, candidates):
+    newest = max(clock for clock, _ in candidates)
+    accessions = [accession for clock, accession in candidates if clock == newest]
+    # An ambiguous candidate cannot consume a document acquisition or establish precedence.
+    if len(accessions) != 1:
+        return None
+    ids = (f"sec:{_COMPANY['cik']}:{accessions[0]}",)
+    selected = select_recent("TSM", snapshot.payload, snapshot.retrieved_at, filing_ids=ids)
+    item = selected["items"][0]
+    filename = item["filing_url"].rsplit("/", 1)[-1]
+    filing = FilingIdentity(_COMPANY["cik"], accessions[0], "6-K", filename, item["published_at"])
+    if item["filing_url"] != filing.document_url(filename) or item["sources"][0]["excerpt"] != filing.form:
+        raise QuarterReportUnavailable()
+    return filing
+
+
+def _history_by_period(receipts):
+    return {item.record["report"]["current"]["period_end"]: item for item in receipts}
 
 
 def _filing(snapshot):
@@ -98,6 +153,7 @@ def _record(report):
 class _VerifiedReceipt:
     filing: FilingIdentity
     record: dict
+    data: bytes
 
 
 def _encode(result):
@@ -150,21 +206,47 @@ def _decode(data, *, now):
                 or point["period_start"] != end.replace(month=end.month - 2, day=1).isoformat()
                 or not isinstance(point["value"], str) or not _VALUE.fullmatch(point["value"])):
             raise QuarterReportUnavailable()
-    return _VerifiedReceipt(filing, _record(report))
+    return _VerifiedReceipt(filing, _record(report), data)
+
+
+def _read_data(descriptor, name, maximum):
+    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+    with os.fdopen(file, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_nlink != 1
+                or stat.S_IMODE(before.st_mode) != 0o400 or not 0 < before.st_size <= maximum):
+            raise QuarterReportUnavailable()
+        data = stream.read(maximum + 1)
+        after = os.fstat(stream.fileno())
+        if (len(data) != before.st_size or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns):
+            raise QuarterReportUnavailable()
+    return data
 
 
 def _read(descriptor, *, now):
     try:
-        file = os.open(RECEIPT_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
-        with os.fdopen(file, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                    or stat.S_IMODE(info.st_mode) != 0o400 or not 0 < info.st_size <= _MAX_RECEIPT_BYTES):
-                return None
-            data = stream.read(_MAX_RECEIPT_BYTES + 1)
-        return _decode(data, now=now) if 0 < len(data) <= _MAX_RECEIPT_BYTES else None
+        return _decode(_read_data(descriptor, RECEIPT_NAME, _MAX_RECEIPT_BYTES), now=now)
     except (OSError, KeyError, TypeError, ValueError, RecursionError):
         return None
+
+
+def _read_history(descriptor, *, now):
+    try:
+        items = json.loads(_read_data(descriptor, HISTORY_RECEIPT_NAME, _MAX_HISTORY_BYTES))
+    except (OSError, ValueError, RecursionError):
+        return ()
+    if type(items) is not list or len(items) > _MAX_HISTORY_RECEIPTS:
+        return ()
+    result = []
+    for item in items:
+        if not isinstance(item, str) or not 0 < len(item) <= _MAX_RECEIPT_BYTES:
+            continue
+        try:
+            result.append(_decode(item.encode("ascii"), now=now))
+        except (KeyError, TypeError, ValueError, RecursionError):
+            continue
+    return tuple(result)
 
 
 def _order(record, *, filing=None):
@@ -173,6 +255,45 @@ def _order(record, *, filing=None):
         return ()
     acceptance = (_stamp(filing.published_at, allow_date=True),) if filing is not None else ()
     return (report["current"]["period_end"], report["filed_at"], *acceptance, _stamp(report["retrieved_at"]))
+
+
+def _earlier(receipts, latest_report, *, limit):
+    earlier = {}
+    latest_end = latest_report["current"]["period_end"]
+    accessions = {latest_report["accession"]}
+    for receipt in sorted(receipts, key=lambda item: _order(item.record, filing=item.filing), reverse=True):
+        end = receipt.record["report"]["current"]["period_end"]
+        if end < latest_end and end not in earlier and receipt.filing.accession not in accessions:
+            earlier[end] = receipt
+            accessions.add(receipt.filing.accession)
+            if len(earlier) == limit:
+                break
+    return tuple(earlier.values())
+
+
+def _replace_receipt(descriptor, name, data):
+    stage = "." + name + "." + secrets.token_hex(12)
+    file = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=descriptor)
+    try:
+        with os.fdopen(file, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o400)
+            os.fsync(stream.fileno())
+        os.replace(stage, name, src_dir_fd=descriptor, dst_dir_fd=descriptor)
+        os.fsync(descriptor)
+    finally:
+        try:
+            os.unlink(stage, dir_fd=descriptor)
+        except FileNotFoundError:
+            pass
+
+
+def _write_history(descriptor, receipts):
+    data = _json([receipt.data.decode("ascii") for receipt in receipts])
+    if len(data) > _MAX_HISTORY_BYTES:
+        raise QuarterReportUnavailable()
+    _replace_receipt(descriptor, HISTORY_RECEIPT_NAME, data)
 
 
 def _retain(directory, result, *, now):
@@ -186,22 +307,33 @@ def _retain(directory, result, *, now):
         if (previous is not None and _order(previous.record, filing=previous.filing)
                 >= _order(receipt.record, filing=receipt.filing)):
             return previous
-        stage = "." + RECEIPT_NAME + "." + secrets.token_hex(12)
-        file = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=descriptor)
-        try:
-            with os.fdopen(file, "wb") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fchmod(stream.fileno(), 0o400)
-                os.fsync(stream.fileno())
-            os.replace(stage, RECEIPT_NAME, src_dir_fd=descriptor, dst_dir_fd=descriptor)
-            os.fsync(descriptor)
-        finally:
+        latest_end = receipt.record["report"]["current"]["period_end"]
+        if previous is not None and previous.record["report"]["current"]["period_end"] < latest_end:
             try:
-                os.unlink(stage, dir_fd=descriptor)
-            except FileNotFoundError:
+                history = _read_history(descriptor, now=now)
+                _write_history(descriptor, _earlier((*history, previous), receipt.record["report"], limit=_MAX_HISTORY_RECEIPTS))
+            except (OSError, ValueError):
                 pass
+        _replace_receipt(descriptor, RECEIPT_NAME, data)
     return receipt
+
+
+def _retain_history(directory, result, *, latest, now):
+    data = _encode(result)
+    if len(data) > _MAX_RECEIPT_BYTES:
+        raise QuarterReportUnavailable()
+    receipt = _decode(data, now=now)
+    with _private_directory(directory) as descriptor:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        retained = _read(descriptor, now=now)
+        if (retained is None or retained.record["report"]["current"]["period_end"]
+                != latest.record["report"]["current"]["period_end"]):
+            raise QuarterReportUnavailable()
+        previous = _read_history(descriptor, now=now)
+        combined = _earlier((*previous, receipt), retained.record["report"], limit=_MAX_HISTORY)
+        if combined != previous:
+            _write_history(descriptor, combined)
+    return retained, combined
 
 
 class OwnerQuarterReport:
@@ -226,6 +358,23 @@ class OwnerQuarterReport:
         except (OSError, ValueError, RuntimeError):
             return None
 
+    def _history(self, record):
+        if self.receipt_dir is None or record["report"] is None:
+            return ()
+        try:
+            with _private_directory(self.receipt_dir) as descriptor:
+                entries = _read_history(descriptor, now=self.now())
+        except (OSError, ValueError, RuntimeError):
+            return ()
+        return _earlier(entries, record["report"], limit=_MAX_HISTORY)
+
+    def _with_history(self, record):
+        previous = self._history(record)
+        projection = deepcopy(record)
+        if previous:
+            projection["quarter_history"] = [item.record["report"] for item in previous]
+        return projection
+
     def _read_cache(self, *, stale=False):
         with self._cache_lock:
             if self._cache is None:
@@ -238,7 +387,7 @@ class OwnerQuarterReport:
             if self.receipt_dir is not None and self._cache is not None and _order(self._cache[1]) > _order(record):
                 record = self._cache[1]
             self._cache = (self.sec_client.monotonic() + CACHE_TTL_SECONDS, record)
-        return deepcopy(record)
+        return self._with_history(record)
 
     def _latest(self, *, seconds):
         deadline = self.sec_client.monotonic() + seconds
@@ -252,7 +401,7 @@ class OwnerQuarterReport:
         if self.receipt_dir is not None:
             cached = self._read_cache()
             if cached is not None:
-                return deepcopy(cached)
+                return self._with_history(cached)
             retained = self._retained()
             if retained is not None:
                 return self._remember(retained.record)
@@ -264,7 +413,7 @@ class OwnerQuarterReport:
         try:
             cached = self._read_cache()
             if cached is not None:
-                return deepcopy(cached)
+                return self._with_history(cached)
             filing = self._latest(seconds=_METADATA_SECONDS)
             result = acquire_tsm_quarter(filing, document_client=self.document_client) if filing is not None else None
             record = _projection(result)
@@ -299,5 +448,54 @@ class OwnerQuarterReport:
                 return self._remember(_retain(self.receipt_dir, result, now=self.now()).record)
             except (OSError, ValueError, RuntimeError) as exc:
                 raise QuarterReportUnavailable() from exc
+        finally:
+            self._lock.release()
+
+    def prewarm_history(self, *, document_client):
+        """Hydrate up to two earlier real reports using the shared background SEC transport."""
+        if (self.receipt_dir is None or not isinstance(document_client, DocumentClient)
+                or document_client.throttle is not self.sec_client.throttle):
+            raise QuarterReportUnavailable()
+        if not self._lock.acquire(blocking=False):
+            raise QuarterReportBusy()
+        try:
+            latest = self._retained()
+            if latest is None:
+                raise QuarterReportUnavailable()
+            latest_end = latest.record["report"]["current"]["period_end"]
+            deadline = self.sec_client.monotonic() + _PREWARM_METADATA_SECONDS
+            try:
+                snapshot = self.sec_client.submissions_snapshot(_COMPANY, deadline=deadline)
+                candidates = _history_candidates(snapshot, latest_end)
+            except (ResearchError, ValueError):
+                return self._remember(latest.record)
+            if self.sec_client.monotonic() >= deadline:
+                return self._remember(latest.record)
+
+            known = _history_by_period(self._history(latest.record))
+            attempts = 0
+            for end, descriptors in candidates:
+                if attempts == _MAX_HISTORY or (len(known) == _MAX_HISTORY and end < min(known)):
+                    break
+                try:
+                    filing = _history_filing(snapshot, descriptors)
+                except (ResearchError, ValueError):
+                    continue
+                if filing is None or filing.accession == latest.filing.accession:
+                    continue
+                old = known.get(end)
+                if old is not None and _stamp(filing.published_at, allow_date=True) <= _stamp(old.filing.published_at, allow_date=True):
+                    continue
+                attempts += 1
+                try:
+                    report = acquire_tsm_quarter(filing, document_client=document_client)
+                    if report.source.filing != filing or report.current.period_end.isoformat() != end:
+                        continue
+                    latest, history = _retain_history(self.receipt_dir, report, latest=latest, now=self.now())
+                    known = _history_by_period(history)
+                except (OSError, ResearchError, ValueError, RuntimeError):
+                    continue
+            current = self._retained() or latest
+            return self._remember(current.record)
         finally:
             self._lock.release()

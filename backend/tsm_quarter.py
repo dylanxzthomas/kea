@@ -165,8 +165,12 @@ def _table_values(rows, period_end):
     labels = [f"for the three months ended {day}"]
     if totals is not None:
         labels.append(f"for the {totals} months ended {day}")
+    # The March-only official template omits "For the".
+    actual_groups = [name for _, _, name in groups]
+    if totals is None and actual_groups == [f"three months ended {day}"]:
+        labels = actual_groups
     expected_years = [str(period_end.year), str(period_end.year - 1)]
-    if ([name for _, _, name in groups] != labels or len(headings) != 4 * len(labels)
+    if (actual_groups != labels or len(headings) != 4 * len(labels)
             or [name for _, _, name in years] != expected_years * len(labels)
             or len(revenue) != len(headings) + 1 or revenue[0][:2] != (0, 1)):
         raise TSMQuarterError("The fiscal groups, comparison years or amount columns are ambiguous.")

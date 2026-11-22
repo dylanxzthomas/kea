@@ -105,6 +105,9 @@ class TSMQuarterTests(unittest.TestCase):
                                 report=report_response(statement=table(month=header, aggregate=aggregate)))
                 self.assertEqual(value.current.period_start, start)
                 self.assertEqual(value.current.period_end, date.fromisoformat(period))
+        march = table(month="March 31", aggregate=None).replace("For the Three", "Three")
+        self.assertEqual(extract(index=index_response(period="2027-03-31"), report=report_response(statement=march))
+                         .current.period_end, date(2027, 3, 31))
 
     def test_stops_on_period_columns_currency_scope_or_basis_mismatch(self):
         reports = (
@@ -116,6 +119,7 @@ class TSMQuarterTests(unittest.TestCase):
             report_response(basis=BASIS.replace("IAS 34", "IAS 39")),
             report_response(basis=""),
             report_response(statement=table(month="June 30")),
+            report_response(statement=table().replace("For the Three", "Three")),
             report_response(statement=table(aggregate="Six")),
             report_response(statement=table().replace("2026", "2027")),
             report_response(statement=table().replace("<td>Amount</td>", "<td>%</td>", 1)),
