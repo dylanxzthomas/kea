@@ -50,18 +50,18 @@ struct OnboardingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
-                    Wordmark().padding(.top, 8)
+                    Wordmark(onBrandField: true).padding(.top, 8)
 
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Get to the research.")
-                            .font(.largeTitle.weight(.semibold))
+                            .font(.display(.largeTitle))
                             .tracking(-0.8)
-                            .foregroundStyle(Palette.ink)
+                            .foregroundStyle(KeaBrand.ice)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                         Text("A short brief gets you oriented. The evidence is one tap away.")
                             .font(.body)
-                            .foregroundStyle(Palette.muted)
+                            .foregroundStyle(KeaBrand.welcomeMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
@@ -71,23 +71,18 @@ struct OnboardingView: View {
                     // actions and note scroll with the content so the welcome stays readable
                     // on narrow phones (the full inset covered ~80% of an iPhone 17e at AX5).
                     if typeSize.isAccessibilitySize { secondaryActions }
-
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "arrow.up.right")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
-                        Text("Open a fictional sample to see how a brief works, or your private desk for your own research.")
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .padding(24)
                 .readableWidth(600)
             }
-            .canvasBackground()
             .safeAreaInset(edge: .bottom, spacing: 0) { firstReadActions }
+            .background {
+                Image("KeaWelcomeField")
+                    .resizable()
+                    .background(KeaBrand.welcomeShadow)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCompanies) { companyChoices }
             .sheet(isPresented: $showConnection) {
@@ -109,40 +104,36 @@ struct OnboardingView: View {
     }
 
     private var readingPreview: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: "doc.text")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(KeaBrand.ice)
                     .accessibilityHidden(true)
                 Text("Inside a research brief")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(KeaBrand.ice)
                 Spacer(minLength: 0)
             }
 
             Text("Growth is only part of the story.")
-                .font(.title2.weight(.semibold))
+                .font(.display(.title2))
                 .tracking(-0.4)
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(KeaBrand.ice)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Explore how a brief separates what was reported from what it might mean. Read the original evidence without losing your place.")
+            Text("See what was reported, what it may mean, and the evidence behind it.")
                 .font(.subheadline)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(KeaBrand.welcomeMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Rectangle().fill(Palette.hairline).frame(height: 1).accessibilityHidden(true)
+            Rectangle().fill(KeaBrand.welcomeRule).frame(height: 1).accessibilityHidden(true)
 
             Label("Fictional learning example", systemImage: "flask")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Palette.muted)
-            Text("The sample uses invented company scenarios and evidence. It is not real company research.")
-                .font(.caption)
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(KeaBrand.welcomeMuted)
         }
-        .surface(padding: 22)
+        .surface(padding: 22, fill: KeaBrand.welcomePanel)
         .accessibilityElement(children: .contain)
     }
 
@@ -156,7 +147,7 @@ struct OnboardingView: View {
                     Image(systemName: "arrow.right").accessibilityHidden(true)
                 }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(ink: KeaBrand.ink, fill: KeaBrand.ice))
             .accessibilityIdentifier("onboarding.exploreSampleResearch")
             .accessibilityHint("Opens a fictional research brief immediately. No setup is required.")
 
@@ -166,9 +157,9 @@ struct OnboardingView: View {
         .padding(.top, typeSize.isAccessibilitySize ? 10 : 18)
         .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 12)
         .readableWidth(600)
-        .background(Palette.canvas)
+        .background(KeaBrand.welcomeShadow)
         .overlay(alignment: .top) {
-            Rectangle().fill(Palette.hairline).frame(height: 1).accessibilityHidden(true)
+            Rectangle().fill(KeaBrand.welcomeRule).frame(height: 1).accessibilityHidden(true)
         }
     }
 
@@ -183,7 +174,7 @@ struct OnboardingView: View {
             }
             Text("Sample research is fictional and needs no account or connection. The public feed is separate from your private desk.")
                 .font(.caption2)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(KeaBrand.welcomeMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -194,19 +185,19 @@ struct OnboardingView: View {
     private var privateDeskEntry: some View {
         Button { showPrivateDesk = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: "lock.doc").foregroundStyle(Palette.caution).accessibilityHidden(true)
+                Image(systemName: "lock.doc").foregroundStyle(KeaBrand.ice).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Private desk").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("Private desk").font(.subheadline.weight(.semibold)).foregroundStyle(KeaBrand.ice)
                     Text("Your own unpublished AI drafts · not reviewed")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.caption).foregroundStyle(KeaBrand.welcomeMuted)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(KeaBrand.welcomeMuted).accessibilityHidden(true)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(KeaBrand.welcomeRule, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -222,7 +213,7 @@ struct OnboardingView: View {
             Text("Feed companies").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(KeaBrand.welcomeMuted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.chooseCompanies")
             .accessibilityHint("Chooses companies for the sample and public research feed. Your private desk keeps its own companies.")
@@ -230,7 +221,7 @@ struct OnboardingView: View {
             Text("Connect public feed").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(KeaBrand.welcomeMuted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.connectResearch")
             .accessibilityHint("Connects the separate public research feed. To open your own private research, use Private desk.")

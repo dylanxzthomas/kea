@@ -2,42 +2,40 @@ import SwiftUI
 import UIKit
 
 // MARK: - Direction
-// "Monochrome ledger" (COSMOS-02). From Dylan's Cosmos finance board: true-black / cool-white
-// canvases, tonal charcoal surfaces, clean sans type, fine dividers instead of boxes, white or
-// ink primary actions, large light numerals only where a number matters. One cool blue is
-// reserved for focus/selection. Green/red are reserved for actual sourced change data (none
-// exists yet), so they are deliberately absent. Fictional content is marked by a quiet,
-// persistent text label — never by a competing color.
-//
-// API note: Palette/Font/component names are kept stable for the onboarding lane
-// (App/OnboardingViews.swift is owned by GPT). Their *appearance* changed, not their names.
+// Cool reading surfaces, light tabular figures and blue evidence links follow the
+// Cosmos reference. The full ultramarine field belongs to Welcome.
 
 extension Color {
+    init(hex: UInt32) {
+        self.init(Self.platformColor(hex))
+    }
+
     init(light: UInt32, dark: UInt32) {
         self.init(UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+            Self.platformColor(traits.userInterfaceStyle == .dark ? dark : light)
         })
+    }
+
+    private static func platformColor(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
 
-/// Text pairs (checked): ink/canvas ≥ 18:1; muted on canvas 4.9:1 light, 6.2:1 dark;
-/// muted on surface 4.6:1 light, 5.7:1 dark; focus on canvas ≥ 4.8:1 both modes.
 enum Palette {
-    static let canvas = Color(light: 0xFFFFFF, dark: 0x000000)
-    static let surface = Color(light: 0xF5F5F7, dark: 0x111113)
-    static let raised = Color(light: 0xEBEBEE, dark: 0x1C1C1F)
-    static let hairline = Color(light: 0xE2E2E6, dark: 0x252528)
-    static let ink = Color(light: 0x0B0B0C, dark: 0xF5F5F7)
-    static let muted = Color(light: 0x6E6E73, dark: 0x8E8E93)
+    static let canvas = Color(light: 0xF6F8FC, dark: 0x0B0C0F)
+    static let surface = Color(light: 0xEDF1F8, dark: 0x151821)
+    static let raised = Color(light: 0xE4E9F2, dark: 0x222634)
+    static let hairline = Color(light: 0xDADFEA, dark: 0x333640)
+    static let ink = Color(light: 0x10121A, dark: 0xF1F3F8)
+    static let muted = Color(light: 0x515B6F, dark: 0xA5ACBC)
     /// Decorative only (dividers, chevrons) — never body text.
-    static let faint = Color(light: 0xB4B4BA, dark: 0x48484C)
-    /// Primary actions are ink: black on light, white on dark.
-    static let accent = Color(light: 0x0B0B0C, dark: 0xF5F5F7)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
+    static let faint = Color(light: 0xB7BFCD, dark: 0x565C69)
+    static let accent = ink
+    static let onAccent = canvas
     static let accentWash = raised
     /// Restrained cool accent for focus, selection and links.
-    static let focus = Color(light: 0x2F5BEA, dark: 0x8AA6FF)
+    static let focus = Color(light: 0x263FBA, dark: 0xA5BAFF)
     static let caution = Color(light: 0x9A5800, dark: 0xF0B357)
     static let cautionWash = Color(light: 0xFBF4E8, dark: 0x1C1710)
     /// Sample marking is neutral; the words carry the meaning.
@@ -45,11 +43,33 @@ enum Palette {
     static let sampleWash = surface
 }
 
+enum KeaBrand {
+    static let ink = Color(hex: 0x0B0C0F)
+    static let ice = Color(hex: 0xF1F8FF)
+    static let welcomeMuted = Color(hex: 0xC7D2EF)
+    static let welcomeShadow = Color(hex: 0x030517)
+    static let welcomePanel = Color(hex: 0x101B3D)
+    static let welcomeRule = Color(hex: 0x405481)
+}
+
 // MARK: - Type
 
 extension Font {
-    /// Display/headline sans. Scales with Dynamic Type.
-    static func display(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { .system(style).weight(weight) }
+    /// Display sizes use iOS text styles as their Dynamic Type scaling reference.
+    static func display(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
+        let points: CGFloat
+        switch style {
+        case .largeTitle: points = 34
+        case .title: points = 28
+        case .title2: points = 22
+        case .title3: points = 20
+        default: return .system(style).weight(weight)
+        }
+
+        let name = weight == .bold ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium"
+        guard UIFont(name: name, size: points) != nil else { return .system(style).weight(weight) }
+        return .custom(name, size: points, relativeTo: style)
+    }
     /// Retained name for the onboarding lane; now renders the sans display style (the serif
     /// direction was retired in COSMOS-02).
     static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { display(style, weight: weight) }
@@ -315,6 +335,8 @@ struct SectionStatusView: View {
 // MARK: - Controls
 
 struct PrimaryButtonStyle: ButtonStyle {
+    var ink = Palette.onAccent
+    var fill = Palette.accent
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
@@ -322,11 +344,11 @@ struct PrimaryButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 20 : 25, style: .continuous)
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(Palette.onAccent)
+            .foregroundStyle(ink)
             .padding(.horizontal, 20)
             .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Palette.accent, in: shape)
+            .background(fill, in: shape)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(Motion.press, value: configuration.isPressed)
@@ -751,15 +773,17 @@ struct SkeletonCard: View {
 
 // MARK: - Brand
 
-/// The lockup uses separate light and dark vector assets so it stays legible on the app canvas.
 struct Wordmark: View {
+    var onBrandField = false
     @ScaledMetric(relativeTo: .headline) private var scaledHeight: CGFloat = 28
     var body: some View {
         let height = min(scaledHeight, 34)
         Image("KeaWordmark")
+            .renderingMode(onBrandField ? .template : .original)
             .resizable()
             .scaledToFit()
-            .frame(width: height * 274 / 112, height: height)
+            .frame(width: height * 320 / 112, height: height)
+            .foregroundStyle(KeaBrand.ice)
             .accessibilityLabel("Kea")
             .accessibilityAddTraits(.isHeader)
     }

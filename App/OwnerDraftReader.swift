@@ -736,7 +736,7 @@ struct OwnerDraftReader: View {
             }
             .accessibilityElement(children: .combine)
 
-            Text(draft.draft.title).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+            Text(draft.draft.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 

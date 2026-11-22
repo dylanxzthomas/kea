@@ -182,7 +182,7 @@ struct BriefReader: View {
             .disabled(context.isPreview)
             .accessibilityLabel("\(brief.companyName), open company")
 
-            Text(brief.title).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+            Text(brief.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 

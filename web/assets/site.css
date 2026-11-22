@@ -1,12 +1,12 @@
 :root {
   color-scheme:light dark;
-  --bg:#fff;
-  --fg:#111215;
-  --muted:#5a606b;
-  --line:#dce0e6;
-  --surface:#f4f5f7;
-  --focus:#315fba;
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --bg:#f6f8fc;
+  --fg:#10121a;
+  --muted:#515b6f;
+  --line:#dadfea;
+  --surface:#edf1f8;
+  --focus:#263fba;
+  font-family:"Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   font-synthesis:none;
   line-height:1.65;
 }
@@ -89,6 +89,24 @@ nav a[aria-current=page] {
 .hero {
   padding:5rem 0 3rem;
   max-width:780px;
+}
+.support-hero {
+  --bg:#05082b;
+  --fg:#f1f8ff;
+  --muted:#d7e1fb;
+  --line:#8f9dc7;
+  --focus:#d2e4ff;
+  max-width:none;
+  margin-top:1.5rem;
+  padding:clamp(1.75rem,6vw,4.75rem);
+  border-radius:14px;
+  background:
+    linear-gradient(90deg,rgb(4 5 37 / 50%),transparent),
+    var(--bg) url("kea-ultramarine-field.svg") center / 100% 100% no-repeat;
+  color:var(--fg);
+}
+.support-hero > :last-child {
+  margin-bottom:0;
 }
 .eyebrow {
   font-size:.75rem;
@@ -247,12 +265,12 @@ footer {
 }
 @media(prefers-color-scheme:dark) {
   :root {
-    --bg:#111215;
-    --fg:#f1f3f5;
-    --muted:#a4abb7;
-    --line:#333941;
-    --surface:#1b1e23;
-    --focus:#9cbbff;
+    --bg:#0b0c0f;
+    --fg:#f1f3f8;
+    --muted:#a5acbc;
+    --line:#333640;
+    --surface:#151821;
+    --focus:#a5baff;
   }
 }
 @media(max-width:700px) {
@@ -291,6 +309,11 @@ footer {
   }
   .hero {
     padding-top:1rem;
+  }
+  .support-hero {
+    --fg:#000;
+    --muted:#43434b;
+    background:none;
   }
   body {
     background:white;

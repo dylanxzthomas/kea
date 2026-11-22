@@ -19,7 +19,7 @@ Files:
 - `privacy.html`: incomplete development data map updated November 20, 2026, derived from `docs/PRIVACY-DATA-MAP.md`; clearly not a policy.
 - `terms.html`: explicit incomplete status and current product scope; no agreement or acceptance action.
 - `cookies.html`: incomplete website cookie/storage inventory; distinguishes native app storage and leaves public host/CDN practices unverified.
-- `assets/`: local neutral black/white/cool-gray system-sans styles and optional copy action. Responsive columns collapse below 700px; dark appearance and reduced-motion preferences are supported in source.
+- `assets/`: the Kea ultramarine support hero, light and dark wordmarks, icons, cool reading styles, and optional copy action. Responsive columns collapse below 700px; dark appearance and reduced-motion preferences are supported in source.
 - `config.json`: explicit publication configuration; all unresolved operator/contact/approval values remain null or false.
 
 ## Publication gate

@@ -145,10 +145,15 @@ struct TodayView: View {
                             message: "Explore fictional sample research or connect a research server in Settings.",
                             primary: ("Choose a research source", { router.showSettings = true }))
         } else if store.phase == .loading && store.items.isEmpty {
-            Text("Checking \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
-                .font(.footnote).foregroundStyle(Palette.muted)
-                .padding(.top, 12)
-                .accessibilityAddTraits(.updatesFrequently)
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+                Text("Checking \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            .font(.footnote).foregroundStyle(Palette.muted)
+            .padding(.top, 12)
             ForEach(0..<4, id: \.self) { _ in SkeletonCard() }
         } else if case .failed(let message) = store.phase, store.items.isEmpty {
             TodayEmptyState(symbol: "wifi.exclamationmark", title: "Couldn't refresh Today",

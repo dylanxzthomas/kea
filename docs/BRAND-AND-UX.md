@@ -1,6 +1,6 @@
 # Kea: brand and UX
 
-Current direction, November 20, 2026. The **Kea** name and original parrot mark apply to the app, project and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos-led product interface uses the reading and interaction system below.
+Current direction, November 21, 2026. **Kea** uses the approved ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos-led product interface uses the reading and interaction system below.
 
 ## Reference translation
 
@@ -12,17 +12,16 @@ Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected
 
 | Role | Light | Dark |
 |---|---|---|
-| Canvas | #FFFFFF | #000000 |
-| Surface | #F5F5F7 | #111113 |
-| Primary text | #0B0B0C | #F5F5F7 |
-| Secondary text | #6E6E73 | #8E8E93 |
-| Primary action | #0B0B0C | #F5F5F7 |
-| Source focus | #2F5BEA | #8AA6FF |
+| Canvas | #F6F8FC | #0B0C0F |
+| Surface | #EDF1F8 | #151821 |
+| Primary text and primary action | #10121A | #F1F3F8 |
+| Secondary text | #515B6F | #A5ACBC |
+| Source focus | #263FBA | #A5BAFF |
 | Sample text | #45454A | #C2C2C7 |
 
-Primary actions are monochrome. Source links get a restrained cool focus accent; caution has a contextual muted treatment. Fictional status is always textual, without violet panels competing with research. Dark remains the initial presentation; Light and Match system remain available. System sans headings and normal body copy replace ornamental serif headings; monospaced type is reserved mainly for identifiers/numbers. Surfaces have quieter borders/corners and controls maintain 44pt targets.
+The native launch screen centers the icon on the dark canvas while iOS starts Kea. Welcome uses the blue-to-ice field, a white wordmark, and a pinned sample-research action. Today shows a progress indicator when its feed is checking and has no results to show yet. Sources and figures use flat light or dark reading surfaces.
 
-Root independently calculated current token contrast: primary/canvas 19.29:1 dark / 19.67:1 light; secondary/canvas 6.44:1 / 5.07:1; secondary/surface 5.78:1 / 4.66:1; source focus/canvas 8.98:1 / 5.52:1. These are specific token calculations, not a completed Accessibility Inspector audit. The superseded GPT intermediate palette is not the current source.
+Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available. Helvetica Neue display titles use Dynamic Type. Body copy stays in the native system font, and figures keep tabular digits and exact financial strings. Fine dividers separate sections, and controls maintain 44 pt targets.
 
 ## First-use and reading flow
 

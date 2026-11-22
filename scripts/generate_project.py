@@ -63,7 +63,7 @@ for config in ("Debug", "Release"):
     }
     target_settings = {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
+        "CURRENT_PROJECT_VERSION": "3", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
         "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "com.dylanszeto.research",
         "PRODUCT_NAME": "Kea", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
@@ -98,7 +98,9 @@ info = {
     "CFBundleDisplayName": "Kea", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-    "LSRequiresIPhoneOS": True, "UILaunchScreen": {"UIColorName": "LaunchBackground"}, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
+    "LSRequiresIPhoneOS": True, "UILaunchScreen": {
+        "UIColorName": "LaunchBackground", "UIImageName": "KeaLaunchIcon", "UIImageRespectsSafeAreaInsets": True,
+    }, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
@@ -118,13 +120,21 @@ for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"),
     "info": {"author": "xcode", "version": 1},
 }, indent=2) + "\n")
 
-# The app defaults to its own Dark appearance, independently of the device setting.
-# Match that initial canvas instead of flashing systemBackground in Light devices.
+# The system shows the Kea icon while the app starts. Match the default Dark canvas.
+for asset_name, filename in (("KeaLaunchIcon", "LaunchIcon.svg"), ("KeaWelcomeField", "WelcomeField.svg")):
+    image_set = ROOT / "App" / "Assets.xcassets" / f"{asset_name}.imageset"
+    image_set.mkdir(exist_ok=True)
+    (image_set / "Contents.json").write_text(json.dumps({
+        "images": [{"filename": filename, "idiom": "universal"}],
+        "info": {"author": "xcode", "version": 1},
+        "properties": {"preserves-vector-representation": True},
+    }, indent=2) + "\n")
+
 launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
 launch_color.mkdir(exist_ok=True)
 (launch_color / "Contents.json").write_text(json.dumps({
     "colors": [{"idiom": "universal", "color": {"color-space": "srgb",
-        "components": {"red": "0.000", "green": "0.000", "blue": "0.000", "alpha": "1.000"}}}],
+        "components": {"red": "0.043", "green": "0.047", "blue": "0.059", "alpha": "1.000"}}}],
     "info": {"author": "xcode", "version": 1}
 }, indent=2) + "\n")
 
