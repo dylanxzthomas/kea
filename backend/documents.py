@@ -25,6 +25,7 @@ MAX_NORMALIZED_CHARACTERS = 3_000_000
 MAX_EXCERPT_CHARACTERS = 12_000
 SOCKET_TIMEOUT_SECONDS = 5.0
 STREAM_BUDGET_SECONDS = 30.0
+AUTOMATIC_STREAM_BUDGET_SECONDS = 75.0
 READ_CHUNK_BYTES = 16_384
 MAX_HTML_DEPTH = 256
 PARSER_VERSION = "sec-visible-html/1.0.0"
@@ -283,17 +284,24 @@ class DocumentClient:
     The optional fetcher receives (Request, timeout=..., max_bytes=...) and must
     return FetchResponse. It is intended for controlled transports/offline tests,
     not arbitrary URL access. All returned fields are checked again here.
+    A background generation worker can opt into a longer whole-document budget.
+    The same socket, content, URL and byte limits still apply.
     """
     def __init__(
         self, user_agent: str = "", *, throttle: Throttle | None = None,
         fetcher: Callable[..., FetchResponse] | None = None,
         now: Callable[[], str] = utc_now, monotonic: Callable[[], float] = time.monotonic,
+        stream_budget_seconds: float = STREAM_BUDGET_SECONDS,
     ):
+        if (type(stream_budget_seconds) not in (int, float)
+                or not STREAM_BUDGET_SECONDS <= stream_budget_seconds <= AUTOMATIC_STREAM_BUDGET_SECONDS):
+            raise DocumentError("A bounded SEC document streaming time budget is required.")
         self.user_agent = user_agent
         self.throttle = throttle if throttle is not None else _DEFAULT_THROTTLE
         self.fetcher = fetcher if fetcher is not None else self._network_fetch
         self.now = now
         self.monotonic = monotonic
+        self.stream_budget_seconds = float(stream_budget_seconds)
 
     def fetch_brief(self, brief: Mapping[str, object], *, start_character: int = 0,
                     max_characters: int = MAX_EXCERPT_CHARACTERS) -> ExtractedDocument:
@@ -377,7 +385,7 @@ class DocumentClient:
             raise DocumentError(f"SEC document access failed (HTTP {exc.code}); no document substituted.") from None
         except (error.URLError, TimeoutError, OSError):
             raise DocumentError("SEC document acquisition failed or timed out; no document substituted.") from None
-        if self.monotonic() - started > STREAM_BUDGET_SECONDS:
+        if self.monotonic() - started > self.stream_budget_seconds:
             raise DocumentError("SEC document acquisition exceeded the streaming time budget.")
         if not isinstance(response, FetchResponse):
             raise DocumentError("The document transport returned an invalid response.")
@@ -415,7 +423,7 @@ class DocumentClient:
             # the elapsed budget is checked between bounded socket reads.
             read_chunk = getattr(response, "read1", response.read)
             while True:
-                if self.monotonic() - started > STREAM_BUDGET_SECONDS:
+                if self.monotonic() - started > self.stream_budget_seconds:
                     raise DocumentError("SEC document acquisition exceeded the streaming time budget.")
                 chunk = read_chunk(min(READ_CHUNK_BYTES, max_bytes + 1 - size))
                 if not chunk:

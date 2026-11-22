@@ -338,6 +338,45 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(opener.open.call_args.kwargs, {"timeout": 5.0})
         self.assertTrue(fixture.closed)
 
+    def test_only_the_extended_client_can_finish_a_slow_document(self):
+        for budget, allowed in ((doc.STREAM_BUDGET_SECONDS, False),
+                                (doc.AUTOMATIC_STREAM_BUDGET_SECONDS, True)):
+            with self.subTest(budget=budget):
+                fixture = HTTPFixture()
+                opener = Mock()
+                opener.open.return_value = fixture
+                clock = Mock(side_effect=[0.0, 0.0, 0.0, 52.0, 52.0])
+                throttle = NoWait()
+                client = doc.DocumentClient(FIXTURE_AGENT, throttle=throttle, now=lambda: RETRIEVED,
+                                            monotonic=clock, stream_budget_seconds=budget)
+
+                with patch.object(doc.request, "build_opener", return_value=opener) as build:
+                    if allowed:
+                        result = client.fetch(URL, published_at=PUBLISHED)
+                        self.assertEqual(result.text, "Actual fixture document.")
+                    else:
+                        with self.assertRaisesRegex(doc.DocumentError, "time budget"):
+                            client.fetch(URL, published_at=PUBLISHED)
+
+                self.assertEqual(throttle.calls, 1)
+                self.assertIsInstance(build.call_args.args[0], doc.NoRedirect)
+                self.assertEqual(opener.open.call_args.kwargs, {"timeout": doc.SOCKET_TIMEOUT_SECONDS})
+                self.assertTrue(fixture.closed)
+
+    def test_extended_budget_refuses_a_late_completed_response(self):
+        fetcher = Mock(return_value=doc.FetchResponse(200, b"<p>Content</p>", URL))
+        client = self.client(fetcher, monotonic=Mock(side_effect=[0.0, 75.1]),
+                             stream_budget_seconds=doc.AUTOMATIC_STREAM_BUDGET_SECONDS)
+        with self.assertRaisesRegex(doc.DocumentError, "time budget"):
+            client.fetch(URL, published_at=PUBLISHED)
+        self.assertEqual(fetcher.call_args.kwargs,
+                         {"timeout": doc.SOCKET_TIMEOUT_SECONDS, "max_bytes": doc.MAX_DOCUMENT_BYTES})
+
+    def test_stream_budget_requires_an_explicit_bounded_number(self):
+        for budget in (True, None, "75", 29, 76, float("nan"), float("inf")):
+            with self.subTest(budget=budget), self.assertRaises(doc.DocumentError):
+                self.client(Mock(), stream_budget_seconds=budget)
+
     def test_default_transport_is_patched_no_redirect_bounded_and_closed(self):
         fixture = HTTPFixture()
         opener = Mock()
@@ -369,17 +408,20 @@ class ClientTests(unittest.TestCase):
 
     def test_transport_checks_deadline_between_reads(self):
         # A valid prefix must never escape as a successful partial document.
-        fixture = HTTPFixture(body=b"<p>Partial prefix.</p>" + b"x" * doc.READ_CHUNK_BYTES)
-        opener = Mock()
-        opener.open.return_value = fixture
-        clock = Mock(side_effect=[0.0, 0.0, 0.0, doc.STREAM_BUDGET_SECONDS + 1.0])
-        with patch.object(doc.request, "build_opener", return_value=opener), patch.object(doc, "extract_document") as extract:
-            with self.assertRaisesRegex(doc.DocumentError, "time budget"):
-                doc.DocumentClient(FIXTURE_AGENT, throttle=NoWait(), monotonic=clock).fetch(URL, published_at=PUBLISHED)
-            extract.assert_not_called()
-        self.assertEqual(len(fixture.read_sizes), 1)
-        opener.open.assert_called_once()
-        self.assertTrue(fixture.closed)
+        for budget in (doc.STREAM_BUDGET_SECONDS, doc.AUTOMATIC_STREAM_BUDGET_SECONDS):
+            with self.subTest(budget=budget):
+                fixture = HTTPFixture(body=b"<p>Partial prefix.</p>" + b"x" * doc.READ_CHUNK_BYTES)
+                opener = Mock()
+                opener.open.return_value = fixture
+                clock = Mock(side_effect=[0.0, 0.0, 0.0, budget + 1.0])
+                with patch.object(doc.request, "build_opener", return_value=opener), patch.object(doc, "extract_document") as extract:
+                    with self.assertRaisesRegex(doc.DocumentError, "time budget"):
+                        doc.DocumentClient(FIXTURE_AGENT, throttle=NoWait(), monotonic=clock,
+                                           stream_budget_seconds=budget).fetch(URL, published_at=PUBLISHED)
+                    extract.assert_not_called()
+                self.assertEqual(len(fixture.read_sizes), 1)
+                opener.open.assert_called_once()
+                self.assertTrue(fixture.closed)
 
     def test_no_exhibit_or_followup_fetch_is_implied_by_cover_page(self):
         fetcher = Mock(return_value=doc.FetchResponse(200, b"<h1>FORM 8-K</h1><p>See Exhibit 99.1 for earnings.</p><a href='ex99.htm'>Earnings release</a>", URL))
