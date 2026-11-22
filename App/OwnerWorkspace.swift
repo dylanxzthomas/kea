@@ -20,6 +20,12 @@ enum OwnerRoute: Hashable, Codable, Identifiable {
         case .draft(_, let versionID, _): "draft-\(versionID)"
         }
     }
+
+    /// Change only the company that is still on top of the private stack.
+    static func replaceActiveCompany(_ current: String, with symbol: String, in path: inout [Self]) {
+        guard current != symbol, path.last == .company(current) else { return }
+        path[path.count - 1] = .company(symbol)
+    }
 }
 
 /// Where the workspace opens. `nil` route opens the desk.
@@ -27,6 +33,13 @@ struct OwnerWorkspaceStart: Identifiable, Hashable {
     var route: OwnerRoute?
     var id: String { route?.id ?? "desk" }
     static let desk = OwnerWorkspaceStart(route: nil)
+
+    var navigationPath: [OwnerRoute] {
+        guard let route else { return [] }
+        // A directly opened version keeps its company underneath for Back.
+        if case .draft(let symbol, _, _) = route { return [.company(symbol), route] }
+        return [route]
+    }
 }
 
 private struct OwnerSyntheticKey: EnvironmentKey { static let defaultValue: String? = nil }
@@ -84,12 +97,7 @@ struct OwnerWorkspaceView: View {
     @Namespace private var hero
 
     init(start: OwnerWorkspaceStart = .desk) {
-        // Opening at a draft keeps its company underneath, so Back always leads somewhere real.
-        switch start.route {
-        case .draft(let symbol, _, _)?: _path = State(initialValue: [.company(symbol), start.route!])
-        case let route?: _path = State(initialValue: [route])
-        case nil: _path = State(initialValue: [])
-        }
+        _path = State(initialValue: start.navigationPath)
     }
 
     var body: some View {
@@ -97,7 +105,10 @@ struct OwnerWorkspaceView: View {
             OwnerDeskView(showConnection: $showConnection)
                 .navigationDestination(for: OwnerRoute.self) { route in
                     switch route {
-                    case .company(let symbol): OwnerCompanyPage(symbol: symbol, showConnection: $showConnection)
+                    case .company(let symbol):
+                        OwnerCompanyPage(symbol: symbol, showConnection: $showConnection)
+                            .id(symbol)
+                            .toolbar { ToolbarItem(placement: .principal) { companySwitcher(for: symbol) } }
                     case .draft(let symbol, let versionID, let preferSaved):
                         OwnerDraftRouteView(symbol: symbol, versionID: versionID, preferSaved: preferSaved, showConnection: $showConnection)
                             .ownerHeroDestination(versionID, in: hero)
@@ -122,6 +133,49 @@ struct OwnerWorkspaceView: View {
         .environment(\.ownerNavigate, { path.append($0) })
         .sheet(isPresented: $showConnection) {
             NavigationStack { OwnerConnectionView() }
+        }
+    }
+
+    private func companySwitcher(for symbol: String) -> some View {
+        let priority = owner.priorityCompanies.filter { $0.symbol != symbol }
+        let excluded = Set(priority.map(\.symbol) + [symbol])
+        let others = owner.companies.filter { !excluded.contains($0.symbol) }
+        let name = owner.ownerCompany(symbol)?.name
+        let session = owner.sessionID
+        let hasAlternatives = !priority.isEmpty || !others.isEmpty
+
+        return Menu {
+            if !priority.isEmpty {
+                Section("Priority companies") { companyOptions(priority, current: symbol, session: session) }
+            }
+            if !others.isEmpty {
+                Section("Other companies") { companyOptions(others, current: symbol, session: session) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(symbol).font(.mono(.headline, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                if hasAlternatives {
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(Palette.ink)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .disabled(!hasAlternatives)
+        .accessibilityLabel("Switch company")
+        .accessibilityValue(name.map { "\($0), ticker \(symbol)" } ?? symbol)
+        .accessibilityIdentifier("owner.company.switch")
+    }
+
+    private func companyOptions(_ companies: [ResearchCompany], current: String, session: UUID) -> some View {
+        ForEach(companies) { company in
+            Button("\(company.symbol) · \(company.name)") {
+                guard owner.sessionID == session, owner.companies.contains(where: { $0.symbol == company.symbol }) else { return }
+                OwnerRoute.replaceActiveCompany(current, with: company.symbol, in: &path)
+            }
         }
     }
 }
