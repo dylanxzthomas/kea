@@ -4,7 +4,7 @@
 
 Root integrates on `gpt/product-focus-08`. Separate Codex worktrees delivered SEC financial history, native navigation and Updates, private brief onboarding, and the model-free filing-watch planner. Root owns the physical iPhone update, source routing and build acceptance. The existing private HTTPS route serves the five priority companies. See [BUILD-STATUS](BUILD-STATUS.md) for verified and pending work.
 
-Claude's private company-switching task is staged in `claude/kea-private-company-switch-32`. The signed-in desktop could be read after the user unlocked the Mac. The controller could not send the task, and subsequently reported a locked Mac again. The user has the exact task to send using included allowance. Work will be attributed to Claude once its execution or commit is observed.
+The signed-in Claude desktop could be read after the user unlocked the Mac. The controller could not submit the private switching task, and macOS reported the screen locked again. The Codex navigation lane implemented the switcher while the handoff was blocked. Claude's independent native acceptance task is staged on `claude/kea-native-acceptance-35` and reachable from the original task file the user received. New Claude execution is unconfirmed.
 
 ## Latest Kea checkpoint — November20, before noon
 

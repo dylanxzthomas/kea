@@ -1,18 +1,19 @@
 # Kea
 
-Kea is a private investing research assistant for iPhone, named after the kea parrot. The app and Xcode project are named Kea. Build 4 includes the approved ultramarine identity, an edge-to-edge native launch screen, and the existing bundle identity for an in-place update.
+Kea is a private investing research assistant for iPhone, named after the kea parrot. Build 5 brings the edge-to-edge ultramarine launch into the new research workflow. Build 4 is installed on the paired iPhone. See [build status](docs/BUILD-STATUS.md) for the build 5 update.
 
-The product has three jobs: identify which followed company needs attention, understand a material disclosure with inspectable evidence, and preserve research for a useful return. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
+Kea helps an investor identify which followed company needs attention, understand a material disclosure with inspectable evidence, and come back to the research when it matters. [Value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md) · [Product scope](docs/PRODUCT.md) · [Research navigation and sources](docs/KEA-RESEARCH-NAVIGATION.md)
 
 ## Implemented
 
-- iOS 17+ Today, Companies and Saved; source-linked briefs, neutral AI-assisted analysis, selected deterministic year-over-year comparisons, resumable reading and exact local saved versions.
+- iOS 17+ Today, Companies, Updates and Saved. App navigation includes in-place company switching, filing-to-brief links, and exact-version private saves.
+- SEC financial history includes revenue, operating income, net income and operating cash flow where available. Each figure links to its original filing. TSM's filed quarter uses its official consolidated interim report for a separate revenue comparison. [Financial history](docs/FINANCIAL-HISTORY-API.md) · [TSM filed quarter](docs/OWNER-QUARTER-REPORT.md)
 - Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
 - Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Explicit private filing-to-brief jobs, cited questions over one exact version, same-request recovery and newly available-versus-read version markers. Reload/connect never starts inference.
 - Original [Kea identity](brand/README.md), app-themed right-side settings, exact-value financial number transitions, Dynamic Type and Reduce Motion handling. No third-party app SDK.
 
-The pipeline has acquired real filings/exhibits and generated private, unpublished drafts for Microsoft and the five priority companies: NVDA, ANT, AAPL, TSM and GOOG. The authenticated [private desk](docs/PRIVATE-OWNER-NATIVE.md) reads these retained versions, opens their evidence and saves/resumes locally. The user has now confirmed the actual iPhone loop: current GOOG brief → cited answer → Save → Continue. [Phone evidence](tasks/GPT-59-PHONE-PRIVATE-LOOP.md) distinguishes those user reports from independent native HTTPS/source checks. Actual simulator taps additionally cover source return, relaunch and an outage retaining existing research. Reload reads stored versions; explicit SEC filing checks retrieve metadata separately from paid Create/Ask. No automatic monitoring runs. Independent source/model QA retains scope limits, and rejected outputs are not repaired into accepted drafts. A reviewed public corpus, general hosted backend, live prices, alerts, brokerage linking, paid entitlements and AppStore/TestFlight distribution remain unfinished.
+The authenticated private desk reads source-backed briefs for NVDA, ANT, AAPL, TSM and GOOG, opens their evidence and saves the exact version locally. The user confirmed an earlier iPhone flow from a GOOG brief through cited Ask, Save and Continue. The current Updates tab retrieves SEC metadata on request. News and push alerts are labeled pending. [Private desk](docs/PRIVATE-OWNER-NATIVE.md) · [Earlier iPhone walkthrough](tasks/GPT-59-PHONE-PRIVATE-LOOP.md)
 
 ## Run and verify
 
