@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
+from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -89,7 +90,7 @@ class DatabaseOwnerReader:
 
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
-                 quarter_report=None, annual_report=None):
+                 quarter_report=None, annual_report=None, market_data=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -101,6 +102,9 @@ class OwnerResearchService:
             raise ValueError("An explicit bounded quarter-report capability is required.")
         if annual_report is not None and not isinstance(annual_report, OwnerAnnualReport):
             raise ValueError("An explicit bounded annual-report capability is required.")
+        if market_data is not None and not isinstance(market_data, OwnerMarketData):
+            raise ValueError("An explicit bounded market-data capability is required.")
+        self.market_data = market_data
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
@@ -131,6 +135,11 @@ class OwnerResearchService:
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         return self.financial_history.history(symbol)
+
+    def market(self, symbol, period):
+        if self.market_data is None:
+            return market_response(symbol, period)
+        return self.market_data.read(symbol, period)
 
     def quarter_report(self):
         if self.quarter_report_reader is None:
@@ -173,6 +182,13 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 target = urlsplit(self.path)
                 if target.scheme or target.netloc or target.fragment:
                     raise ValueError()
+                if target.path.startswith(MARKET_PREFIX):
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                    symbol = target.path[len(MARKET_PREFIX):]
+                    if symbol not in COMPANY_BY_SYMBOL or set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
+                        raise ValueError()
+                    self.send_json(200, service.market(symbol, values["range"][0]))
+                    return
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
                                        "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",
                                        "/owner/v1/annual-report"}:
