@@ -409,6 +409,11 @@ class AssistantRuntime:
                         owner.quarter_report_reader.prewarm(document_client=self._background_documents)
                     except (QuarterReportUnavailable, QuarterReportBusy):
                         pass
+            if self._background_documents is not None and not self._financial_stop.is_set():
+                try:
+                    owner.quarter_report_reader.prewarm_history(document_client=self._background_documents)
+                except (QuarterReportUnavailable, QuarterReportBusy):
+                    pass
             delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):
