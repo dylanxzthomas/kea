@@ -189,6 +189,29 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual(response["budget_status"], "exhausted")
         self.assertFalse(self.generation.submit.called)
 
+    def test_sec_items_label_official_notices_and_route_only_supported_earnings(self):
+        watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                 source_basis=BASIS, policies=(watched("NVDA", form="8-K"),), now=self.now,
+                                 budget_snapshot=lambda: {"remaining_usd": self.balance})
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now())
+                              for symbol in WATCH_SYMBOLS}
+        watch.tick(self.service)
+        self.clock += timedelta(minutes=30)
+        rows = [(2, "8-K", "2026-11-18T20:10:00Z", "results.htm"),
+                (3, "8-K", "2026-11-18T20:11:00Z", "officer.htm"),
+                (4, "8-K", "2026-11-18T20:12:00Z", "unclassified.htm")]
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, rows if symbol == "NVDA" else [], retrieved=self.now())
+                              for symbol in WATCH_SYMBOLS}
+        self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02,9.01", "5.02,9.01", "not item codes"]
+        watch.tick(self.service)
+        items = {item["event_id"]: item for item in watch.snapshot(self.service)["items"]}
+        self.assertEqual(items[filing_id(NVDA, 2)]["notice_kind"], "earnings_release")
+        self.assertEqual(items[filing_id(NVDA, 2)]["status"], "queued")
+        self.assertEqual(items[filing_id(NVDA, 3)]["notice_kind"], "director_or_officer_notice")
+        self.assertEqual(items[filing_id(NVDA, 3)]["status"], "filing_available")
+        self.assertNotIn("notice_kind", items[filing_id(NVDA, 4)])
+        self.assertEqual(items[filing_id(NVDA, 4)]["status"], "queued")
+
     def test_exact_earnings_receipt_survives_restart_and_respects_source_expiry(self):
         published = "2026-11-18T19:00:00Z"
         filing = FilingIdentity(AAPL, filing_id(AAPL, 8).split(":")[-1], "8-K", "cover.htm", published)

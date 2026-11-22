@@ -130,7 +130,7 @@ def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monoton
             items = [{"filing_id": item["id"], "form": item["sources"][0]["excerpt"],
                       "published_at": item["published_at"], "primary_url": item["filing_url"]} for item in selected["items"]]
             if observe_network_window is not None and snapshot.acquisition == "network":
-                observe_network_window(cik, items)
+                observe_network_window(cik, items, snapshot.payload["filings"]["recent"])
             current = [item["filing_id"] for item in items]
             previous = set(baseline.get(cik, ()))
             unseen = [item for item in items if item["filing_id"] not in previous]

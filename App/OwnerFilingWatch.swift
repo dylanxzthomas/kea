@@ -23,6 +23,13 @@ struct OwnerFilingWatch: Decodable, Equatable {
             case filingAvailable = "filing_available"
         }
 
+        enum NoticeKind: String, Decodable {
+            case earningsRelease = "earnings_release"
+            case financialStatementNotice = "financial_statement_notice"
+            case acquisitionOrDisposition = "acquisition_or_disposition"
+            case directorOrOfficerNotice = "director_or_officer_notice"
+        }
+
         let symbol: String
         let eventId: String
         let form: String
@@ -30,6 +37,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let sourceUrl: String
         let status: Status
         let versionId: String?
+        let noticeKind: NoticeKind?
         /// Optional `reported_revenue` (sec-earnings-revenue-v1). Decoded leniently: malformed data
         /// drops only this figure, never the filing notice or its brief route. Use
         /// `verifiedRevenue(now:)`, never this raw value, for display.
@@ -39,14 +47,16 @@ struct OwnerFilingWatch: Decodable, Equatable {
         var id: String { eventId }
 
         private enum CodingKeys: String, CodingKey {
-            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, reportedRevenue, reportedMonthlyRevenue
+            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind, reportedRevenue, reportedMonthlyRevenue
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
-             status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil) {
+             status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil,
+             noticeKind: NoticeKind? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
             self.reportedMonthlyRevenue = reportedMonthlyRevenue
+            self.noticeKind = noticeKind
         }
 
         init(from decoder: Decoder) throws {
@@ -58,6 +68,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             sourceUrl = try values.decode(String.self, forKey: .sourceUrl)
             status = try values.decode(Status.self, forKey: .status)
             versionId = try values.decodeIfPresent(String.self, forKey: .versionId)
+            noticeKind = ["8-K", "8-K/A"].contains(form) ? (try? values.decodeIfPresent(NoticeKind.self, forKey: .noticeKind)) ?? nil : nil
             reportedRevenue = (try? values.decodeIfPresent(ReportedRevenueWire.self, forKey: .reportedRevenue)) ?? nil
             reportedMonthlyRevenue = (try? values.decodeIfPresent(MonthlyRevenueWire.self, forKey: .reportedMonthlyRevenue)) ?? nil
         }

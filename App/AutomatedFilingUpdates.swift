@@ -101,7 +101,7 @@ struct AutomatedFilingUpdates: View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
-        let description = monthly == nil ? filingTitle(item.form) : "Form 6-K"
+        let description = monthly == nil ? filingTitle(item) : "Form 6-K"
         return VStack(alignment: .leading, spacing: 9) {
             note("\(item.symbol) · \(description) · Filed \(ownerClock(item.publishedAt))")
             if let monthly {
@@ -271,7 +271,7 @@ struct AutomatedFilingUpdates: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { router.push(.company(item.symbol), in: .updates) } label: {
                         HStack(spacing: 8) {
-                            Text("\(item.symbol) · \(monthly == nil ? filingTitle(item.form) : "Monthly revenue")")
+                            Text("\(item.symbol) · \(monthly == nil ? filingTitle(item) : "Monthly revenue")")
                                 .font(.headline).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
@@ -302,8 +302,16 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
-    private func filingTitle(_ form: String) -> String {
-        switch form {
+    private func filingTitle(_ item: OwnerFilingWatch.Item) -> String {
+        if item.form == "8-K", let kind = item.noticeKind {
+            switch kind {
+            case .earningsRelease: return "Earnings release"
+            case .financialStatementNotice: return "Financial statement notice"
+            case .acquisitionOrDisposition: return "Acquisition or disposition report"
+            case .directorOrOfficerNotice: return "Director or officer notice"
+            }
+        }
+        switch item.form {
         case "10-Q": "Quarterly report"
         case "10-Q/A": "Amended quarterly report"
         case "10-K", "20-F": "Annual report"
@@ -316,7 +324,7 @@ struct AutomatedFilingUpdates: View {
         case "424B4": "Prospectus"
         case "FWP": "Offering communication"
         case "8-A12B": "Exchange registration"
-        default: form
+        default: item.form
         }
     }
 

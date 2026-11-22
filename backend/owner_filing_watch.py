@@ -26,6 +26,9 @@ VISIBLE_ITEMS = 30
 MAX_STATE_BYTES = 256 * 1024
 _TSM_CIK = COMPANY_BY_SYMBOL["TSM"]["cik"]
 _TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
+_SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
+_SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
+                ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
 
 
 def _stamp(moment):
@@ -42,6 +45,24 @@ def _tsm_monthly_filing(item):
         return filing if filing.document_url(filename) == item["primary_url"] else None
     except ValueError:
         return None
+
+
+def _sec_notice_kinds(cik, recent, items):
+    """Project known current-report topics from verified SEC item-code metadata."""
+    accessions, raw_codes = recent["accessionNumber"], recent.get("items")
+    if not isinstance(raw_codes, list) or len(raw_codes) != len(accessions):
+        return {}
+    bound_ids = {item["filing_id"] for item in items if item["form"] in {"8-K", "8-K/A"}}
+    kinds = {}
+    for accession, codes in zip(accessions, raw_codes):
+        event = f"sec:{cik}:{accession}"
+        if event not in bound_ids or not isinstance(codes, str) or not _SEC_ITEM_CODES.fullmatch(codes):
+            continue
+        codes = set(codes.split(","))
+        kind = next((kind for code, kind in _SEC_NOTICES if code in codes), None)
+        if kind is not None:
+            kinds[event] = kind
+    return kinds
 
 
 class OwnerFilingWatch:
@@ -91,13 +112,15 @@ class OwnerFilingWatch:
         previous = {"schema": BASELINE_SCHEMA, "issuers": state["baseline"]}
         config = DisclosureCheckConfig(WATCH_SYMBOLS, self.source_basis, previous)
         monthly_candidates = []
+        notice_kinds = {}
 
-        def observe_monthly(cik, items):
-            if cik == _TSM_CIK:
+        def observe_network_window(cik, items, recent):
+            notice_kinds.update(_sec_notice_kinds(cik, recent, items))
+            if self.monthly_documents is not None and cik == _TSM_CIK:
                 monthly_candidates.extend(filing for item in items if (filing := _tsm_monthly_filing(item)) is not None)
 
         receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now,
-                                    observe_network_window=observe_monthly if self.monthly_documents is not None else None)
+                                    observe_network_window=observe_network_window)
         completed = self.now()
         recent_from = _instant(completed) - timedelta(days=7)
         items = {item["event_id"]: item for item in state["items"]}
@@ -130,9 +153,14 @@ class OwnerFilingWatch:
                 if event in items or published < cutoff:
                     continue
                 monthly = cik == _TSM_CIK and self.monthly_documents is not None and _tsm_monthly_filing(item) is not None
+                kind = notice_kinds.get(event)
+                document_only = monthly or (item["form"] == "8-K" and kind not in {None, "earnings_release"})
                 items[event] = {"symbol": group["symbols"][0], "event_id": event, "form": item["form"],
                                 "published_at": item["published_at"], "source_url": item["primary_url"],
-                                "status": "pending" if event in eligible and not monthly else "filing_available"}
+                                "status": "pending" if event in eligible and not document_only else "filing_available"}
+        for event, kind in notice_kinds.items():
+            if event in items:
+                items[event]["notice_kind"] = kind
         ordered = sorted(items.values(), key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
         # Keep pending work until its durable admission is resolved.
         ordered.sort(key=lambda item: item["status"] != "pending")

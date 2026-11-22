@@ -136,6 +136,17 @@ import Foundation
         check(try monthReport(top: ["source_url": monthURL.replacingOccurrences(of: "000104617926000901", with: "000104617926000902")]).latestTSMMonthlyRevenue(now: now) == nil,
               "a different SEC accession cannot replace the report")
 
+        func notice(_ field: Any, form: String = "8-K") throws -> OwnerFilingWatch.Item {
+            var object = try JSONSerialization.jsonObject(with: receipt(item: nil, form: form, status: "filing_available")) as! [String: Any]
+            var item = (object["items"] as! [[String: Any]])[0]
+            item["notice_kind"] = field
+            object["items"] = [item]
+            return try read(JSONSerialization.data(withJSONObject: object)).items[0]
+        }
+        check(try notice("director_or_officer_notice").noticeKind == .directorOrOfficerNotice, "known SEC filing topic is available")
+        check(try notice("unsupported_topic").noticeKind == nil, "unknown topic preserves generic filing")
+        check(try notice("earnings_release", form: "10-Q").noticeKind == nil, "current report topic is limited to Form 8-K")
+
         print("Reported revenue watch checks: \(passed) passed. Authored values only.")
     }
 }
