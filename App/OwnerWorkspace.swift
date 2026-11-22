@@ -507,9 +507,7 @@ private struct OwnerDeskEntryRows: View {
     }
 
     private func matching(_ draft: OwnerDraft?, company: ResearchCompany, summary: OwnerDraftSummary) -> OwnerDraft? {
-        guard let draft, draft.company.symbol == company.symbol, draft.company.cik == company.cik,
-              draft.versionId == summary.versionId, draft.eventId == summary.eventId,
-              draft.provenance.completedAt == summary.generatedAt else { return nil }
+        guard let draft, summary.matches(draft, company: company) else { return nil }
         return draft
     }
 
@@ -608,8 +606,7 @@ struct OwnerCompanyEntry: View {
         let latestInput = latest.map { summary -> OwnerCompanyBriefChoice.Latest in
             let exactSaved = savedBrief(for: summary)?.draft.title
             let readTitle = readHere.draft.flatMap { draft in
-                draft.versionId == summary.versionId && draft.eventId == summary.eventId
-                    && draft.company.symbol == company.symbol && draft.company.cik == company.cik ? draft.draft.title : nil
+                summary.matches(draft, company: company) ? draft.draft.title : nil
             }
             return .init(versionID: summary.versionId, generatedAt: summary.generatedAt, redacted: summary.isAccessRedacted,
                          title: exactSaved ?? readTitle, savedHere: exactSaved != nil,
@@ -687,8 +684,7 @@ struct OwnerCompanyEntry: View {
     }
 
     private func savedBrief(for summary: OwnerDraftSummary) -> OwnerDraft? {
-        guard let draft = savedBrief(summary.versionId), draft.eventId == summary.eventId,
-              draft.provenance.completedAt == summary.generatedAt else { return nil }
+        guard let draft = savedBrief(summary.versionId), summary.matches(draft, company: company) else { return nil }
         return draft
     }
 
@@ -738,9 +734,7 @@ struct OwnerCompanyEntry: View {
         _ = historyRevision
         let history = OwnerHistoryTitleReads.shared.draft(historyKey(summary.versionId), in: owner).flatMap { owner.availableDraft($0) }
         return [foreground, readHere.draft, history].compactMap { $0 }.first { draft in
-            draft.versionId == summary.versionId && draft.eventId == summary.eventId
-                && draft.provenance.completedAt == summary.generatedAt
-                && draft.company.symbol == company.symbol && draft.company.cik == company.cik
+            summary.matches(draft, company: company)
         }?.draft.title
     }
 
@@ -778,7 +772,7 @@ struct OwnerCompanyEntry: View {
         let session = owner.sessionID
         if !briefs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                // A list kept after a failed refresh says so; its rows carry dates, not titles.
+                // A list retained after a failed refresh keeps its original context.
                 SectionHeader(title: "Brief history",
                               detail: owner.isConnected && owner.listErrors[company.symbol] != nil ? "From the previous check" : nil)
                 ForEach(briefs) { brief in
