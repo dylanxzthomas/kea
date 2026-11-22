@@ -1,10 +1,12 @@
-# Filing watch planning
+# Automatic filing watch
 
 The private runtime runs the watch when its manifest sets `filing_watch_enabled` to `true` and has curated source policies. It checks NVDA, AAPL, GOOG, TSM and ANT on startup if due, every 30 minutes after a full successful check, and after 15 minutes when any upstream check fails. A Mac that sleeps catches up when the process can next run. This host uses the existing private HTTPS connection and starts the backend at login. The SEC client keeps the declared operator contact and shared throttle. [SEC automated access](https://www.sec.gov/about/developer-resources)
 
 The first verified snapshot establishes each issuer’s starting point and shows up to seven days of recent metadata and exact retained briefs without starting historical inference. Later checks record newly observed events. A matching source rule queues one private brief per filing identity, using the latest readable brief as context when available. Unrecognized layouts and filings beyond the verified policy still link to their originals. Each blocked or failed paid attempt stays terminal. The watcher uses the same durable worker and authorized AI balance as Ask and Create.
 
 Authenticated `GET /owner/v1/filing-watch` reads the checkpoint, per-company SEC check times, recent filing URLs, job state, and exact brief versions where those versions still pass owner-read validation. It never contacts the SEC or admits a job. Updates refreshes while visible and reports when the remaining AI balance cannot fund a brief. The old end time stays in the ledger as part of the grant and reservation identity. After the grant is explicitly made open-ended, the existing balance remains usable until exhausted, with all previous spending and holds still charged against the original $20.
+
+Company Financials and the Overview revenue card share verified SEC Company Facts receipts that survive a backend restart. The watched companies refresh in the background shortly after startup and every four hours. Financials shows the original retrieval time, and the Overview names the reported fiscal period and links the filing. A public-source outage can leave the previous receipt visible with its original dates. This refresh uses the official SEC source and shares its throttle with filing checks. It makes no AI request.
 
 ## Candidate selection
 

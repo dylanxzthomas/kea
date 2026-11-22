@@ -21,13 +21,13 @@ from .assistant_api import (AssistantError, PrivateAssistantService, QuestionDep
                             make_server)
 from .budget import BudgetError, PilotBudgetLedger, read_budget_snapshot, verify_budget_period
 from .documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient
-from .financial_history import OwnerFinancialHistory
+from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .generate_research import load_config as load_generation_config, _money, _stamp
 from .http_limits import PrivateHTTPSOriginPolicy
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
-from .owner_filing_watch import OwnerFilingWatch
+from .owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
@@ -44,6 +44,7 @@ from .storage import PilotStore
 SCHEMA = "private-assistant-runtime-v1"
 AUTO_SCHEMA = "curated-auto-policies-v1"
 MAX_CONFIG_BYTES = 16_000
+FINANCIAL_REFRESH_SECONDS = 4 * 60 * 60
 
 
 class RuntimeConfigurationError(ValueError):
@@ -362,6 +363,8 @@ class AssistantRuntime:
     def __init__(self, config, service, token):
         self.config, self.service, self._token = config, service, token
         self.server, self._server_thread = None, None
+        self._financial_stop = threading.Event()
+        self._financial_thread = None
 
     def start(self):
         if self.server is not None:
@@ -378,10 +381,30 @@ class AssistantRuntime:
             self.service.close()
             raise
         self.server, self._server_thread = server, thread
+        if self.config.filing_watch_enabled:
+            self._financial_thread = threading.Thread(target=self._refresh_financials, daemon=True,
+                                                      name="private-financial-refresh")
+            self._financial_thread.start()
+
+    def _refresh_financials(self):
+        # Let the first filing check complete before starting the larger public SEC
+        # downloads. The refresh stays separate from authenticated reads and inference.
+        delay = 15
+        financials = self.service.owner.financial_history
+        while not self._financial_stop.wait(delay):
+            for symbol in WATCH_SYMBOLS:
+                if self._financial_stop.is_set():
+                    return
+                try:
+                    financials.prewarm(symbol)
+                except (FinancialHistoryUnavailable, FinancialHistoryBusy):
+                    continue
+            delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):
         if self._server_thread is threading.current_thread():
             raise RuntimeConfigurationError("Shutdown must run outside the HTTP serving thread.")
+        self._financial_stop.set()
         self.service.stop_admission()
         try:
             if self.server is not None:
@@ -405,6 +428,9 @@ class AssistantRuntime:
                 while worker.is_alive():
                     worker.join(timeout=1)
                 self.service.close()
+            finally:
+                if self._financial_thread is not None:
+                    self._financial_thread.join(timeout=2)
 
 
 def build_runtime(config, *, api_key, token, market_environment=None):
@@ -459,7 +485,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
         market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
-                                financial_history=OwnerFinancialHistory(sec),
+                                financial_history=OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir),
                                 quarter_report=OwnerQuarterReport(sec, documents),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
