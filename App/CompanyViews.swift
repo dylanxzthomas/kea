@@ -283,7 +283,12 @@ struct CompanyHub: View {
             latestPreview
             readings
         } else {
-            about
+            VStack(alignment: .leading, spacing: 12) {
+                about
+                CompanyLatestReportSection(company: company) {
+                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
+                }
+            }
             nextInKea
             latestPreview
             // With no research loaded there can be no interpretations; a third empty block only pushed

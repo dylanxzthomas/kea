@@ -1,0 +1,139 @@
+import SwiftUI
+
+/// A compact company Overview figure with links to the reported series and its original filing.
+struct CompanyLatestReportSection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+
+    let company: ResearchCompany
+    let openFinancials: () -> Void
+
+    private struct Request: Equatable {
+        let symbol: String
+        let cik: String
+        let session: UUID
+    }
+
+    private struct FilingURL: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    @State private var result: (request: Request, report: CompanyLatestReport)?
+    @State private var filing: FilingURL?
+
+    private var request: Request? {
+        guard owner.isConnected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+        return .init(symbol: company.symbol, cik: company.cik, session: owner.sessionID)
+    }
+
+    var body: some View {
+        let current = request
+        VStack(alignment: .leading, spacing: 0) {
+            if let result, result.request == current { content(result.report) }
+        }
+        .task(id: current) {
+            guard let current else { return }
+            await load(current, for: company)
+        }
+        .onChange(of: current) { _, _ in filing = nil }
+        .fullScreenCover(item: $filing) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    private func content(_ report: CompanyLatestReport) -> some View {
+        let amount = format(report.current.amount)
+        let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
+        return VStack(alignment: .leading, spacing: 7) {
+            Button(action: openFinancials) {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Reported revenue").font(.subheadline.weight(.semibold))
+                        FinancialNumberText(text: amount, value: report.current.amount, contextID: context)
+                            .font(.display(.title2)).accessibilityLabel(Text("\(amount) \(report.currency)"))
+                        dateRange(report.current, label: report.quarterly ? "Fiscal quarter" : "Fiscal year")
+                        Text("\(report.currency) · \(report.basis)").font(.caption).foregroundStyle(Palette.muted)
+                        if let change = report.change {
+                            Text("\(change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year")
+                                .font(.footnote.weight(.medium))
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens Financials for \(company.symbol)")
+
+            if let prior = report.prior {
+                DisclosureGroup("Prior-year period") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        dateRange(prior, label: nil)
+                        Text("\(format(prior.amount)) \(report.currency)").monospacedDigit()
+                        if prior.filingURL != report.current.filingURL {
+                            sourceButton("Prior-year SEC filing", url: prior.filingURL)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+            }
+            let sameSource = report.prior?.filingURL == report.current.filingURL
+            let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
+            sourceButton(title, url: report.current.filingURL)
+        }
+        .surface(padding: 14)
+        .accessibilityIdentifier("company.reported-revenue")
+    }
+
+    private func dateRange(_ period: CompanyLatestReport.Period, label: String?) -> some View {
+        let dates = "\(ResearchDate.display(period.start)) – \(ResearchDate.display(period.end))"
+        return Text(label.map { "\($0) · \(dates)" } ?? dates)
+            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func format(_ amount: Decimal) -> String {
+        amount.formatted(.number.precision(.fractionLength(0...8)).locale(locale))
+    }
+
+    private func sourceButton(_ title: String, url: URL) -> some View {
+        Button { filing = FilingURL(url: url) } label: {
+            Label(title, systemImage: "arrow.up.right")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the original SEC document")
+    }
+
+    @MainActor private func load(_ current: Request, for company: ResearchCompany) async {
+        guard current == request else { return }
+        async let exactReport = supplementalReport(for: company)
+        if let receipt = try? await owner.readFinancialHistory(for: company),
+           let report = CompanyLatestReport.from(receipt, for: company),
+           !Task.isCancelled, current == request {
+            result = (current, report)
+        }
+        guard let report = await exactReport, !Task.isCancelled, current == request else { return }
+        if let result, result.request == current, !report.supersedes(result.report) { return }
+        result = (current, report)
+    }
+
+    @MainActor private func supplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
+        switch (company.symbol, company.cik) {
+        case ("TSM", "0001046179"):
+            guard let receipt = try? await owner.readTSMQuarterReport() else { return nil }
+            return CompanyLatestReport.from(receipt, for: company)
+        case ("ANT", "0002130357"):
+            guard let receipt = try? await owner.readANTAnnualReport() else { return nil }
+            return CompanyLatestReport.from(receipt, for: company)
+        default:
+            return nil
+        }
+    }
+}

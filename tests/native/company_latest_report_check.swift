@@ -1,0 +1,104 @@
+import Foundation
+
+// Authored figures for the selection cases. An optional saved ANT receipt exercises the real prospectus parser.
+@main struct CompanyLatestReportCheck {
+    private static let issuer = ResearchCompany(symbol: "AAPL", name: "Apple", cik: "0000320193")
+    private static let tsm = ResearchCompany(symbol: "TSM", name: "TSMC", cik: "0001046179")
+    private static let ant = ResearchCompany(symbol: "ANT", name: "Anthropic", cik: "0002130357")
+    private static let asOf = "2026-11-20T12:00:00Z"
+
+    static func main() throws {
+        let current = point("13000000000", start: "2026-04-01", end: "2026-06-30", date: "2026-07-28", number: 2)
+        let prior = point("10000000000", start: "2025-04-01", end: "2025-06-30", date: "2025-07-29", number: 1, year: "25")
+        let year = point("42000000000", start: "2025-07-01", end: "2026-06-30", date: "2026-08-02", number: 3, form: "10-K")
+        let filing = try history(quarterly: [current, prior])
+        let report = CompanyLatestReport.from(filing, for: issuer)!
+        precondition(report.quarterly && report.form == "10-Q" && report.basis == "US GAAP" && report.currency == "USD")
+        precondition(report.current.start == "2026-04-01" && report.current.end == "2026-06-30" && report.current.amount == 13_000_000_000)
+        precondition(report.prior?.start == "2025-04-01" && report.prior?.end == "2025-06-30" && report.change == Decimal(string: "0.3"))
+        precondition(report.current.filingURL.lastPathComponent == "0000320193-26-000002-index.html")
+        precondition(report.prior?.filingURL.lastPathComponent == "0000320193-25-000001-index.html")
+        precondition(CompanyLatestReport.from(filing, for: tsm) == nil)
+        precondition(CompanyLatestReport.from(filing, for: .init(symbol: "AAPL", name: "Another issuer", cik: tsm.cik)) == nil)
+
+        let tie = CompanyLatestReport.from(try history(annual: [year], quarterly: [current, prior]), for: issuer)!
+        precondition(!tie.quarterly && tie.form == "10-K" && tie.current.amount == 42_000_000_000)
+        let revisedPrior = prior.merging(["filed_at": "2026-08-01"]) { _, value in value }
+        let noBaseline = CompanyLatestReport.from(try history(quarterly: [current, revisedPrior]), for: issuer)
+        precondition(noBaseline?.current.amount == report.current.amount && noBaseline?.prior == nil && noBaseline?.change == nil)
+
+        let quarter = try supplemental(tsm: true, year: "2026", previous: "2025")
+        let interim = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self, from: quarter)
+        try interim.validate(now: clock())
+        let tsmReport = CompanyLatestReport.from(interim, for: tsm)!
+        precondition(tsmReport.quarterly && tsmReport.form == "6-K" && tsmReport.currency == "TWD")
+        precondition(tsmReport.basis == "Taiwan-endorsed IAS 34" && tsmReport.current.end == "2026-09-30")
+        precondition(tsmReport.current.filingURL == tsmReport.prior?.filingURL && tsmReport.current.filingURL.lastPathComponent == "exhibit.htm")
+        precondition(tsmReport.supersedes(tie) && !tie.supersedes(tsmReport))
+        precondition(CompanyLatestReport.from(interim, for: ant) == nil)
+
+        let annual = try supplemental(tsm: false, year: "2025", previous: "2024")
+        let prospectus = try ResearchJSON.decoder.decode(OwnerANTAnnualReport.self, from: annual)
+        try prospectus.validate(now: clock())
+        let antReport = CompanyLatestReport.from(prospectus, for: ant)!
+        precondition(!antReport.quarterly && antReport.form == "424B4" && antReport.basis == "US GAAP")
+        precondition(antReport.current.end == "2025-12-31" && antReport.prior?.end == "2024-12-31")
+        precondition(antReport.current.filingURL == antReport.prior?.filingURL && antReport.change == Decimal(string: "0.3"))
+        precondition(CompanyLatestReport.from(prospectus, for: tsm) == nil)
+        print("Company reported revenue checks passed with authored receipts.")
+
+        if let path = CommandLine.arguments.dropFirst().first {
+            let realReceipt = try ResearchJSON.decoder.decode(OwnerANTAnnualReport.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            try realReceipt.validate()
+            let realReport = CompanyLatestReport.from(realReceipt, for: ant)!
+            precondition(realReport.current.end == "2025-12-31" && realReport.prior?.end == "2024-12-31")
+            precondition(realReport.change != nil && realReport.current.filingURL == realReport.prior?.filingURL)
+            print("Retained real ANT prospectus receipt passed.")
+        }
+    }
+
+    private static func point(_ amount: String, start: String, end: String, date: String, number: Int,
+                              year: String = "26", form: String = "10-Q") -> [String: String] {
+        let id = "0000320193-\(year)-\(String(format: "%06d", number))"
+        return ["value": amount, "period_start": start, "period_end": end, "form": form, "filed_at": date,
+                "accession": id, "filing_url": "https://www.sec.gov/Archives/edgar/data/320193/\(id.replacingOccurrences(of: "-", with: ""))/\(id)-index.html"]
+    }
+
+    private static func history(annual: [[String: String]] = [], quarterly: [[String: String]]) throws -> OwnerFinancialHistory {
+        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.allCases.map { metric in
+            let revenue = metric == .revenue
+            return ["id": metric.rawValue, "label": metric.label, "status": revenue ? "available" : "unavailable",
+                    "accounting_basis": revenue ? "US GAAP" : NSNull(), "taxonomy": revenue ? "us-gaap" : NSNull(),
+                    "concept": revenue ? "Revenue" : NSNull(), "unit": revenue ? "USD" : NSNull(),
+                    "annual": revenue ? annual : [], "quarterly": revenue ? quarterly : []]
+        }
+        let payload: [String: Any] = ["schema_version": "financial-history-v1", "symbol": issuer.symbol, "cik": issuer.cik,
+                                      "status": "available", "source_url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",
+                                      "retrieved_at": asOf, "metrics": metrics]
+        let receipt = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: JSONSerialization.data(withJSONObject: payload))
+        try receipt.validate(for: issuer, now: clock())
+        return receipt
+    }
+
+    private static func supplemental(tsm isTSM: Bool, year: String, previous: String) throws -> Data {
+        let company = isTSM ? tsm : ant
+        let id = "\(company.cik)-26-000001"
+        let archive = "https://www.sec.gov/Archives/edgar/data/\(Int(company.cik)!)/\(id.replacingOccurrences(of: "-", with: ""))/"
+        func period(_ year: String, value: String) -> [String: String] {
+            ["period_start": year + (isTSM ? "-07-01" : "-01-01"), "period_end": year + (isTSM ? "-09-30" : "-12-31"), "value": value]
+        }
+        var report: [String: Any] = ["accession": id, "filed_at": "2026-11-15", "retrieved_at": asOf,
+                                     "currency": isTSM ? "TWD" : "USD", "accounting_basis": isTSM ? "Taiwan-endorsed IAS 34" : "US GAAP",
+                                     "current": period(year, value: "130000000"), "prior": period(previous, value: "100000000")]
+        if isTSM {
+            report["filing_url"] = archive + id + "-index.htm"
+            report["exhibit_url"] = archive + "exhibit.htm"
+        } else {
+            report["original_url"] = archive + "prospectus.htm"
+        }
+        return try JSONSerialization.data(withJSONObject: ["schema_version": isTSM ? "tsm-quarter-report-v1" : "ant-prospectus-annual-v1",
+                                                           "symbol": company.symbol, "cik": company.cik, "status": "available", "report": report])
+    }
+
+    private static func clock() -> Date { ISO8601DateFormatter().date(from: asOf)! }
+}
