@@ -100,9 +100,16 @@ struct AutomatedFilingUpdates: View {
     private func featuredBrief(_ item: OwnerFilingWatch.Item, figureRequest: AutomatedFilingFigure.Request?) -> some View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
+        let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
+        let description = monthly == nil ? filingTitle(item.form) : "Form 6-K"
         return VStack(alignment: .leading, spacing: 9) {
-            note("\(item.symbol) · \(filingTitle(item.form)) · Filed \(ownerClock(item.publishedAt))")
-            if let readable {
+            note("\(item.symbol) · \(description) · Filed \(ownerClock(item.publishedAt))")
+            if let monthly {
+                Text("TSMC monthly revenue")
+                    .font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                TSMMonthlyRevenueFigure(report: monthly)
+            } else if let readable {
                 Text(readable.draft.title)
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -260,10 +267,11 @@ struct AutomatedFilingUpdates: View {
         if !rows.isEmpty {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in
+                let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
                 VStack(alignment: .leading, spacing: 4) {
                     Button { router.push(.company(item.symbol), in: .updates) } label: {
                         HStack(spacing: 8) {
-                            Text("\(item.symbol) · \(filingTitle(item.form))")
+                            Text("\(item.symbol) · \(monthly == nil ? filingTitle(item.form) : "Monthly revenue")")
                                 .font(.headline).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
@@ -278,6 +286,7 @@ struct AutomatedFilingUpdates: View {
                     note("\(item.form) · Filed \(ownerClock(item.publishedAt)) · \(label(for: item.status))")
                     // The release's own reported number, readable before (or without) its Kea brief.
                     if let revenue = item.verifiedRevenue(now: receiptReadAt) { compactRevenue(revenue, item: item) }
+                    if let monthly { TSMMonthlyRevenueFigure(report: monthly) }
                     if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }

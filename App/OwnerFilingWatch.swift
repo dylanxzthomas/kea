@@ -34,17 +34,19 @@ struct OwnerFilingWatch: Decodable, Equatable {
         /// drops only this figure, never the filing notice or its brief route. Use
         /// `verifiedRevenue(now:)`, never this raw value, for display.
         let reportedRevenue: ReportedRevenueWire?
+        let reportedMonthlyRevenue: MonthlyRevenueWire?
 
         var id: String { eventId }
 
         private enum CodingKeys: String, CodingKey {
-            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, reportedRevenue
+            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, reportedRevenue, reportedMonthlyRevenue
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
-             status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil) {
+             status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
+            self.reportedMonthlyRevenue = reportedMonthlyRevenue
         }
 
         init(from decoder: Decoder) throws {
@@ -57,6 +59,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             status = try values.decode(Status.self, forKey: .status)
             versionId = try values.decodeIfPresent(String.self, forKey: .versionId)
             reportedRevenue = (try? values.decodeIfPresent(ReportedRevenueWire.self, forKey: .reportedRevenue)) ?? nil
+            reportedMonthlyRevenue = (try? values.decodeIfPresent(MonthlyRevenueWire.self, forKey: .reportedMonthlyRevenue)) ?? nil
         }
 
         func matches(_ draft: OwnerDraft, issuer: ResearchCompany?) -> Bool {
@@ -96,6 +99,30 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let sourceSHA256: String
     }
 
+    struct MonthlyRevenueWire: Decodable, Equatable {
+        struct Period: Decodable, Equatable {
+            let periodEnd: String
+            let amountThousands: String
+        }
+        let schemaVersion: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String
+        let current: Period
+        let prior: Period
+    }
+
+    struct VerifiedMonthlyRevenue: Equatable {
+        let eventID: String
+        let currentEnd: String
+        let priorEnd: String
+        let currentTWD: Decimal
+        let priorTWD: Decimal
+        /// Year-over-year ratio. A zero prior period has no comparable percentage.
+        let change: Decimal?
+        let filing: URL
+    }
+
     let schemaVersion: String
     let lastCheckedAt: String?
     let nextCheckAt: String?
@@ -103,6 +130,28 @@ struct OwnerFilingWatch: Decodable, Equatable {
     let issuers: [Issuer]
     let items: [Item]
     let budgetStatus: String?
+    private let tsmMonthlyRevenue: Item?
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, lastCheckedAt, nextCheckAt, status, issuers, items, budgetStatus, tsmMonthlyRevenue
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(String.self, forKey: .schemaVersion)
+        lastCheckedAt = try values.decodeIfPresent(String.self, forKey: .lastCheckedAt)
+        nextCheckAt = try values.decodeIfPresent(String.self, forKey: .nextCheckAt)
+        status = try values.decode(Status.self, forKey: .status)
+        issuers = try values.decode([Issuer].self, forKey: .issuers)
+        items = try values.decode([Item].self, forKey: .items)
+        budgetStatus = try values.decodeIfPresent(String.self, forKey: .budgetStatus)
+        tsmMonthlyRevenue = (try? values.decodeIfPresent(Item.self, forKey: .tsmMonthlyRevenue)) ?? nil
+    }
+
+    func latestTSMMonthlyRevenue(now: Date) -> VerifiedMonthlyRevenue? {
+        guard issuers.contains(where: { $0.cik == "0001046179" && $0.symbols.contains("TSM") }) else { return nil }
+        return tsmMonthlyRevenue?.verifiedMonthlyRevenue(now: now)
+    }
 
     var newestReady: Item? {
         items.lazy.filter { $0.status == .ready }.max { Self.published($0) < Self.published($1) }
@@ -169,6 +218,54 @@ struct OwnerFilingWatch: Decodable, Equatable {
 }
 
 extension OwnerFilingWatch.Item {
+    func verifiedMonthlyRevenue(now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
+        guard symbol == "TSM", form == "6-K", matchesMonthlyReportID,
+              let wire = reportedMonthlyRevenue, wire.schemaVersion == "sec-tsm-monthly-revenue-v1", wire.currency == "TWD",
+              Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
+              let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
+              let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
+              retrieved >= published, retrieved <= now.addingTimeInterval(5 * 60) else { return nil }
+
+        let accession = eventId.suffix(20).replacingOccurrences(of: "-", with: "")
+        let prefix = "https://www.sec.gov/Archives/edgar/data/1046179/\(accession)/"
+        let filename = String(sourceUrl.dropFirst(prefix.count))
+        guard sourceUrl.hasPrefix(prefix), Self.matches(filename, #"\Atsm-revenue[0-9]{8}\.htm\z"#),
+              let filing = URL(string: sourceUrl) else { return nil }
+        var archiveCalendar = Calendar(identifier: .gregorian)
+        archiveCalendar.timeZone = TimeZone(identifier: "America/New_York") ?? .gmt
+        let filingDay = publishedAt.count == 10 ? publishedAt : Self.day(published, calendar: archiveCalendar)
+        guard filename == "tsm-revenue\(filingDay.replacingOccurrences(of: "-", with: "")).htm" else { return nil }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let filingDate = OwnerFilingCheckValidator.timestamp(filingDay, dateAllowed: true),
+              let filingMonth = calendar.dateInterval(of: .month, for: filingDate),
+              let currentEnd = calendar.date(byAdding: .day, value: -1, to: filingMonth.start),
+              let priorMonth = calendar.date(byAdding: .year, value: -1, to: filingMonth.start),
+              let priorEnd = calendar.date(byAdding: .day, value: -1, to: priorMonth),
+              wire.current.periodEnd == Self.day(currentEnd, calendar: calendar),
+              wire.prior.periodEnd == Self.day(priorEnd, calendar: calendar),
+              let current = Self.monthlyAmount(wire.current.amountThousands),
+              let prior = Self.monthlyAmount(wire.prior.amountThousands) else { return nil }
+        return .init(eventID: eventId, currentEnd: wire.current.periodEnd, priorEnd: wire.prior.periodEnd,
+                     currentTWD: current, priorTWD: prior, change: prior == 0 ? nil : (current - prior) / prior, filing: filing)
+    }
+
+    private var matchesMonthlyReportID: Bool {
+        Self.matches(eventId, #"\Asec:0001046179:[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#)
+    }
+
+    private static func day(_ value: Date, calendar: Calendar) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: value)
+        return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
+    }
+
+    private static func monthlyAmount(_ value: String) -> Decimal? {
+        guard matches(value, #"\A(?:0|[1-9][0-9]{0,14})\z"#),
+              let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        return amount * 1000
+    }
+
     /// The release's comparable-quarter revenue, or nil when any check fails. Checks it against this
     /// item (issuer, accession, exact 8-K form, publication) and against `now`.
     func verifiedRevenue(now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
@@ -221,7 +318,7 @@ extension OwnerFilingWatch {
     /// brief. Equal publication times keep the ready brief.
     func lead(now: Date) -> Item? {
         let ready = newestReady
-        let verified = items.filter { $0.id != ready?.id && $0.verifiedRevenue(now: now) != nil }
+        let verified = items.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil || $0.verifiedMonthlyRevenue(now: now) != nil) }
         return ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
     }
 

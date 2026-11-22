@@ -94,6 +94,48 @@ import Foundation
         try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/789019/000078901926000077/x.htm"]), "unsupported issuer",
                       symbol: "MSFT", cik: "0000789019", eventAcc: "0000789019-26-000077")
 
+        let tsmCIK = "0001046179", tsmAccession = "0001046179-26-000901"
+        let monthURL = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000901/tsm-revenue20261012.htm"
+        let monthly: [String: Any] = ["schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                      "source_sha256": String(repeating: "0", count: 64), "retrieved_at": "2026-10-12T15:05:00Z",
+                                      "current": ["period_end": "2026-09-30", "amount_thousands": "12345"],
+                                      "prior": ["period_end": "2025-09-30", "amount_thousands": "10000"]]
+        func monthReport(top: [String: Any]? = [:], fields: [String: Any] = [:], inUpdates: Bool = false) throws -> OwnerFilingWatch {
+            let blank = try receipt(item: nil, symbol: "TSM", cik: tsmCIK, eventAcc: tsmAccession, form: "6-K",
+                                    published: "2026-10-12T15:00:00Z", status: "filing_available")
+            var object = try JSONSerialization.jsonObject(with: blank) as! [String: Any]
+            var item = (object["items"] as! [[String: Any]])[0]
+            item["source_url"] = monthURL
+            item["reported_monthly_revenue"] = monthly.merging(fields) { _, replacement in replacement }
+            object["items"] = inUpdates ? [item] : []
+            if let top { object["tsm_monthly_revenue"] = item.merging(top) { _, replacement in replacement } }
+            return try read(JSONSerialization.data(withJSONObject: object))
+        }
+        let tsm = try monthReport(inUpdates: true)
+        let month = tsm.latestTSMMonthlyRevenue(now: now)
+        check(month?.currentTWD == 12_345_000 && month?.priorTWD == 10_000_000, "TSMC thousands expand to exact TWD")
+        check(month?.change == Decimal(string: "0.2345"), "monthly year-over-year uses the paired exact month")
+        check(month?.filing.absoluteString == monthURL && month?.currentEnd == "2026-09-30", "source and month end are retained")
+        check(tsm.lead(now: now)?.verifiedMonthlyRevenue(now: now) == month, "new monthly report can lead without a brief job")
+        let tsmOverviewOnly = try monthReport()
+        check(tsmOverviewOnly.lead(now: now) == nil && tsmOverviewOnly.latestTSMMonthlyRevenue(now: now) == month, "older monthly report remains company-only")
+        check(try monthReport(top: nil).latestTSMMonthlyRevenue(now: now) == nil, "old watch response without TSM data is valid")
+        let badMonthly: [[String: Any]] = [
+            ["currency": "USD"], ["retrieved_at": "2026-10-12T14:59:59Z"], ["retrieved_at": "2026-11-02T00:00:00Z"],
+            ["current": ["period_end": "2026-09-29", "amount_thousands": "12345"]],
+            ["prior": ["period_end": "2025-08-31", "amount_thousands": "10000"]],
+            ["prior": ["period_end": "2025-09-30", "amount_thousands": "010000"]],
+        ]
+        for (index, bad) in badMonthly.enumerated() {
+            let watch = try monthReport(fields: bad, inUpdates: true)
+            check(watch.latestTSMMonthlyRevenue(now: now) == nil && watch.items.count == 1 && watch.lead(now: now) == nil,
+                  "invalid monthly field \(index) drops the figure only")
+        }
+        check(try monthReport(top: ["source_url": monthURL.replacingOccurrences(of: "tsm-revenue20261012", with: "tsm-revenue20261010")]).latestTSMMonthlyRevenue(now: now) == nil,
+              "TSMC document date must match the SEC filing date")
+        check(try monthReport(top: ["source_url": monthURL.replacingOccurrences(of: "000104617926000901", with: "000104617926000902")]).latestTSMMonthlyRevenue(now: now) == nil,
+              "a different SEC accession cannot replace the report")
+
         print("Reported revenue watch checks: \(passed) passed. Authored values only.")
     }
 }

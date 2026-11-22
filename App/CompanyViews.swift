@@ -294,6 +294,9 @@ struct CompanyHub: View {
                 startsQuarterlyFinancials = quarterly
                 withMotion(reduceMotion: reduceMotion) { tab = .financials }
             }
+            if company.symbol == "TSM", company.cik == "0001046179" {
+                CompanyMonthlyReportSection()
+            }
         }
         CompanyMarketSection(company: company, isSample: isDemo,
                              nextAction: isDemo || company.cik.isEmpty ? nil

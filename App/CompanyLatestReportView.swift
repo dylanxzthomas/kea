@@ -156,3 +156,75 @@ struct CompanyLatestReportSection: View {
         }
     }
 }
+
+/// A separate company Overview section for the issuer's same-month sales release.
+struct CompanyMonthlyReportSection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var result: (session: UUID, report: OwnerFilingWatch.VerifiedMonthlyRevenue)?
+
+    var body: some View {
+        let session = owner.sessionID
+        VStack(alignment: .leading, spacing: 0) {
+            if owner.isConnected, let result, result.session == session {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Monthly revenue").font(.headline).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    TSMMonthlyRevenueFigure(report: result.report)
+                    Link(destination: result.report.filing) {
+                        Label("SEC Form 6-K", systemImage: "arrow.up.right")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                }
+                .surface(padding: 14)
+                .accessibilityIdentifier("company.tsm-monthly-revenue")
+            }
+        }
+        .task(id: owner.isConnected ? session : nil) {
+            guard owner.isConnected,
+                  let receipt = try? await owner.readFilingWatch(), !Task.isCancelled, owner.sessionID == session else { return }
+            result = receipt.latestTSMMonthlyRevenue(now: Date()).map { (session, $0) }
+        }
+    }
+}
+
+struct TSMMonthlyRevenueFigure: View {
+    @Environment(\.locale) private var locale
+    let report: OwnerFilingWatch.VerifiedMonthlyRevenue
+
+    var body: some View {
+        let amount = format(report.currentTWD / 1_000_000_000, digits: 2)
+        VStack(alignment: .leading, spacing: 5) {
+            FinancialNumberText(text: "NT$\(amount)B", value: report.currentTWD, contextID: "\(report.eventID)|month|TWD")
+                .font(.display(.title2)).foregroundStyle(Palette.ink)
+                .accessibilityLabel(Text("\(amount) billion New Taiwan dollars"))
+            Text("Month ended \(ResearchDate.display(report.currentEnd))")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if let change = report.change {
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                Text("\(percent) year over year")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+            }
+            DisclosureGroup("Exact reported amounts") {
+                VStack(alignment: .leading, spacing: 6) {
+                    amounts(report.currentTWD, end: report.currentEnd)
+                    amounts(report.priorTWD, end: report.priorEnd)
+                }
+                .padding(.top, 6)
+            }
+            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+        }
+    }
+
+    private func amounts(_ value: Decimal, end: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Month ended \(ResearchDate.display(end))").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(format(value, digits: 0)) TWD").monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func format(_ amount: Decimal, digits: Int) -> String {
+        amount.formatted(.number.precision(.fractionLength(0...digits)).locale(locale))
+    }
+}
