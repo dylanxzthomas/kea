@@ -21,12 +21,15 @@ import Foundation
             }
             return x
         }
-        func watch(_ items: [[String: Any]]) throws -> OwnerFilingWatch {
+        func issuer(_ cik: String, _ symbol: String, _ state: String = "watching", checked: Bool = false) -> [String: Any] {
+            ["cik": cik, "symbols": [symbol], "state": state,
+             "checked_at": checked ? "2026-11-01T10:59:59Z" : NSNull()]
+        }
+        func watch(_ items: [[String: Any]], issuers: [[String: Any]]? = nil) throws -> OwnerFilingWatch {
             let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-01T11:00:00Z", "next_check_at": NSNull(),
                                          "status": "active", "budget_status": NSNull(),
-                                         "issuers": [["cik": "0000320193", "symbols": ["AAPL"], "state": "watching", "checked_at": NSNull()],
-                                                     ["cik": "0001652044", "symbols": ["GOOG"], "state": "watching", "checked_at": NSNull()],
-                                                     ["cik": "0001045810", "symbols": ["NVDA"], "state": "watching", "checked_at": NSNull()]],
+                                         "issuers": issuers ?? [issuer("0000320193", "AAPL"), issuer("0001652044", "GOOG"),
+                                                                issuer("0001045810", "NVDA")],
                                          "items": items]
             let w = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: object))
             try w.validate(companies: ResearchCompany.initial, now: now)
@@ -59,6 +62,16 @@ import Foundation
         check(try watch([aaplQueued]).lead(now: now)?.symbol == "AAPL", "verified release leads with no ready brief")
         check(try watch([pendingPlain]).lead(now: now) == nil, "no ready brief and no verified figure: no card")
         check(try watch([]).lead(now: now) == nil, "empty receipt: no card")
+        let appleQuiet = issuer("0000320193", "AAPL", "quiet", checked: true)
+        let nvidiaQuiet = issuer("0001045810", "NVDA", "quiet", checked: true)
+        let quietWithEarlierBrief = try watch([readyOld], issuers: [appleQuiet, nvidiaQuiet])
+        check(quietWithEarlierBrief.latestCheckWasQuiet && quietWithEarlierBrief.newestReady != nil,
+              "a verified quiet check can still show an earlier brief")
+        check(try !watch([], issuers: []).latestCheckWasQuiet, "empty coverage is not a verified quiet check")
+        check(try !watch([], issuers: [appleQuiet, issuer("0001045810", "NVDA", "quiet")]).latestCheckWasQuiet,
+              "an unverified issuer cannot be used to call a check quiet")
+        check(try !watch([], issuers: [appleQuiet, issuer("0001045810", "NVDA", "no_eligible_filing", checked: true)]).latestCheckWasQuiet,
+              "new filings outside brief coverage still count as a change")
 
         print("Updates lead checks: \(passed) passed. Authored values only.")
     }

@@ -168,6 +168,12 @@ struct OwnerFilingWatch: Decodable, Equatable {
         items.lazy.filter { $0.status == .ready }.max { Self.published($0) < Self.published($1) }
     }
 
+    var latestCheckWasQuiet: Bool {
+        status == .active && !issuers.isEmpty && issuers.allSatisfy {
+            $0.state == "quiet" && $0.checkedAt != nil
+        }
+    }
+
     func validate(companies: [ResearchCompany], now: Date) throws {
         let deadline = now.addingTimeInterval(5 * 60)
         guard schemaVersion == "owner-filing-watch-v1", issuers.count <= 16, items.count <= 100,

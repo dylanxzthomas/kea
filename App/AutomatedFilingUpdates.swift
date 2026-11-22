@@ -79,13 +79,15 @@ struct AutomatedFilingUpdates: View {
         } else if !unchecked.isEmpty {
             NoticeView(text: "The latest SEC check couldn’t verify \(unchecked.joined(separator: ", ")).",
                        symbol: "exclamationmark.triangle", tone: .caution)
+        } else if phase == .loaded && receipt.latestCheckWasQuiet {
+            note("No new filings in the last SEC check.")
         } else if receipt.items.isEmpty {
             if receipt.issuers.isEmpty {
                 note("No companies are set up for automatic filing checks.")
             } else if receipt.issuers.contains(where: { $0.state == "baseline" }) {
                 note("The filing monitor is building or refreshing company coverage.")
             } else {
-                note("No new filings in the monitored SEC window.")
+                note("No filings are available in Updates yet.")
             }
         }
         if receipt.budgetStatus == "exhausted" {
