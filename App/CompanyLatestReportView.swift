@@ -19,7 +19,7 @@ struct CompanyLatestReportSection: View {
         var id: URL { url }
     }
 
-    @State private var result: (request: Request, report: CompanyLatestReport)?
+    @State private var result: (request: Request, report: CompanyLatestReport, exact: Bool)?
     @State private var filing: FilingURL?
 
     private var request: Request? {
@@ -121,15 +121,26 @@ struct CompanyLatestReportSection: View {
 
     @MainActor private func load(_ current: Request, for company: ResearchCompany) async {
         guard current == request else { return }
-        async let exactReport = supplementalReport(for: company)
-        if let receipt = try? await owner.readFinancialHistory(for: company),
-           let report = CompanyLatestReport.from(receipt, for: company),
-           !Task.isCancelled, current == request {
-            result = (current, report)
+        async let history: Void = loadHistory(current, for: company)
+        if let report = await supplementalReport(for: company) {
+            show(report, for: current, exact: true)
         }
-        guard let report = await exactReport, !Task.isCancelled, current == request else { return }
-        if let result, result.request == current, !report.supersedes(result.report) { return }
-        result = (current, report)
+        await history
+    }
+
+    @MainActor private func loadHistory(_ current: Request, for company: ResearchCompany) async {
+        guard let receipt = try? await owner.readFinancialHistory(for: company),
+              let report = CompanyLatestReport.from(receipt, for: company) else { return }
+        show(report, for: current, exact: false)
+    }
+
+    @MainActor private func show(_ report: CompanyLatestReport, for current: Request, exact: Bool) {
+        guard !Task.isCancelled, current == request else { return }
+        if let existing = result, existing.request == current, existing.exact != exact {
+            let preferExact = exact ? report.supersedes(existing.report) : existing.report.supersedes(report)
+            guard preferExact == exact else { return }
+        }
+        result = (current, report, exact)
     }
 
     @MainActor private func supplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
