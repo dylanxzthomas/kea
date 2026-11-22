@@ -6,12 +6,12 @@ struct CompaniesView: View {
     @EnvironmentObject private var store: ResearchStore
     @State private var search = ""
 
-    private func matches(_ c: ResearchCompany) -> Bool {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty || c.symbol.localizedCaseInsensitiveContains(q) || c.name.localizedCaseInsensitiveContains(q)
+    private var following: [ResearchCompany] {
+        store.companies.filter { store.isFollowing($0.symbol) && $0.matchesDirectoryQuery(search) }
     }
-    private var following: [ResearchCompany] { store.companies.filter { store.isFollowing($0.symbol) && matches($0) } }
-    private var others: [ResearchCompany] { store.companies.filter { !store.isFollowing($0.symbol) && matches($0) } }
+    private var others: [ResearchCompany] {
+        store.companies.filter { !store.isFollowing($0.symbol) && $0.matchesDirectoryQuery(search) }
+    }
 
     var body: some View {
         ScrollView {
@@ -20,7 +20,7 @@ struct CompaniesView: View {
 
                 if following.isEmpty && others.isEmpty {
                     TodayEmptyState(symbol: "magnifyingglass", title: "No supported match for “\(search)”",
-                                    message: "This build covers a small, curated set of US companies. It doesn't search the whole market.",
+                                    message: "Search Kea's covered companies by ticker or name.",
                                     primary: ("Clear search", { search = "" }))
                 }
                 if !following.isEmpty {
@@ -31,9 +31,6 @@ struct CompaniesView: View {
                     listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
                     rows(others)
                 }
-                Text("Following isn't owning — no holdings or brokerage needed.")
-                    .font(.caption).foregroundStyle(Palette.muted)
-                    .padding(.top, 20)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 28)
@@ -86,20 +83,13 @@ struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
     let company: ResearchCompany
 
-    private var status: String {
-        guard store.isFollowing(company.symbol) else { return "Not followed" }
-        let count = store.items.filter { $0.symbol == company.symbol }.count
-        return count == 0 ? "Following · nothing in Today" : "Following · \(count) in Today"
-    }
-
     var body: some View {
         HStack(spacing: 14) {
             Button { router.push(.company(company.symbol)) } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text(company.name).font(.headline).foregroundStyle(Palette.ink)
-                        Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        Text(company.displayName).font(.headline).foregroundStyle(Palette.ink)
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -917,6 +907,11 @@ struct CompactBriefRow: View {
 
 // BEGIN FOUNDATION COMPANY DISPLAY NAME
 extension ResearchCompany {
+    func matchesDirectoryQuery(_ search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || [symbol, name, displayName].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
     /// A short, recognizable name for headings and pickers. The registered name stays in `name`
     /// (About, accessibility). Share classes stay distinct (Alphabet Class A and Class C).
     var displayName: String {

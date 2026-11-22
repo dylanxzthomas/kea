@@ -11,6 +11,12 @@
         check(ResearchCompany(symbol: "X", name: "Example Corporation", cik: "0000000002").displayName == "Example", "corporate suffix dropped")
         check(ResearchCompany(symbol: "X", name: "Inc.", cik: "0000000002").displayName == "Inc.", "never empty")
         check(ResearchCompany.initial.allSatisfy { !$0.name.isEmpty }, "legal names retained")
+        let tsm = ResearchCompany.initial.first { $0.symbol == "TSM" }!
+        check(tsm.matchesDirectoryQuery(" tsm "), "ticker matches without case or extra whitespace")
+        check(tsm.matchesDirectoryQuery("TSMC"), "the name Kea shows is searchable")
+        check(tsm.matchesDirectoryQuery("Taiwan Semiconductor"), "legal name is searchable")
+        check(tsm.matchesDirectoryQuery(" \n"), "blank query keeps the company visible")
+        check(!tsm.matchesDirectoryQuery("AAPL"), "unrelated queries exclude the company")
         print("Company display name checks: \(passed) passed.")
     }
 }
