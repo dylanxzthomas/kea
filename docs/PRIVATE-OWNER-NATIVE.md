@@ -1,5 +1,7 @@
 # Native owner data/client foundation
 
+Run `python3 scripts/check_owner_native.py` for the current private-client checks, including reported Financials. The dated sections below record earlier acceptance runs. [Current build and live verification](BUILD-STATUS.md)
+
 November 19, 2026. This is a data/transport foundation for `PRIVATE-OWNER-API.md`, not the completed native workspace. Root owns Xcode target references, owner Store/session connection, independent persistence and UI integration; Fable owns presentation when its session is available.
 
 New files: `App/OwnerResearchModels.swift`, `App/OwnerResearchAPIClient.swift`. No existing native models/client/store/persistence or public v1 code was changed.
