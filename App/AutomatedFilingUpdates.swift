@@ -4,9 +4,11 @@ struct AutomatedFilingUpdates: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     @State private var phase = Phase.loading
     @State private var receipt: OwnerFilingWatch?
     @State private var lead: OwnerDraft?
+    @State private var reportedFigure: (request: AutomatedFilingFigure.Request, value: AutomatedFilingFigure)?
     @State private var showAllFilings = false
 
     let open: (OwnerRoute) -> Void
@@ -14,8 +16,16 @@ struct AutomatedFilingUpdates: View {
     private enum Phase { case loading, loaded, unavailable, failed }
     private var isVisible: Bool { router.tab == .updates && router.updates.isEmpty && scenePhase == .active }
 
+    private var figureRequest: AutomatedFilingFigure.Request? {
+        guard isVisible, owner.isConnected, let item = receipt?.newestReady,
+              let company = owner.ownerCompany(item.symbol), let draft = owner.availableDraft(lead),
+              item.matches(draft, issuer: company), draft.comparisons.isEmpty else { return nil }
+        return .init(item: item, company: company, session: owner.sessionID)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let request = figureRequest
+        return VStack(alignment: .leading, spacing: 12) {
             if let receipt {
                 if phase == .failed {
                     NoticeView(text: "Couldn’t refresh automatic updates. Showing the previous result.",
@@ -23,7 +33,7 @@ struct AutomatedFilingUpdates: View {
                 }
                 monitorStatus(receipt)
                 if let newest = receipt.newestReady {
-                    featuredBrief(newest)
+                    featuredBrief(newest, figureRequest: request)
                 }
                 recentFilings(receipt)
                 coverage(receipt)
@@ -45,6 +55,12 @@ struct AutomatedFilingUpdates: View {
         .task(id: isVisible) {
             guard isVisible else { return }
             await watchWhileVisible(session: owner.sessionID)
+        }
+        .task(id: request) {
+            guard let request, reportedFigure?.request != request,
+                  let figure = try? await request.read(using: owner),
+                  !Task.isCancelled, figureRequest == request else { return }
+            reportedFigure = (request, figure)
         }
     }
 
@@ -71,7 +87,7 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
-    private func featuredBrief(_ item: OwnerFilingWatch.Item) -> some View {
+    private func featuredBrief(_ item: OwnerFilingWatch.Item, figureRequest: AutomatedFilingFigure.Request?) -> some View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         return VStack(alignment: .leading, spacing: 9) {
@@ -93,6 +109,9 @@ struct AutomatedFilingUpdates: View {
                     .accessibilityElement(children: .combine)
                 }
                 note("AI-generated Kea brief · review not verified")
+                if let reportedFigure, figureRequest == reportedFigure.request {
+                    reportedRevenue(reportedFigure.value, version: readable.versionId)
+                }
             } else {
                 Text("\(company?.name ?? item.symbol) filing brief")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
@@ -110,6 +129,47 @@ struct AutomatedFilingUpdates: View {
         }
         .surface()
         .accessibilityIdentifier("updates.automatic.featured")
+    }
+
+    private func reportedRevenue(_ figure: AutomatedFilingFigure, version: String) -> some View {
+        let percent = figure.change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+        return VStack(alignment: .leading, spacing: 5) {
+            Hairline()
+            note("Reported revenue · year over year")
+            FinancialNumberText(text: percent, value: figure.change,
+                                contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)")
+                .font(.display(.title3)).foregroundStyle(Palette.ink)
+            note("\(figure.currency) · \(figure.basis)")
+            DisclosureGroup("Periods and SEC sources") {
+                reportedPeriod("Current period", figure.current, currency: figure.currency)
+                reportedPeriod("Prior-year period", figure.prior, currency: figure.currency)
+                if figure.currentSource == figure.priorSource {
+                    figureSource("SEC source for both periods", url: figure.currentSource)
+                } else {
+                    figureSource("Current period SEC source", url: figure.currentSource)
+                    figureSource("Prior period SEC source", url: figure.priorSource)
+                }
+            }
+            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+        }
+    }
+
+    private func reportedPeriod(_ title: String, _ period: AutomatedFilingFigure.Period, currency: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            note("\(title) · \(ResearchDate.display(period.start)) – \(ResearchDate.display(period.end))")
+            let amount = period.amount.formatted(.number.precision(.fractionLength(0...8)).locale(locale))
+            Text("\(amount) \(currency)").font(.subheadline.weight(.semibold)).monospacedDigit()
+        }
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func figureSource(_ title: String, url: URL) -> some View {
+        Link(destination: url) {
+            Label(title, systemImage: "arrow.up.right")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .frame(minHeight: 44, alignment: .leading)
+        }
     }
 
     @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch) -> some View {

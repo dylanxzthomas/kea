@@ -44,6 +44,7 @@ import Foundation
         precondition(revenue.unit == "TWD" && revenue.annual[0].value == "130.26")
         precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
         precondition(revenue.yearOverYear(quarterly: true) == nil)
+        try verifyFeaturedFigure(history)
         let negative = try validated(response(prior: "-100"))
         precondition(negative.metrics[0].yearOverYear(quarterly: false) == nil)
         let differentPeriod = try validated(response(priorEnd: "2024-12-22"))
@@ -58,6 +59,47 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func request(company: ResearchCompany, form: String, accession: String,
+                                filename: String = "fixture.htm") -> AutomatedFilingFigure.Request? {
+        let issuer = String(Int(company.cik)!)
+        let archive = accession.replacingOccurrences(of: "-", with: "")
+        let item = OwnerFilingWatch.Item(symbol: company.symbol, eventId: "sec:\(company.cik):\(accession)", form: form,
+                                        publishedAt: attempt, sourceUrl: "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(archive)/\(filename)",
+                                        status: .ready, versionId: "research:" + String(repeating: "f", count: 64))
+        return .init(item: item, company: company, session: UUID())
+    }
+
+    private static func verifyFeaturedFigure(_ history: OwnerFinancialHistory) throws {
+        let accession = "0001046179-26-000002"
+        let exact = request(company: company, form: "20-F", accession: accession)!
+        let figure = exact.figure(from: history)!
+        precondition(figure.change == Decimal(string: "0.3") && figure.basis == "IFRS" && figure.currency == "TWD")
+        precondition(figure.current.start == "2025-01-01" && figure.prior.end == "2024-12-31")
+        precondition(figure.currentSource == figure.priorSource)
+        precondition(request(company: company, form: "10-K", accession: accession)?.figure(from: history) == nil)
+        precondition(request(company: company, form: "20-F", accession: "0001046179-26-000999")?.figure(from: history) == nil)
+        precondition(request(company: company, form: "8-K", accession: accession) == nil)
+        let wrongIssuer = ResearchCompany(symbol: "TSM", name: "Fixture", cik: "0000320193")
+        precondition(request(company: wrongIssuer, form: "20-F", accession: accession)?.figure(from: history) == nil)
+
+        var distributed = response()
+        var metrics = distributed["metrics"] as! [[String: Any]]
+        var annual = metrics[0]["annual"] as! [[String: String]]
+        let priorAccession = "0001046179-25-000001"
+        annual[1]["accession"] = priorAccession
+        annual[1]["filing_url"] = "https://www.sec.gov/Archives/edgar/data/1046179/000104617925000001/\(priorAccession)-index.html"
+        annual[1]["filed_at"] = "2025-04-27"
+        metrics[0]["annual"] = annual
+        distributed["metrics"] = metrics
+        let otherFilingFigure = exact.figure(from: try validated(distributed))
+        precondition(otherFilingFigure?.priorSource.lastPathComponent == "\(priorAccession)-index.html")
+        annual[1]["filed_at"] = "2026-05-27"
+        metrics[0]["annual"] = annual
+        distributed["metrics"] = metrics
+        let futureBaseline = try validated(distributed)
+        precondition(exact.figure(from: futureBaseline) == nil)
     }
 
     private static func verifyAnnualProspectus() throws {
@@ -75,8 +117,14 @@ import Foundation
             return receipt
         }
 
-        guard let annual = try validate(report).report else { preconditionFailure("A verified annual pair is required") }
+        let receipt = try validate(report)
+        guard let annual = receipt.report else { preconditionFailure("A verified annual pair is required") }
         precondition(annual.current.change(from: annual.prior) == Decimal(string: "0.3"))
+        let company = ResearchCompany(symbol: "ANT", name: "Anthropic", cik: receipt.cik)
+        let exact = request(company: company, form: "424B4", accession: annual.accession)!
+        precondition(exact.figure(from: receipt)?.change == Decimal(string: "0.3"))
+        precondition(request(company: company, form: "424B4", accession: annual.accession, filename: "another.htm")?.figure(from: receipt) == nil)
+        precondition(request(company: company, form: "424B4", accession: "0002130357-26-000999")?.figure(from: receipt) == nil)
         report["current"] = current.merging(["period_end": "2025-09-30"]) { _, replacement in replacement }
         do {
             _ = try validate(report)
@@ -109,6 +157,10 @@ import Foundation
 
         let receipt = try validate(report)
         precondition(receipt.report?.yearOverYear == Decimal(string: "0.3"))
+        let exact = request(company: company, form: "6-K", accession: accession)!
+        precondition(exact.figure(from: receipt)?.change == Decimal(string: "0.3"))
+        precondition(exact.figure(from: receipt)?.currentSource == exact.figure(from: receipt)?.priorSource)
+        precondition(request(company: company, form: "6-K", accession: "0001046179-26-000999")?.figure(from: receipt) == nil)
         report["current"] = current.merging(["period_start": "2026-01-01"]) { _, replacement in replacement }
         do {
             _ = try validate(report)
