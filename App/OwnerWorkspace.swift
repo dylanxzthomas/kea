@@ -271,8 +271,9 @@ extension OwnerResearchStore {
         }
     }
 
-    /// The next priority company, after `symbol` and wrapping, that has a draft readable now.
-    func nextDeskDraft(after symbol: String) -> (company: ResearchCompany, title: String, route: OwnerRoute)? {
+    /// The next available route in priority order. Only a readable exact version can name it.
+    func nextDeskDraft(after symbol: String, cached: (String, String) -> OwnerDraft?)
+        -> (company: ResearchCompany, title: String, route: OwnerRoute)? {
         let list = priorityCompanies
         guard !list.isEmpty else { return nil }
         let start = list.firstIndex { $0.symbol == symbol } ?? -1
@@ -281,9 +282,15 @@ extension OwnerResearchStore {
             guard company.symbol != symbol else { continue }
             switch coverage(company.symbol) {
             case .stored(let summary, _, _, _):
-                return (company, summary.title, .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: availableSavedDraft(summary.versionId) != nil))
+                let saved = availableSavedDraft(summary.versionId).flatMap { summary.matches($0, company: company) ? $0 : nil }
+                guard !summary.isAccessRedacted || saved != nil else { continue }
+                let held = cached(company.symbol, summary.versionId).flatMap {
+                    summary.matches($0, company: company) ? availableDraft($0) : nil
+                }
+                return (company, (saved ?? held)?.draft.title ?? "Open \(company.displayName) brief",
+                        .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: saved != nil))
             case .savedOnly(let snapshot, _):
-                if let draft = availableSavedDraft(snapshot.id) {
+                if let draft = availableSavedDraft(snapshot.id), draft.company.symbol == company.symbol, draft.company.cik == company.cik {
                     return (company, draft.draft.title, .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true))
                 }
             default: break

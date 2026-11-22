@@ -198,6 +198,11 @@ struct OwnerDraftSummary: Codable, Hashable, Identifiable {
         generatedAt = try values.decode(String.self, forKey: .generatedAt)
         state = try values.decode(String.self, forKey: .state)
     }
+
+    func matches(_ draft: OwnerDraft, company: ResearchCompany) -> Bool {
+        draft.company.symbol == company.symbol && draft.company.cik == company.cik &&
+            draft.versionId == versionId && draft.eventId == eventId && draft.provenance.completedAt == generatedAt
+    }
 }
 
 struct OwnerDraftListResponse: Codable, Hashable {

@@ -19,6 +19,19 @@ import Foundation
         defer {try? FileManager.default.removeItem(at:root)}
         var checks = 0
         func check(_ value:Bool,_ label:String) {precondition(value,label);checks += 1}
+        func summary(completedAt: String) throws -> OwnerDraftSummary {
+            let wire = ["version_id": first.versionId, "event_id": first.eventId, "title": "Unverified listing title",
+                        "generated_at": completedAt, "state": "review_required"]
+            return try ResearchJSON.decoder.decode(OwnerDraftSummary.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        let listing = try summary(completedAt: first.provenance.completedAt)
+        let company = first.company.researchCompany
+        let alias = ResearchCompany(symbol: company.symbol + "A", name: company.name, cik: company.cik)
+        check(listing.matches(first, company: company), "Exact detail may name a desk listing")
+        check(!listing.matches(first, company: alias), "Same issuer and version under a different ticker cannot name a listing")
+        check(!listing.matches(second, company: company), "A different detail cannot fill a listing's title")
+        check(try !summary(completedAt: "2000-01-01T00:00:00Z").matches(first, company: company),
+              "A conflicting completion date cannot be replaced with an earlier cached title")
         func waitFor(_ condition:()->Bool) async throws {
             for _ in 0..<1600 {if condition(){return};try await Task.sleep(for:.milliseconds(5))}
             preconditionFailure("Desk transition exceeded eight seconds")

@@ -398,7 +398,7 @@ private struct UpdatesPrivateBriefs: View {
     private func row(_ item: Item, session: UUID) -> some View {
         let saved = readableSaved(item)
         let foreground = owner.isSaved(item.summary.versionId) ? nil : owner.availableDraft(owner.selectedDraft)
-        let readable = saved ?? foreground.flatMap { matches($0, item) ? $0 : nil }
+        let readable = saved ?? foreground.flatMap { item.summary.matches($0, company: item.company) ? $0 : nil }
         let state = returnState(item)
         return Button {
             guard owner.isConnected, owner.sessionID == session,
@@ -435,13 +435,9 @@ private struct UpdatesPrivateBriefs: View {
     }
 
     private func readableSaved(_ item: Item) -> OwnerDraft? {
-        guard let draft = owner.availableSavedDraft(item.summary.versionId), matches(draft, item) else { return nil }
+        guard let draft = owner.availableSavedDraft(item.summary.versionId),
+              item.summary.matches(draft, company: item.company) else { return nil }
         return draft
-    }
-
-    private func matches(_ draft: OwnerDraft, _ item: Item) -> Bool {
-        draft.versionId == item.summary.versionId && draft.company.cik == item.company.cik &&
-            draft.eventId == item.summary.eventId && draft.provenance.completedAt == item.summary.generatedAt
     }
 
     private func returnState(_ item: Item) -> String? {

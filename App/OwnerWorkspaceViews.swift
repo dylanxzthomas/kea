@@ -98,17 +98,20 @@ struct OwnerDeskView: View {
     /// twice here (saved copy, then this session's read), not once per label.
     private func deskItem(_ company: ResearchCompany) -> OwnerDeskItem {
         let coverage = owner.coverage(company.symbol)
-        let id: String?
-        switch coverage {
-        case .stored(let summary, _, _, _): id = summary.versionId
-        case .savedOnly(let snapshot, _): id = snapshot.id
-        default: id = nil
+        if case .stored(let summary, _, _, _) = coverage {
+            if let saved = owner.availableSavedDraft(summary.versionId), summary.matches(saved, company: company) {
+                return OwnerDeskItem(company: company, coverage: coverage, readable: saved, savedReadable: true)
+            }
+            let read = figures.readable(company.symbol, summary.versionId, in: owner)
+            return OwnerDeskItem(company: company, coverage: coverage,
+                                 readable: read.flatMap { summary.matches($0, company: company) ? $0 : nil },
+                                 savedReadable: false)
         }
-        guard let id else { return OwnerDeskItem(company: company, coverage: coverage, readable: nil, savedReadable: false) }
-        if let saved = owner.availableSavedDraft(id) {
+        if case .savedOnly(let snapshot, _) = coverage, let saved = owner.availableSavedDraft(snapshot.id),
+           saved.company.symbol == company.symbol, saved.company.cik == company.cik {
             return OwnerDeskItem(company: company, coverage: coverage, readable: saved, savedReadable: true)
         }
-        return OwnerDeskItem(company: company, coverage: coverage, readable: figures.readable(company.symbol, id, in: owner), savedReadable: false)
+        return OwnerDeskItem(company: company, coverage: coverage, readable: nil, savedReadable: false)
     }
 
     /// Reads each priority company's newest stored draft once, one at a time, so its row can show
@@ -153,7 +156,8 @@ struct OwnerDeskView: View {
         guard let oldest = times.min(), let newest = times.max() else { return nil }
         let clock: (Date) -> String = { $0.formatted(date: .omitted, time: .standard) }
         let checking = prioritySymbols.contains { owner.loadingSymbols.contains($0) } ? " Checking again…" : ""
-        return (newest.timeIntervalSince(oldest) < 2 ? "Stored drafts read \(clock(newest))." : "Stored drafts read between \(clock(oldest)) and \(clock(newest)).") + checking
+        return (newest.timeIntervalSince(oldest) < 2 ? "Private briefs checked at \(clock(newest))."
+                : "Private briefs checked between \(clock(oldest)) and \(clock(newest)).") + checking
     }
 
     /// A refresh that failed is stated once, above the rows it affects. What is shown is what
@@ -434,7 +438,7 @@ struct OwnerDeskRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private brief, review not verified. \($0)" },
                              figure.map { "Calculated, not reviewed. \($0.comparison.explanation)" }, status].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityHint(headline == nil ? "Opens this company's research and original filings" : "Opens the private brief")
+        .accessibilityHint(draftID == nil ? "Opens this company's research and original filings" : "Opens the private brief")
     }
 
     /// The exact signed result with its metric and comparison named beside it. Monochrome:
@@ -464,7 +468,7 @@ struct OwnerDeskRow: View {
 
     private var destination: OwnerRoute {
         switch coverage {
-        case .stored(let summary, _, _, _):
+        case .stored(let summary, _, _, _) where !summary.isAccessRedacted || item.savedReadable:
             return .draft(symbol: company.symbol, versionID: summary.versionId, preferSaved: item.savedReadable)
         case .savedOnly(let snapshot, _) where item.savedReadable:
             return .draft(symbol: company.symbol, versionID: snapshot.id, preferSaved: true)
@@ -473,14 +477,7 @@ struct OwnerDeskRow: View {
         }
     }
 
-    private var headline: String? {
-        switch coverage {
-        case .stored(let summary, _, _, _): summary.title
-        // An unavailable saved copy exposes no title or text.
-        case .savedOnly: item.savedReadable ? item.readable?.draft.title : nil
-        default: nil
-        }
-    }
+    private var headline: String? { item.readable?.draft.title }
 
     private var status: String {
         switch coverage {
@@ -538,12 +535,19 @@ struct OwnerCompanyPage: View {
 
     /// The best complete draft available without another tap.
     private var lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)? {
+        guard let company else { return nil }
         if let newest = stored.first {
-            if let draft = owner.availableSavedDraft(newest.versionId) { return (draft, owner.savedSnapshot(newest.versionId)) }
-            if let draft = heldNewest(newest.versionId) { return (draft, nil) }
+            if let draft = owner.availableSavedDraft(newest.versionId), newest.matches(draft, company: company) {
+                return (draft, owner.savedSnapshot(newest.versionId))
+            }
+            if let draft = heldNewest(newest.versionId), newest.matches(draft, company: company) { return (draft, nil) }
             return nil
         }
-        for snapshot in savedHere { if let draft = owner.availableSavedDraft(snapshot.id) { return (draft, snapshot) } }
+        for snapshot in savedHere {
+            if let draft = owner.availableSavedDraft(snapshot.id), draft.company.cik == company.cik {
+                return (draft, snapshot)
+            }
+        }
         return nil
     }
 
@@ -597,15 +601,15 @@ struct OwnerCompanyPage: View {
 
     /// Connected, a newest stored version is listed, and nothing readable is held for it.
     private var needsHero: Bool {
-        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil else { return false }
-        return heldNewest(newest.versionId) == nil
+        owner.isConnected && stored.first != nil && lead == nil
     }
 
     /// One read of the newest stored draft for this page's figure. Not retried on its own.
     private func loadHero() async {
-        guard owner.isConnected, let newest = stored.first, owner.availableSavedDraft(newest.versionId) == nil else { return }
+        guard owner.isConnected, let newest = stored.first, let company else { return }
+        if let saved = owner.availableSavedDraft(newest.versionId), newest.matches(saved, company: company) { return }
         let session = owner.sessionID
-        if let draft = heldNewest(newest.versionId) {
+        if let draft = heldNewest(newest.versionId), newest.matches(draft, company: company) {
             // Pin what is about to be shown, before the shared cache can evict it.
             hero = (draft, session)
             return
@@ -616,8 +620,8 @@ struct OwnerCompanyPage: View {
         do {
             let draft = try await owner.readDraftForDesk(symbol: symbol, versionID: newest.versionId)
             guard !Task.isCancelled, owner.sessionID == session else { return }
-            guard draft.versionId == newest.versionId, draft.company.symbol == symbol else {
-                heroFailure = (newest.versionId, "The owner server returned a different draft than the one requested.")
+            guard newest.matches(draft, company: company) else {
+                heroFailure = (newest.versionId, "The private desk returned a different brief than the one requested.")
                 return
             }
             hero = (draft, session)
@@ -739,9 +743,11 @@ struct OwnerCompanyPage: View {
     /// When the figure shown is not from a current server answer, say so beside it.
     @ViewBuilder private var staleNote: some View {
         if let error = owner.listErrors[symbol], let list {
-            NoticeView(text: "Stored drafts couldn't be rechecked. This list was read \(ownerClock(list.inspectedAt)). \(error)", symbol: "exclamationmark.triangle", tone: .caution)
+            NoticeView(text: "Couldn’t refresh private briefs. Showing the list from \(ownerClock(list.inspectedAt)). \(error)",
+                       symbol: "exclamationmark.triangle", tone: .caution)
         } else if list == nil, let error = owner.listErrors[symbol] {
-            NoticeView(text: "Showing the version saved on this device. Stored drafts couldn't be checked: \(error)", symbol: "exclamationmark.triangle", tone: .caution)
+            NoticeView(text: "Showing the version saved on this device. Couldn’t check private briefs. \(error)",
+                       symbol: "exclamationmark.triangle", tone: .caution)
         } else if list == nil, !owner.isConnected {
             NoticeView(text: "Showing your saved version. Connect to check for newer research.", symbol: "lock")
         } else if let list, list.items.isEmpty {
@@ -759,11 +765,22 @@ struct OwnerCompanyPage: View {
                 Text("Versions").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .padding(.top, 4).accessibilityAddTraits(.isHeader)
                 ForEach(Array(stored.enumerated()), id: \.element.id) { index, summary in
-                    let saved = owner.availableSavedDraft(summary.versionId) != nil
+                    let saved = owner.availableSavedDraft(summary.versionId).flatMap { summary.matches($0, company: company) ? $0 : nil }
+                    let connected = heldNewest(summary.versionId).flatMap { summary.matches($0, company: company) ? $0 : nil }
                     let filingMarks = index > 0 && summary.eventId == newestFiling ? ["Same SEC filing as latest brief"] : []
-                    OwnerVersionRow(route: .draft(symbol: symbol, versionID: summary.versionId, preferSaved: saved),
-                                    title: summary.title, detail: "Generated \(ownerClock(summary.generatedAt))",
-                                    marks: (index == 0 ? ["Newest stored"] : []) + filingMarks + (saved ? ["Saved privately"] : []))
+                    let date = "Generated \(ownerClock(summary.generatedAt))"
+                    if summary.isAccessRedacted, saved == nil {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Brief unavailable").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(date).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        OwnerVersionRow(route: .draft(symbol: symbol, versionID: summary.versionId, preferSaved: saved != nil),
+                                        title: (saved ?? connected)?.draft.title ?? "Private brief", detail: date,
+                                        marks: (index == 0 ? ["Newest stored"] : []) + filingMarks + (saved != nil ? ["Saved privately"] : []))
+                    }
                     Hairline()
                 }
                 ForEach(savedNotListed) { snapshot in
@@ -1492,6 +1509,7 @@ struct OwnerSavedList: View {
 /// A failed/partial refresh never becomes a statement that nothing has changed.
 private struct OwnerReturnSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var figures: OwnerDeskFigures
     @ObservedObject var ledger: OwnerReturnLedger
     let companies: [ResearchCompany]
     private struct Item: Identifiable {
@@ -1509,7 +1527,7 @@ private struct OwnerReturnSection: View {
                   let list = owner.listings[company.symbol],
                   let summary = list.items.max(by: {
                       (ResearchDate.parse($0.generatedAt) ?? .distantPast) < (ResearchDate.parse($1.generatedAt) ?? .distantPast)
-                  }) else { continue }
+                  }), !summary.isAccessRedacted else { continue }
             let status = ledger.assessment(origin: origin, companyID: company.cik, summary: summary)
             let item = Item(company: company, summary: summary, status: status)
             switch status {
@@ -1534,14 +1552,20 @@ private struct OwnerReturnSection: View {
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { item in
+                            let saved = owner.availableSavedDraft(item.summary.versionId)
+                                .flatMap { item.summary.matches($0, company: item.company) ? $0 : nil }
+                            let cached = figures.readable(item.company.symbol, item.summary.versionId, in: owner)
+                                .flatMap { item.summary.matches($0, company: item.company) ? $0 : nil }
                             NavigationLink(value: OwnerRoute.draft(symbol: item.company.symbol, versionID: item.summary.versionId,
-                                                                  preferSaved: owner.availableSavedDraft(item.summary.versionId) != nil)) {
+                                                                  preferSaved: saved != nil)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("\(item.company.symbol) · \(label(item.status))")
                                         .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    Text(item.summary.title).font(.subheadline).foregroundStyle(Palette.ink)
-                                        .multilineTextAlignment(.leading).lineLimit(2)
+                                    if let title = (saved ?? cached)?.draft.title {
+                                        Text(title).font(.subheadline).foregroundStyle(Palette.ink)
+                                            .multilineTextAlignment(.leading).lineLimit(2)
+                                    }
                                     Text("AI brief generated \(ownerClock(item.summary.generatedAt))")
                                         .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                                         .fixedSize(horizontal: false, vertical: true)

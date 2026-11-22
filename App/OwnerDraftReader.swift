@@ -381,6 +381,7 @@ private extension View {
 
 struct OwnerDraftReader: View {
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var figures: OwnerDeskFigures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -1059,7 +1060,9 @@ struct OwnerDraftReader: View {
     /// on the desk that has something to read.
     @ViewBuilder private var nextSection: some View {
         let original = fixture == nil ? draft.sources.first?.originalURL : nil
-        let next = owner.nextDeskDraft(after: draft.company.symbol)
+        let next = owner.nextDeskDraft(after: draft.company.symbol) { symbol, versionID in
+            figures.readable(symbol, versionID, in: owner)
+        }
         if original != nil || next != nil {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Next")
