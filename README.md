@@ -1,13 +1,13 @@
 # Kea
 
-Kea is a private investing research assistant for iPhone, named after the kea parrot. Build 5 brings the edge-to-edge ultramarine launch into the new research workflow. Build 4 is installed on the paired iPhone. See [build status](docs/BUILD-STATUS.md) for the build 5 update.
+Kea is a private investing research assistant for iPhone, named after the kea parrot. Build 6 pairs the edge-to-edge ultramarine launch with the new research workflow. Build 4 is installed on the paired iPhone. See [build status](docs/BUILD-STATUS.md) for the latest update.
 
 Kea helps an investor identify which followed company needs attention, understand a material disclosure with inspectable evidence, and come back to the research when it matters. [Value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md) · [Product scope](docs/PRODUCT.md) · [Research navigation and sources](docs/KEA-RESEARCH-NAVIGATION.md)
 
 ## Implemented
 
 - iOS 17+ Today, Companies, Updates and Saved. App navigation includes in-place company switching, filing-to-brief links, and exact-version private saves.
-- SEC financial history includes revenue, operating income, net income and operating cash flow where available. Each figure links to its original filing. TSM's filed quarter uses its official consolidated interim report for a separate revenue comparison. [Financial history](docs/FINANCIAL-HISTORY-API.md) · [TSM filed quarter](docs/OWNER-QUARTER-REPORT.md)
+- SEC financial history includes revenue, operating income, net income and operating cash flow where available. Each figure links to its original filing. TSM's consolidated interim report and Anthropic's audited prospectus figures provide additional revenue comparisons. [Financial history](docs/FINANCIAL-HISTORY-API.md) · [TSM filed quarter](docs/OWNER-QUARTER-REPORT.md) · [ANT audited annual figures](docs/OWNER-ANNUAL-REPORT.md)
 - Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
 - Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
 - Explicit private filing-to-brief jobs, cited questions over one exact version, same-request recovery and newly available-versus-read version markers. Reload/connect never starts inference.

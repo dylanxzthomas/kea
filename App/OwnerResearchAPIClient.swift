@@ -95,6 +95,12 @@ final class OwnerResearchAPIClient {
         return value
     }
 
+    func antAnnualReport() async throws -> OwnerANTAnnualReport {
+        let value: OwnerANTAnnualReport = try await get(path: "owner/v1/annual-report", query: [.init(name: "symbol", value: "ANT")])
+        try value.validate()
+        return value
+    }
+
     // MARK: Optional private assistant (docs/PRIVATE-ASSISTANT-API.md)
     //
     // Same memory-only session, authority, no-redirect transport and byte bound as the reads.

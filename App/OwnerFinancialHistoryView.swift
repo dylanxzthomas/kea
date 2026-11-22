@@ -65,6 +65,7 @@ struct OwnerFinancialHistorySection: View {
                 Button("Connect private desk") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 originalLink
             } else {
+                if company.symbol == "ANT" { OwnerANTFiledAnnualView().id(owner.sessionID) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
@@ -94,7 +95,7 @@ struct OwnerFinancialHistorySection: View {
                 series(metric)
             }
         } else {
-            SectionStatusView(status: .empty, title: "No comparable history available",
+            SectionStatusView(status: .empty, title: "SEC Company Facts history unavailable",
                               message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
             originalLink
         }
@@ -247,7 +248,6 @@ struct OwnerFinancialHistorySection: View {
 
 private struct OwnerTSMFiledQuarterView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    @Environment(\.locale) private var locale
 
     private enum Phase { case idle, loading, loaded(OwnerTSMQuarterReport), failed }
     @State private var phase = Phase.idle
@@ -267,7 +267,9 @@ private struct OwnerTSMFiledQuarterView: View {
                 Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             case .loaded(let value):
                 if let report = value.report {
-                    comparison(report)
+                    OwnerReportedRevenueCard(accession: report.accession, currency: report.currency, basis: report.accountingBasis,
+                                             filedAt: report.filedAt, current: report.current, prior: report.prior,
+                                             periodLabel: "Three months to", sourceTitle: "Open the consolidated report", sourceURL: report.exhibitUrl)
                 } else {
                     SectionStatusView(status: .empty, title: "No supported filed quarter",
                                       message: "TSM’s investor site has its published financial reports.")
@@ -290,37 +292,93 @@ private struct OwnerTSMFiledQuarterView: View {
         }
     }
 
-    private func comparison(_ report: OwnerTSMQuarterReport.Report) -> some View {
+}
+
+private struct OwnerANTFiledAnnualView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    private enum Phase { case loading, loaded(OwnerANTAnnualReport), failed }
+    @State private var phase = Phase.loading
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Audited annual revenue", detail: "Anthropic’s final SEC prospectus reports these figures in USD millions.")
+            switch phase {
+            case .loading:
+                ProgressView("Opening prospectus figures").tint(Palette.accent).foregroundStyle(Palette.muted)
+            case .failed:
+                SectionStatusView(status: .unavailable, title: "Prospectus figures couldn’t load",
+                                  message: "Retry the figures or open Anthropic’s investor site.")
+                Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            case .loaded(let value):
+                if let report = value.report {
+                    OwnerReportedRevenueCard(accession: report.accession, currency: report.currency, basis: report.accountingBasis,
+                                             filedAt: report.filedAt, current: report.current, prior: report.prior,
+                                             periodLabel: "Fiscal year to", sourceTitle: "Open the final prospectus", sourceURL: report.originalUrl)
+                } else {
+                    SectionStatusView(status: .empty, title: "Prospectus figures unavailable",
+                                      message: "Open Anthropic’s investor site for its originals.")
+                }
+            }
+        }
+        .task(id: attempt) {
+            phase = .loading
+            do {
+                let value = try await owner.readANTAnnualReport()
+                guard !Task.isCancelled else { return }
+                phase = .loaded(value)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                phase = .failed
+            }
+        }
+    }
+}
+
+private struct OwnerReportedRevenueCard: View {
+    @Environment(\.locale) private var locale
+    let accession: String
+    let currency: String
+    let basis: String
+    let filedAt: String
+    let current: OwnerReportedRevenuePeriod
+    let prior: OwnerReportedRevenuePeriod
+    let periodLabel: String
+    let sourceTitle: String
+    let sourceURL: String
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let change = report.yearOverYear {
+            if let change = current.change(from: prior) {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).locale(locale))
                 FinancialNumberText(text: "\(percent) YoY", value: change,
-                                    contextID: "tsm|\(report.accession)|quarter-revenue-yoy")
+                                    contextID: "filed-revenue|\(accession)|\(current.periodEnd)|yoy")
                     .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                     .accessibilityLabel(Text("\(percent) year over year"))
             }
-            Text("\(report.currency) · \(report.accountingBasis)")
+            Text("\(currency) · \(basis)")
                 .font(.footnote).foregroundStyle(Palette.muted)
             Hairline()
-            amount(report.current, accession: report.accession)
-            amount(report.prior, accession: report.accession)
-            Text("Filed \(ResearchDate.display(report.filedAt))")
+            amount(current)
+            amount(prior)
+            Text("Filed \(ResearchDate.display(filedAt))")
                 .font(.caption).foregroundStyle(Palette.muted)
-            if let url = URL(string: report.exhibitUrl) {
-                SafariLinkButton(title: "Open the consolidated report", url: url, prominent: false)
+            if let url = URL(string: sourceURL) {
+                SafariLinkButton(title: sourceTitle, url: url, prominent: false)
             }
         }
         .surface(padding: 14)
     }
 
-    private func amount(_ period: OwnerTSMQuarterReport.Period, accession: String) -> some View {
+    private func amount(_ period: OwnerReportedRevenuePeriod) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Three months to \(ResearchDate.display(period.periodEnd))")
+            Text("\(periodLabel) \(ResearchDate.display(period.periodEnd))")
                 .font(.caption).foregroundStyle(Palette.muted)
             let readable = period.amount?.formatted(.number.precision(.fractionLength(0)).locale(locale)) ?? period.value
-            FinancialNumberText(text: readable, value: period.amount, contextID: "tsm|\(accession)|\(period.periodEnd)|TWD")
+            FinancialNumberText(text: readable, value: period.amount, contextID: "filed-revenue|\(accession)|\(period.periodEnd)|\(currency)")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                .accessibilityLabel(Text("\(readable) New Taiwan dollars"))
+                .accessibilityLabel(Text("\(readable) \(currency)"))
         }
         .accessibilityElement(children: .combine)
     }

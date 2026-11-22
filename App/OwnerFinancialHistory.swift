@@ -129,14 +129,21 @@ struct OwnerFinancialHistory: Decodable {
     }
 }
 
+struct OwnerReportedRevenuePeriod: Decodable {
+    let periodStart: String
+    let periodEnd: String
+    let value: String
+    var amount: Decimal? { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) }
+
+    func change(from prior: Self) -> Decimal? {
+        guard let amount, let baseline = prior.amount, baseline > 0 else { return nil }
+        return amount / baseline - 1
+    }
+}
+
 /// Supplemental filed TSM interim statements. This receipt stays separate from Company Facts.
 struct OwnerTSMQuarterReport: Decodable {
-    struct Period: Decodable {
-        let periodStart: String
-        let periodEnd: String
-        let value: String
-        var amount: Decimal? { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) }
-    }
+    typealias Period = OwnerReportedRevenuePeriod
 
     struct Report: Decodable {
         let accession: String
@@ -149,10 +156,7 @@ struct OwnerTSMQuarterReport: Decodable {
         let current: Period
         let prior: Period
 
-        var yearOverYear: Decimal? {
-            guard let value = current.amount, let baseline = prior.amount, baseline > 0 else { return nil }
-            return value / baseline - 1
-        }
+        var yearOverYear: Decimal? { current.change(from: prior) }
     }
 
     let schemaVersion: String
@@ -197,5 +201,50 @@ struct OwnerTSMQuarterReport: Decodable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         return calendar
+    }
+}
+
+/// The audited annual pair in Anthropic's final SEC prospectus.
+struct OwnerANTAnnualReport: Decodable {
+    struct Report: Decodable {
+        let accession: String
+        let originalUrl: String
+        let filedAt: String
+        let retrievedAt: String
+        let currency: String
+        let accountingBasis: String
+        let current: OwnerReportedRevenuePeriod
+        let prior: OwnerReportedRevenuePeriod
+    }
+
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: OwnerFinancialHistory.Availability
+    let report: Report?
+
+    func validate(now: Date = Date()) throws {
+        guard schemaVersion == "ant-prospectus-annual-v1", symbol == "ANT", cik == "0002130357",
+              (status == .available) == (report != nil) else { throw OwnerResearchError.invalidResponse }
+        guard let report else { return }
+        let archive = "https://www.sec.gov/Archives/edgar/data/2130357/\(report.accession.replacingOccurrences(of: "-", with: ""))/"
+        guard report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+              report.originalUrl.hasPrefix(archive),
+              report.originalUrl.dropFirst(archive.count).range(of: #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,195}\.html?\z"#, options: .regularExpression) != nil,
+              !report.originalUrl.dropFirst(archive.count).contains(".."), report.currency == "USD", report.accountingBasis == "US GAAP",
+              let currentYear = Self.year(report.current), let priorYear = Self.year(report.prior), currentYear == priorYear + 1,
+              let currentEnd = OwnerFinancialHistory.calendarDay(report.current.periodEnd),
+              let filed = OwnerFinancialHistory.calendarDay(report.filedAt), currentEnd <= filed,
+              let retrieved = OwnerFilingCheckValidator.timestamp(report.retrievedAt), filed <= retrieved,
+              retrieved <= now.addingTimeInterval(60) else { throw OwnerResearchError.invalidResponse }
+    }
+
+    private static func year(_ period: OwnerReportedRevenuePeriod) -> Int? {
+        guard period.value.range(of: #"\A[1-9][0-9]{0,23}\z"#, options: .regularExpression) != nil,
+              period.periodStart.hasSuffix("-01-01"), period.periodEnd.hasSuffix("-12-31"),
+              period.periodStart.prefix(4) == period.periodEnd.prefix(4),
+              OwnerFinancialHistory.calendarDay(period.periodStart) != nil,
+              OwnerFinancialHistory.calendarDay(period.periodEnd) != nil else { return nil }
+        return Int(period.periodEnd.prefix(4))
     }
 }

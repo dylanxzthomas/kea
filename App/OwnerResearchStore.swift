@@ -8,6 +8,7 @@ struct OwnerResearchLoaders {
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
+    var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -18,6 +19,7 @@ struct OwnerResearchLoaders {
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
         financialHistory = { try await client.financialHistory(company: $0) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
+        antAnnualReport = { try await client.antAnnualReport() }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -31,10 +33,12 @@ struct OwnerResearchLoaders {
          filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil,
          financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
+         antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
         self.tsmQuarterReport = tsmQuarterReport
+        self.antAnnualReport = antAnnualReport
     }
 }
 
@@ -447,6 +451,18 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }),
               let read = loaders?.tsmQuarterReport else { throw OwnerFilingCheckError.unavailable }
+        let capturedSession = sessionID
+        let response = try await read()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        try response.validate(now: now())
+        return response
+    }
+
+    func readANTAnnualReport() async throws -> OwnerANTAnnualReport {
+        try Task.checkCancellation()
+        guard isConnected, companies.contains(where: { $0.symbol == "ANT" && $0.cik == "0002130357" }),
+              let read = loaders?.antAnnualReport else { throw OwnerFilingCheckError.unavailable }
         let capturedSession = sessionID
         let response = try await read()
         try Task.checkCancellation()

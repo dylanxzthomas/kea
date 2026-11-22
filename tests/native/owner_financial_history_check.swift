@@ -55,8 +55,39 @@ import Foundation
         untrusted["source_url"] = "https://data.sec.gov.example.org/history"
         try mustReject(untrusted)
         try verifyFiledQuarter()
+        try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyAnnualProspectus() throws {
+        let current = ["period_start": "2025-01-01", "period_end": "2025-12-31", "value": "130000000"]
+        let prior = ["period_start": "2024-01-01", "period_end": "2024-12-31", "value": "100000000"]
+        var report: [String: Any] = ["accession": "0002130357-26-000002", "filed_at": "2026-07-01",
+                                     "original_url": "https://www.sec.gov/Archives/edgar/data/2130357/000213035726000002/fixture.htm",
+                                     "retrieved_at": attempt, "currency": "USD", "accounting_basis": "US GAAP", "current": current, "prior": prior]
+
+        func validate(_ report: [String: Any]) throws -> OwnerANTAnnualReport {
+            let object: [String: Any] = ["schema_version": "ant-prospectus-annual-v1", "symbol": "ANT", "cik": "0002130357",
+                                         "status": "available", "report": report]
+            let receipt = try ResearchJSON.decoder.decode(OwnerANTAnnualReport.self, from: JSONSerialization.data(withJSONObject: object))
+            try receipt.validate(now: ISO8601DateFormatter().date(from: attempt)!)
+            return receipt
+        }
+
+        guard let annual = try validate(report).report else { preconditionFailure("A verified annual pair is required") }
+        precondition(annual.current.change(from: annual.prior) == Decimal(string: "0.3"))
+        report["current"] = current.merging(["period_end": "2025-09-30"]) { _, replacement in replacement }
+        do {
+            _ = try validate(report)
+            preconditionFailure("Interim period accepted as an audited year")
+        } catch OwnerResearchError.invalidResponse { }
+        report["current"] = current
+        report["original_url"] = "https://www.sec.gov/Archives/edgar/data/1046179/000213035726000002/fixture.htm"
+        do {
+            _ = try validate(report)
+            preconditionFailure("A different issuer's report was accepted")
+        } catch OwnerResearchError.invalidResponse { }
     }
 
     private static func verifyFiledQuarter() throws {
