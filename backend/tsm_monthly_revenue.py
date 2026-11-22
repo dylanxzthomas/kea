@@ -180,24 +180,29 @@ def _months_and_values(html, filing_date):
         raise ValueError("The issuer and report must both identify the same month as the primary filing.")
 
     rows = [(width, cells) for width, cells in parser.statement if cells]
-    if len(rows) != 3 or any(width != _WIDTH for width, _ in rows):
-        raise ValueError("The revenue table must have one header, one monthly row and one cumulative row.")
-    headings, month, cumulative = [cells for _, cells in rows]
+    supported_count = len(rows) == 3 or (current_end.month == 1 and len(rows) == 2)
+    if not supported_count or any(width != _WIDTH for width, _ in rows):
+        raise ValueError("The revenue table must contain the monthly row and any distinct cumulative row.")
+    headings, month = (cells for _, cells in rows[:2])
+    cumulative = rows[2][1] if len(rows) == 3 else None
     if (tuple(headings) != _HEADERS or list(headings.values()) != ["Period", "Items", str(current_end.year), str(prior_year)]
-            or tuple(month) != _COLUMNS or tuple(cumulative) != _COLUMNS):
+            or tuple(month) != _COLUMNS or (cumulative is not None and tuple(cumulative) != _COLUMNS)):
         raise ValueError("The exact years and amount columns must align with the same-month revenue row.")
     period_column, item_column, current_column, prior_column = _COLUMNS
-    if (month[period_column] != month_label or month[item_column] != "Net Revenue"
-            or cumulative[period_column] != f"Jan.~{month_label}" or cumulative[item_column] != "Net Revenue"):
+    if month[period_column] != month_label or month[item_column] != "Net Revenue":
+        raise ValueError("The exact same-month revenue row is required.")
+    if cumulative is not None and (not re.fullmatch(r"Jan\. *~ *" + re.escape(month_label), cumulative[period_column])
+                                   or cumulative[item_column] != "Net Revenue"):
         raise ValueError("The monthly and cumulative revenue rows are ambiguous.")
     values = []
     for column in (current_column, prior_column):
-        if not _AMOUNT.fullmatch(month[column]) or not _AMOUNT.fullmatch(cumulative[column]):
+        if not _AMOUNT.fullmatch(month[column]) or (cumulative is not None and not _AMOUNT.fullmatch(cumulative[column])):
             raise ValueError("Revenue must be printed as a whole amount in NT$ thousands.")
         amount = Decimal(month[column].replace(",", ""))
-        cumulative_amount = Decimal(cumulative[column].replace(",", ""))
-        if cumulative_amount < amount or (current_end.month == 1 and cumulative_amount != amount):
-            raise ValueError("The cumulative row contradicts the same-month revenue row.")
+        if cumulative is not None:
+            cumulative_amount = Decimal(cumulative[column].replace(",", ""))
+            if cumulative_amount < amount or (current_end.month == 1 and cumulative_amount != amount):
+                raise ValueError("The cumulative row contradicts the same-month revenue row.")
         values.append(amount)
     return ReportedMonthRevenue(current_end, values[0]), ReportedMonthRevenue(prior_end, values[1])
 

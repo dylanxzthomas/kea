@@ -95,9 +95,21 @@ class TSMMonthlyRevenueTests(unittest.TestCase):
             with self.subTest(variant=variant):
                 self.assertIsNone(extract_tsm_monthly_revenue(_FILING, _response(variant), retrieved_at=_RETRIEVED))
 
+    def test_january_has_no_distinct_cumulative_row_and_february_requires_one(self):
+        recent_filing = replace(_FILING, primary_filename="tsm-revenue20280210.htm", published_at="2028-02-10T11:00:00Z")
+        cumulative = _row("Jan.~Feb.", "Net Revenue", "39,000,000", "", "38,000,000", "")
+        missing = _report().replace(cumulative, "")
+        self.assertIsNone(extract_tsm_monthly_revenue(_FILING, _response(missing), retrieved_at=_RETRIEVED))
+        january = missing.replace("Feb.", "Jan.").replace("February", "January")
+        candidate = extract_tsm_monthly_revenue(recent_filing, _response(january, recent_filing), retrieved_at="2028-02-10T12:00:00Z")
+        self.assertEqual((candidate.current.period_end, candidate.prior.period_end), (date(2028, 1, 31), date(2027, 1, 31)))
+
     @unittest.skipUnless(_CAPTURES, "Supply the retained public TSMC SEC filings to replay real reports.")
     def test_retained_public_sec_primary_reports(self):
         expected = {
+            "0001046179-26-000005": ("2025-12-31", 335003568, "2024-12-31", 278163107),
+            "0001046179-26-000015": ("2026-01-31", 401255128, "2025-01-31", 293288038),
+            "0001046179-26-000031": ("2026-02-28", 317656613, "2025-02-28", 260008796),
             "0001046179-26-000471": ("2026-07-31", 467580548, "2025-07-31", 323165707),
             "0001046179-26-000658": ("2026-08-31", 514805337, "2025-08-31", 335771691),
             "0001046179-26-000680": ("2026-09-30", 511857399, "2025-09-30", 330980920),
