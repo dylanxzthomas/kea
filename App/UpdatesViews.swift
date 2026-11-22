@@ -15,6 +15,12 @@ struct UpdatesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 filingsSection
+                if owner.isConnected {
+                    Hairline()
+                    UpdatesPrivateBriefs(ledger: owner.returnLedger, companies: owner.priorityCompanies) { route in
+                        workspace = OwnerWorkspaceStart(route: route)
+                    }
+                }
                 if store.mode == .live {
                     Hairline()
                     researchSection
@@ -35,6 +41,9 @@ struct UpdatesView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+        .onChange(of: owner.sessionID) { _, _ in
+            if case .draft? = workspace?.route { workspace = nil }
+        }
     }
 
     private var filingsSection: some View {
@@ -215,5 +224,143 @@ private struct UpdatesFilingCompany: View {
             }
         }
         .padding(.vertical, 6)
+    }
+}
+
+/// Stored private versions use the same list reads as the private desk. The
+/// listing has no source expiry, so only an already verified draft can supply a title.
+private struct UpdatesPrivateBriefs: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @ObservedObject var ledger: OwnerReturnLedger
+    let companies: [ResearchCompany]
+    let open: (OwnerRoute) -> Void
+
+    private struct Item: Identifiable {
+        let company: ResearchCompany
+        let summary: OwnerDraftSummary
+        let generated: Date
+        var id: String { company.symbol }
+    }
+
+    private var symbols: [String] { companies.map(\.symbol) }
+    private var loading: Bool {
+        symbols.contains { symbol in
+            owner.loadingSymbols.contains(symbol) || (owner.listings[symbol] == nil && owner.listErrors[symbol] == nil)
+        }
+    }
+    private var failed: [String] { symbols.filter { owner.listErrors[$0] != nil } }
+
+    private var items: [Item] {
+        var issuers = Set<String>()
+        return companies.compactMap { company -> Item? in
+            guard let listing = owner.listings[company.symbol], issuers.insert(company.cik).inserted else { return nil }
+            return listing.items.compactMap { summary in
+                // The server redacts this summary when it knows access has ended.
+                guard summary.title != "Private draft unavailable", let date = ResearchDate.parse(summary.generatedAt) else { return nil }
+                return Item(company: company, summary: summary, generated: date)
+            }
+            .max { $0.generated < $1.generated }
+        }
+        .sorted { $0.generated == $1.generated ? $0.id < $1.id : $0.generated > $1.generated }
+    }
+
+    var body: some View {
+        let session = owner.sessionID
+        let rows = items
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Private briefs", detail: "AI-generated research · review not verified")
+            if !failed.isEmpty {
+                NoticeView(text: "Couldn’t check private briefs for \(failed.joined(separator: ", ")).",
+                           symbol: "exclamationmark.triangle", tone: .caution)
+            }
+            if rows.isEmpty && !loading && failed.isEmpty {
+                Text("There are no private versions available for these companies. Check SEC filings above for original documents.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(rows) { item in
+                row(item, session: session)
+                if item.id != rows.last?.id { Hairline() }
+            }
+            if loading {
+                ProgressView("Checking stored private briefs…")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if !symbols.isEmpty {
+                Button(failed.isEmpty ? "Refresh private briefs" : "Retry brief check") {
+                    let requested = failed.isEmpty ? symbols : failed
+                    Task {
+                        guard owner.isConnected, owner.sessionID == session else { return }
+                        await owner.refreshDrafts(symbols: requested)
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .task(id: session) {
+            guard owner.isConnected, owner.sessionID == session else { return }
+            owner.loadMissingLists(symbols)
+        }
+    }
+
+    private func row(_ item: Item, session: UUID) -> some View {
+        let saved = readableSaved(item)
+        let foreground = owner.isSaved(item.summary.versionId) ? nil : owner.availableDraft(owner.selectedDraft)
+        let readable = saved ?? foreground.flatMap { matches($0, item) ? $0 : nil }
+        let state = returnState(item)
+        return Button {
+            guard owner.isConnected, owner.sessionID == session,
+                  owner.listings[item.company.symbol]?.items.contains(item.summary) == true else { return }
+            open(.draft(symbol: item.company.symbol, versionID: item.summary.versionId, preferSaved: readableSaved(item) != nil))
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    Text(readable?.draft.title ?? item.company.name).font(.headline).foregroundStyle(Palette.ink)
+                    Text("Generated \(ownerClock(item.summary.generatedAt))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    if let state {
+                        Text(state).font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    if saved != nil {
+                        Label("Saved on this iPhone", systemImage: "bookmark.fill")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.faint).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this version of the private brief for \(item.company.name)")
+    }
+
+    private func readableSaved(_ item: Item) -> OwnerDraft? {
+        guard let draft = owner.availableSavedDraft(item.summary.versionId), matches(draft, item) else { return nil }
+        return draft
+    }
+
+    private func matches(_ draft: OwnerDraft, _ item: Item) -> Bool {
+        draft.versionId == item.summary.versionId && draft.company.cik == item.company.cik &&
+            draft.eventId == item.summary.eventId && draft.provenance.completedAt == item.summary.generatedAt
+    }
+
+    private func returnState(_ item: Item) -> String? {
+        if owner.listErrors[item.company.symbol] != nil { return "From the previous check" }
+        guard !owner.loadingSymbols.contains(item.company.symbol), let origin = owner.returnOrigin else { return nil }
+        switch ledger.assessment(origin: origin, companyID: item.company.cik, summary: item.summary) {
+        case .differentFiling: return "Different filing since your last read"
+        case .sameFiling: return "New brief version from the same filing"
+        case .seen: return "Opened"
+        default: return nil
+        }
     }
 }
