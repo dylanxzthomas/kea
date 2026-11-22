@@ -561,6 +561,7 @@ struct OwnerCompanyPage: View {
                         OwnerDraftTag(text: "AI-generated · review not verified")
                         content(company, lead: lead)
                     }
+                    CompanyAboutSection(company: company)
                     if owner.isConnected {
                         if let newest = stored.first,
                            OwnerResearchJobStore.key(company: company, filingID: newest.eventId, previousVersionID: newest.versionId) != nil {
