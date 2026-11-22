@@ -193,7 +193,7 @@ class OwnerFilingWatch:
         filing = report.source.filing
         state = self._load()
         item = next((row for row in state["items"] if row["event_id"] == filing.filing_id), None)
-        if (item is None or item["form"] != "8-K" or item["symbol"] not in {"AAPL", "GOOG"}
+        if (item is None or item["form"] != "8-K" or item["symbol"] not in {"AAPL", "GOOG", "NVDA"}
                 or item["published_at"] != filing.published_at
                 or item["source_url"] != filing.document_url(filing.primary_filename)
                 or report.scale != 1_000_000):

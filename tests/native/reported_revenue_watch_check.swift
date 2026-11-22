@@ -55,6 +55,9 @@ import Foundation
         let goog = try verified(try receipt(item: revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000090/googexhibit991q32026.htm"]),
                                          symbol: "GOOG", cik: "0001652044", eventAcc: "0001652044-26-000090"))
         check(goog != nil, "GOOG exact 8-K allowed")
+        let nvda = try verified(try receipt(item: revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000077/exhibit991.htm", "currency": NSNull()]),
+                                            symbol: "NVDA", cik: "0001045810", eventAcc: "0001045810-26-000077"))
+        check(nvda != nil && nvda?.currency == nil, "NVDA exact 8-K allowed without inferring currency")
 
         // Invalid nested data loses only the figure; the item and receipt remain.
         func dropsOnly(_ extra: Any, _ name: String, symbol: String = "AAPL", cik: String = "0000320193", eventAcc: String = acc,
@@ -88,8 +91,8 @@ import Foundation
         try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "1.23456"]]), "more than 4 decimals")
         try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "123456789012345"]]), "more than 14 digits")
         try dropsOnly(revenue(), "8-K/A not eligible", form: "8-K/A")
-        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000077/x.htm"]), "issuer outside AAPL/GOOG",
-                      symbol: "NVDA", cik: "0001045810", eventAcc: "0001045810-26-000077")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/789019/000078901926000077/x.htm"]), "unsupported issuer",
+                      symbol: "MSFT", cik: "0000789019", eventAcc: "0000789019-26-000077")
 
         print("Reported revenue watch checks: \(passed) passed. Authored values only.")
     }
