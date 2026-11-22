@@ -6,6 +6,7 @@ separate source-bound substantive review receipt before publication.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, localcontext
@@ -688,7 +689,8 @@ def _provider_call(provider, packet, limits):
 
 
 def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, limits: ExecutionLimits,
-                 budget: BudgetLedger | None, call_id: str, now: Callable[[], str] = _now) -> PipelineResult:
+                 budget: BudgetLedger | None, call_id: str, now: Callable[[], str] = _now,
+                 reservation_guard=None) -> PipelineResult:
     """Exactly one attempt; no environment lookups, provider defaults or retries."""
     _text(call_id, "call ID", 200)
     started = now()
@@ -705,11 +707,12 @@ def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, l
     payload = _json(packet.model_payload())
     if len(payload) > limits.maximum_input_characters or len(payload.encode()) > limits.maximum_input_characters * 4:
         return PipelineResult("blocked", ("Research packet exceeds the configured model input bound.",))
-    try:
-        reservation = budget.reserve(call_id, limits.maximum_cost_usd)
-        _text(reservation, "reservation ID", 300)
-    except Exception:
-        return PipelineResult("blocked", ("Budget reservation was refused; nothing was sent.",))
+    with (reservation_guard() if reservation_guard is not None else nullcontext()):
+        try:
+            reservation = budget.reserve(call_id, limits.maximum_cost_usd)
+            _text(reservation, "reservation ID", 300)
+        except Exception:
+            return PipelineResult("blocked", ("Budget reservation was refused; nothing was sent.",))
     serialized = _provider_call(provider, packet, limits)
     if serialized is None or isinstance(serialized, ProviderFailure):
         failure = serialized if isinstance(serialized, ProviderFailure) else ProviderFailure("provider_error")

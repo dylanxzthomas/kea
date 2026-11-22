@@ -1,8 +1,10 @@
 """Explicit private source-to-brief jobs for curated SEC layouts only.
 
 Existing exact prepared plans retain priority. Unknown layouts do not become
-coverage, no job payload is rewritten, and a failed attempt is never retried.
+coverage and no job payload is rewritten. A proved SEC download failure may
+allow one new watch job before any inference has been attempted.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from hashlib import sha256
@@ -13,16 +15,17 @@ import threading
 from .budget import PilotBudgetLedger
 from .disclosure_check import DisclosureCheckError
 from .source_selection import SelectionError
-from .documents import DocumentClient, MAX_DOCUMENT_BYTES
+from .documents import DocumentClient, MAX_DOCUMENT_BYTES, TransientSECDocumentError
 from .generate_research import GenerationConfig, generate
 from .owner_generation import (GenerationDependencies, OwnerGenerationService,
                                PreparedMetadataService, _CheckedDocuments, _digest, _snapshots)
-from .owner_jobs import JobConflict, JobError, JobRecord, JobStore, MAX_JOBS, filing_watch_request_id, utc_now
+from .owner_jobs import (JobConflict, JobError, JobRecord, JobStore, MAX_JOBS, WATCH_TRANSIENT_ERROR,
+                         filing_watch_request_id, filing_watch_retry_parent, filing_watch_retry_request_id, utc_now)
 from .owner_projection import project_owner_draft
 from .planned_source_acquisition import acquire_planned_source
 from .research import POLICY_VERSION, SOURCE_INSTRUCTIONS, ProviderIdentity, _instant
 from .research_api import COMPANY_BY_SYMBOL
-from .source_documents import _WINDOW_RECEIPT
+from .source_documents import FilingIdentity, _WINDOW_RECEIPT
 from .source_planner import SCHEMA_VERSION as PLANNING_POLICY_VERSION, SelectionRule
 from .storage import PilotStore
 
@@ -31,6 +34,8 @@ AUTO_POLICY_VERSION = 'owner-auto-generation-v1'
 MAX_ISSUER_POLICIES = 16
 _RESULT_FIELDS = {'schema_version', 'version_id', 'event_id', 'previous_version_id', 'change_kind', 'source_checked_at'}
 _PASSAGE_ROLES = {'current', 'current_context', 'supporting_context'}
+_AUTO_PAYLOAD = {'filing_id', 'auto_policy_id'}
+_WATCH_RECEIPT_FIELDS = {'form', 'published_at', 'source_url'}
 _INDEX_RECEIPT = re.compile(
     r'(Exhibit EX-99\.1, sequence [1-9][0-9]{0,2}; parent sec:[0-9:-]+; index https://www\.sec\.gov/[^;]+); '
     r'index SHA-256 [0-9a-f]{64}; index retrieved [^;]+\.', re.ASCII)
@@ -65,6 +70,16 @@ def _substantive_input(packet):
         unknowns.append(line)
     data['unknowns'] = unknowns
     return payload
+
+
+def _watch_filing(policy, event_id, receipt):
+    if type(receipt) is not dict or set(receipt) != _WATCH_RECEIPT_FIELDS or not isinstance(receipt['source_url'], str):
+        raise JobError('The watch job requires the exact observed SEC descriptor.')
+    filename = receipt['source_url'].rsplit('/', 1)[-1]
+    filing = FilingIdentity(policy.cik, event_id.rsplit(':', 1)[-1], receipt['form'], filename, receipt['published_at'])
+    if filing.filing_id != event_id or receipt['source_url'] != filing.document_url(filename) or policy.rule_for(filing.form) is None:
+        raise JobError('The watch descriptor conflicts with current policy or the exact filing identity.')
+    return filing
 
 
 @dataclass(frozen=True)
@@ -123,10 +138,16 @@ class _GuardedAcquisitionClient(DocumentClient):
         super().__init__(original.user_agent, throttle=original.throttle, fetcher=original.fetcher,
                          now=original.now, monotonic=original.monotonic)
         self._original, self._before_request = original, before_request
+        self.transient_failure = None
 
     def _acquire(self, url, *, published_at, max_bytes=MAX_DOCUMENT_BYTES):
         self._before_request()
-        return self._original._acquire(url, published_at=published_at, max_bytes=max_bytes)
+        try:
+            return self._original._acquire(url, published_at=published_at, max_bytes=max_bytes)
+        except TransientSECDocumentError as failure:
+            if failure.source_url == url:
+                self.transient_failure = failure
+            raise
 
 
 class OwnerAutoGenerationService:
@@ -154,8 +175,14 @@ class OwnerAutoGenerationService:
                 raise JobError('Each curated issuer must have one unambiguous automatic policy.')
             self.policies[policy.cik] = policy
         self._execution = threading.Lock()
+        self._admission = threading.RLock()
 
-    def submit(self, *, request_id, symbol, filing_id, previous_version_id=None):
+    def submit(self, *, request_id, symbol, filing_id, previous_version_id=None, watch_filing=None):
+        with self._admission:
+            return self._submit(request_id=request_id, symbol=symbol, filing_id=filing_id,
+                                previous_version_id=previous_version_id, watch_filing=watch_filing)
+
+    def _submit(self, *, request_id, symbol, filing_id, previous_version_id, watch_filing):
         if not isinstance(symbol, str) or symbol not in COMPANY_BY_SYMBOL:
             raise JobError('Select a supported company.')
         cik = COMPANY_BY_SYMBOL[symbol]['cik']
@@ -170,16 +197,43 @@ class OwnerAutoGenerationService:
         if old is not None:
             return old
         policy = self.policies.get(cik)
+        if request_id == filing_watch_retry_request_id(filing_id):
+            raise JobConflict('The automatic SEC retry requires internal admission.')
         if (cik, filing_id) in self.known.plans or policy is None:
             return self.known.submit(request_id=request_id, symbol=symbol, filing_id=filing_id, previous_version_id=previous_version_id)
+        payload = {'filing_id': filing_id, 'auto_policy_id': policy.fingerprint}
+        if watch_filing is not None:
+            _watch_filing(policy, filing_id, watch_filing)
+            if request_id != filing_watch_request_id(filing_id):
+                raise JobError('An exact internal filing-watch request ID is required.')
+            payload['watch_filing'] = watch_filing
         try:
             return self.jobs.submit(request_id=request_id, kind='research', symbol=symbol, version_id=previous_version_id,
-                payload={'filing_id': filing_id, 'auto_policy_id': policy.fingerprint}, fingerprint=policy.admission_fingerprint(filing_id))
+                                    payload=payload, fingerprint=policy.admission_fingerprint(filing_id))
         except JobConflict:
             old = replay()
             if old is None:
                 raise
             return old
+
+    def submit_watch_retry(self, *, parent, symbol, filing_id, form, published_at, source_url):
+        with self._admission:
+            return self._submit_watch_retry(parent=parent, symbol=symbol, filing_id=filing_id, form=form,
+                                            published_at=published_at, source_url=source_url)
+
+    def _submit_watch_retry(self, *, parent, symbol, filing_id, form, published_at, source_url):
+        policy = self.policies.get(COMPANY_BY_SYMBOL[symbol]['cik'])
+        descriptor = {'form': form, 'published_at': published_at, 'source_url': source_url}
+        if (policy is None or (policy.cik, filing_id) in self.known.plans
+                or not filing_watch_retry_parent(parent, event_id=filing_id, symbol=symbol,
+                    policy_fingerprint=policy.fingerprint, admission_fingerprint=policy.admission_fingerprint(filing_id), now=self.now())
+                or parent.payload['watch_filing'] != descriptor
+                or not policy.template.source_permissions.permits_model(self.now())):
+            raise JobConflict('The observed filing does not have an eligible automatic SEC retry.')
+        _watch_filing(policy, filing_id, descriptor)
+        return self.jobs.submit(request_id=filing_watch_retry_request_id(filing_id), kind='research', symbol=symbol,
+            version_id=parent.version_id, payload={**parent.payload, 'retry_of': parent.job_id},
+            fingerprint=parent.fingerprint, sole_retry_parent=parent)
 
     def execute(self, claimed):
         if not isinstance(claimed, JobRecord) or claimed.kind != 'research':
@@ -269,17 +323,35 @@ class OwnerAutoGenerationService:
         payload = job.payload
         policy = self.policies.get(COMPANY_BY_SYMBOL[job.symbol]['cik'])
         filing_id = payload.get('filing_id')
-        if (policy is None or set(payload) != {'filing_id', 'auto_policy_id'} or payload['auto_policy_id'] != policy.fingerprint
+        if not isinstance(filing_id, str):
+            return self._blocked(job, 'needs_source_selection')
+        initial_watch = job.request_id == filing_watch_request_id(filing_id)
+        retry = job.request_id == filing_watch_retry_request_id(filing_id)
+        keys = set(payload)
+        if (policy is None or keys not in (_AUTO_PAYLOAD, _AUTO_PAYLOAD | {'watch_filing'}, _AUTO_PAYLOAD | {'watch_filing', 'retry_of'})
+                or ('retry_of' in payload) != retry or ('watch_filing' in payload and not (initial_watch or retry))
+                or payload['auto_policy_id'] != policy.fingerprint
                 or job.fingerprint != policy.admission_fingerprint(filing_id)):
             return self._blocked(job, 'needs_source_selection')
-        failed = self.jobs.find('research', None, job.fingerprint, states=('failed',), exclude_job_id=job.job_id)
-        if failed is not None:
-            return self._blocked(job, failed.error_code or 'generation_failed')
+        watch_filing = _watch_filing(policy, filing_id, payload['watch_filing']) if 'watch_filing' in payload else None
+        owner_takeover = False
+        if retry:
+            if (policy.cik, filing_id) in self.known.plans or not self._valid_retry(job, policy):
+                return self._blocked(job, 'superseded_by_owner_request' if self._superseded_retry(job, policy) else 'generation_failed')
+        else:
+            failed = self.jobs.find('research', None, job.fingerprint, states=('failed',), exclude_job_id=job.job_id)
+            if failed is not None:
+                owner_takeover = self._manual_after_source_failure(job, failed, policy)
+                if not owner_takeover:
+                    return self._blocked(job, failed.error_code or 'generation_failed')
+                watch_filing = _watch_filing(policy, filing_id, failed.payload['watch_filing'])
         config = replace(policy.template, filing_id=filing_id, call_id='assistant-auto:' + job.fingerprint)
-        automatic = job.request_id == filing_watch_request_id(filing_id)
+        automatic = initial_watch or retry
         dependencies = self.dependencies
         if self.watch_dependencies is not None and automatic:
             dependencies = self.watch_dependencies
+        download_failure = False
+        guarded = None
         try:
             with dependencies(config) as runtime:
                 code = self._preflight(config, runtime)
@@ -304,6 +376,10 @@ class OwnerAutoGenerationService:
                 rule = policy.rule_for(forms[0]) if len(forms) == 1 and isinstance(forms[0], str) else None
                 if rule is None:
                     return self._blocked(job, 'needs_source_selection')
+                if watch_filing is not None and (forms[0], descriptor.get('published_at'), descriptor.get('filing_url')) != (
+                        watch_filing.form, watch_filing.published_at, watch_filing.document_url(watch_filing.primary_filename)):
+                    return self._blocked(job, 'source_changed')
+
                 def before_source_request():
                     try:
                         self._previous(runtime, job, config)
@@ -312,9 +388,14 @@ class OwnerAutoGenerationService:
                     code = self._preflight(config, runtime)
                     if code is not None:
                         raise _AcquisitionBlocked(code)
+                    if retry and not self._valid_retry(job, policy):
+                        raise _AcquisitionBlocked('superseded_by_owner_request' if self._superseded_retry(job, policy) else 'generation_failed')
+
                 guarded = _GuardedAcquisitionClient(runtime.document_client, before_source_request)
+                download_failure = initial_watch and watch_filing is not None
                 with acquire_planned_source(descriptor, symbol=config.company_symbol, filing_id=filing_id, rule=rule,
                         document_client=guarded, source_basis=config.source_permissions.basis) as captured:
+                    download_failure = False
                     # Source work can cross a period/access boundary. Recheck
                     # before reusing/returning text or reserving any inference.
                     code = self._preflight(config, runtime)
@@ -354,9 +435,24 @@ class OwnerAutoGenerationService:
                                 return version.id
                         return None
 
+                    @contextmanager
+                    def authorize_reservation():
+                        # A separate owner request takes precedence if admitted before
+                        # this retry commits its reservation. Never hold the lock for inference.
+                        with self._admission:
+                            if retry and not self._valid_retry(job, policy):
+                                raise _AcquisitionBlocked('superseded_by_owner_request' if self._superseded_retry(job, policy) else 'generation_failed')
+                            if owner_takeover and not self._manual_after_source_failure(job, failed, policy):
+                                raise _AcquisitionBlocked('generation_failed')
+                            code = self._preflight(config, runtime)
+                            if code is not None:
+                                raise _AcquisitionBlocked(code)
+                            yield
+
+                    reservation_options = {'reservation_guard': authorize_reservation} if retry or owner_takeover else {}
                     outcome = generate(paid_config, metadata_service=captured.metadata_service, document_client=checked,
                         provider=runtime.provider, budget=runtime.budget, store=runtime.store, now=self.now,
-                        reuse_equivalent=reuse_equivalent if candidates else None)
+                        reuse_equivalent=reuse_equivalent if candidates else None, **reservation_options)
                     if outcome.state in {'review_required', 'reused'} and outcome.version_id is not None:
                         result = self.known._result(runtime.store, outcome.version_id, job, previous=previous)
                         if outcome.state == 'reused':
@@ -369,6 +465,48 @@ class OwnerAutoGenerationService:
                     return self.jobs.finish(job.job_id, state='failed', error_code='answer_rejected' if outcome.state == 'rejected' else 'generation_failed')
         except _AcquisitionBlocked as refused:
             return self._blocked(job, refused.code)
+        except TransientSECDocumentError as failure:
+            code = WATCH_TRANSIENT_ERROR if download_failure and guarded is not None and failure is guarded.transient_failure else 'generation_failed'
+            return self.jobs.finish(job.job_id, state='failed', error_code=code)
         except Exception:
             # No source body, exception, credential or account detail escapes.
             return self.jobs.finish(job.job_id, state='failed', error_code='generation_failed')
+
+    def _valid_retry(self, job, policy, *, exclude_job_id=None):
+        payload = job.payload
+        excluded = {job.job_id, exclude_job_id}
+        other_jobs = tuple(other for other in self.jobs.research_for_filing(payload['filing_id']) if other.job_id not in excluded)
+        if len(other_jobs) != 1:
+            return False
+        parent = other_jobs[0]
+        return (parent.job_id == payload['retry_of'] and parent.version_id == job.version_id
+                and parent.payload.get('watch_filing') == payload['watch_filing']
+                and filing_watch_retry_parent(parent, event_id=payload['filing_id'], symbol=job.symbol,
+                    policy_fingerprint=policy.fingerprint, admission_fingerprint=job.fingerprint, now=self.now()))
+
+    def _superseded_retry(self, job, policy):
+        event = job.payload['filing_id']
+        others = [work for work in self.jobs.research_for_filing(event)
+                  if work.job_id not in {job.job_id, job.payload['retry_of']}]
+        if len(others) != 1:
+            return False
+        manual = others[0]
+        return (manual.state == 'queued' and set(manual.payload) == _AUTO_PAYLOAD and manual.fingerprint == job.fingerprint
+                and self._valid_retry(job, policy, exclude_job_id=manual.job_id))
+
+    def _manual_after_source_failure(self, job, failed, policy):
+        event = job.payload['filing_id']
+        if set(job.payload) != _AUTO_PAYLOAD or not filing_watch_retry_parent(failed, event_id=event, symbol=job.symbol,
+                policy_fingerprint=policy.fingerprint, admission_fingerprint=job.fingerprint, now=self.now()):
+            return False
+        # The normal manual path may take over this exact first attempt after
+        # the same cooldown, provided no other request could have spent.
+        other_jobs = [other for other in self.jobs.research_for_filing(event) if other.job_id not in {job.job_id, failed.job_id}]
+        if not other_jobs:
+            return True
+        if len(other_jobs) != 1:
+            return False
+        retry = other_jobs[0]
+        return (retry.request_id == filing_watch_retry_request_id(event) and retry.state == 'blocked'
+                and retry.error_code == 'superseded_by_owner_request' and retry.payload.get('retry_of') == failed.job_id
+                and retry.fingerprint == job.fingerprint)

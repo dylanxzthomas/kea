@@ -10,7 +10,7 @@ from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disc
 from .documents import DocumentError
 from .earnings_headline import EarningsHeadline
 from .filing_watch import plan_filing_watch
-from .owner_jobs import JobCapacity, filing_watch_request_id
+from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, utc_now
 from .source_documents import FilingIdentity
 from .storage import PilotStore
@@ -258,8 +258,7 @@ class OwnerFilingWatch:
     def _admit(self, assistant, item):
         if self._existing(assistant, item):
             return "ready"
-        # Share admission ordering with explicit Create. Any previously
-        # recorded attempt, including a failed one, disqualifies auto retry.
+        # Share admission ordering with explicit Create.
         with assistant._admission_lock:
             if assistant.jobs.research_for_filing(item["event_id"]):
                 return "admitted"
@@ -286,10 +285,30 @@ class OwnerFilingWatch:
                     "request_id": filing_watch_request_id(item["event_id"]),
                     "symbol": item["symbol"], "filing_id": item["event_id"],
                     "previous_version_id": latest,
-                })
+                }, watch_filing={key: item[key] for key in ("form", "published_at", "source_url")})
             except JobCapacity:
                 return "pending"
             return "admitted"
+
+    def _retry(self, assistant, item):
+        event_id, symbol = item["event_id"], item["symbol"]
+        policy = self.policies.get(COMPANY_BY_SYMBOL[symbol]["cik"])
+        if (policy is None or policy.rule_for(item["form"]) is None
+                or not policy.template.source_permissions.permits_model(self.now())
+                or (item["form"] == "8-K" and item.get("notice_kind") not in {None, "earnings_release"})):
+            return
+        with assistant._admission_lock:
+            jobs = assistant.jobs.research_for_filing(event_id)
+            if (len(jobs) != 1 or not filing_watch_retry_parent(jobs[0], event_id=event_id, symbol=symbol,
+                    policy_fingerprint=policy.fingerprint, admission_fingerprint=policy.admission_fingerprint(event_id), now=self.now())
+                    or not assistant.admission_active() or self._existing(assistant, item)
+                    or self.budget_snapshot()["remaining_usd"] < policy.template.execution.maximum_cost_usd):
+                return
+            try:
+                assistant.submit_watch_retry(parent=jobs[0], symbol=symbol, filing_id=event_id,
+                    form=item["form"], published_at=item["published_at"], source_url=item["source_url"])
+            except (JobCapacity, JobConflict):
+                return
 
     def tick(self, assistant):
         state = self._load()
@@ -301,6 +320,8 @@ class OwnerFilingWatch:
                 item["status"] = self._admit(assistant, item)
                 if item["status"] != "pending":
                     self._save(state)
+            elif item["status"] == "admitted":
+                self._retry(assistant, item)
 
     def retain_earnings(self, report: EarningsHeadline, *, expires_at):
         """Called by the same worker after verifying the exact watched exhibit."""

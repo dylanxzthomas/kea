@@ -6,6 +6,7 @@ primary document, even when it fits the text limit; exhibits are never inferred.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import errno
 from hashlib import sha256
 from html import unescape
 from html.parser import HTMLParser
@@ -30,6 +31,8 @@ READ_CHUNK_BYTES = 16_384
 MAX_HTML_DEPTH = 256
 PARSER_VERSION = "sec-visible-html/1.0.0"
 _DEFAULT_THROTTLE = RequestThrottle()
+_TRANSIENT_HTTP = frozenset({408, 429, 500, 502, 503, 504})
+_TRANSIENT_ERRNO = frozenset({errno.ETIMEDOUT, errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE})
 _ARCHIVE_URL = re.compile(
     r"https://www\.sec\.gov/Archives/edgar/data/"
     r"[1-9][0-9]{0,9}/[0-9]{18}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}",
@@ -45,6 +48,20 @@ _EXTRACTION_LIMITATIONS = (
 
 class DocumentError(ResearchError):
     """Safe source-acquisition/extraction failure; never a replacement document."""
+
+
+class TransientSECDocumentError(DocumentError):
+    """A temporary failure while downloading a literal direct SEC document."""
+
+    def __init__(self, message, *, source_url):
+        super().__init__(message)
+        self.source_url = source_url
+
+
+def _transport_error(reason, source_url):
+    transient = isinstance(reason, TimeoutError) or (isinstance(reason, OSError) and reason.errno in _TRANSIENT_ERRNO)
+    message = "SEC document acquisition failed or timed out; no document substituted."
+    return TransientSECDocumentError(message, source_url=source_url) if transient else DocumentError(message)
 
 
 @dataclass(frozen=True)
@@ -382,21 +399,30 @@ class DocumentClient:
             raise
         except error.HTTPError as exc:
             exc.close()
-            raise DocumentError(f"SEC document access failed (HTTP {exc.code}); no document substituted.") from None
-        except (error.URLError, TimeoutError, OSError):
-            raise DocumentError("SEC document acquisition failed or timed out; no document substituted.") from None
-        if self.monotonic() - started > self.stream_budget_seconds:
-            raise DocumentError("SEC document acquisition exceeded the streaming time budget.")
-        if not isinstance(response, FetchResponse):
+            message = f"SEC document access failed (HTTP {exc.code}); no document substituted."
+            if exc.geturl() == url and type(exc.code) is int and exc.code in _TRANSIENT_HTTP:
+                raise TransientSECDocumentError(message, source_url=url) from None
+            raise DocumentError(message) from None
+        except error.URLError as exc:
+            raise _transport_error(exc.reason, url) from None
+        except OSError as exc:
+            raise _transport_error(exc, url) from None
+        if (not isinstance(response, FetchResponse) or type(response.status) is not int
+                or type(response.body) is not bytes or not isinstance(response.content_type, str)):
             raise DocumentError("The document transport returned an invalid response.")
-        if response.status != 200:
-            raise DocumentError(f"SEC document access failed (HTTP {response.status}); no document substituted.")
         if response.final_url != url:
             raise DocumentError("A redirected SEC document response was refused.")
-        if not isinstance(response.body, bytes) or not response.body or len(response.body) > max_bytes:
-            raise DocumentError("The SEC document is empty or exceeds its byte limit.")
         if not isinstance(response.content_encoding, str) or response.content_encoding.lower().strip() not in {"", "identity"}:
             raise DocumentError("Compressed SEC document responses are not supported.")
+        if response.status != 200:
+            message = f"SEC document access failed (HTTP {response.status}); no document substituted."
+            if response.status in _TRANSIENT_HTTP:
+                raise TransientSECDocumentError(message, source_url=url)
+            raise DocumentError(message)
+        if not response.body or len(response.body) > max_bytes:
+            raise DocumentError("The SEC document is empty or exceeds its byte limit.")
+        if self.monotonic() - started > self.stream_budget_seconds:
+            raise TransientSECDocumentError("SEC document acquisition exceeded the streaming time budget.", source_url=url)
         retrieved_at = self.now()
         return response, retrieved_at
 
@@ -405,8 +431,10 @@ class DocumentClient:
         # NoRedirect disables following all 30x destinations, including other
         # sec.gov hosts. geturl is checked as an additional postcondition.
         with request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
+            if response.geturl() != req.full_url:
+                raise DocumentError("A redirected SEC document response was refused.")
             if response.status != 200:
-                raise DocumentError(f"SEC document access failed (HTTP {response.status}); no document substituted.")
+                return FetchResponse(status=response.status, body=b"", final_url=response.geturl())
             length = response.headers.get("Content-Length")
             if length is not None:
                 try:
@@ -424,7 +452,7 @@ class DocumentClient:
             read_chunk = getattr(response, "read1", response.read)
             while True:
                 if self.monotonic() - started > self.stream_budget_seconds:
-                    raise DocumentError("SEC document acquisition exceeded the streaming time budget.")
+                    raise TransientSECDocumentError("SEC document acquisition exceeded the streaming time budget.", source_url=req.full_url)
                 chunk = read_chunk(min(READ_CHUNK_BYTES, max_bytes + 1 - size))
                 if not chunk:
                     break

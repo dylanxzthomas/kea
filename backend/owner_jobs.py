@@ -5,7 +5,7 @@ Call recover_interrupted once at service startup, before admitting any workers.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -20,6 +20,8 @@ MAX_JOBS = 2_000
 MAX_PAYLOAD_BYTES = 65_536
 MAX_RESULT_BYTES = 131_072
 TERMINAL = frozenset({'succeeded', 'failed', 'blocked'})
+WATCH_RETRY_DELAY = timedelta(minutes=15)
+WATCH_TRANSIENT_ERROR = 'sec_document_temporarily_unavailable'
 ERROR_MESSAGES = {
     'evidence_unavailable': 'The required evidence is unavailable. Nothing was substituted.',
     'provider_unavailable': 'The configured research provider is unavailable.',
@@ -28,6 +30,8 @@ ERROR_MESSAGES = {
     'answer_rejected': 'The answer did not pass the required evidence checks.',
     'needs_source_selection': 'This exact filing needs a prepared source selection before research can run.',
     'source_changed': 'The acquired source differs from the prepared selection. Research was not generated.',
+    WATCH_TRANSIENT_ERROR: 'The SEC document could not be downloaded. No model request was sent.',
+    'superseded_by_owner_request': 'A separate owner request took priority. No model request was sent for this retry.',
     'generation_failed': 'Research could not be completed. No automatic retry was made.',
     'interrupted': 'The previous worker was interrupted. No automatic retry or spending refund was made.',
     'storage_failed': 'The result could not be durably retained. No automatic retry was made.',
@@ -56,6 +60,19 @@ def utc_now():
 
 def filing_watch_request_id(event_id):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "kea:filing-watch:" + event_id))
+
+
+def filing_watch_retry_request_id(event_id):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "kea:filing-watch:sec-download-retry:" + event_id))
+
+
+def filing_watch_retry_parent(job, *, event_id, symbol, policy_fingerprint, admission_fingerprint, now):
+    return (isinstance(job, JobRecord) and job.kind == 'research' and job.symbol == symbol
+            and job.request_id == filing_watch_request_id(event_id) and job.state == 'failed'
+            and job.error_code == WATCH_TRANSIENT_ERROR and job.result is None
+            and set(job.payload) == {'filing_id', 'auto_policy_id', 'watch_filing'}
+            and job.payload['filing_id'] == event_id and job.payload['auto_policy_id'] == policy_fingerprint
+            and job.fingerprint == admission_fingerprint and _clock(now) >= _clock(job.updated_at) + WATCH_RETRY_DELAY)
 
 
 def _identifier(value):
@@ -188,7 +205,7 @@ class JobStore:
             raise JobError('The job clock cannot precede its previous update.')
         return stamp
 
-    def submit(self, *, request_id, kind, symbol, version_id, payload, fingerprint):
+    def submit(self, *, request_id, kind, symbol, version_id, payload, fingerprint, sole_retry_parent=None):
         _identifier(request_id)
         if not isinstance(kind, str) or kind not in {'question', 'research'} or not isinstance(symbol, str) or not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,9}', symbol, re.ASCII):
             raise JobError('A supported job kind and bounded company symbol are required.')
@@ -205,6 +222,10 @@ class JobStore:
                 if (old.kind, old.symbol, old.version_id, old._payload, old.fingerprint) != (kind, symbol, version_id, encoded, fingerprint):
                     raise JobConflict('This request identity already belongs to different work.')
                 return old
+            if sole_retry_parent is not None:
+                existing = self._research_rows(connection, payload['filing_id'])
+                if existing != (sole_retry_parent,):
+                    raise JobConflict('Another attempt has priority over the automatic SEC retry.')
             total, queued = connection.execute("SELECT COUNT(*),COALESCE(SUM(state='queued'),0) FROM jobs").fetchone()
             if total >= MAX_JOBS or queued >= MAX_QUEUED:
                 raise JobCapacity('The bounded assistant-job store is full; no work was admitted.')
@@ -227,9 +248,12 @@ class JobStore:
     def research_for_filing(self, event_id):
         """Find an existing filing attempt independently of policy or ticker aliases."""
         with self._connection() as connection:
-            rows = connection.execute(f"SELECT {_COLUMNS} FROM jobs WHERE kind='research' "
-                                      "AND json_extract(payload, '$.filing_id')=? ORDER BY rowid DESC",
-                                      (event_id,)).fetchall()
+            return self._research_rows(connection, event_id)
+
+    def _research_rows(self, connection, event_id):
+        rows = connection.execute(f"SELECT {_COLUMNS} FROM jobs WHERE kind='research' "
+                                  "AND json_extract(payload, '$.filing_id')=? ORDER BY rowid DESC",
+                                  (event_id,)).fetchall()
         return tuple(self._record(row) for row in rows)
 
     def find(self, kind, symbol, fingerprint, *, states=None, exclude_job_id=None):

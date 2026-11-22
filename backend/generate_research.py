@@ -214,7 +214,7 @@ class GenerationOutcome:
 
 
 def generate(config: GenerationConfig, *, metadata_service, document_client, provider, budget, store,
-             now=utc_now, reuse_equivalent=None) -> GenerationOutcome:
+             now=utc_now, reuse_equivalent=None, reservation_guard=None) -> GenerationOutcome:
     """Compose explicitly injected dependencies; never infer rights or publish."""
     if provider is None or budget is None or store is None:
         return GenerationOutcome("blocked", reasons=("Explicit provider, durable budget and existing research store are required.",))
@@ -315,7 +315,8 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
         version_id = reuse_equivalent(packet)
         if version_id is not None:
             return GenerationOutcome("reused", version_id=version_id)
-    result = run_research(packet, provider=provider, limits=config.execution, budget=budget, call_id=config.call_id, now=now)
+    result = run_research(packet, provider=provider, limits=config.execution, budget=budget, call_id=config.call_id,
+                          now=now, reservation_guard=reservation_guard)
     if result.state != "review_required" or result.version is None:
         return GenerationOutcome(result.state, packet_hash=packet.fingerprint, reservation_id=result.reservation_id, reasons=result.reasons)
     try:

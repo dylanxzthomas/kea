@@ -1,5 +1,6 @@
 """Offline synthetic ingestion tests; fixture identities never contact SEC."""
 from dataclasses import asdict
+import errno
 from hashlib import sha256
 import io
 import unittest
@@ -323,6 +324,21 @@ class ClientTests(unittest.TestCase):
         with self.assertRaisesRegex(doc.DocumentError, "time budget"):
             client.fetch(URL, published_at=PUBLISHED)
         client.fetcher.assert_called_once()
+
+    def test_temporary_transport_type_requires_direct_sec_identity_and_valid_response_shape(self):
+        for response in (error.HTTPError(URL, 429, "Rate limited", {}, None), error.URLError(TimeoutError()),
+                         ConnectionResetError(errno.ECONNRESET, "Connection reset"), doc.FetchResponse(503, b"", URL)):
+            transport = Mock(side_effect=response) if isinstance(response, Exception) else Mock(return_value=response)
+            with self.subTest(response=repr(response)), self.assertRaises(doc.TransientSECDocumentError) as failure:
+                self.client(transport).fetch(URL, published_at=PUBLISHED)
+            self.assertEqual(failure.exception.source_url, URL)
+        for response in (error.HTTPError("https://wrong.invalid/report.htm", 503, "Busy", {}, None),
+                         error.URLError("unclear"), error.HTTPError(URL, 404, "Missing", {}, None),
+                         doc.FetchResponse(503, b"", URL + "?redirect"), doc.FetchResponse(503, {}, URL)):
+            transport = Mock(side_effect=response) if isinstance(response, Exception) else Mock(return_value=response)
+            with self.subTest(response=repr(response)), self.assertRaises(doc.DocumentError) as failure:
+                self.client(transport).fetch(URL, published_at=PUBLISHED)
+            self.assertNotIsInstance(failure.exception, doc.TransientSECDocumentError)
 
     def test_default_transport_accepts_eleven_seconds_without_retry(self):
         fixture = HTTPFixture()

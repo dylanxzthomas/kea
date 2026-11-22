@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, validate_question, validate_answer_result
 from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
-from .owner_jobs import JobStore, JobCapacity, JobConflict
+from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
 from .research import ExecutionLimits, _instant
 from .research_api import COMPANY_BY_SYMBOL, utc_now
 
@@ -168,8 +168,12 @@ class PrivateAssistantService:
             self._wake.set()
             return job
 
-    def submit_research(self, body):
+    def submit_research(self, body, *, watch_filing=None):
         _request(body, {"request_id", "symbol", "filing_id", "previous_version_id"})
+        event_id = body["filing_id"]
+        if isinstance(event_id, str) and (body["request_id"] == filing_watch_retry_request_id(event_id)
+                or (watch_filing is None and body["request_id"] == filing_watch_request_id(event_id))):
+            raise AssistantError("This research identity belongs to the filing watch.")
         if body["previous_version_id"] is not None:
             _identity(body["previous_version_id"], _VERSION)
         if self.generation is None:
@@ -179,8 +183,19 @@ class PrivateAssistantService:
                 if self._closing:
                     raise AdmissionClosed("New assistant admission is closed.")
                 raise AssistantError("The authorized research window has ended. Existing research remains readable.")
+            source = {} if watch_filing is None else {"watch_filing": watch_filing}
             job = self.generation.submit(request_id=body["request_id"], symbol=body["symbol"],
-                                         filing_id=body["filing_id"], previous_version_id=body["previous_version_id"])
+                                         filing_id=body["filing_id"], previous_version_id=body["previous_version_id"], **source)
+            self._wake.set()
+            return job
+
+    def submit_watch_retry(self, *, parent, symbol, filing_id, form, published_at, source_url):
+        """Internal watch admission. Owner HTTP requests cannot supply this proof."""
+        with self._admission_lock:
+            if self.generation is None or not self.admission_active():
+                raise AdmissionClosed("New assistant admission is closed.")
+            job = self.generation.submit_watch_retry(parent=parent, symbol=symbol, filing_id=filing_id,
+                                                     form=form, published_at=published_at, source_url=source_url)
             self._wake.set()
             return job
 

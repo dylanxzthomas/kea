@@ -1,25 +1,30 @@
 """Curated auto jobs; authored SEC/body/provider and temporary real ledgers only."""
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import unittest
 import uuid
+from urllib import error
 
 from backend import owner_auto_generation as auto, research_api
+from backend.assistant_api import AssistantError, PrivateAssistantService
 from backend.budget import PilotBudgetLedger, enable_open_ended
-from backend.documents import DocumentClient, FetchResponse
+from backend.documents import DocumentClient, FetchResponse, TransientSECDocumentError
 from backend.owner_generation import GenerationDependencies, OwnerGenerationService, PreparedMetadataService, PreparedResearchPlan
-from backend.owner_jobs import JobConflict, JobError, JobStore
+from backend.owner_filing_watch import OwnerFilingWatch, _stamp
+from backend.owner_jobs import JobConflict, JobError, JobStore, WATCH_TRANSIENT_ERROR, filing_watch_request_id, filing_watch_retry_request_id
 from backend.owner_projection import project_owner_draft
-from backend.research import ProviderIdentity
+from backend.research import ProviderIdentity, _instant
 from backend.source_documents import DocumentWindow
 from backend.source_planner import PassageRule, SelectionRule
 from backend.storage import PilotStore
 from tests import test_generate_research as gt, test_owner_api as owner_fixture, test_financial_context as ft
+from tests.test_assistant_api import request
 from tests.test_planned_source_acquisition import index as authored_index
 
 
@@ -372,6 +377,215 @@ class OwnerAutoGenerationTests(unittest.TestCase):
         self.f.provider.identity=replace(self.f.provider.identity,is_test=True)
         result=self.run_job(self.submit());self.assertEqual(result.error_code,'provider_unavailable')
         self.assertEqual(self.metadata_calls,[]);self.assertEqual(self.body_calls,[])
+
+
+class FilingWatchRetryTests(unittest.TestCase):
+    def setUp(self):
+        fixture = OwnerAutoGenerationTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.fixture = fixture
+        self.jobs = fixture.jobs
+        self.owner = Mock()
+        self.owner.drafts.return_value = {'items': []}
+        self.event = gt.FILING
+        self.initial_id = filing_watch_request_id(self.event)
+        self.retry_id = filing_watch_retry_request_id(self.event)
+        url = research_api.filing_url('0001045810', self.event.rsplit(':', 1)[-1], 'authored-0.htm')
+        self.item = {'symbol': 'NVDA', 'event_id': self.event, 'form': '10-Q', 'published_at': '2026-11-17T18:00:00Z',
+                     'source_url': url, 'status': 'pending'}
+        self.watch_path = fixture.f.directory / 'watch.json'
+        self.watch = self.make_watch()
+        state = self.watch._load()
+        state.update(started_at=fixture.clock, last_checked_at=fixture.clock, next_check_at='2026-11-19T00:00:00Z',
+                     status='active', items=[self.item])
+        self.watch._save(state)
+        self.assistant = self.make_assistant()
+
+    def now(self):
+        return self.fixture.clock
+
+    def make_watch(self, *, policy=None):
+        return OwnerFilingWatch(path=self.watch_path, research_db=self.fixture.f.research_db, sec_client=self.fixture.sec,
+            source_basis=self.fixture.config.source_permissions.basis, policies=(policy or self.fixture.policy,),
+            now=self.now, budget_snapshot=self.fixture.f.budget.snapshot)
+
+    def make_assistant(self, *, policy=None):
+        generation = self.fixture.make_service(policies=(policy or self.fixture.policy,))
+        return PrivateAssistantService(self.owner, self.jobs, generation=generation, now=self.now, filing_watch=self.watch)
+
+    def advance(self, *, minutes=0, seconds=0):
+        self.fixture.clock = _stamp(_instant(self.fixture.clock) + timedelta(minutes=minutes, seconds=seconds))
+
+    def finish_initial(self, fetcher):
+        self.fixture.documents.fetcher = fetcher
+        self.watch.tick(self.assistant)
+        result = self.assistant.run_one()
+        self.assertEqual(result.request_id, self.initial_id)
+        self.assertEqual(self.jobs.research_for_filing(self.event), (result,))
+        return result
+
+    def transient_initial(self):
+        job = self.finish_initial(Mock(side_effect=error.URLError(TimeoutError('offline test timeout'))))
+        self.assertEqual((job.state, job.error_code), ('failed', WATCH_TRANSIENT_ERROR))
+        self.assertEqual(self.fixture.f.budget.connection.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
+        self.assertEqual(self.fixture.f.provider.calls, 0)
+        return job
+
+    def test_one_retry_after_delay_runs_once_across_restart_without_mutating_original(self):
+        original = self.transient_initial()
+        self.advance(minutes=14, seconds=59)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+        self.advance(seconds=1)
+        status, response, _ = request(self.assistant, '/owner/v1/filing-watch')
+        self.assertEqual(status, 200)
+        self.assertEqual(response['items'][0]['status'], 'failed')
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+
+        self.watch = self.make_watch()
+        self.assistant = self.make_assistant()
+        self.watch.tick(self.assistant)
+        queued = self.jobs.get_request(self.retry_id)
+        self.assertEqual((queued.state, queued.payload['retry_of'], queued.fingerprint, queued.version_id),
+                         ('queued', original.job_id, original.fingerprint, original.version_id))
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], 0)
+        self.assertEqual(self.jobs.get(original.job_id), original)
+        self.watch.tick(self.assistant)
+        self.assertEqual(len(self.jobs.research_for_filing(self.event)), 2)
+
+        self.assistant = self.make_assistant()
+        self.fixture.documents.fetcher = self.fixture.body_fetch
+        result = self.assistant.run_one()
+        self.assertEqual((result.job_id, result.state), (queued.job_id, 'succeeded'), result.receipt())
+        self.assertEqual(self.fixture.f.provider.calls, 1)
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], Decimal('.005'))
+        self.assertEqual(self.fixture.f.budget.connection.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 1)
+        self.assertEqual(self.jobs.get(original.job_id), original)
+        self.advance(minutes=15)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.assistant.run_one())
+
+    def test_second_transient_failure_never_creates_a_third_job(self):
+        self.transient_initial()
+        self.advance(minutes=15)
+        self.watch.tick(self.assistant)
+        result = self.assistant.run_one()
+        self.assertEqual((result.request_id, result.state, result.error_code), (self.retry_id, 'failed', 'generation_failed'))
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertEqual(len(self.jobs.research_for_filing(self.event)), 2)
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], 0)
+
+    def test_manual_job_admitted_during_retry_download_takes_precedence_before_debit(self):
+        self.transient_initial()
+        self.advance(minutes=15)
+        self.watch.tick(self.assistant)
+        manual = None
+
+        def fetch(request, **bounds):
+            nonlocal manual
+            manual = self.assistant.submit_research({'request_id': str(uuid.uuid4()), 'symbol': 'NVDA',
+                                                     'filing_id': self.event, 'previous_version_id': None})
+            return self.fixture.body_fetch(request, **bounds)
+
+        self.fixture.documents.fetcher = fetch
+        result = self.assistant.run_one()
+        self.assertEqual((result.request_id, result.state, result.error_code), (self.retry_id, 'blocked', 'superseded_by_owner_request'))
+        self.assertEqual(self.jobs.get(manual.job_id).state, 'queued')
+        self.assertEqual(self.fixture.f.provider.calls, 0)
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], 0)
+        self.fixture.documents.fetcher = self.fixture.body_fetch
+        completed = self.assistant.run_one()
+        self.assertEqual((completed.job_id, completed.state), (manual.job_id, 'succeeded'), completed.receipt())
+        self.assertEqual(self.fixture.f.provider.calls, 1)
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], Decimal('.005'))
+
+    def test_manual_job_already_admitted_takes_precedence_over_automatic_retry(self):
+        self.transient_initial()
+        self.advance(minutes=15)
+        manual = self.assistant.submit_research({'request_id': str(uuid.uuid4()), 'symbol': 'NVDA',
+                                                 'filing_id': self.event, 'previous_version_id': None})
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+        self.fixture.documents.fetcher = self.fixture.body_fetch
+        result = self.assistant.run_one()
+        self.assertEqual((result.job_id, result.state), (manual.job_id, 'succeeded'), result.receipt())
+        self.assertEqual(self.fixture.f.provider.calls, 1)
+
+    def test_current_policy_budget_descriptor_and_reserved_ids(self):
+        self.transient_initial()
+        self.advance(minutes=15)
+        for identifier in (self.initial_id, self.retry_id):
+            with self.assertRaises(AssistantError):
+                self.assistant.submit_research({'request_id': identifier, 'symbol': 'NVDA', 'filing_id': self.event,
+                                                'previous_version_id': None})
+        changed = replace(self.fixture.policy, template_id='changed-policy')
+        self.make_watch(policy=changed).tick(self.make_assistant(policy=changed))
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+        hold = self.fixture.f.budget.reserve('unrelated-allowance', self.fixture.config.cap_usd)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+        self.fixture.f.budget.settle(hold, Decimal(0))
+        self.watch.tick(self.assistant)
+        self.fixture.metadata_payload['filings']['recent']['primaryDocument'] = ['different-primary.htm']
+        self.fixture.clear_metadata()
+        self.fixture.documents.fetcher = Mock()
+        result = self.assistant.run_one()
+        self.assertEqual((result.error_code, result.state), ('source_changed', 'blocked'))
+        self.fixture.documents.fetcher.assert_not_called()
+        self.assertEqual(self.fixture.f.provider.calls, 0)
+
+    def test_unknown_paid_provider_failure_never_retries(self):
+        self.fixture.f.provider.fail = True
+        original = self.finish_initial(self.fixture.body_fetch)
+        self.assertEqual((original.error_code, original.state), ('generation_failed', 'failed'))
+        self.assertEqual(self.fixture.f.provider.calls, 1)
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], Decimal('.05'))
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+
+    def test_paid_rejected_output_never_retries(self):
+        provider = self.fixture.f.provider
+        synthesize = provider.synthesize
+
+        def reject(packet, limits):
+            response = synthesize(packet, limits)
+            response['draft']['packet_hash'] = '0' * 64
+            return response
+
+        provider.synthesize = reject
+        original = self.finish_initial(self.fixture.body_fetch)
+        self.assertEqual((original.error_code, original.state), ('answer_rejected', 'failed'))
+        self.assertEqual(self.fixture.f.budget.snapshot()['committed_usd'], Decimal('.005'))
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+
+    def test_ambiguous_interruption_never_retries(self):
+        self.watch.tick(self.assistant)
+        self.jobs.claim()
+        self.assertEqual(self.jobs.recover_interrupted(), 1)
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+
+    def test_wrong_transport_target_cannot_be_a_typed_retry(self):
+        wrong = TransientSECDocumentError('authored invalid route', source_url=self.item['source_url'] + '?wrong')
+        original = self.finish_initial(Mock(side_effect=wrong))
+        self.assertEqual(original.error_code, 'generation_failed')
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
+
+    def test_unsupported_layout_never_retries(self):
+        self.fixture.raw = b'<html><p>An unsupported authored layout.</p></html>'
+        original = self.finish_initial(self.fixture.body_fetch)
+        self.assertEqual((original.state, original.error_code), ('blocked', 'needs_source_selection'))
+        self.advance(minutes=16)
+        self.watch.tick(self.assistant)
+        self.assertIsNone(self.jobs.get_request(self.retry_id))
 
 
 if __name__=='__main__':unittest.main()
