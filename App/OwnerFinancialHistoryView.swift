@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OwnerFinancialHistoryView: View {
     let company: ResearchCompany
+    @State private var selection = FinancialHistorySelection()
 
     var body: some View {
         ScrollView {
@@ -12,7 +13,7 @@ struct OwnerFinancialHistoryView: View {
                     Text(company.name).font(.display(.title2, weight: .bold)).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 }
-                OwnerFinancialHistorySection(company: company)
+                OwnerFinancialHistorySection(company: company, selection: $selection)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .readableWidth()
@@ -30,19 +31,12 @@ struct OwnerFinancialHistorySection: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let company: ResearchCompany
-
-    private enum Period: String, CaseIterable, Identifiable {
-        case annual = "Annual", quarterly = "Quarterly"
-        var id: Self { self }
-        var label: String { self == .annual ? "Fiscal year" : "Fiscal quarter" }
-    }
+    @Binding var selection: FinancialHistorySelection
 
     private enum Phase {
         case loading, loaded(OwnerFinancialHistory), failed
     }
 
-    @State private var metricID = OwnerFinancialHistory.Metric.ID.revenue
-    @State private var period: Period
     @State private var result: (session: UUID, phase: Phase)?
     @State private var attempt = 0
     @State private var showConnection = false
@@ -53,10 +47,7 @@ struct OwnerFinancialHistorySection: View {
         var id: URL { url }
     }
 
-    init(company: ResearchCompany, startsQuarterly: Bool = false) {
-        self.company = company
-        _period = State(initialValue: startsQuarterly ? .quarterly : .annual)
-    }
+    private var period: FinancialHistorySelection.Period { selection.period }
 
     private var phase: Phase {
         guard let result, result.session == owner.sessionID else { return .loading }
@@ -95,8 +86,9 @@ struct OwnerFinancialHistorySection: View {
 
     @ViewBuilder private func content(_ history: OwnerFinancialHistory) -> some View {
         if history.status == .available {
-            if let metric = history.metrics.first(where: { $0.id == metricID }) {
-                metricPicker(history.metrics)
+            let currentID = selection.metric ?? history.metrics.first(where: { $0.status == .available })?.id ?? .revenue
+            if let metric = history.metrics.first(where: { $0.id == currentID }) {
+                metricPicker(history.metrics, selected: currentID)
                 periodPicker
                 series(metric)
             }
@@ -115,23 +107,33 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
-    private func metricPicker(_ metrics: [OwnerFinancialHistory.Metric]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func metricPicker(_ metrics: [OwnerFinancialHistory.Metric], selected: OwnerFinancialHistory.Metric.ID) -> some View {
+        let binding = Binding(get: { selection.metric ?? selected }, set: { selection.metric = $0 })
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Metric").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-            Picker("Metric", selection: $metricID) {
-                ForEach(metrics) { metric in Text(metric.label).tag(metric.id) }
+            Menu {
+                Picker("Metric", selection: binding) {
+                    ForEach(metrics) { metric in Text(metric.label).tag(metric.id) }
+                }
+            } label: {
+                HStack(spacing: 9) {
+                    Text(selected.label).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                }
+                .frame(minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 12)
+                .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
             }
-            .pickerStyle(.menu)
+            .accessibilityIdentifier("financials.metric")
+            .accessibilityLabel("Metric")
+            .accessibilityValue(Text(selected.label))
             .tint(Palette.accent)
-            .frame(minHeight: 44, alignment: .leading)
-            .padding(.trailing, 12)
-            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
     @ViewBuilder private var periodPicker: some View {
-        let picker = Picker("Fiscal period", selection: $period) {
-            ForEach(Period.allCases) { period in Text(period.rawValue).tag(period) }
+        let picker = Picker("Fiscal period", selection: $selection.period) {
+            ForEach(FinancialHistorySelection.Period.allCases) { period in Text(period.rawValue).tag(period) }
         }
         if typeSize.isAccessibilitySize {
             picker.pickerStyle(.menu).tint(Palette.accent)
@@ -243,10 +245,6 @@ struct OwnerFinancialHistorySection: View {
         do {
             let history = try await owner.readFinancialHistory(for: company)
             guard session == owner.sessionID, !Task.isCancelled else { return }
-            if !history.metrics.contains(where: { $0.id == metricID && $0.status == .available }),
-               let first = history.metrics.first(where: { $0.status == .available }) {
-                metricID = first.id
-            }
             result = (session, .loaded(history))
         } catch {
             guard session == owner.sessionID, !Task.isCancelled, !(error is CancellationError) else { return }

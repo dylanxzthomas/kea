@@ -42,6 +42,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 enum Route: Hashable, Codable {
     case company(String)
     case companySection(symbol: String, section: HubTab)
+    case companyFinancials(symbol: String, selection: FinancialHistorySelection)
     /// Current feed version first, then the saved snapshot.
     case brief(String)
     /// The saved snapshot first — the version the reader kept.
@@ -74,13 +75,21 @@ final class AppRouter: ObservableObject {
     }
 
     /// Replace the company in place so Back still leads to the original list or brief.
-    func switchCompany(to symbol: String, in tab: AppTab, keeping section: HubTab = .overview) {
+    func switchCompany(to symbol: String, in tab: AppTab, keeping section: HubTab = .overview,
+                       financials: FinancialHistorySelection? = nil) {
         let path = path(for: tab)
         switch self[keyPath: path].last {
-        case .company(let current)?, .companySection(let current, _)?:
+        case .company(let current)?, .companySection(let current, _)?, .companyFinancials(let current, _)?:
             guard current != symbol else { return }
-            self[keyPath: path][self[keyPath: path].count - 1] = section == .overview
-                ? .company(symbol) : .companySection(symbol: symbol, section: section)
+            let destination: Route
+            if section == .financials, let financials {
+                destination = .companyFinancials(symbol: symbol, selection: financials)
+            } else if section == .overview {
+                destination = .company(symbol)
+            } else {
+                destination = .companySection(symbol: symbol, section: section)
+            }
+            self[keyPath: path][self[keyPath: path].count - 1] = destination
         default:
             return
         }
@@ -182,6 +191,8 @@ extension View {
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .companySection(let symbol, let section):
                 CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)
+            case .companyFinancials(let symbol, let selection):
+                CompanyView(symbol: symbol, originTab: tab, startingSection: .financials, startingFinancials: selection).id(symbol)
             case .brief(let id): BriefRouteView(id: id, preferSaved: false)
             case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
             }

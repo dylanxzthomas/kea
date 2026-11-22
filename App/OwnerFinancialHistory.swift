@@ -1,5 +1,17 @@
 import Foundation
 
+struct FinancialHistorySelection: Codable, Hashable {
+    enum Period: String, Codable, CaseIterable, Identifiable {
+        case annual = "Annual", quarterly = "Quarterly"
+        var id: Self { self }
+        var label: String { self == .annual ? "Fiscal year" : "Fiscal quarter" }
+    }
+
+    var period: Period = .annual
+    /// With no explicit metric, prefer reported revenue and then the first available series.
+    var metric: OwnerFinancialHistory.Metric.ID? = nil
+}
+
 struct OwnerFinancialHistory: Decodable {
     enum Availability: String, Decodable { case available, unavailable }
 
@@ -16,7 +28,7 @@ struct OwnerFinancialHistory: Decodable {
     }
 
     struct Metric: Decodable, Identifiable {
-        enum ID: String, Decodable, CaseIterable {
+        enum ID: String, Codable, CaseIterable {
             case revenue, operatingIncome = "operating_income", netIncome = "net_income", cashFlow = "operating_cash_flow"
 
             var label: String {

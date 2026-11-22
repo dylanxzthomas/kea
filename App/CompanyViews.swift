@@ -117,10 +117,11 @@ struct CompanyView: View {
     let symbol: String
     let originTab: AppTab
     var startingSection = HubTab.overview
+    var startingFinancials = FinancialHistorySelection()
 
     var body: some View {
         if let company = store.company(symbol) {
-            CompanyHub(company: company, originTab: originTab, startingSection: startingSection)
+            CompanyHub(company: company, originTab: originTab, startingSection: startingSection, startingFinancials: startingFinancials)
         } else {
             RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
@@ -138,7 +139,7 @@ struct CompanyHub: View {
     let originTab: AppTab
 
     @State private var tab: HubTab
-    @State private var startsQuarterlyFinancials = false
+    @State private var financialSelection: FinancialHistorySelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.companyMarketSource) private var marketSource
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
@@ -148,23 +149,23 @@ struct CompanyHub: View {
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
-    init(company: ResearchCompany, originTab: AppTab, startingSection: HubTab) {
+    init(company: ResearchCompany, originTab: AppTab, startingSection: HubTab, startingFinancials: FinancialHistorySelection) {
         self.company = company
         self.originTab = originTab
         _tab = State(initialValue: startingSection)
+        _financialSelection = State(initialValue: startingFinancials)
     }
 
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { $0.isDemo == isDemo } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
-    private enum ScrollTarget { case identity, tabs }
+    private enum ScrollTarget { case identity }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     identity.padding(.bottom, 12).id(ScrollTarget.identity)
-                    Color.clear.frame(height: 0).id(ScrollTarget.tabs)
                     Section {
                         VStack(alignment: .leading, spacing: 26) {
                             switch tab {
@@ -184,8 +185,8 @@ struct CompanyHub: View {
                 .padding(.bottom, 32)
                 .readableWidth()
             }
-            .onChange(of: tab) { _, section in
-                proxy.scrollTo(section == .overview ? ScrollTarget.identity : .tabs, anchor: .top)
+            .onChange(of: tab) { _, _ in
+                proxy.scrollTo(ScrollTarget.identity, anchor: .top)
             }
         }
         .canvasBackground()
@@ -258,7 +259,8 @@ struct CompanyHub: View {
     private func switcherOptions(_ companies: [ResearchCompany]) -> some View {
         ForEach(companies) { option in
             Button("\(option.symbol) · \(option.displayName)") {
-                router.switchCompany(to: option.symbol, in: originTab, keeping: tab)
+                router.switchCompany(to: option.symbol, in: originTab, keeping: tab,
+                                     financials: isDemo ? nil : financialSelection)
             }
         }
     }
@@ -285,7 +287,7 @@ struct CompanyHub: View {
         // The verified reported figure leads when there is one; it renders nothing otherwise.
         if !isDemo {
             CompanyLatestReportSection(company: company) { quarterly in
-                startsQuarterlyFinancials = quarterly
+                financialSelection = FinancialHistorySelection(period: quarterly ? .quarterly : .annual, metric: .revenue)
                 withMotion(reduceMotion: reduceMotion) { tab = .financials }
             }
             if company.symbol == "TSM", company.cik == "0001046179" {
@@ -573,7 +575,7 @@ struct CompanyHub: View {
                 .transition(.opacity)
             }
         } else if !company.cik.isEmpty {
-            OwnerFinancialHistorySection(company: company, startsQuarterly: startsQuarterlyFinancials).id(company.symbol)
+            OwnerFinancialHistorySection(company: company, selection: $financialSelection).id(company.symbol)
         } else {
             SectionStatusView(status: .unavailable, title: "No SEC issuer found",
                               message: "There is no SEC financial history route for \(company.symbol).")
