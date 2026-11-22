@@ -239,7 +239,7 @@ class PlannedSourceAcquisition:
 
     def earnings_headline(self):
         self._captured.guard()
-        if self.status != 'ready':
+        if self.selection is None:
             return None
         source = self.selection.source
         if source.indexed_document is None or source.filing.form != '8-K':

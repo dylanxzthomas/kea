@@ -278,8 +278,6 @@ class OwnerAutoGenerationService:
                 guarded = _GuardedAcquisitionClient(runtime.document_client, before_source_request)
                 with acquire_planned_source(descriptor, symbol=config.company_symbol, filing_id=filing_id, rule=rule,
                         document_client=guarded, source_basis=config.source_permissions.basis) as captured:
-                    if captured.status != 'ready':
-                        return self._blocked(job, 'needs_source_selection')
                     # Source work can cross a period/access boundary. Recheck
                     # before reusing/returning text or reserving any inference.
                     code = self._preflight(config, runtime)
@@ -292,6 +290,8 @@ class OwnerAutoGenerationService:
                                 self.watch_headline(reported, expires_at=config.source_permissions.expires_at)
                             except (OSError, ValueError):
                                 pass  # The optional figure never blocks source-backed research.
+                    if captured.status != 'ready':
+                        return self._blocked(job, 'needs_source_selection')
                     try:
                         previous = self._previous(runtime, job, config)
                         version_id = self._reuse(runtime, job, config, captured.selection)
