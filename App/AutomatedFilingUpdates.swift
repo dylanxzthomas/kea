@@ -317,8 +317,8 @@ struct AutomatedFilingUpdates: View {
     private func briefButton(_ item: OwnerFilingWatch.Item) -> some View {
         let session = owner.sessionID
         return Button("Open brief") {
-            guard owner.isConnected, owner.sessionID == session, receipt?.items.contains(item) == true,
-                  let version = item.versionId else { return }
+            guard owner.isConnected, owner.sessionID == session, let version = item.versionId,
+                  receipt?.items.contains(where: { $0.id == item.id && $0.versionId == version && $0.status == .ready }) == true else { return }
             let saved = owner.availableSavedDraft(version)
             let preferSaved = saved.map { item.matches($0, issuer: owner.ownerCompany(item.symbol)) } ?? false
             open(.draft(symbol: item.symbol, versionID: version, preferSaved: preferSaved))
