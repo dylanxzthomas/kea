@@ -19,7 +19,7 @@ from backend.source_planner import PassageRule, SelectionRule
 
 REFERENCE = ROOT / "docs" / "examples" / "sec-filing-layout-checks.json"
 MAX_INPUT_BYTES = 64_000
-MAX_CASES = 24
+MAX_CASES = 32
 
 
 def read_json(path):

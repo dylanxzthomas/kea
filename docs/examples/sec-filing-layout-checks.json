@@ -358,6 +358,58 @@
           ]
         }
       ]
+    },
+    "aapl_earnings": {
+      "rule_id": "aapl-earnings-release-operations-v1",
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "8-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)",
+          "end_heading": "(1) Net sales by reportable segment:",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "In millions, except number of shares, which are reflected in thousands, and per-share amounts"
+          ],
+          "required_literals": [
+            "Total net sales (1)",
+            "Gross margin",
+            "Operating income",
+            "Net income"
+          ]
+        }
+      ]
+    },
+    "goog_earnings": {
+      "rule_id": "goog-earnings-release-income-v1",
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "8-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONSOLIDATED STATEMENTS OF INCOME",
+          "end_heading": "CONSOLIDATED STATEMENTS OF CASH FLOWS",
+          "period_literals": [
+            "Quarter Ended"
+          ],
+          "unit_literals": [
+            "In millions, except per share amounts"
+          ],
+          "required_literals": [
+            "Revenues",
+            "Income from operations",
+            "Other income (expense), net",
+            "Net income"
+          ]
+        }
+      ]
     }
   },
   "cases": [
@@ -486,6 +538,66 @@
       "rule": "ant_prospectus",
       "accession": "0001628280-26-074944",
       "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_earnings",
+      "accession": "0000320193-26-000005",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_earnings",
+      "accession": "0000320193-26-000011",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_earnings",
+      "accession": "0000320193-26-000018",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_earnings",
+      "accession": "0000320193-26-000024",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_earnings",
+      "accession": "0001652044-26-000012",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_earnings",
+      "accession": "0001652044-26-000043",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_earnings",
+      "accession": "0001652044-26-000066",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_earnings",
+      "accession": "0001652044-26-000080",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_earnings",
+      "accession": "0001140361-26-015711",
+      "expected": "needs_exhibit_selection"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_earnings",
+      "accession": "0001193125-26-267578",
+      "expected": "needs_exhibit_selection"
     }
   ]
 }
