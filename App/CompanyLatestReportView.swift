@@ -14,14 +14,8 @@ struct CompanyLatestReportSection: View {
         let session: UUID
     }
 
-    private struct FilingURL: Identifiable {
-        let url: URL
-        var id: URL { url }
-    }
-
     @State private var result: (request: Request, report: CompanyLatestReport, exact: Bool)?
     @State private var release: (request: Request, figure: OwnerFilingWatch.VerifiedRevenue)?
-    @State private var filing: FilingURL?
 
     private var request: Request? {
         guard owner.isConnected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
@@ -42,8 +36,6 @@ struct CompanyLatestReportSection: View {
             guard let current else { return }
             await load(current, for: company)
         }
-        .onChange(of: current) { _, _ in filing = nil }
-        .fullScreenCover(item: $filing) { SafariView(url: $0.url).ignoresSafeArea() }
     }
 
     private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue) -> some View {
@@ -71,7 +63,7 @@ struct CompanyLatestReportSection: View {
                 transaction.animation = nil
                 transaction.disablesAnimations = true
             }
-            sourceButton("SEC earnings release", url: figure.exhibit)
+            CompanyFilingLink(title: "SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
         .surface(padding: 14)
@@ -122,7 +114,7 @@ struct CompanyLatestReportSection: View {
                         dateRange(prior, label: nil)
                         Text("\(format(prior.amount)) \(report.currency)").monospacedDigit()
                         if prior.filingURL != report.current.filingURL {
-                            sourceButton("Prior-year SEC filing", url: prior.filingURL)
+                            CompanyFilingLink(title: "Prior-year SEC filing", url: prior.filingURL)
                         }
                     }
                     .padding(.top, 6)
@@ -131,7 +123,7 @@ struct CompanyLatestReportSection: View {
             }
             let sameSource = report.prior?.filingURL == report.current.filingURL
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
-            sourceButton(title, url: report.current.filingURL)
+            CompanyFilingLink(title: title, url: report.current.filingURL)
         }
         .surface(padding: 14)
     }
@@ -144,16 +136,6 @@ struct CompanyLatestReportSection: View {
 
     private func format(_ amount: Decimal) -> String {
         amount.formatted(.number.precision(.fractionLength(0...8)).locale(locale))
-    }
-
-    private func sourceButton(_ title: String, url: URL) -> some View {
-        Button { filing = FilingURL(url: url) } label: {
-            Label(title, systemImage: "arrow.up.right")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
-                .frame(minHeight: 44, alignment: .leading)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the original SEC document")
     }
 
     @MainActor private func load(_ current: Request, for company: ResearchCompany) async {
@@ -214,11 +196,7 @@ struct CompanyMonthlyReportSection: View {
                     Text("Monthly revenue").font(.headline).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     TSMMonthlyRevenueFigure(report: result.report)
-                    Link(destination: result.report.filing) {
-                        Label("SEC Form 6-K", systemImage: "arrow.up.right")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
+                    CompanyFilingLink(title: "SEC Form 6-K", url: result.report.filing)
                 }
                 .surface(padding: 14)
                 .accessibilityIdentifier("company.tsm-monthly-revenue")
@@ -229,6 +207,27 @@ struct CompanyMonthlyReportSection: View {
                   let receipt = try? await owner.readFilingWatch(), !Task.isCancelled, owner.sessionID == session else { return }
             result = receipt.latestTSMMonthlyRevenue(now: Date()).map { (session, $0) }
         }
+    }
+}
+
+private struct CompanyFilingLink: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var showingSource = false
+    let title: String
+    let url: URL
+
+    var body: some View {
+        Button { showingSource = true } label: {
+            Label(title, systemImage: "arrow.up.right")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the original SEC document")
+        .fullScreenCover(isPresented: $showingSource) { SafariView(url: url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in showingSource = false }
+        .onChange(of: url) { _, _ in showingSource = false }
     }
 }
 
