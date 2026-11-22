@@ -1,4 +1,4 @@
-"""Extract quarterly revenue from a bound Apple or Alphabet SEC earnings exhibit."""
+"""Extract quarterly revenue from supported bound SEC earnings exhibits."""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -11,20 +11,27 @@ from .source_documents import IndexedDocument, _stamp
 
 _APPLE = "0000320193"
 _ALPHABET = "0001652044"
+_NVIDIA = "0001045810"
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
+    _NVIDIA: ("NVIDIA CORPORATION", "CONDENSED CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
 _PERIOD_COLUMNS = ((3, 6), (9, 12), (15, 18), (21, 24))
 _QUARTER_GROUP = (3, 12)
 _TOTALS_GROUP = (15, 24)
+_NVIDIA_TABLE_WIDTH = 30
+_NVIDIA_PERIOD_COLUMNS = ((9, 12), (15, 18), (21, 24), (27, 30))
+_NVIDIA_QUARTER_GROUP = (9, 18)
+_NVIDIA_TOTALS_GROUP = (21, 30)
 _TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "td", "th"}
 _MONTHS = ("January", "February", "March", "April", "May", "June",
            "July", "August", "September", "October", "November", "December")
 _MONTH = "(" + "|".join(_MONTHS) + ")"
 _FULL_DATE = re.compile(_MONTH + r" ([1-9][0-9]?),\s*([0-9]{4})\Z", re.ASCII)
+_MONTH_DAY = re.compile(_MONTH + r" ([1-9][0-9]?),\Z", re.ASCII)
 _QUARTER_END = re.compile(r"Quarter Ended " + _MONTH + r" ([1-9][0-9]?),\Z", re.ASCII)
 _YEAR = re.compile(r"[0-9]{4}\Z", re.ASCII)
 _AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\Z", re.ASCII)
@@ -34,6 +41,7 @@ _UNITS = re.compile(
     r"|except per share amounts(?:, unaudited)?)\)\Z",
     re.ASCII,
 )
+_NVIDIA_UNITS = re.compile(r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, except per share data\)\Z", re.ASCII)
 _ENVELOPE = re.compile(
     rb"\A<DOCUMENT>\r?\n<TYPE>EX-99\.1\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
     rb"<FILENAME>([A-Za-z0-9_.-]{1,200})\r?\n<DESCRIPTION>[^<>\r\n]{1,200}\r?\n<TEXT>\r?\n"
@@ -75,9 +83,11 @@ class _Row:
 class _StatementParser(_VisibleTextParser):
     """Select the named consolidated statement and preserve visible cell spans."""
 
-    def __init__(self, issuer, heading):
+    def __init__(self, issuer, heading, *, width=_TABLE_WIDTH, separate_audit_label=False):
         super().__init__()
         self.issuer, self.heading = issuer, heading
+        self.maximum_width = width
+        self.separate_audit_label = separate_audit_label
         self.unit_label = None
         self.rows = []
         self.in_statement = False
@@ -95,7 +105,7 @@ class _StatementParser(_VisibleTextParser):
             if (tag == "td" and self.row is not None and self.cell is None
                     and len(attrs) == 2 and dict(attrs) == {"colspan": "3", "style": "display:none"}):
                 # The SEC HTML has trailing empty Wdesk padding in quarter-only layouts.
-                if self.width + 3 > _TABLE_WIDTH:
+                if self.width + 3 > self.maximum_width:
                     raise _UnprovedHeadline("The hidden padding exceeds the table width.")
                 self.cell, self.hidden_padding = (tag, 3, [], True), True
             elif tag in _TABLE_TAGS or (self.cell is not None and self.cell[3]):
@@ -110,6 +120,10 @@ class _StatementParser(_VisibleTextParser):
                 for line in "".join(self.parts[-100:])[-1600:].splitlines()
                 if line.strip()
             ]
+            if self.separate_audit_label:
+                if context[-1:] != ["(Unaudited)"]:
+                    return
+                context = context[:-1]
             if len(context) >= 3 and context[-2] == self.heading:
                 if context[-3] != self.issuer or self.unit_label is not None or self.table_depth != 1:
                     raise _UnprovedHeadline("The consolidated statement is ambiguous.")
@@ -126,7 +140,7 @@ class _StatementParser(_VisibleTextParser):
             if (self.row is None or self.cell is not None or self.hidden_padding or len(values) != len(dimensions)
                     or values.get("rowspan", "1") != "1" or not isinstance(span, str)
                     or not re.fullmatch(r"[1-9][0-9]?", span, re.ASCII)
-                    or self.width + int(span) > _TABLE_WIDTH):
+                    or self.width + int(span) > self.maximum_width):
                 raise _UnprovedHeadline("The statement has unsupported cell geometry.")
             self.cell = (tag, int(span), [], False)
 
@@ -223,18 +237,27 @@ def _quarter_headers(groups, periods, *, apple):
     return label, ends, count
 
 
-def _amounts(row, label, count, *, dollars):
-    offsets = [column[0] for column in _PERIOD_COLUMNS[:count]]
+def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS):
+    offsets = [column[0] for column in period_columns[:count]]
     symbols = {(offset, offset + 1): "$" for offset in offsets} if dollars else {}
     columns = [(offset + int(dollars), offset + 2) for offset in offsets]
-    expected = {(0, 3): label, **symbols}
-    if (row.width != _TABLE_WIDTH or set(row.cells) != (set(expected) | set(columns))
+    expected = {(0, period_columns[0][0]): label, **symbols}
+    if (row.width != width or set(row.cells) != (set(expected) | set(columns))
             or any(row.cells[coord] != text for coord, text in expected.items())):
         raise _UnprovedHeadline("The revenue values do not occupy the exact reported columns.")
     amounts = [row.cells[column] for column in columns]
     if any(not _AMOUNT.fullmatch(value) for value in amounts):
         raise _UnprovedHeadline("Revenue needs explicit nonnegative amounts in the printed units.")
     return tuple(Decimal(value.replace(",", "")) for value in amounts)
+
+
+def _quarter_pair(ends, amounts, *, current_index):
+    prior_index = 1 - current_index
+    current = ReportedQuarterRevenue(ends[current_index], amounts[current_index])
+    prior = ReportedQuarterRevenue(ends[prior_index], amounts[prior_index])
+    if current.period_end.year != prior.period_end.year + 1 or not 357 <= (current.period_end - prior.period_end).days <= 372:
+        raise _UnprovedHeadline("The printed quarter ends are outside the supported year-over-year pairing.")
+    return current, prior
 
 
 def _extract_table(parser, *, apple, metric_label):
@@ -262,11 +285,54 @@ def _extract_table(parser, *, apple, metric_label):
     elif metric == 3:
         if count != 4 or rows[2].cells != {(3, 12): "(unaudited)", (21, 24): "(unaudited)"}:
             raise _UnprovedHeadline("Alphabet's supplemental statement header is ambiguous.")
-    current_index, prior_index = (0, 1) if apple else (1, 0)
-    current = ReportedQuarterRevenue(ends[current_index], amounts[current_index])
-    prior = ReportedQuarterRevenue(ends[prior_index], amounts[prior_index])
-    if current.period_end.year != prior.period_end.year + 1 or not 357 <= (current.period_end - prior.period_end).days <= 372:
-        raise _UnprovedHeadline("The printed quarter ends are outside the supported year-over-year pairing.")
+    current, prior = _quarter_pair(ends, amounts, current_index=0 if apple else 1)
+    return label, current, prior, "USD" if units["usd"] is not None else None
+
+
+def _nvidia_periods(group, month_days, years):
+    quarter = "Three Months Ended"
+    cumulative = group.cells.get(_NVIDIA_TOTALS_GROUP)
+    groups = {_NVIDIA_QUARTER_GROUP: quarter}
+    if cumulative is not None:
+        groups[_NVIDIA_TOTALS_GROUP] = cumulative
+    # The quarter-only group row has less trailing padding than its date and amount rows.
+    if (group.cells != groups or cumulative not in {None, "Six Months Ended", "Nine Months Ended", "Twelve Months Ended"}
+            or group.width != (24 if cumulative is None else _NVIDIA_TABLE_WIDTH)):
+        raise _UnprovedHeadline("NVIDIA's quarter and cumulative headers are ambiguous.")
+    columns = _NVIDIA_PERIOD_COLUMNS[:2] if cumulative is None else _NVIDIA_PERIOD_COLUMNS
+    if any(row.width != _NVIDIA_TABLE_WIDTH or set(row.cells) != set(columns) for row in (month_days, years)):
+        raise _UnprovedHeadline("NVIDIA's printed month/day and year rows must identify the same columns.")
+
+    dates = []
+    for column in columns:
+        month_day = _MONTH_DAY.fullmatch(month_days.cells[column])
+        year = years.cells[column]
+        if month_day is None or not _YEAR.fullmatch(year):
+            raise _UnprovedHeadline("NVIDIA's full printed quarter dates are required.")
+        dates.append(date(int(year), _MONTHS.index(month_day[1]) + 1, int(month_day[2])))
+    if cumulative is not None and dates[:2] != dates[2:]:
+        raise _UnprovedHeadline("NVIDIA's cumulative dates do not match its quarterly dates.")
+    return quarter, tuple(dates[:2]), len(columns)
+
+
+def _extract_nvidia_table(parser):
+    if parser.in_statement or parser.table_depth or parser.unit_label is None:
+        raise _UnprovedHeadline("No complete consolidated NVIDIA statement was verified.")
+    units = _NVIDIA_UNITS.fullmatch(parser.unit_label)
+    if units is None:
+        raise _UnprovedHeadline("The NVIDIA consolidated income statement's unit is required.")
+    rows = [row for row in parser.rows if row.cells]
+    matches = [index for index, row in enumerate(rows) if "Revenue" in row.cells.values()]
+    if len(rows) < 6 or matches != [3]:
+        raise _UnprovedHeadline("The consolidated statement must have one revenue row after its three headers.")
+    label, ends, count = _nvidia_periods(*rows[:3])
+    geometry = {"width": _NVIDIA_TABLE_WIDTH, "period_columns": _NVIDIA_PERIOD_COLUMNS}
+    amounts = _amounts(rows[3], "Revenue", count, dollars=True, **geometry)
+    costs = _amounts(rows[4], "Cost of revenue", count, dollars=False, **geometry)
+    profits = _amounts(rows[5], "Gross profit", count, dollars=False, **geometry)
+    if any(revenue - cost != profit for revenue, cost, profit in zip(amounts, costs, profits)):
+        raise _UnprovedHeadline("NVIDIA's reported revenue, cost and gross profit do not reconcile.")
+    current, prior = _quarter_pair(ends, amounts, current_index=0)
     return label, current, prior, "USD" if units["usd"] is not None else None
 
 
@@ -275,11 +341,16 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
     try:
         html = _check_exhibit(source, response, retrieved_at)
         issuer, heading, metric_label = _STATEMENTS[source.filing.cik]
-        parser = _StatementParser(issuer, heading)
+        nvidia = source.filing.cik == _NVIDIA
+        parser = _StatementParser(issuer, heading, width=_NVIDIA_TABLE_WIDTH if nvidia else _TABLE_WIDTH,
+                                  separate_audit_label=nvidia)
         parser.feed(html)
         parser.close()
         _reject_block_page(html, parser.visible_text())
-        label, current, prior, currency = _extract_table(parser, apple=source.filing.cik == _APPLE, metric_label=metric_label)
+        if nvidia:
+            label, current, prior, currency = _extract_nvidia_table(parser)
+        else:
+            label, current, prior, currency = _extract_table(parser, apple=source.filing.cik == _APPLE, metric_label=metric_label)
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None

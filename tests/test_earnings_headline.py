@@ -15,11 +15,13 @@ from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDo
 
 _APPLE = "0000320193"
 _ALPHABET = "0001652044"
+_NVIDIA = "0001045810"
 _ACQUIRED = "2026-11-22T18:37:24Z"
 _INDEX_ACQUIRED = "2026-11-22T18:37:21Z"
 _APPLE_UNIT = "(In millions, except number of shares, which are reflected in thousands, and per-share amounts)"
 _ALPHABET_UNIT = "(In millions, except per share amounts, unaudited)"
 _PUBLIC_CAPTURES = os.environ.get("KEA_EARNINGS_PUBLIC_CAPTURE_DIR")
+_NVIDIA_CAPTURES = os.environ.get("KEA_NVIDIA_PUBLIC_CAPTURE_DIR")
 
 
 def _source(cik=_APPLE, *, form="8-K", published_at="2026-10-29T20:30:00Z"):
@@ -42,13 +44,13 @@ def _row(*cells, width=24):
     return "<tr>" + "".join(parts) + "</tr>"
 
 
-def _amount_row(label, values, *, dollars):
-    cells = [(0, 3, label)]
-    for column, amount in zip((3, 9, 15, 21), values):
+def _amount_row(label, values, *, dollars, first_column=3, width=24):
+    cells = [(0, first_column, label)]
+    for column, amount in zip(range(first_column, width, 6), values):
         if dollars:
             cells.append((column, column + 1, "$"))
         cells.append((column + int(dollars), column + 2, amount))
-    return _row(*cells)
+    return _row(*cells, width=width)
 
 
 def _apple_statement(unit=_APPLE_UNIT):
@@ -77,6 +79,20 @@ def _alphabet_statement(unit=_ALPHABET_UNIT):
             f"<div>{unit}</div><table>{''.join(rows)}</table>")
 
 
+def _nvidia_statement(*, current="12,000", gross="9,000"):
+    rows = (
+        _row((9, 18, "Three Months Ended"), (21, 30, "Nine Months Ended"), width=30),
+        _row((9, 12, "October 25,"), (15, 18, "October 26,"),
+             (21, 24, "October 25,"), (27, 30, "October 26,"), width=30),
+        _row((9, 12, "2026"), (15, 18, "2025"), (21, 24, "2026"), (27, 30, "2025"), width=30),
+        _amount_row("Revenue", (current, "10,000", "46,000", "42,000"), dollars=True, first_column=9, width=30),
+        _amount_row("Cost of revenue", ("3,000", "2,000", "12,000", "9,000"), dollars=False, first_column=9, width=30),
+        _amount_row("Gross profit", (gross, "8,000", "34,000", "33,000"), dollars=False, first_column=9, width=30),
+    )
+    return ("<div>NVIDIA CORPORATION</div><div>CONDENSED CONSOLIDATED STATEMENTS OF INCOME</div>"
+            f"<div>(In millions, except per share data)</div><div>(Unaudited)</div><table>{''.join(rows)}</table>")
+
+
 def _response(source, statement):
     header = f"<DOCUMENT>\n<TYPE>EX-99.1\n<SEQUENCE>{source.selection.sequence}\n<FILENAME>{source.selection.filename}"
     body = (header + "\n<DESCRIPTION>EX-99.1\n<TEXT>\n<html><body>" + statement
@@ -89,6 +105,7 @@ class EarningsHeadlineTests(unittest.TestCase):
         for cik, statement, label, current, prior in (
             (_APPLE, _apple_statement(), "Three Months Ended", date(2026, 9, 26), date(2025, 9, 27)),
             (_ALPHABET, _alphabet_statement(), "Quarter Ended September 30,", date(2026, 9, 30), date(2025, 9, 30)),
+            (_NVIDIA, _nvidia_statement(), "Three Months Ended", date(2026, 10, 25), date(2025, 10, 26)),
         ):
             with self.subTest(cik=cik):
                 source = _source(cik)
@@ -130,7 +147,7 @@ class EarningsHeadlineTests(unittest.TestCase):
             with self.subTest(response=repr(response.body[:68])):
                 self.assertIsNone(extract_earnings_headline(source, response, retrieved_at=_ACQUIRED))
         self.assertIsNone(extract_earnings_headline(source, captured, retrieved_at="2026-11-22T18:37:20Z"))
-        for mismatch in (_source(_ALPHABET), _source("0001045810"), _source(form="8-K/A"),
+        for mismatch in (_source(_ALPHABET), _source(_NVIDIA), _source(form="8-K/A"),
                          _source(published_at="2026-09-23T20:30:00Z")):
             self.assertIsNone(extract_earnings_headline(mismatch, _response(mismatch, _apple_statement()), retrieved_at=_ACQUIRED))
 
@@ -156,6 +173,38 @@ class EarningsHeadlineTests(unittest.TestCase):
         bad_total = _apple_statement().replace("12,000", "12,001")
         self.assertIsNone(extract_earnings_headline(apple, _response(apple, bad_total), retrieved_at=_ACQUIRED))
 
+    def test_nvidia_only_uses_the_unique_consolidated_statement(self):
+        source = _source(_NVIDIA)
+        statement = _nvidia_statement()
+        heading = "CONDENSED CONSOLIDATED STATEMENTS OF INCOME"
+        reconciliation = _nvidia_statement(current="12,100", gross="9,100").replace(
+            heading, "RECONCILIATION OF GAAP TO NON-GAAP FINANCIAL MEASURES")
+        outlook = _nvidia_statement(current="13,000", gross="10,000").replace(heading, "OUTLOOK")
+        for unrelated in (reconciliation, outlook):
+            self.assertIsNone(extract_earnings_headline(source, _response(source, unrelated), retrieved_at=_ACQUIRED))
+        whole_exhibit = reconciliation + statement + outlook
+        result = extract_earnings_headline(source, _response(source, whole_exhibit), retrieved_at=_ACQUIRED)
+        self.assertEqual((result.current.amount, result.prior.amount), (Decimal("12000"), Decimal("10000")))
+        self.assertIsNone(extract_earnings_headline(source, _response(source, statement + statement), retrieved_at=_ACQUIRED))
+
+    def test_nvidia_requires_printed_comparable_periods_and_exact_revenue_columns(self):
+        source = _source(_NVIDIA)
+        statement = _nvidia_statement()
+        variants = (
+            statement.replace('colspan="3">October 25,', 'colspan="2">October 25,', 1),
+            statement.replace('colspan="3">2026', 'colspan="2">2026', 1),
+            statement.replace("2025", "2024"),
+            statement.replace("October 26,", "October 23,", 1),
+            statement.replace("Three Months Ended", "Six Months Ended"),
+            statement.replace('colspan="1">12,000', 'colspan="2">12,000', 1),
+            statement.replace("8,000", "8,001"),
+            statement.replace("In millions", "In thousands"),
+            statement.replace("<div>(Unaudited)</div>", ""),
+        )
+        for index, variant in enumerate(variants):
+            with self.subTest(variant=index):
+                self.assertIsNone(extract_earnings_headline(source, _response(source, variant), retrieved_at=_ACQUIRED))
+
     @unittest.skipUnless(_PUBLIC_CAPTURES, "Supply retained public SEC exhibits to replay all eight real cases.")
     def test_retained_public_sec_exhibits(self):
         expected = {
@@ -168,7 +217,20 @@ class EarningsHeadlineTests(unittest.TestCase):
             "0001652044-26-000066": ("2026-06-30", 119796, "2025-06-30", 96428),
             "0001652044-26-000080": ("2026-09-30", 127577, "2025-09-30", 102346),
         }
-        directory = Path(_PUBLIC_CAPTURES)
+        self._replay_public_sec_exhibits(Path(_PUBLIC_CAPTURES), expected)
+
+    @unittest.skipUnless(_NVIDIA_CAPTURES, "Supply retained public NVIDIA SEC exhibits to replay the earnings releases and CEO control.")
+    def test_retained_public_nvidia_sec_exhibits(self):
+        expected = {
+            "0001045810-26-000019": ("2026-01-25", 68127, "2025-01-26", 39331),
+            "0001045810-26-000051": ("2026-04-26", 81615, "2025-04-27", 44062),
+            "0001045810-26-000073": ("2026-07-26", 96221, "2025-07-27", 46743),
+            "0001045810-26-000088": ("2026-10-25", 115844, "2025-10-26", 57006),
+            "0001045810-26-000082": None,
+        }
+        self._replay_public_sec_exhibits(Path(_NVIDIA_CAPTURES), expected)
+
+    def _replay_public_sec_exhibits(self, directory, expected):
         captures = json.loads((directory / "capture.json").read_text())
         self.assertEqual(set(captures), set(expected))
         for accession, metadata in captures.items():
@@ -183,8 +245,13 @@ class EarningsHeadlineTests(unittest.TestCase):
                 self.assertEqual(bound.index_raw_sha256, index["sha256"])
                 response = FetchResponse(200, (directory / (accession + ".body")).read_bytes(),
                                          exhibit["url"], exhibit["content_type"])
+                self.assertEqual(sha256(response.body).hexdigest(), exhibit["sha256"])
                 proof = extract_earnings_headline(bound, response, retrieved_at=exhibit["timestamp"])
+                if expected[accession] is None:
+                    self.assertIsNone(proof)
+                    continue
                 self.assertIsNotNone(proof)
+                self.assertEqual(proof.source, bound)
                 self.assertEqual(proof.raw_sha256, exhibit["sha256"])
                 self.assertEqual((proof.current.period_end.isoformat(), proof.current.amount,
                                   proof.prior.period_end.isoformat(), proof.prior.amount), expected[accession])
