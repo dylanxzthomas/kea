@@ -275,6 +275,9 @@ struct SettingsView: View {
                         NavigationLink { OwnerWorkspacePreviewGallery() } label: {
                             SettingsRow(title: "Private desk states (synthetic)", symbol: "lock.doc", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
+                        NavigationLink { MarketPreviewGallery() } label: {
+                            SettingsRow(title: "Price chart states (synthetic)", symbol: "chart.xyaxis.line", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
                     }
                     #endif
                     VStack(alignment: .leading, spacing: 4) {
