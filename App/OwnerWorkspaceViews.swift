@@ -91,7 +91,10 @@ struct OwnerDeskView: View {
 
     /// The newest stored version per priority company, in order: changes as lists arrive.
     private var figureKey: String {
-        "\(owner.sessionID)|" + priority.map { owner.listings[$0.symbol]?.items.first?.versionId ?? "-" }.joined(separator: ",")
+        "\(owner.sessionID)|" + priority.map { company in
+            guard let newest = owner.listings[company.symbol]?.items.first, !newest.isAccessRedacted else { return "-" }
+            return newest.versionId
+        }.joined(separator: ",")
     }
 
     /// Everything a desk row shows, resolved once per render. Each draft is validated at most
@@ -127,14 +130,16 @@ struct OwnerDeskView: View {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             // Readable, not merely present: an entry that has expired is read again once, and
             // a request that already failed is left alone.
-            guard let id = owner.listings[company.symbol]?.items.first?.versionId,
-                  figures.readable(company.symbol, id, in: owner) == nil, !figures.hasFailed(company.symbol, id),
-                  owner.availableSavedDraft(id) == nil else { continue }
+            guard let summary = owner.listings[company.symbol]?.items.first, !summary.isAccessRedacted else { continue }
+            let id = summary.versionId
+            let saved = owner.availableSavedDraft(id).map { summary.matches($0, company: company) } == true
+            let cached = figures.readable(company.symbol, id, in: owner).map { summary.matches($0, company: company) } == true
+            guard !saved, !cached, !figures.hasFailed(company.symbol, id) else { continue }
             do {
                 let draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: id)
                 // A result from an earlier session, or one that arrives after leaving, is discarded.
                 guard !Task.isCancelled, owner.sessionID == session, figures.session == session else { return }
-                if draft.versionId == id, draft.company.symbol == company.symbol {
+                if summary.matches(draft, company: company) {
                     figures.store(draft, requestedSymbol: company.symbol, session: session)
                 } else {
                     figures.noteFailure(company.symbol, id, session: session)
@@ -601,12 +606,12 @@ struct OwnerCompanyPage: View {
 
     /// Connected, a newest stored version is listed, and nothing readable is held for it.
     private var needsHero: Bool {
-        owner.isConnected && stored.first != nil && lead == nil
+        owner.isConnected && stored.first?.isAccessRedacted == false && lead == nil
     }
 
     /// One read of the newest stored draft for this page's figure. Not retried on its own.
     private func loadHero() async {
-        guard owner.isConnected, let newest = stored.first, let company else { return }
+        guard owner.isConnected, let newest = stored.first, !newest.isAccessRedacted, let company else { return }
         if let saved = owner.availableSavedDraft(newest.versionId), newest.matches(saved, company: company) { return }
         let session = owner.sessionID
         if let draft = heldNewest(newest.versionId), newest.matches(draft, company: company) {
