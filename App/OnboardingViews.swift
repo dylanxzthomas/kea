@@ -113,6 +113,28 @@ struct OnboardingView: View {
             .accessibilityIdentifier("onboarding.privateDesk")
             .accessibilityHint("Opens your research or lets you connect a private workspace")
 
+            // Real company profiles with no setup, kept in the bottom bar at every text size.
+            Button(action: browseCompanies) {
+                HStack(spacing: 10) {
+                    // At accessibility sizes the icon would split the label mid-word.
+                    if !typeSize.isAccessibilitySize { Image(systemName: "building.2").accessibilityHidden(true) }
+                    Text("Browse companies")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(KeaBrand.ice)
+                .padding(.horizontal, 20)
+                .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .overlay(RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 20 : 25, style: .continuous)
+                    .strokeBorder(KeaBrand.welcomeRule, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("onboarding.browseCompanies")
+            .accessibilityHint("Opens real company profiles and their SEC filings, without connecting anything")
+
             if !typeSize.isAccessibilitySize { secondaryActions }
         }
         .padding(.horizontal, 24)
@@ -206,6 +228,14 @@ struct OnboardingView: View {
                 }
             }
         }
+    }
+
+    /// Finishes Welcome without configuring a feed or opening a session, and lands on the normal
+    /// Companies tab, where each company page shows its sourced profile and original filings.
+    private func browseCompanies() {
+        router.companies = []
+        router.show(.companies)
+        store.completeOnboarding()
     }
 
     private func exploreSampleResearch() {
