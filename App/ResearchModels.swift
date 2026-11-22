@@ -22,7 +22,11 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
         .init(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044"),
         .init(symbol: "MSFT", name: "Microsoft", cik: "0000789019"),
         .init(symbol: "COST", name: "Costco", cik: "0000909832"),
-        .init(symbol: "AAPL", name: "Apple", cik: "0000320193")
+        .init(symbol: "AAPL", name: "Apple", cik: "0000320193"),
+        .init(symbol: "AMZN", name: "Amazon", cik: "0001018724"),
+        .init(symbol: "GOOGL", name: "Alphabet", cik: "0001652044"),
+        .init(symbol: "META", name: "Meta Platforms", cik: "0001326801"),
+        .init(symbol: "TSLA", name: "Tesla", cik: "0001318605")
     ]
 
     /// Official SEC EDGAR filing index for this issuer. This is an original-document

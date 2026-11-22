@@ -917,6 +917,8 @@ extension ResearchCompany {
     var displayName: String {
         switch (cik, symbol) {
         case ("0001046179", _): return "TSMC"
+        case ("0001652044", "GOOGL"): return "Alphabet Class A"
+        case ("0001652044", "GOOG"): return "Alphabet Class C"
         default: break
         }
         var short = name

@@ -6,7 +6,7 @@
         check(short("TSM") == "TSMC", "TSM heading uses TSMC")
         check(short("ANT") == "Anthropic", "benefit-corporation suffix dropped")
         check(short("GOOG") == "Alphabet Class C", "share class kept")
-        check(ResearchCompany(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044").displayName == "Alphabet Class A", "other share class distinct")
+        check(short("GOOGL") == "Alphabet Class A", "other share class distinct despite the same legal issuer")
         check(short("NVDA") == "NVIDIA" && short("AAPL") == "Apple", "short names unchanged")
         check(ResearchCompany(symbol: "X", name: "Example Corporation", cik: "0000000002").displayName == "Example", "corporate suffix dropped")
         check(ResearchCompany(symbol: "X", name: "Inc.", cik: "0000000002").displayName == "Inc.", "never empty")
