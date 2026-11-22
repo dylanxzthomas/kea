@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SavedView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -10,24 +11,36 @@ struct SavedView: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Kept on this device with their sources and labels. They open offline, and later versions never overwrite them.")
-                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    if let warning = store.persistenceWarning {
-                        NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution).padding(.top, 6)
+                NavigationLink { OwnerSavedList() } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Private research").font(.headline).foregroundStyle(Palette.ink)
+                        Text(owner.saved.count == 1 ? "1 saved brief" : "\(owner.saved.count) saved briefs")
+                            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44, alignment: .leading)
                 }
-                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("saved.privateResearch")
+                .accessibilityHint("Opens the exact versions saved from your private desk")
             }
             .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .listRowSeparatorTint(Palette.hairline)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+
+            if let warning = store.persistenceWarning {
+                Section {
+                    NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
 
             if store.saved.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: "bookmark").font(.title2).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                        Text("Nothing saved yet").font(.display(.title3)).foregroundStyle(Palette.ink)
-                        Text("Open any brief and tap the bookmark. You'll keep that exact version — its facts, readings and evidence — even if the feed changes or you're offline.")
+                        Text("No public or sample saves").font(.display(.title3)).foregroundStyle(Palette.ink)
+                        Text("Bookmark a brief in the public or sample feed to read that version offline.")
                             .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         Button("Find something to read") { router.today = []; router.show(.today) }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAccent)
@@ -63,7 +76,7 @@ struct SavedView: View {
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
                 } header: {
-                    Kicker(text: "\(store.saved.count) saved")
+                    Kicker(text: "Public and sample · \(store.saved.count)")
                 }
                 .listSectionSeparator(.hidden, edges: .top)
                 .listRowBackground(Color.clear)
