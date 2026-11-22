@@ -1,12 +1,15 @@
 """Offline SEC Company Facts projection and private routing tests."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _projection
+from backend.financial_history import (
+    FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _projection, _verified_bytes,
+)
 from backend.owner_api import OwnerResearchService
 from backend.research_api import (
     CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
@@ -245,3 +248,66 @@ class FinancialReceiptTests(unittest.TestCase):
         self.assertEqual(result, first)
         self.assertEqual(self.start().history("NVDA"), first)
         self.fetcher.assert_not_called()
+
+    def test_unchanged_receipt_skips_verification_after_memory_ttl(self):
+        first = self.install()
+        cold = self.start()
+        with patch("backend.financial_history._verified_bytes", wraps=_verified_bytes) as verify:
+            self.assertEqual(cold.history("NVDA"), first)
+            self.clock += CACHE_TTL_SECONDS
+            self.assertEqual(cold.history("NVDA"), first)
+            verify.assert_called_once()
+        self.fetcher.assert_not_called()
+
+    def test_atomic_replacement_is_reverified_after_memory_ttl(self):
+        self.install()
+        owner = self.start()
+        original = owner.history("NVDA")
+        original_inode = self.path.stat().st_ino
+        self.utc = "2026-11-22T12:00:01Z"
+        updated = self.install(self.raw.replace(b"123", b"503"), retrieved_at=self.utc)
+        self.assertNotEqual(self.path.stat().st_ino, original_inode)
+        self.assertNotEqual(updated, original)
+
+        with patch("backend.financial_history._verified_bytes", wraps=_verified_bytes) as verify:
+            self.clock += CACHE_TTL_SECONDS
+            self.assertEqual(owner.history("NVDA"), updated)
+            self.clock += CACHE_TTL_SECONDS
+            self.assertEqual(owner.history("NVDA"), updated)
+            verify.assert_called_once()
+        self.fetcher.assert_not_called()
+
+    def test_changed_bytes_with_restored_mtime_still_fail_checksum(self):
+        self.install()
+        reader = self.start()._receipts
+        self.assertIsNotNone(reader.read(NVDA, self.utc))
+        initial = self.path.stat()
+        original = self.path.read_bytes()
+        self.path.chmod(0o600)
+        self.path.write_bytes(original.replace(b"123", b"503"))
+        self.path.chmod(0o400)
+        os.utime(self.path, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+        changed = self.path.stat()
+        self.assertEqual((initial.st_ino, initial.st_mtime_ns, initial.st_size),
+                         (changed.st_ino, changed.st_mtime_ns, changed.st_size))
+        with patch("backend.financial_history._verified_bytes", wraps=_verified_bytes) as verify:
+            self.assertIsNone(reader.read(NVDA, self.utc))
+            verify.assert_called_once()
+
+    def test_memo_hit_still_requires_private_single_link_and_valid_clock(self):
+        self.install()
+        reader = self.start()._receipts
+        self.assertIsNotNone(reader.read(NVDA, self.utc))
+        with patch("backend.financial_history._verified_bytes", wraps=_verified_bytes) as verify:
+            self.assertIsNone(reader.read(NVDA, "2026-11-22T11:59:59Z"))
+            hardlink = self.directory / "linked.receipt"
+            os.link(self.path, hardlink)
+            self.assertIsNone(reader.read(NVDA, self.utc))
+            hardlink.unlink()
+            self.path.chmod(0o444)
+            self.assertIsNone(reader.read(NVDA, self.utc))
+            self.path.chmod(0o400)
+            self.path.rename(hardlink)
+            self.path.symlink_to(hardlink.name)
+            self.assertIsNone(reader.read(NVDA, self.utc))
+            verify.assert_not_called()

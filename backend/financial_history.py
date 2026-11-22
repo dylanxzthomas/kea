@@ -212,10 +212,17 @@ def _verified_bytes(cik, raw, header):
     return projected
 
 
+def _receipt_identity(info):
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size,
+            info.st_mode, info.st_uid, info.st_nlink)
+
+
 class _FinancialReceipts:
     """One atomic, issuer-bound receipt per private cache slot."""
     def __init__(self, directory):
         self.directory = Path(directory)
+        self._memo_lock = threading.Lock()
+        self._memo = {}  # At most one verified projection per supported CIK.
 
     @contextmanager
     def _open_directory(self):
@@ -234,6 +241,10 @@ class _FinancialReceipts:
     def _name(cik):
         return f"company-facts-{cik}.receipt"
 
+    def _memoize(self, cik, identity, record):
+        with self._memo_lock:
+            self._memo[cik] = (identity, record)
+
     def _read(self, directory, cik, now):
         try:
             descriptor = os.open(self._name(cik), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
@@ -243,6 +254,12 @@ class _FinancialReceipts:
                         or stat.S_IMODE(info.st_mode) != 0o400
                         or not 0 < info.st_size <= MAX_COMPANY_FACTS_BYTES + _MAX_HEADER_BYTES):
                     return None
+                identity = _receipt_identity(info)
+                with self._memo_lock:
+                    memoized = self._memo.get(cik)
+                if memoized is not None and memoized[0] == identity:
+                    record = memoized[1]
+                    return record if _receipt_clock(record["retrieved_at"]) <= _receipt_clock(now) else None
                 line = stream.readline(_MAX_HEADER_BYTES + 1)
                 if not line.endswith(b"\n") or len(line) > _MAX_HEADER_BYTES:
                     return None
@@ -252,7 +269,11 @@ class _FinancialReceipts:
                 if line != _header_line(header):
                     return None
                 raw = stream.read(MAX_COMPANY_FACTS_BYTES + 1)
-                return _verified_bytes(cik, raw, header)
+                record = _verified_bytes(cik, raw, header)
+                if _receipt_identity(os.fstat(stream.fileno())) != identity:
+                    return None
+                self._memoize(cik, identity, record)
+                return record
         except (OSError, KeyError, TypeError, ValueError, RecursionError):
             return None
 
@@ -280,8 +301,10 @@ class _FinancialReceipts:
                     stream.flush()
                     os.fchmod(stream.fileno(), 0o400)
                     os.fsync(stream.fileno())
-                os.replace(stage, self._name(cik), src_dir_fd=directory, dst_dir_fd=directory)
-                os.fsync(directory)
+                    os.replace(stage, self._name(cik), src_dir_fd=directory, dst_dir_fd=directory)
+                    os.fsync(directory)
+                    identity = _receipt_identity(os.fstat(stream.fileno()))
+                self._memoize(cik, identity, record)
             finally:
                 try:
                     os.unlink(stage, dir_fd=directory)
