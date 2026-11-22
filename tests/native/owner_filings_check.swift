@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 // Authored metadata only; no actual company filing/source, credential or network call.
-private let registry = ResearchCompany.initial + [.init(symbol:"GOOGL",name:"Authored alias registry entry",cik:"0001652044")]
+private let registry = ResearchCompany.initial
 private let started = "2026-11-19T23:00:00Z", retrieved = "2026-11-19T23:00:01Z", completed = "2026-11-19T23:00:02Z"
 private let clock = Date(timeIntervalSince1970:1_795_132_800) // 2026-11-20 UTC, after fixture clocks.
 
