@@ -846,27 +846,38 @@ struct OwnerVersionRow: View {
     let title: String
     let detail: String
     let marks: [String]
+    var open: ((OwnerRoute) -> Void)? = nil
 
     var body: some View {
-        NavigationLink(value: route) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    metaLine([detail] + marks).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 4).accessibilityHidden(true)
+        Group {
+            if let open {
+                Button { open(route) } label: { label }
+            } else {
+                NavigationLink(value: route) { label }
             }
-            .padding(.vertical, 12)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(open == nil ? [] : [.isButton])
         .accessibilityLabel(([title, detail] + marks).joined(separator: ". ") + ". Private brief, review not verified.")
         .accessibilityHint("Opens this version")
+    }
+
+    private var label: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                metaLine([detail] + marks).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                .padding(.top, 4).accessibilityHidden(true)
+        }
+        .padding(.vertical, 12)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 

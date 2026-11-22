@@ -273,7 +273,11 @@ struct CompanyHub: View {
     // MARK: Overview
 
     @ViewBuilder private var allResearch: some View {
-        if !isDemo { OwnerCompanyEntry(company: company) }
+        if !isDemo {
+            OwnerCompanyEntry(company: company, showEarlierBriefs: true) {
+                withMotion(reduceMotion: reduceMotion) { tab = .sources }
+            }
+        }
         if store.mode != nil || !briefs.isEmpty { researchList(limit: nil) }
     }
 
