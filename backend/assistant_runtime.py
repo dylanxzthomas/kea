@@ -508,7 +508,8 @@ def main(argv=None, *, out=None, err=None, environment=None):
         for sig in (signal.SIGINT, signal.SIGTERM):
             handlers[sig] = signal.signal(sig, lambda *_: stop.set())
         runtime.start()
-        print("Private assistant listening on explicit loopback port. Only explicitly admitted jobs execute; prior queued jobs may resume. No TLS front end was created.", file=out)
+        watch_message = "Automatic SEC filing monitoring is enabled." if config.filing_watch_enabled else "Automatic SEC filing monitoring is disabled."
+        print(f"Private assistant listening on explicit loopback port. {watch_message} Prior queued jobs may resume. No TLS front end was created.", file=out)
         while not stop.wait(0.25):
             if not runtime._server_thread.is_alive() or not runtime.service._thread.is_alive():
                 raise RuntimeConfigurationError("A runtime worker stopped; explicit restart is required.")

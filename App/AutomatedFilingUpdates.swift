@@ -63,7 +63,7 @@ struct AutomatedFilingUpdates: View {
             }
         }
         if receipt.budgetStatus == "exhausted" {
-            NoticeView(text: "The AI budget is exhausted. New filings can still appear here.",
+            NoticeView(text: "The remaining AI balance can’t fund a new brief. New filings will still appear.",
                        symbol: "exclamationmark.triangle", tone: .caution)
         }
         if let last = receipt.lastCheckedAt {
@@ -83,6 +83,15 @@ struct AutomatedFilingUpdates: View {
                 Text(readable.draft.summary)
                     .font(.subheadline).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                if let comparison = readable.comparisons.first {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                            contextID: "\(readable.versionId)|\(comparison.id)")
+                            .font(.display(.title3)).foregroundStyle(Palette.ink)
+                        note("\(comparison.current.metricLabel) year over year")
+                    }
+                    .accessibilityElement(children: .combine)
+                }
                 note("AI-generated Kea brief · review not verified")
             } else {
                 Text("\(company?.name ?? item.symbol) filing brief")
