@@ -1,0 +1,149 @@
+"""Offline SEC Company Facts projection and private routing tests."""
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from backend.financial_history import FinancialHistoryBusy, OwnerFinancialHistory, _projection
+from backend.owner_api import OwnerResearchService
+from backend.research_api import CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, SECClient, SECNotFound
+from tests.test_owner_api import request
+
+
+NVDA = "0001045810"
+TSM = "0001046179"
+NOW = "2026-11-22T12:00:00Z"
+TARGET = "/owner/v1/financials?symbol=NVDA"
+REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
+def fact(value, *, start="2025-01-01", end="2025-12-31", filed="2026-02-01", form="10-K", suffix="000001"):
+    return {"val": value, "start": start, "end": end, "filed": filed,
+            "form": form, "accn": "0001045810-26-" + suffix,
+            # A comparison reported later can assign this observation the filing's FY label.
+            "fy": 2026, "fp": "FY", "frame": "CY2025"}
+
+
+def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
+    return json.dumps({"cik": int(cik), "facts": {
+        "us-gaap": us_gaap or {}, "ifrs-full": ifrs or {},
+    }}).encode()
+
+
+class FinancialHistoryTests(unittest.TestCase):
+    def test_keeps_latest_exact_original_filing_per_reported_period(self):
+        raw = payload(us_gaap={REVENUE: {"units": {"USD": [
+            fact(101),
+            fact(112.125, filed="2026-02-10", form="10-K/A", suffix="000002"),
+            fact(210, start="2026-01-01", end="2026-03-31", filed="2026-04-01", form="10-Q"),
+            fact(560, start="2026-01-01", end="2026-06-30", filed="2026-08-01", form="10-Q"),
+            fact(900, start="2025-10-01", end="2025-12-31", filed="2026-02-01", form="10-K"),
+            fact(1000, filed="2026-12-12"),
+        ], "EUR": [fact(500)]}}})
+        result = _projection(NVDA, raw, NOW)
+        self.assertEqual(result["source_url"], f"https://data.sec.gov/api/xbrl/companyfacts/CIK{NVDA}.json")
+        self.assertEqual(result["retrieved_at"], NOW)
+        self.assertEqual(result["status"], "available")
+        revenue, operating_income, net_income, cash_flow = result["metrics"]
+        self.assertEqual([metric["id"] for metric in result["metrics"]],
+                         ["revenue", "operating_income", "net_income", "operating_cash_flow"])
+        self.assertEqual(revenue, {
+            "id": "revenue", "label": "Revenue", "status": "available", "accounting_basis": "US GAAP",
+            "taxonomy": "us-gaap", "concept": REVENUE, "unit": "USD",
+            "annual": [{
+                "value": "112.125", "period_start": "2025-01-01", "period_end": "2025-12-31",
+                "form": "10-K/A", "filed_at": "2026-02-10", "accession": "0001045810-26-000002",
+                "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000002/0001045810-26-000002-index.html",
+            }],
+            "quarterly": [{
+                "value": "210", "period_start": "2026-01-01", "period_end": "2026-03-31",
+                "form": "10-Q", "filed_at": "2026-04-01", "accession": "0001045810-26-000001",
+                "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000001/0001045810-26-000001-index.html",
+            }],
+        })
+        for metric in (operating_income, net_income, cash_flow):
+            self.assertEqual(metric["status"], "unavailable")
+            self.assertIsNone(metric["unit"])
+            self.assertEqual((metric["annual"], metric["quarterly"]), ([], []))
+
+    def test_excludes_conflicts_and_never_splices_legacy_concepts_or_currencies(self):
+        raw = payload(TSM, ifrs={
+            "Revenue": {"units": {"TWD": [
+                fact(1_550_000),
+                fact(1_300_000, start="2024-01-01", end="2024-12-31", filed="2025-03-01", form="20-F"),
+                fact(1_250_000, start="2024-01-01", end="2024-12-31", filed="2025-03-01", form="20-F", suffix="000002"),
+                fact(1_150_000, start="2023-01-01", end="2023-12-31", filed="2024-03-01", form="20-F"),
+            ], "USD": [fact(100_000)]}}
+        }, us_gaap={REVENUE: {"units": {"TWD": [fact(615, start="2022-01-01", end="2022-12-31")]}}})
+        result = _projection(TSM, raw, NOW)
+        revenue = result["metrics"][0]
+        self.assertEqual((revenue["accounting_basis"], revenue["concept"], revenue["unit"]),
+                         ("IFRS", "Revenue", "TWD"))
+        self.assertEqual([point["value"] for point in revenue["annual"]], ["1550000", "1150000"])
+        self.assertEqual(revenue["quarterly"], [])
+
+    def test_bounds_each_series_and_rejects_bad_fact_metadata(self):
+        rows = [fact(year, start=f"{year}-01-01", end=f"{year}-12-31", filed=f"{year + 1}-02-01")
+                for year in range(2010, 2026)]
+        rows.extend([
+            {**fact(800), "accn": "../untrusted"},
+            {**fact("900"), "filed": "2026-02-20"},
+            {**fact(True), "filed": "2026-02-21"},
+        ])
+        result = _projection(NVDA, payload(us_gaap={REVENUE: {"units": {"USD": rows}}}), NOW)
+        self.assertEqual([item["value"] for item in result["metrics"][0]["annual"]],
+                         ["2025", "2024", "2023", "2022", "2021"])
+
+    @patch("backend.financial_history.utc_now", return_value=NOW)
+    def test_real_client_receives_bounded_request_and_sec_aliases_share_a_cache(self, _now):
+        clock = [20.0]
+        raw = payload("0001652044", us_gaap={REVENUE: {"units": {"USD": [fact(0)]}}})
+        fetcher = Mock(return_value=raw)
+        client = SECClient("Authored Test Operator operator@sample.org", fetcher=fetcher, monotonic=lambda: clock[0])
+        history = OwnerFinancialHistory(client)
+        goog = history.history("GOOG")
+        self.assertEqual(goog["metrics"][0]["annual"][0]["value"], "0")
+        goog["metrics"].clear()
+        googl = history.history("GOOGL")
+        self.assertEqual(googl["symbol"], "GOOGL")
+        self.assertEqual(googl["retrieved_at"], NOW)
+        self.assertEqual(len(googl["metrics"]), 4)
+        fetcher.assert_called_once_with("https://data.sec.gov/api/xbrl/companyfacts/CIK0001652044.json",
+                                       deadline=32.0, maximum_bytes=MAX_COMPANY_FACTS_BYTES)
+        clock[0] += CACHE_TTL_SECONDS
+        history.history("GOOG")
+        self.assertEqual(fetcher.call_count, 2)
+
+    @patch("backend.financial_history.utc_now", return_value=NOW)
+    def test_distinguishes_no_coverage_from_bad_provider_response_and_busy(self, _now):
+        client = Mock()
+        client.monotonic.return_value = 20.0
+        history = OwnerFinancialHistory(client)
+        service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=history)
+        client.company_facts.side_effect = SECNotFound()
+        status, body, _ = request(service, TARGET)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(body), {"schema_version", "cik", "symbol", "status", "source_url", "retrieved_at", "metrics"})
+        self.assertEqual((body["schema_version"], body["status"], body["retrieved_at"], body["symbol"]),
+                         ("financial-history-v1", "unavailable", None, "NVDA"))
+        self.assertTrue(all(row["status"] == "unavailable" for row in body["metrics"]))
+        client.company_facts.side_effect = None
+        client.company_facts.return_value = payload(NVDA)
+        status, body, _ = request(service, "/owner/v1/financials?symbol=AAPL")
+        self.assertEqual((status, body), (503, {"error": "SEC financial history is temporarily unavailable."}))
+        client.company_facts.return_value = payload("0000320193")
+        status, body, _ = request(service, "/owner/v1/financials?symbol=AAPL")
+        self.assertEqual((status, body["status"], body["retrieved_at"]), (200, "unavailable", NOW))
+        with patch.object(history, "history", side_effect=FinancialHistoryBusy):
+            status, _, headers = request(service, TARGET)
+        self.assertEqual(status, 503)
+        self.assertIn(b"Retry-After: 1", headers)
+
+    def test_gate_rejects_unauthorized_or_noncanonical_route_before_source_reads(self):
+        client = Mock()
+        service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=OwnerFinancialHistory(client))
+        self.assertEqual(request(service, TARGET, headers=[])[0], 401)
+        for query in ("", "?symbol=nvda", "?symbol=UNKNOWN", "?symbol=NVDA&symbol=AAPL", "?symbol=NVDA&x=1"):
+            self.assertEqual(request(service, "/owner/v1/financials" + query)[0], 400)
+        self.assertEqual(request(service, TARGET, method="POST")[0], 405)
+        client.company_facts.assert_not_called()
+        self.assertEqual(request(OwnerResearchService(Mock(), owner_inspection=True), TARGET)[0], 503)

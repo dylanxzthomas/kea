@@ -21,6 +21,7 @@ from .assistant_api import (AssistantError, PrivateAssistantService, QuestionDep
                             make_server)
 from .budget import PilotBudgetLedger
 from .documents import DocumentClient
+from .financial_history import OwnerFinancialHistory
 from .generate_research import load_config as load_generation_config, _money, _stamp
 from .http_limits import PrivateHTTPSOriginPolicy
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
@@ -399,7 +400,8 @@ def build_runtime(config, *, api_key, token):
         generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
                                                dependencies=configured_generation_dependencies, now=utc_now)
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
-                                filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis))
+                                filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
+                                financial_history=OwnerFinancialHistory(sec))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,

@@ -48,6 +48,8 @@ CANONICAL_COMPANY_BY_CIK = {cik: companies[0] for cik, companies in COMPANIES_BY
 FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A",
          "20-F", "6-K", "S-1", "S-1/A", "424B4", "FWP", "8-A12B"}
 MAX_RESPONSE_BYTES = 3_000_000
+# Company Facts contains all tagged concepts for an issuer in one SEC response.
+MAX_COMPANY_FACTS_BYTES = 20_000_000
 MAX_ITEMS_PER_COMPANY = 3
 CACHE_TTL_SECONDS = 300
 FETCH_TIMEOUT_SECONDS = 5
@@ -62,12 +64,16 @@ class SECDeadlineError(ResearchError):
     """The explicit source-check acquisition deadline was exhausted."""
 
 
+class SECNotFound(ResearchError):
+    """The fixed SEC endpoint reported that no resource exists."""
+
+
 def _remaining(deadline, monotonic):
     if type(deadline) not in (int, float) or not math.isfinite(deadline):
         raise ResearchError("A finite absolute source deadline is required.")
     remaining = deadline - monotonic()
     if not math.isfinite(remaining) or remaining <= 0:
-        raise SECDeadlineError("The bounded SEC metadata check deadline was reached.")
+        raise SECDeadlineError("The bounded SEC acquisition deadline was reached.")
     return remaining
 
 
@@ -179,7 +185,7 @@ class SECClient:
         self.cache_lock = threading.Lock()
         self.monotonic = time.monotonic if monotonic is None else monotonic
 
-    def _network_fetch(self, url: str, *, deadline=None) -> bytes:
+    def _network_fetch(self, url: str, *, deadline=None, maximum_bytes=MAX_RESPONSE_BYTES) -> bytes:
         if deadline is None:
             self.throttle.wait()
         else:
@@ -190,41 +196,43 @@ class SECClient:
             with request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
                 if response.status != 200:
                     raise ResearchError("SEC returned an unexpected HTTP status.")
-                body = response.read(MAX_RESPONSE_BYTES + 1) if deadline is None else self._read_before_deadline(response, url, deadline)
+                body = response.read(maximum_bytes + 1) if deadline is None else self._read_before_deadline(response, url, deadline, maximum_bytes=maximum_bytes)
         except error.HTTPError as exc:
             exc.close()
+            if exc.code == 404:
+                raise SECNotFound("SEC access failed (HTTP 404); no sample content substituted.") from None
             raise ResearchError(f"SEC access failed (HTTP {exc.code}); no sample content substituted.") from None
         except (error.URLError, TimeoutError, OSError):
             if deadline is not None and self.monotonic() >= deadline:
-                raise SECDeadlineError("The bounded SEC metadata check deadline was reached.") from None
+                raise SECDeadlineError("The bounded SEC acquisition deadline was reached.") from None
             raise ResearchError("SEC is unavailable or the request timed out; no sample content substituted.") from None
-        if len(body) > MAX_RESPONSE_BYTES:
+        if len(body) > maximum_bytes:
             raise ResearchError("SEC response exceeded the supported size.")
         return body
 
-    def _read_before_deadline(self, response, url, deadline):
+    def _read_before_deadline(self, response, url, deadline, *, maximum_bytes=MAX_RESPONSE_BYTES):
         if response.geturl() != url or response.headers.get("Content-Encoding", "identity").strip().lower() not in {"", "identity"}:
-            raise ResearchError("The bounded SEC metadata response was redirected or compressed.")
+            raise ResearchError("The bounded SEC response was redirected or compressed.")
         length = response.headers.get("Content-Length")
         declared = None
         if length is not None:
             try:
                 declared = int(length)
-                if not 0 <= declared <= MAX_RESPONSE_BYTES:
+                if not 0 <= declared <= maximum_bytes:
                     raise ValueError()
             except ValueError:
-                raise ResearchError("SEC metadata has an invalid or oversized declared length.") from None
+                raise ResearchError("The SEC response has an invalid or oversized declared length.") from None
         try:
             set_timeout = response.fp.raw._sock.settimeout
             read_chunk = response.read1
             if not callable(set_timeout) or not callable(read_chunk):
                 raise AttributeError()
         except AttributeError:
-            raise ResearchError("The metadata transport cannot honor the bounded read deadline.") from None
+            raise ResearchError("The SEC transport cannot honor the bounded read deadline.") from None
         parts, size = [], 0
         def completed_body():
             if declared is not None and size != declared:
-                raise ResearchError("SEC metadata ended before its declared body was complete.")
+                raise ResearchError("The SEC response ended before its declared body was complete.")
             return b"".join(parts)
         is_closed = getattr(response, "isclosed", lambda: False)
         while True:
@@ -234,12 +242,12 @@ class SECClient:
             if is_closed():
                 return completed_body()
             set_timeout(min(FETCH_TIMEOUT_SECONDS, remaining))
-            chunk = read_chunk(min(16_384, MAX_RESPONSE_BYTES + 1-size))
+            chunk = read_chunk(min(16_384, maximum_bytes + 1-size))
             _remaining(deadline, self.monotonic)
             if not chunk:
                 return completed_body()
             size += len(chunk)
-            if size > MAX_RESPONSE_BYTES or declared is not None and size > declared:
+            if size > maximum_bytes or declared is not None and size > declared:
                 raise ResearchError("SEC response exceeded the supported size.")
             parts.append(chunk)
 
@@ -292,6 +300,23 @@ class SECClient:
             if deadline is not None:
                 _remaining(deadline, self.monotonic)
             return SubmissionsSnapshot(payload, retrieved, "network")
+
+    def company_facts(self, cik: str, *, deadline: float) -> bytes:
+        """Use the same SEC throttle and hard deadline for whole-entity facts."""
+        url = company_facts_url(cik)
+        self.user_agent = validate_user_agent(self.user_agent)
+        _remaining(deadline, self.monotonic)
+        body = self.fetcher(url, deadline=deadline, maximum_bytes=MAX_COMPANY_FACTS_BYTES)
+        _remaining(deadline, self.monotonic)
+        if not isinstance(body, bytes) or len(body) > MAX_COMPANY_FACTS_BYTES:
+            raise ResearchError("SEC Company Facts exceeded the supported size or format.")
+        return body
+
+
+def company_facts_url(cik: str) -> str:
+    if not isinstance(cik, str) or cik not in COMPANIES_BY_CIK:
+        raise ResearchError("Choose a supported SEC issuer.")
+    return f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 
 
 def normalize_submissions(company: dict, payload: dict, retrieved_at: str) -> tuple[list[dict], list[str]]:

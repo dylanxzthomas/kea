@@ -18,7 +18,7 @@ The CLI and local launchers share `backend.owner_api.make_server(server_address,
 
 ## Closed request and response shapes
 
-The three stored-research GET routes below remain unchanged; an optional fourth metadata route is described separately. All query values are singular; unknown/duplicate parameters, unsupported registry symbols, non-origin paths and URLs longer than 512 characters are rejected. Version IDs are literal `research:` plus 64 lowercase ASCII hexadecimal characters, percent-encoded in the query. No public `/v1/feed`, generation or review route is served here.
+The stored-research GET routes below share the owner guards with the optional filing check and [financial history](FINANCIAL-HISTORY-API.md) routes. Each query value is singular. Unknown or duplicate parameters, unsupported registry symbols, non-origin paths and URLs longer than 512 characters are rejected. Version IDs are literal `research:` plus 64 lowercase ASCII hexadecimal characters, percent-encoded in the query.
 
 `GET /owner/v1/companies` (no query)
 
