@@ -101,7 +101,7 @@ struct AutomatedFilingUpdates: View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
-        let description = monthly == nil ? filingTitle(item) : "Form 6-K"
+        let description = monthly == nil ? item.filingTitle : "Form 6-K"
         return VStack(alignment: .leading, spacing: 9) {
             note("\(item.symbol) · \(description) · Filed \(ownerClock(item.publishedAt))")
             if let monthly {
@@ -271,7 +271,7 @@ struct AutomatedFilingUpdates: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { router.push(.company(item.symbol), in: .updates) } label: {
                         HStack(spacing: 8) {
-                            Text("\(item.symbol) · \(monthly == nil ? filingTitle(item) : "Monthly revenue")")
+                            Text("\(item.symbol) · \(monthly == nil ? item.filingTitle : "Monthly revenue")")
                                 .font(.headline).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
@@ -299,32 +299,6 @@ struct AutomatedFilingUpdates: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
-        }
-    }
-
-    private func filingTitle(_ item: OwnerFilingWatch.Item) -> String {
-        if item.form == "8-K", let kind = item.noticeKind {
-            switch kind {
-            case .earningsRelease: return "Earnings release"
-            case .financialStatementNotice: return "Financial statement notice"
-            case .acquisitionOrDisposition: return "Acquisition or disposition report"
-            case .directorOrOfficerNotice: return "Director or officer notice"
-            }
-        }
-        return switch item.form {
-        case "10-Q": "Quarterly report"
-        case "10-Q/A": "Amended quarterly report"
-        case "10-K", "20-F": "Annual report"
-        case "10-K/A": "Amended annual report"
-        case "8-K": "Current report"
-        case "8-K/A": "Amended current report"
-        case "6-K": "Foreign issuer report"
-        case "S-1": "Registration statement"
-        case "S-1/A": "Amended registration statement"
-        case "424B4": "Prospectus"
-        case "FWP": "Offering communication"
-        case "8-A12B": "Exchange registration"
-        default: item.form
         }
     }
 
@@ -443,5 +417,34 @@ struct AutomatedFilingUpdates: View {
         guard let draft = try? await owner.readDraftForDesk(symbol: item.symbol, versionID: version),
               !Task.isCancelled, owner.sessionID == session, item.matches(draft, issuer: issuer) else { return }
         lead = draft
+    }
+}
+
+extension OwnerFilingWatch.Item {
+    /// Plain-language kind of this filing. Shared by Updates and Today so both name it the same way.
+    var filingTitle: String {
+        if form == "8-K", let kind = noticeKind {
+            switch kind {
+            case .earningsRelease: return "Earnings release"
+            case .financialStatementNotice: return "Financial statement notice"
+            case .acquisitionOrDisposition: return "Acquisition or disposition report"
+            case .directorOrOfficerNotice: return "Director or officer notice"
+            }
+        }
+        return switch form {
+        case "10-Q": "Quarterly report"
+        case "10-Q/A": "Amended quarterly report"
+        case "10-K", "20-F": "Annual report"
+        case "10-K/A": "Amended annual report"
+        case "8-K": "Current report"
+        case "8-K/A": "Amended current report"
+        case "6-K": "Foreign issuer report"
+        case "S-1": "Registration statement"
+        case "S-1/A": "Amended registration statement"
+        case "424B4": "Prospectus"
+        case "FWP": "Offering communication"
+        case "8-A12B": "Exchange registration"
+        default: form
+        }
     }
 }

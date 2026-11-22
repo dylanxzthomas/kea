@@ -25,6 +25,9 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Off until the owner opens the private desk from Settings. Private drafts are never feed items.
     @AppStorage("owner.showOnToday") private var showOwnerDesk = false
+    /// The connected private desk's newest automatic SEC update. Never a feed item or a sample.
+    @StateObject private var latestFiling = TodayFilingModel()
+    @State private var filingRefresh = 0
 
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
@@ -52,13 +55,18 @@ struct TodayView: View {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 VStack(alignment: .leading, spacing: 14) {
                     TodayHeader()
+                        // Always present, so the read is tied to Today itself and not to the card it may show.
+                        .background { TodayFilingReader(model: latestFiling, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
+                    TodayFilingSection(model: latestFiling)
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
                     statusArea
                 }
                 .padding(.bottom, 8)
+                // Only a filing arriving, changing or clearing animates here: a short fade, nothing with Reduce Motion.
+                .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: latestFiling.filing?.item.id)
                 .id("top")
 
                 Section {
@@ -83,7 +91,11 @@ struct TodayView: View {
         }
         .scrollPosition(id: $scrollAnchor, anchor: .top)
         .canvasBackground()
-        .refreshable { await store.refreshAndWait() }
+        .refreshable {
+            // An explicit pull also re-reads the private desk's filing monitor, when connected.
+            filingRefresh &+= 1
+            await store.refreshAndWait()
+        }
         .navigationTitle("Today")
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: scrollAnchor) { _, anchor in
@@ -252,6 +264,298 @@ struct TodayView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
         }
+    }
+}
+
+// MARK: - Latest filing from the private desk
+
+// BEGIN FOUNDATION TODAY FILING
+/// What Today may show for the newest automatic SEC update, bound to the private session that
+/// read it. Pure, so selection and session binding can be checked off-device.
+struct TodayFiling: Equatable {
+    enum Figure: Equatable {
+        /// Comparable-quarter revenue from the release's own exhibit (sec-earnings-revenue-v1).
+        case quarter(OwnerFilingWatch.VerifiedRevenue)
+        /// TSMC's filed monthly revenue (sec-tsm-monthly-revenue-v1).
+        case month(OwnerFilingWatch.VerifiedMonthlyRevenue)
+    }
+
+    let item: OwnerFilingWatch.Item
+    let company: ResearchCompany
+    let figure: Figure?
+    let session: UUID
+    let readAt: Date
+
+    /// The same filing Updates features: the newest ready brief, or a more recent filing whose
+    /// reported figure verified. Nil when nothing qualifies or its issuer is not in the
+    /// authenticated company registry. `receipt` must already have passed `validate`.
+    static func select(from receipt: OwnerFilingWatch, companies: [ResearchCompany], session: UUID, readAt: Date) -> TodayFiling? {
+        guard let item = receipt.lead(now: readAt),
+              let company = companies.first(where: { $0.symbol == item.symbol }),
+              receipt.issuers.contains(where: { $0.cik == company.cik && $0.symbols.contains(item.symbol) }) else { return nil }
+        let figure = item.verifiedMonthlyRevenue(now: readAt).map(Figure.month) ?? item.verifiedRevenue(now: readAt).map(Figure.quarter)
+        return TodayFiling(item: item, company: company, figure: figure, session: session, readAt: readAt)
+    }
+
+    /// Only the connected session that read this receipt may show it.
+    func isCurrent(connected: Bool, session: UUID) -> Bool { connected && session == self.session }
+}
+
+/// When Today may read the filing monitor. One read per private session while the screen is
+/// unchanged; a return to Today reads again only after `spacing`; a pull to refresh reads now.
+struct TodayFilingReadPolicy: Equatable {
+    /// Updates' own idle cadence. The server's monitor checks about every thirty minutes.
+    static let spacing: TimeInterval = 120
+    private(set) var session: UUID?
+    private(set) var attemptedAt: Date?
+
+    func shouldRead(visible: Bool, connected: Bool, session: UUID, now: Date, explicit: Bool = false) -> Bool {
+        guard connected else { return false }
+        if explicit { return true }
+        guard visible else { return false }
+        guard self.session == session, let attemptedAt else { return true }
+        // A clock set backwards must not hold the next read forever.
+        return now < attemptedAt || now.timeIntervalSince(attemptedAt) >= Self.spacing
+    }
+
+    mutating func began(session: UUID, at now: Date) { self.session = session; attemptedAt = now }
+    mutating func reset() { session = nil; attemptedAt = nil }
+}
+// END FOUNDATION TODAY FILING
+
+/// Holds the one validated receipt Today shows. It reads through the store's session-checked
+/// route only; it never caches across sessions, persists, or substitutes a sample.
+@MainActor
+final class TodayFilingModel: ObservableObject {
+    @Published private(set) var filing: TodayFiling?
+    /// The newest read failed and `filing` is the same session's earlier result.
+    @Published private(set) var notRefreshed = false
+    private var policy = TodayFilingReadPolicy()
+    private var reading: UUID?
+    private var seenRefreshToken = 0
+
+    func update(owner: OwnerResearchStore, visible: Bool, refreshToken: Int) {
+        let explicit = refreshToken != seenRefreshToken
+        seenRefreshToken = refreshToken
+        let session = owner.sessionID
+        guard owner.isConnected else {
+            filing = nil; notRefreshed = false; policy.reset()
+            return
+        }
+        if let filing, filing.session != session { self.filing = nil; notRefreshed = false }
+        guard reading != session,
+              policy.shouldRead(visible: visible, connected: true, session: session, now: Date(), explicit: explicit) else { return }
+        policy.began(session: session, at: Date())
+        reading = session
+        // Not the view's task: leaving Today mid-read must not drop a result that is still valid.
+        Task { [weak self, weak owner] in
+            let outcome: Result<OwnerFilingWatch?, Error>
+            do { outcome = .success(try await owner?.readFilingWatch()) } catch { outcome = .failure(error) }
+            guard let self else { return }
+            if self.reading == session { self.reading = nil }
+            guard let owner, owner.isConnected, owner.sessionID == session else { return }
+            switch outcome {
+            case .success(let receipt):
+                let readAt = Date()
+                self.filing = receipt.flatMap { TodayFiling.select(from: $0, companies: owner.companies, session: session, readAt: readAt) }
+                self.notRefreshed = false
+            case .failure:
+                // Keep this session's earlier validated filing, marked. Never invent or replace one.
+                self.notRefreshed = self.filing != nil
+            }
+        }
+    }
+}
+
+/// Zero-size host for the read. It follows the session, the connection and whether Today's
+/// root is on screen; while none of them changes, nothing is requested again.
+private struct TodayFilingReader: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var model: TodayFilingModel
+    let refreshToken: Int
+
+    private struct Key: Equatable {
+        let session: UUID
+        let connected: Bool
+        let visible: Bool
+        let refreshToken: Int
+    }
+
+    private var visible: Bool { router.tab == .today && router.today.isEmpty && scenePhase == .active }
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: Key(session: owner.sessionID, connected: owner.isConnected, visible: visible, refreshToken: refreshToken)) {
+                model.update(owner: owner, visible: visible, refreshToken: refreshToken)
+            }
+    }
+}
+
+/// The card itself, or nothing: disconnected, first-run and no-result Today are unchanged.
+private struct TodayFilingSection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @ObservedObject var model: TodayFilingModel
+
+    /// Checked at render time, so a replaced or ended session cannot show for even one frame.
+    private var current: TodayFiling? {
+        model.filing.flatMap { $0.isCurrent(connected: owner.isConnected, session: owner.sessionID) ? $0 : nil }
+    }
+
+    var body: some View {
+        if let filing = current {
+            TodayFilingCard(filing: filing, briefTitle: briefTitle(filing), notRefreshed: model.notRefreshed) {
+                // The same filing leads the Updates root, with its brief and original SEC link.
+                // Today's own stack and Saved are not touched.
+                router.updates = []
+                router.show(.updates)
+            }
+            // Fades in place; Today's header animates the insertion (no travel, none with Reduce Motion).
+            .transition(.opacity)
+        }
+    }
+
+    /// The exact private brief's title, only when this device can already read that version:
+    /// a private save or the brief open in the desk. Today never requests a brief for its title.
+    private func briefTitle(_ filing: TodayFiling) -> String? {
+        guard filing.item.status == .ready, let version = filing.item.versionId else { return nil }
+        let foreground = owner.detailPhase == .loaded ? owner.availableDraft(owner.selectedDraft) : nil
+        return [owner.availableSavedDraft(version), foreground].compactMap { $0 }
+            .first { filing.item.matches($0, issuer: filing.company) }?.draft.title
+    }
+}
+
+private struct TodayFilingCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
+    let filing: TodayFiling
+    let briefTitle: String?
+    let notRefreshed: Bool
+    let open: () -> Void
+
+    private struct Reported {
+        let text: String
+        let value: Decimal
+        let context: String
+        let caption: String
+        let spoken: String
+    }
+
+    private var item: OwnerFilingWatch.Item { filing.item }
+
+    private var title: String {
+        if case .month? = filing.figure { return "TSMC monthly revenue" }
+        if let briefTitle { return briefTitle }
+        let kind = item.filingTitle
+        // "NVIDIA earnings release"; a bare form code stays as written.
+        return kind == item.form ? "\(filing.company.displayName) Form \(item.form)"
+            : "\(filing.company.displayName) \(kind.prefix(1).lowercased() + kind.dropFirst())"
+    }
+
+    private var reported: Reported? {
+        switch filing.figure {
+        case .quarter(let revenue)?:
+            let percent = revenue.changePercent.formatted(.percent.scale(1).precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+            let period = "quarter ended \(ResearchDate.display(revenue.current.periodEnd))"
+            return Reported(text: percent, value: revenue.changePercent,
+                            context: "\(item.eventId)|release-revenue|\(revenue.sourceSHA256)|\(revenue.current.periodEnd)|\(revenue.prior.periodEnd)|\(revenue.currency ?? "reported")",
+                            caption: "revenue year over year · \(period)",
+                            spoken: "Reported revenue \(percent) year over year, \(period)")
+        case .month(let report)?:
+            let period = "month ended \(ResearchDate.display(report.currentEnd))"
+            if let change = report.change {
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                return Reported(text: percent, value: change, context: "\(report.eventID)|month-change|TWD|\(report.currentEnd)|\(report.priorEnd)",
+                                caption: "revenue year over year · \(period)",
+                                spoken: "Reported revenue \(percent) year over year, \(period)")
+            }
+            let billions = (report.currentTWD / 1_000_000_000).formatted(.number.precision(.fractionLength(2)).locale(locale))
+            return Reported(text: "NT$\(billions)B", value: report.currentTWD, context: "\(report.eventID)|month|TWD",
+                            caption: "revenue · \(period)", spoken: "Reported revenue \(billions) billion New Taiwan dollars, \(period)")
+        case nil:
+            return nil
+        }
+    }
+
+    /// Original filing identity: ticker, form or kind, and the SEC publication date as filed.
+    private var detail: String {
+        let brief: String? = switch item.status {
+        case .ready: "Kea brief ready"
+        case .queued, .running: "Kea brief in progress"
+        default: nil
+        }
+        // The title already names the kind unless it is the brief's own title.
+        let kind = briefTitle == nil || title != briefTitle ? "Form \(item.form)" : item.filingTitle
+        return [item.symbol, kind, "Filed \(ownerClock(item.publishedAt))", brief].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var showsBriefTitle: Bool { briefTitle != nil && title == briefTitle }
+    private var stale: String? {
+        notRefreshed ? "Couldn’t refresh. Read \(filing.readAt.formatted(date: .omitted, time: .shortened))." : nil
+    }
+
+    var body: some View {
+        let reported = reported
+        Button(action: open) {
+            HStack(alignment: .top, spacing: 12) {
+                // Decorative mark at a fixed size, so it never outgrows its circle at accessibility sizes.
+                Image(systemName: "bell").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
+                    .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Featured SEC filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let reported {
+                        // Side by side when it fits; stacked, never clipped, at large text sizes.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) { figure(reported) }
+                            VStack(alignment: .leading, spacing: 1) { figure(reported) }
+                        }
+                    }
+                    Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if showsBriefTitle {
+                        Text("AI-generated brief · review not verified")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let stale {
+                        Text(stale).font(.caption).foregroundStyle(Palette.caution).monospacedDigit()
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.faint)
+                    .padding(.top, 8).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // One element on the button itself: the whole card reads and activates as a single control.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Featured SEC filing", title, reported?.spoken, detail,
+                             showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
+            .compactMap { $0 }.joined(separator: ". "))
+        .accessibilityHint("Opens Updates")
+        // A replaced element does not inherit the button's role.
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("today.latestFiling")
+        .padding(.horizontal, 12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ViewBuilder private func figure(_ reported: Reported) -> some View {
+        // First display is the final exact string; only a same-filing, same-period change animates.
+        FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+        Text(reported.caption).font(.caption).foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 
