@@ -76,4 +76,10 @@ The bounded repository loads at most three full hash-verified snapshots plus one
 
 The response is the exact closed `sec-disclosure-check-v1` receipt in [the disclosure-check contract](SEC-DISCLOSURE-CHECK-CONTRACT.md), with no request baseline. Successful issuers have `unseen` status and their bounded current descriptors/IDs; failed issuers have their explicit failure code. A native client may compare successful IDs against its own prior successful receipt. Initial unseen filings are recent metadata, not automatically today's events. A quiet comparison means no new IDs within the checked window, not no company news. Source-contact time, original metadata retrieval and cache reuse remain distinct. Neither a filing notice nor a refreshed metadata clock is a completed AI brief.
 
+## Automatic filing watch
+
+`GET /owner/v1/filing-watch` reads the separate automatic watch checkpoint in an enabled assistant runtime. It uses the existing authenticated private connection. The read returns the latest attempted check, issuer coverage, filing links and exact private version IDs when readable. It starts no upstream check or generation. [Automatic watch](FILING-WATCH.md)
+
+An AAPL or GOOG 8-K may carry `reported_revenue` from its already acquired earnings exhibit. Its `schema_version` is `sec-earnings-revenue-v1`. `exhibit_url` binds to the exact issuer and accession, `source_sha256` identifies the original exhibit bytes, and `retrieved_at` is the original acquisition clock. `current` and `prior` each contain the disclosed quarter `period_end` and a positive exact `amount_millions` string. `currency` is `USD` only with an explicit source unit and is otherwise null. The optional figure stops appearing at source expiry. The notice and exact accessible brief remain usable without it.
+
 No check starts merely by connecting, rendering the desk, opening a source or reloading stored drafts. The native check must be an explicit separate action. Native presentation and actual-server acceptance are recorded separately from this backend contract.

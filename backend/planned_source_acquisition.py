@@ -11,6 +11,7 @@ import re
 import threading
 
 from . import documents as documents
+from .earnings_headline import extract_earnings_headline
 from .generate_research import GenerationConfig
 from .owner_generation import PreparedResearchPlan
 from .research_api import COMPANY_BY_SYMBOL
@@ -235,6 +236,19 @@ class PlannedSourceAcquisition:
         if self.status != 'ready' or self._documents is None:
             raise PlannedAcquisitionError('An incomplete selection cannot replay a filing body.')
         return self._documents
+
+    def earnings_headline(self):
+        self._captured.guard()
+        if self.status != 'ready':
+            return None
+        source = self.selection.source
+        if source.indexed_document is None or source.filing.form != '8-K':
+            return None
+        response, retrieved, _ = self._captured.records[source.source_url]
+        report = extract_earnings_headline(source.indexed_document, response, retrieved_at=retrieved)
+        if report is not None and report.raw_sha256 == source.raw_sha256:
+            return report
+        return None
 
     def prepared_plan(self, server_config):
         self._captured.guard()

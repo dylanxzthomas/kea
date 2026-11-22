@@ -101,14 +101,16 @@ class OwnerAutoGenerationService:
     document client must share that SEC client's actual throttle. This wrapper
     neither starts a worker nor reads configuration/credentials from the system.
     """
-    def __init__(self, jobs, *, known, policies, dependencies, watch_dependencies=None, now=utc_now):
+    def __init__(self, jobs, *, known, policies, dependencies, watch_dependencies=None, watch_headline=None, now=utc_now):
         if (not isinstance(jobs, JobStore) or not isinstance(known, OwnerGenerationService)
                 or known.jobs is not jobs or not callable(dependencies)
                 or (watch_dependencies is not None and not callable(watch_dependencies))
+                or (watch_headline is not None and not callable(watch_headline))
                 or type(policies) is not tuple or len(policies) > MAX_ISSUER_POLICIES):
             raise JobError('Explicit shared jobs, known-plan service and bounded automatic runtime are required.')
         self.jobs, self.known, self.dependencies, self.now = jobs, known, dependencies, now
         self.watch_dependencies = watch_dependencies
+        self.watch_headline = watch_headline
         self.cost_db_path = known.cost_db_path
         self.policies = {}
         for policy in policies:
@@ -237,8 +239,9 @@ class OwnerAutoGenerationService:
         if failed is not None:
             return self._blocked(job, failed.error_code or 'generation_failed')
         config = replace(policy.template, filing_id=filing_id, call_id='assistant-auto:' + job.fingerprint)
+        automatic = job.request_id == filing_watch_request_id(filing_id)
         dependencies = self.dependencies
-        if self.watch_dependencies is not None and job.request_id == filing_watch_request_id(filing_id):
+        if self.watch_dependencies is not None and automatic:
             dependencies = self.watch_dependencies
         try:
             with dependencies(config) as runtime:
@@ -282,6 +285,13 @@ class OwnerAutoGenerationService:
                     code = self._preflight(config, runtime)
                     if code is not None:
                         return self._blocked(job, code)
+                    if automatic and self.watch_headline is not None:
+                        reported = captured.earnings_headline()
+                        if reported is not None:
+                            try:
+                                self.watch_headline(reported, expires_at=config.source_permissions.expires_at)
+                            except (OSError, ValueError):
+                                pass  # The optional figure never blocks source-backed research.
                     try:
                         previous = self._previous(runtime, job, config)
                         version_id = self._reuse(runtime, job, config, captured.selection)

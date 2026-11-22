@@ -458,6 +458,13 @@ def build_runtime(config, *, api_key, token, market_environment=None):
         _active_period(config, utc_now())
         return PilotBudgetLedger(config.cost_db, period_start=config.period_start, period_end=config.period_end,
                                  cap_usd=config.cap_usd, open_ended=config.open_ended)
+    def balance():
+        return read_budget_snapshot(config.cost_db, period_start=config.period_start, period_end=config.period_end,
+                                    cap_usd=config.cap_usd, open_ended=config.open_ended)
+    watch = OwnerFilingWatch(path=config.job_db.with_name(config.job_db.name + ".filing-watch.json"),
+                            research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
+                            policies=config.auto_policies, budget_snapshot=balance,
+                            open_ended=config.open_ended) if config.filing_watch_enabled else None
     @contextmanager
     def question_dependencies():
         q = config.questions
@@ -485,7 +492,9 @@ def build_runtime(config, *, api_key, token, market_environment=None):
             watch_dependencies = partial(configured_generation_dependencies, document_client=background_documents)
         generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
                                                dependencies=configured_generation_dependencies,
-                                               watch_dependencies=watch_dependencies, now=utc_now)
+                                               watch_dependencies=watch_dependencies,
+                                               watch_headline=watch.retain_earnings if watch is not None else None,
+                                               now=utc_now)
     market_data = None
     if config.market_settings is not None:
         market_environment = os.environ if market_environment is None else market_environment
@@ -497,13 +506,6 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
-    def balance():
-        return read_budget_snapshot(config.cost_db, period_start=config.period_start, period_end=config.period_end,
-                                    cap_usd=config.cap_usd, open_ended=config.open_ended)
-    watch = OwnerFilingWatch(path=config.job_db.with_name(config.job_db.name + ".filing-watch.json"),
-                            research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
-                            policies=config.auto_policies, budget_snapshot=balance,
-                            open_ended=config.open_ended) if config.filing_watch_enabled else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,

@@ -1,5 +1,5 @@
 """Exercise the durable watch with ordinary jobs and authored SEC receipts."""
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 import tempfile
@@ -8,14 +8,16 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
+from backend.earnings_headline import EarningsHeadline, ReportedQuarterRevenue
 from backend.owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS, _stamp
 from backend.owner_jobs import JobStore
 from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
+from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument
 from backend.storage import PilotStore
 from tests.test_assistant_api import request
 from tests.test_disclosure_check import BASIS, SEC
-from tests.test_filing_watch import NVDA, filing_id, fixture, watched
+from tests.test_filing_watch import AAPL, NVDA, filing_id, fixture, watched
 
 
 class OwnerFilingWatchTests(unittest.TestCase):
@@ -120,4 +122,52 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["status"], "starting")
         self.assertEqual(self.sec.calls, [])
+        self.assertFalse(self.generation.submit.called)
+
+    def test_exact_earnings_receipt_survives_restart_and_respects_source_expiry(self):
+        published = "2026-11-18T19:00:00Z"
+        filing = FilingIdentity(AAPL, filing_id(AAPL, 8).split(":")[-1], "8-K", "cover.htm", published)
+        self.sec.snapshots = {
+            COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
+                symbol, [(8, "8-K", published, "cover.htm")] if symbol == "AAPL" else [], retrieved=self.now())
+            for symbol in WATCH_SYMBOLS
+        }
+        def watch():
+            return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec, source_basis=BASIS,
+                                    policies=(watched("AAPL", form="8-K"),), now=self.now,
+                                    budget_snapshot=lambda: {"remaining_usd": self.balance})
+
+        watch().tick(self.service)
+        before = watch().snapshot(self.service)["items"][0]
+        self.assertNotIn("reported_revenue", before)
+        self.assertFalse(self.generation.submit.called)
+
+        def headline(parent):
+            selection = ExhibitSelection("release.htm", 2)
+            source = IndexedDocument(parent, selection, parent.document_url(selection.filename), parent.index_url,
+                                     "a" * 64, self.now(), 5000)
+            return EarningsHeadline(source, self.now(), "b" * 64, "Revenue", "Three Months Ended",
+                                    ReportedQuarterRevenue(date(2026, 9, 26), Decimal("120")),
+                                    ReportedQuarterRevenue(date(2025, 9, 27), Decimal("100")),
+                                    1_000_000, None, "In millions")
+
+        wrong = FilingIdentity(AAPL, filing.accession, "8-K", "another.htm", published)
+        expires = _stamp(self.clock + timedelta(minutes=5))
+        watch().retain_earnings(headline(wrong), expires_at=expires)
+        self.assertNotIn("reported_revenue", watch().snapshot(self.service)["items"][0])
+        watch().retain_earnings(headline(filing), expires_at=expires)
+        self.service.filing_watch = watch()
+        status, payload, _ = request(self.service, "/owner/v1/filing-watch")
+        self.assertEqual(status, 200)
+        item = payload["items"][0]
+        self.assertNotIn("earnings", item)
+        self.assertEqual(item["source_url"], before["source_url"])
+        self.assertEqual(item["reported_revenue"], {
+            "schema_version": "sec-earnings-revenue-v1", "exhibit_url": filing.document_url("release.htm"),
+            "source_sha256": "b" * 64, "retrieved_at": self.now(), "currency": None,
+            "current": {"period_end": "2026-09-26", "amount_millions": "120"},
+            "prior": {"period_end": "2025-09-27", "amount_millions": "100"},
+        })
+        self.clock += timedelta(minutes=5)
+        self.assertEqual(self.service.filing_watch.snapshot(self.service)["items"][0], before)
         self.assertFalse(self.generation.submit.called)

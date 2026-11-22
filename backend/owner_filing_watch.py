@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
+from .earnings_headline import EarningsHeadline
 from .filing_watch import plan_filing_watch
 from .owner_jobs import JobCapacity, filing_watch_request_id
 from .research_api import COMPANY_BY_SYMBOL, utc_now
@@ -185,10 +186,36 @@ class OwnerFilingWatch:
                 if item["status"] != "pending":
                     self._save(state)
 
+    def retain_earnings(self, report: EarningsHeadline, *, expires_at):
+        """Called by the same worker after verifying the exact watched exhibit."""
+        if not isinstance(report, EarningsHeadline):
+            return
+        filing = report.source.filing
+        state = self._load()
+        item = next((row for row in state["items"] if row["event_id"] == filing.filing_id), None)
+        if (item is None or item["form"] != "8-K" or item["symbol"] not in {"AAPL", "GOOG"}
+                or item["published_at"] != filing.published_at
+                or item["source_url"] != filing.document_url(filing.primary_filename)
+                or report.scale != 1_000_000):
+            return
+
+        def period(point):
+            return {"period_end": point.period_end.isoformat(), "amount_millions": format(point.amount, "f")}
+
+        receipt = {"expires_at": expires_at, "revenue": {
+            "schema_version": "sec-earnings-revenue-v1", "exhibit_url": report.source.source_url,
+            "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
+            "currency": report.currency, "current": period(report.current), "prior": period(report.prior),
+        }}
+        if item.get("earnings") != receipt:
+            item["earnings"] = receipt
+            self._save(state)
+
     def snapshot(self, assistant):
         state = self._load()
         ordered = sorted(state["items"], key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
         items = []
+        read_at = _instant(self.now())
         for item in ordered[:VISIBLE_ITEMS]:
             status = item["status"]
             version = self._existing(assistant, item)
@@ -204,7 +231,19 @@ class OwnerFilingWatch:
                 status = "filing_available"
             elif status == "pending":
                 status = "queued"
-            items.append({**item, "status": status, "version_id": version})
+            projected = {key: value for key, value in item.items() if key != "earnings"}
+            projected.update(status=status, version_id=version)
+            earnings = item.get("earnings")
+            if isinstance(earnings, dict) and set(earnings) == {"expires_at", "revenue"}:
+                policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
+                if policy is not None:
+                    expiries = (earnings["expires_at"], policy.template.source_permissions.expires_at)
+                    try:
+                        if all(expiry is None or read_at < _instant(expiry) for expiry in expiries):
+                            projected["reported_revenue"] = earnings["revenue"]
+                    except (TypeError, ValueError):
+                        pass
+            items.append(projected)
         try:
             balance = self.budget_snapshot()["remaining_usd"]
             threshold = min((policy.template.execution.maximum_cost_usd for policy in self.policies.values()), default=0)
