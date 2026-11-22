@@ -130,7 +130,8 @@ def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monoton
             if monotonic() >= deadline:
                 raise SECDeadlineError("The overall filing-check deadline was reached.")
             overflow = [] if observe_network_overflow is not None and snapshot.acquisition == "network" else None
-            selected, has_more = _strict_window(symbol, snapshot, overflow=overflow)
+            overflow_options = {"overflow": overflow} if overflow is not None else {}
+            selected, has_more = _strict_window(symbol, snapshot, **overflow_options)
             if monotonic() >= deadline:
                 raise SECDeadlineError("The overall filing-check deadline was reached.")
             completed = now()
