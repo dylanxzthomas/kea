@@ -192,6 +192,8 @@ class RuntimeTests(unittest.TestCase):
             service.generation._runtime(config.plans[0], g)
             self.assertIs(service.owner.filing_checker.client, g.metadata_service.client)
             self.assertIs(g.document_client.throttle, g.metadata_service.client.throttle)
+            self.assertIs(service.owner.quarter_report_reader.sec_client, g.metadata_service.client)
+            self.assertIs(service.owner.quarter_report_reader.document_client, g.document_client)
             self.assertIsNot(q.budget.connection, g.budget.connection)
             self.assertEqual(q.provider.reasoning_effort, "low")
         sec_constructor.assert_called_once(); docs_constructor.assert_called_once()

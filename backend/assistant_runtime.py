@@ -29,6 +29,7 @@ from .owner_api import DatabaseOwnerReader, OwnerResearchService
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
+from .owner_quarter_report import OwnerQuarterReport
 from .owner_jobs import JobStore
 from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
@@ -401,7 +402,8 @@ def build_runtime(config, *, api_key, token):
                                                dependencies=configured_generation_dependencies, now=utc_now)
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
-                                financial_history=OwnerFinancialHistory(sec))
+                                financial_history=OwnerFinancialHistory(sec),
+                                quarter_report=OwnerQuarterReport(sec, documents))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,

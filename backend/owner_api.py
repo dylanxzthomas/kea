@@ -19,6 +19,7 @@ from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
 )
+from .owner_quarter_report import OwnerQuarterReport, QuarterReportBusy, QuarterReportUnavailable
 from .research_api import COMPANIES, COMPANY_BY_SYMBOL, make_handler as reader_handler, utc_now
 from .storage import PilotStore, StorageError
 from .owner_filings import FilingCheckBusy, FilingCheckUnavailable, OwnerFilingChecker
@@ -86,7 +87,8 @@ class DatabaseOwnerReader:
 
 
 class OwnerResearchService:
-    def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None):
+    def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
+                 quarter_report=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -94,8 +96,11 @@ class OwnerResearchService:
             raise ValueError("An explicit bounded filing-check capability is required.")
         if financial_history is not None and not isinstance(financial_history, OwnerFinancialHistory):
             raise ValueError("An explicit bounded financial-history capability is required.")
+        if quarter_report is not None and not isinstance(quarter_report, OwnerQuarterReport):
+            raise ValueError("An explicit bounded quarter-report capability is required.")
         self.filing_checker = filing_checker
         self.financial_history = financial_history
+        self.quarter_report_reader = quarter_report
 
     def companies(self):
         return {"schema_version": "owner-companies-v1", "companies": [dict(company) for company in COMPANIES]}
@@ -122,6 +127,11 @@ class OwnerResearchService:
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         return self.financial_history.history(symbol)
+
+    def quarter_report(self):
+        if self.quarter_report_reader is None:
+            raise QuarterReportUnavailable()
+        return self.quarter_report_reader.report()
 
 
 def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0):
@@ -155,7 +165,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 if target.scheme or target.netloc or target.fragment:
                     raise ValueError()
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
-                                       "/owner/v1/filings", "/owner/v1/financials"}:
+                                       "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report"}:
                     self.send_json(404, {"error": "Endpoint not found."})
                     return
                 if target.path == "/owner/v1/companies":
@@ -188,6 +198,16 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)
                     except Exception:
                         self.send_json(503, {"error": "SEC financial history is temporarily unavailable."})
+                    return
+                if target.path == "/owner/v1/quarter-report":
+                    if values != {"symbol": ["TSM"]}:
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.quarter_report())
+                    except QuarterReportBusy:
+                        self.send_json(503, {"error": "The quarter report is loading. Try again shortly."}, retry_after=1)
+                    except Exception:
+                        self.send_json(503, {"error": "The SEC quarter report is temporarily unavailable."})
                     return
                 required = {"symbol"} if target.path.endswith("/drafts") else {"symbol", "version_id"}
                 if set(values) != required or any(len(value) != 1 for value in values.values()) or values["symbol"][0] not in COMPANY_BY_SYMBOL:
@@ -232,6 +252,8 @@ def main(argv=None):
     parser.add_argument("--enable-filing-checks", action="store_true", help="Explicitly allow manual bounded SEC metadata checks using server-side SEC_USER_AGENT; no source-body or model calls")
     parser.add_argument("--enable-financial-history", action="store_true",
                         help="Read public SEC Company Facts using server-side SEC_USER_AGENT")
+    parser.add_argument("--enable-quarter-report", action="store_true",
+                        help="Read the public TSM interim statement using server-side SEC_USER_AGENT")
     args = parser.parse_args(argv)
     if not args.owner_inspection or not 1 <= args.port <= 65535:
         parser.error("Explicit --owner-inspection and a valid loopback port are required.")
@@ -247,8 +269,8 @@ def main(argv=None):
             pass
     except Exception:
         parser.error("Open an existing compatible local database; no database was created or migrated.")
-    checker = financial_history = None
-    if args.enable_filing_checks or args.enable_financial_history:
+    checker = financial_history = quarter_report = None
+    if args.enable_filing_checks or args.enable_financial_history or args.enable_quarter_report:
         from .research_api import SECClient, validate_user_agent
         try:
             contact = validate_user_agent(os.environ.get("SEC_USER_AGENT", ""))
@@ -260,13 +282,17 @@ def main(argv=None):
                 source_basis="Explicit operator-configured private SEC filing metadata inspection; no source-body, model or excerpt-display grant.")
         if args.enable_financial_history:
             financial_history = OwnerFinancialHistory(sec_client)
+        if args.enable_quarter_report:
+            from .documents import DocumentClient
+            quarter_report = OwnerQuarterReport(sec_client, DocumentClient(contact, throttle=sec_client.throttle))
     service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True,
-                                  filing_checker=checker, financial_history=financial_history)
+                                  filing_checker=checker, financial_history=financial_history, quarter_report=quarter_report)
     server = make_server((args.host, args.port), service, token=token, request_policy=policy)
     access = "private HTTPS proxy origin required" if policy else "loopback origin required"
     print(f"Private owner inspection listening on http://{args.host}:{args.port} ({access}); "
           f"filing checks {'enabled' if checker else 'disabled'}, "
-          f"financial history {'enabled' if financial_history else 'disabled'}, no generation or publication.", flush=True)
+          f"financial history {'enabled' if financial_history else 'disabled'}, "
+          f"quarter report {'enabled' if quarter_report else 'disabled'}, no generation or publication.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
