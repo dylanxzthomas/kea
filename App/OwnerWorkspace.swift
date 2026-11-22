@@ -572,6 +572,9 @@ struct OwnerCompanyEntry: View {
     @State private var start: OwnerWorkspaceStart?
     /// The exact brief read for one session, company and version; ignored once any of them changes.
     @State private var read: (key: String, draft: OwnerDraft?)?
+    /// Bumped when a history title read finishes, so the row redraws. The reads themselves are
+    /// held for the session in `OwnerHistoryTitleReads`, which outlives this view.
+    @State private var historyRevision = 0
     let company: ResearchCompany
     var showEarlierBriefs = false
     var showSources: (() -> Void)? = nil
@@ -639,6 +642,7 @@ struct OwnerCompanyEntry: View {
         .task(id: owner.isConnected) { owner.loadMissingLists([company.symbol]) }
         // Reads the exact listed version through the existing permitted, session-checked read.
         .task(id: readKey) { await readLatest() }
+        .task(id: historyPrefetchKey) { await readHistoryTitles() }
     }
 
     private func latestButton(_ choice: OwnerCompanyBriefChoice.Result) -> some View {
@@ -688,6 +692,58 @@ struct OwnerCompanyEntry: View {
         return draft
     }
 
+    private func historyKey(_ versionID: String) -> String { "\(company.symbol)|\(company.cik)|\(versionID)" }
+
+    /// Listed earlier versions whose exact detail is read once for a title. The latest is left
+    /// to this entry's own read, and the version on the entry is not a history row.
+    private var historyPrefetchIDs: [String] {
+        guard showEarlierBriefs else { return [] }
+        var excluded = Set([latest?.versionId].compactMap { $0 })
+        if case .version(let version, _) = choice.target { excluded.insert(version) }
+        return OwnerCompanyBriefChoice.historyPrefetch(currentListing.map { summary in
+            .init(versionID: summary.versionId, redacted: summary.isAccessRedacted, namedBySave: savedBrief(for: summary) != nil)
+        }, excluding: excluded)
+    }
+
+    /// Changes only with the session, the company or the set of versions to read.
+    private var historyPrefetchKey: String {
+        "\(owner.sessionID)|" + historyPrefetchIDs.map(historyKey).joined(separator: ",")
+    }
+
+    /// A few exact reads through the store's permitted, session-checked route, once each per
+    /// session: returning to this section, another section or another tab requests nothing again.
+    /// A failed read is remembered too; its row stays neutral and still opens its exact version.
+    private func readHistoryTitles() async {
+        let session = owner.sessionID, held = OwnerHistoryTitleReads.shared
+        held.bind(to: owner)
+        for versionID in historyPrefetchIDs {
+            let key = historyKey(versionID)
+            guard !held.attempted(key) else { continue }
+            let draft: OwnerDraft?
+            do { draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: versionID) }
+            catch is CancellationError { return }
+            catch { draft = nil }
+            held.record(draft, for: key, session: session)
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            historyRevision &+= 1
+        }
+    }
+
+    /// The title of this exact version from a detail this session holds and may still display:
+    /// the brief open in the reader, this entry's own read, or a history read. Each is matched
+    /// on version, filing, completion time and issuer, and re-checked for source access at
+    /// render; the store wakes the view when that access ends, so the title leaves at that moment.
+    private func heldDetailTitle(_ summary: OwnerDraftSummary) -> String? {
+        let foreground = owner.detailPhase == .loaded ? owner.availableDraft(owner.selectedDraft) : nil
+        _ = historyRevision
+        let history = OwnerHistoryTitleReads.shared.draft(historyKey(summary.versionId), in: owner).flatMap { owner.availableDraft($0) }
+        return [foreground, readHere.draft, history].compactMap { $0 }.first { draft in
+            draft.versionId == summary.versionId && draft.eventId == summary.eventId
+                && draft.provenance.completedAt == summary.generatedAt
+                && draft.company.symbol == company.symbol && draft.company.cik == company.cik
+        }?.draft.title
+    }
+
     private func earlierBriefs(excluding target: OwnerCompanyBriefChoice.Target) -> [EarlierBrief] {
         let listing = currentListing
         let listedIDs = Set(listing.map(\.versionId))
@@ -697,9 +753,10 @@ struct OwnerCompanyEntry: View {
         }
         let rows = listing.filter { $0.versionId != currentID }.map { summary in
             let saved = savedBrief(for: summary)
-            let title = saved?.draft.title ?? (summary.isAccessRedacted ? "Brief unavailable" : summary.title)
-            return EarlierBrief(id: summary.versionId, title: title, detail: "Generated \(ownerClock(summary.generatedAt))",
-                                saved: saved != nil, readable: saved != nil || !summary.isAccessRedacted)
+            let row = OwnerCompanyBriefChoice.historyRow(redacted: summary.isAccessRedacted, savedTitle: saved?.draft.title,
+                                                         detailTitle: heldDetailTitle(summary))
+            return EarlierBrief(id: summary.versionId, title: row.title, detail: "Generated \(ownerClock(summary.generatedAt))",
+                                saved: row.saved, readable: row.readable)
         }
         let savedOnly = owner.savedSnapshots(symbol: company.symbol).compactMap { snapshot -> EarlierBrief? in
             guard snapshot.id != currentID, !listedIDs.contains(snapshot.id), snapshot.draft.company.cik == company.cik else { return nil }
@@ -721,7 +778,9 @@ struct OwnerCompanyEntry: View {
         let session = owner.sessionID
         if !briefs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Brief history")
+                // A list kept after a failed refresh says so; its rows carry dates, not titles.
+                SectionHeader(title: "Brief history",
+                              detail: owner.isConnected && owner.listErrors[company.symbol] != nil ? "From the previous check" : nil)
                 ForEach(briefs) { brief in
                     let detail = brief.detail
                     if brief.readable {
@@ -753,10 +812,17 @@ struct OwnerCompanyEntry: View {
     private func readLatest() async {
         guard let key = readKey, let summary = latest, !summary.isAccessRedacted,
               savedBrief(for: summary) == nil else { return }
+        // This task runs again whenever the entry reappears (another tab or section and back).
+        // An exact read that already succeeded in this session is reused; access is still
+        // re-checked wherever it is shown. A failed read is not kept, so it can be tried again.
+        let session = owner.sessionID, held = OwnerHistoryTitleReads.shared, heldKey = historyKey(summary.versionId)
+        held.bind(to: owner)
+        if let known = held.draft(heldKey, in: owner) { read = (key, known); return }
         let draft: OwnerDraft?
         do { draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: summary.versionId) }
         catch is CancellationError { return }
         catch { draft = nil }
+        if let draft { held.record(draft, for: heldKey, session: session) }
         guard !Task.isCancelled, key == readKey else { return }
         read = (key, draft)
     }
@@ -774,6 +840,52 @@ struct OwnerCompanyEntry: View {
 }
 
 // BEGIN FOUNDATION COMPANY BRIEF CHOICE
+import Combine
+
+/// Exact details read for Company Research history titles. Memory only and never persisted.
+/// It serves one connected private session: it empties the moment the store's session changes
+/// or the store is no longer connected, and a result from an earlier session is not recorded.
+/// Callers still re-check source access on every use; this only avoids asking twice.
+@MainActor
+final class OwnerHistoryTitleReads {
+    static let shared = OwnerHistoryTitleReads()
+    static let limit = 12
+    private weak var owner: OwnerResearchStore?
+    private var observers: Set<AnyCancellable> = []
+    private var reads: [String: OwnerDraft?] = [:]
+    private var order: [String] = []
+
+    var count: Int { reads.count }
+
+    func bind(to store: OwnerResearchStore) {
+        guard owner !== store else { return }
+        clear()
+        owner = store
+        observers = [
+            store.$sessionID.dropFirst().sink { [weak self] _ in self?.clear() },
+            store.$connection.sink { [weak self] connection in if connection != .connected { self?.clear() } }
+        ]
+    }
+
+    /// A read for this key already finished in this session, whether or not it succeeded.
+    func attempted(_ key: String) -> Bool { reads.index(forKey: key) != nil }
+
+    /// Only for the bound store while it is connected.
+    func draft(_ key: String, in store: OwnerResearchStore) -> OwnerDraft? {
+        guard owner === store, store.isConnected else { return nil }
+        return reads[key] ?? nil
+    }
+
+    func record(_ draft: OwnerDraft?, for key: String, session: UUID) {
+        guard let owner, owner.isConnected, owner.sessionID == session else { return }
+        if reads.index(forKey: key) == nil { order.append(key) }
+        reads.updateValue(draft, forKey: key)
+        while order.count > Self.limit { reads.removeValue(forKey: order.removeFirst()) }
+    }
+
+    private func clear() { reads = [:]; order = [] }
+}
+
 /// What the company page's private entry offers. Pure, so each path can be checked off-device.
 enum OwnerCompanyBriefChoice {
     enum Coverage: Equatable { case listed, empty, checking, notConnected, failed }
@@ -803,6 +915,42 @@ enum OwnerCompanyBriefChoice {
         let title: String?
         let status: String
         let target: Target
+    }
+
+    /// One Brief history row for a listed version.
+    struct HistoryRow: Equatable {
+        let title: String
+        let saved: Bool
+        let readable: Bool
+    }
+
+    /// Shown with the row's generated date until an exact, still-readable copy names the brief.
+    static let untitledHistoryRow = "Private brief"
+
+    /// The listing's own title is deliberately not an input. A listing can be retained after a
+    /// failed refresh and carries no source expiry, so it cannot show that its text may still be
+    /// displayed. Only an exact save that is still readable, or an exact detail that is still
+    /// readable, names the brief. A redacted entry is never named or opened from the listing.
+    static func historyRow(redacted: Bool, savedTitle: String?, detailTitle: String?) -> HistoryRow {
+        if let savedTitle { return HistoryRow(title: savedTitle, saved: true, readable: true) }
+        if redacted { return HistoryRow(title: "Brief unavailable", saved: false, readable: false) }
+        return HistoryRow(title: detailTitle ?? untitledHistoryRow, saved: false, readable: true)
+    }
+
+    struct HistoryCandidate: Equatable {
+        let versionID: String
+        let redacted: Bool
+        /// An exact, still-readable save already names this row.
+        let namedBySave: Bool
+    }
+
+    static let historyPrefetchLimit = 3
+
+    /// Listed versions whose exact detail may be read once for a title: listing order, never a
+    /// redacted entry, never one an exact save already names, and at most `historyPrefetchLimit`.
+    static func historyPrefetch(_ candidates: [HistoryCandidate], excluding: Set<String>) -> [String] {
+        Array(candidates.filter { !$0.redacted && !$0.namedBySave && !excluding.contains($0.versionID) }
+            .map(\.versionID).prefix(historyPrefetchLimit))
     }
 
     static func resolve(connected: Bool, coverage: Coverage, latest: Latest?, saved: Saved?, now: Date = .now) -> Result {

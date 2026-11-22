@@ -39,6 +39,27 @@ import Foundation
         let none = C.resolve(connected: false, coverage: .notConnected, latest: nil, saved: nil, now: now)
         check(none.title == nil && none.status == "Open private desk to connect", "disconnected, nothing saved: connect")
 
+        // Brief history rows: a listing title is not an input, so it can never be shown.
+        let untitled = C.historyRow(redacted: false, savedTitle: nil, detailTitle: nil)
+        check(untitled.title == C.untitledHistoryRow && untitled.readable && !untitled.saved, "listed, nothing readable held: neutral row that still opens its exact version")
+        check(C.untitledHistoryRow == "Private brief", "the neutral row carries no brief text")
+        let detailed = C.historyRow(redacted: false, savedTitle: nil, detailTitle: "Exact detail title")
+        check(detailed.title == "Exact detail title" && detailed.readable && !detailed.saved, "a still-readable exact detail names the row")
+        let savedRow = C.historyRow(redacted: false, savedTitle: "Exact saved title", detailTitle: "Exact detail title")
+        check(savedRow.title == "Exact saved title" && savedRow.saved && savedRow.readable, "an exact readable save names the row and opens the saved copy")
+        let redactedRow = C.historyRow(redacted: true, savedTitle: nil, detailTitle: "Exact detail title")
+        check(redactedRow.title == "Brief unavailable" && !redactedRow.readable && !redactedRow.saved, "a redacted entry is never named or opened from the listing")
+        let redactedSaved = C.historyRow(redacted: true, savedTitle: "Exact saved title", detailTitle: nil)
+        check(redactedSaved.title == "Exact saved title" && redactedSaved.saved && redactedSaved.readable, "a still-readable exact save stays readable when the listing redacts")
+
+        // Which rows may be read for a title: bounded, listing order, never redacted or already named by a save.
+        func candidate(_ id: String, redacted: Bool = false, saved: Bool = false) -> C.HistoryCandidate { .init(versionID: id, redacted: redacted, namedBySave: saved) }
+        let listed = [candidate("v6"), candidate("v5", redacted: true), candidate("v4", saved: true), candidate("v3"), candidate("v2"), candidate("v1"), candidate("v0")]
+        check(C.historyPrefetch(listed, excluding: ["v6"]) == ["v3", "v2", "v1"], "prefetch skips the entry's version, redacted and saved rows, and stops at the limit")
+        check(C.historyPrefetchLimit == 3 && C.historyPrefetch(listed, excluding: []).count == 3, "prefetch is bounded")
+        check(C.historyPrefetch([candidate("v5", redacted: true)], excluding: []).isEmpty, "a redacted entry is never requested")
+        check(C.historyPrefetch([], excluding: []).isEmpty, "nothing listed: nothing requested")
+
         // Session binding of the exact-version read.
         let fixtures = URL(fileURLWithPath: CommandLine.arguments[1])
         let wire = try Data(contentsOf: fixtures.appendingPathComponent("draft.json"))
@@ -70,6 +91,36 @@ import Foundation
         do { _ = try await beforeDisconnect.value; check(false, "reply shown after disconnect") } catch is CancellationError { check(true, "late reply after disconnect dropped") }
         do { _ = try await owner.readDraftForDesk(symbol: draft.company.symbol, versionID: draft.versionId); check(false, "read while disconnected") }
         catch is CancellationError { check(true, "no read while disconnected") }
+
+        // History title reads: one connected session at a time, bounded, emptied with the session.
+        delay = .zero
+        let held = OwnerHistoryTitleReads()
+        try await connect()
+        held.bind(to: owner)
+        let firstSession = owner.sessionID, key = "\(draft.company.symbol)|\(draft.company.cik)|\(draft.versionId)"
+        check(!held.attempted(key) && held.draft(key, in: owner) == nil, "nothing held before a read")
+        held.record(draft, for: key, session: firstSession)
+        held.record(nil, for: "failed", session: firstSession)
+        check(held.attempted(key) && held.draft(key, in: owner)?.versionId == draft.versionId, "an exact read is held for its session")
+        check(held.attempted("failed") && held.draft("failed", in: owner) == nil, "a failed read is remembered and names nothing")
+        try await connect()
+        check(!held.attempted(key) && held.count == 0, "a new session reuses nothing")
+        held.record(draft, for: key, session: firstSession)
+        check(!held.attempted(key), "a late result from the earlier session is not recorded")
+        held.record(draft, for: key, session: owner.sessionID)
+        check(held.draft(key, in: owner) != nil, "the new session holds its own read")
+        owner.disconnect()
+        check(!held.attempted(key) && held.count == 0, "disconnecting empties it")
+        held.record(draft, for: key, session: owner.sessionID)
+        check(held.count == 0, "nothing is recorded while disconnected")
+        try await connect()
+        for index in 0..<(OwnerHistoryTitleReads.limit + 3) { held.record(draft, for: "k\(index)", session: owner.sessionID) }
+        check(held.count == OwnerHistoryTitleReads.limit && !held.attempted("k0") && held.attempted("k\(OwnerHistoryTitleReads.limit + 2)"), "bounded: the oldest reads are dropped")
+        let other = OwnerResearchStore(files: ResearchFileStore(directory: directory.appendingPathComponent("other")), factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline }, draft: { _, _ in throw OwnerResearchError.offline })
+        })
+        check(held.draft("k5", in: other) == nil, "another store is never served")
+        owner.disconnect()
 
         print("Company brief entry checks: \(passed) passed. Authored fixtures only.")
     }
