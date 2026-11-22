@@ -38,13 +38,17 @@ from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
 from .research import ExecutionLimits
-from .research_api import SECClient, utc_now, validate_user_agent
+from .research_api import COMPANY_BY_SYMBOL, SECClient, utc_now, validate_user_agent
 from .storage import PilotStore
 
 SCHEMA = "private-assistant-runtime-v1"
 AUTO_SCHEMA = "curated-auto-policies-v1"
 MAX_CONFIG_BYTES = 16_000
 FINANCIAL_REFRESH_SECONDS = 4 * 60 * 60
+_WATCHED_CIKS = {COMPANY_BY_SYMBOL[symbol]["cik"] for symbol in WATCH_SYMBOLS}
+_OTHER_FINANCIAL_ISSUERS = {company["cik"]: symbol for symbol, company in COMPANY_BY_SYMBOL.items()
+                            if company["cik"] not in _WATCHED_CIKS}
+FINANCIAL_REFRESH_SYMBOLS = (*WATCH_SYMBOLS, *_OTHER_FINANCIAL_ISSUERS.values())
 
 
 class RuntimeConfigurationError(ValueError):
@@ -393,18 +397,18 @@ class AssistantRuntime:
         delay = 15
         owner = self.service.owner
         while not self._financial_stop.wait(delay):
-            for symbol in WATCH_SYMBOLS:
+            for symbol in FINANCIAL_REFRESH_SYMBOLS:
                 if self._financial_stop.is_set():
                     return
                 try:
                     owner.financial_history.prewarm(symbol)
                 except (FinancialHistoryUnavailable, FinancialHistoryBusy):
-                    continue
-            if self._background_documents is not None and not self._financial_stop.is_set():
-                try:
-                    owner.quarter_report_reader.prewarm(document_client=self._background_documents)
-                except (QuarterReportUnavailable, QuarterReportBusy):
                     pass
+                if symbol == "TSM" and self._background_documents is not None and not self._financial_stop.is_set():
+                    try:
+                        owner.quarter_report_reader.prewarm(document_client=self._background_documents)
+                    except (QuarterReportUnavailable, QuarterReportBusy):
+                        pass
             delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):
