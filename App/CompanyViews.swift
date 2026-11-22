@@ -339,13 +339,9 @@ struct CompanyHub: View {
                 SectionHeader(title: "About")
                 Text("Open the original filings to learn about \(company.name).")
                     .font(.subheadline).foregroundStyle(Palette.muted)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                // On Overview, Latest already offers the filings route when nothing is loaded; don't repeat it.
                 if !researchEmptyOffersFilings { edgarButton }
                 OwnerInvestorRelationsLink(company: company)
             }
-            .padding(.top, 10)
         }
     }
 
