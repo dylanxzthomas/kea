@@ -54,6 +54,10 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
 
 
+def filing_watch_request_id(event_id):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "kea:filing-watch:" + event_id))
+
+
 def _identifier(value):
     if not isinstance(value, str) or not _UUID.fullmatch(value):
         raise JobError('A canonical lowercase UUID is required.')

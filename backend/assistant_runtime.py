@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
 from decimal import Decimal
+from functools import partial
 import hmac
 import json
 import os
@@ -19,7 +20,7 @@ import threading
 from .assistant_api import (AssistantError, PrivateAssistantService, QuestionDependencies, QuestionPolicy,
                             make_server)
 from .budget import BudgetError, PilotBudgetLedger, read_budget_snapshot, verify_budget_period
-from .documents import DocumentClient
+from .documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient
 from .financial_history import OwnerFinancialHistory
 from .generate_research import load_config as load_generation_config, _money, _stamp
 from .http_limits import PrivateHTTPSOriginPolicy
@@ -431,9 +432,9 @@ def build_runtime(config, *, api_key, token, market_environment=None):
         with budget() as ledger:
             yield QuestionDependencies(OpenAIEvidenceQuestionProvider(api_key, q.model, q.rates, reasoning_effort=q.reasoning_effort), ledger)
     @contextmanager
-    def configured_generation_dependencies(c):
+    def configured_generation_dependencies(c, document_client=documents):
         with budget() as ledger, PilotStore(config.research_db) as store:
-            yield GenerationDependencies(PreparedMetadataService(sec, symbol=c.company_symbol, filing_id=c.filing_id), documents,
+            yield GenerationDependencies(PreparedMetadataService(sec, symbol=c.company_symbol, filing_id=c.filing_id), document_client,
                                          OpenAIResearchProvider(api_key, c.model, c.rates, reasoning_effort=c.reasoning_effort), ledger, store)
     @contextmanager
     def generation_dependencies(plan):
@@ -444,8 +445,14 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     generation = OwnerGenerationService(jobs, plans=config.plans, dependencies=generation_dependencies,
                                         cost_db_path=config.cost_db, now=utc_now) if config.plans or config.auto_policies else None
     if config.auto_policies:
+        watch_dependencies = None
+        if config.filing_watch_enabled:
+            background_documents = DocumentClient(config.user_agent, throttle=sec.throttle,
+                                                  stream_budget_seconds=AUTOMATIC_STREAM_BUDGET_SECONDS)
+            watch_dependencies = partial(configured_generation_dependencies, document_client=background_documents)
         generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
-                                               dependencies=configured_generation_dependencies, now=utc_now)
+                                               dependencies=configured_generation_dependencies,
+                                               watch_dependencies=watch_dependencies, now=utc_now)
     market_data = None
     if config.market_settings is not None:
         market_environment = os.environ if market_environment is None else market_environment

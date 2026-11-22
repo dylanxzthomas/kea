@@ -17,7 +17,7 @@ from .documents import DocumentClient, MAX_DOCUMENT_BYTES
 from .generate_research import GenerationConfig, generate
 from .owner_generation import (GenerationDependencies, OwnerGenerationService,
                                PreparedMetadataService, _CheckedDocuments, _digest, _snapshots)
-from .owner_jobs import JobConflict, JobError, JobRecord, JobStore, MAX_JOBS, utc_now
+from .owner_jobs import JobConflict, JobError, JobRecord, JobStore, MAX_JOBS, filing_watch_request_id, utc_now
 from .owner_projection import project_owner_draft
 from .planned_source_acquisition import acquire_planned_source
 from .research import POLICY_VERSION, SOURCE_INSTRUCTIONS, ProviderIdentity, _instant
@@ -101,12 +101,14 @@ class OwnerAutoGenerationService:
     document client must share that SEC client's actual throttle. This wrapper
     neither starts a worker nor reads configuration/credentials from the system.
     """
-    def __init__(self, jobs, *, known, policies, dependencies, now=utc_now):
+    def __init__(self, jobs, *, known, policies, dependencies, watch_dependencies=None, now=utc_now):
         if (not isinstance(jobs, JobStore) or not isinstance(known, OwnerGenerationService)
                 or known.jobs is not jobs or not callable(dependencies)
+                or (watch_dependencies is not None and not callable(watch_dependencies))
                 or type(policies) is not tuple or len(policies) > MAX_ISSUER_POLICIES):
             raise JobError('Explicit shared jobs, known-plan service and bounded automatic runtime are required.')
         self.jobs, self.known, self.dependencies, self.now = jobs, known, dependencies, now
+        self.watch_dependencies = watch_dependencies
         self.cost_db_path = known.cost_db_path
         self.policies = {}
         for policy in policies:
@@ -235,8 +237,11 @@ class OwnerAutoGenerationService:
         if failed is not None:
             return self._blocked(job, failed.error_code or 'generation_failed')
         config = replace(policy.template, filing_id=filing_id, call_id='assistant-auto:' + job.fingerprint)
+        dependencies = self.dependencies
+        if self.watch_dependencies is not None and job.request_id == filing_watch_request_id(filing_id):
+            dependencies = self.watch_dependencies
         try:
-            with self.dependencies(config) as runtime:
+            with dependencies(config) as runtime:
                 code = self._preflight(config, runtime)
                 if code is not None:
                     return self._blocked(job, code)

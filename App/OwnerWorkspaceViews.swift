@@ -510,6 +510,7 @@ struct OwnerDeskRow: View {
 struct OwnerCompanyPage: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.ownerSyntheticFixture) private var fixture
     let symbol: String
     @Binding var showConnection: Bool
 
@@ -554,14 +555,15 @@ struct OwnerCompanyPage: View {
                 if let company {
                     identity(company)
                     OwnerSyntheticBanner()
+                    if fixture == nil { CompanyMarketSection(company: company) }
                     if !company.cik.isEmpty { financials(company) }
+                    if fixture == nil { CompanyAboutSection(company: company) }
                     VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: "Research briefs",
                                       trailing: owner.isConnected && !owner.loadingSymbols.contains(symbol) ? ("Check again", { owner.loadDrafts(symbol: symbol) }) : nil)
                         OwnerDraftTag(text: "AI-generated · review not verified")
                         content(company, lead: lead)
                     }
-                    CompanyAboutSection(company: company)
                     if owner.isConnected {
                         if let newest = stored.first,
                            OwnerResearchJobStore.key(company: company, filingID: newest.eventId, previousVersionID: newest.versionId) != nil {

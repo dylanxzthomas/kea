@@ -154,6 +154,10 @@ class FilingWatchTests(unittest.TestCase):
         ))
         for policies in ({}, {NVDA: watched("NVDA", end=NOW)}, {NVDA: denied}):
             self.assertEqual(plan(result, policies=policies).issuers[0].state, WatchState.POLICY_UNAVAILABLE)
+        after_cutoff = plan_filing_watch(result, policies={NVDA: watched("NVDA", end=NOW)},
+                                        retained_events=frozenset(), attempted_events=frozenset(),
+                                        published_from=WINDOW_START, as_of=NOW, open_ended=True)
+        self.assertEqual(after_cutoff.issuers[0].candidate.event_id, filing_id(NVDA, 1))
 
     def test_issuer_accession_clock_and_baseline_tampering_fail_closed(self):
         result = receipt({NVDA: fixture("NVDA", [(1, "10-Q", "2026-11-18T20:00:00Z", "notes.htm")])},

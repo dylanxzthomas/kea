@@ -165,29 +165,36 @@ struct CompanyHub: View {
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
+    private enum ScrollTarget { case identity, tabs }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                identity.padding(.bottom, 12)
-                Section {
-                    VStack(alignment: .leading, spacing: 26) {
-                        switch tab {
-                        case .overview: overview
-                        case .research: allResearch
-                        case .financials: financials
-                        case .sources: sources
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    identity.padding(.bottom, 12).id(ScrollTarget.identity)
+                    Section {
+                        VStack(alignment: .leading, spacing: 26) {
+                            switch tab {
+                            case .overview: overview
+                            case .research: allResearch
+                            case .financials: financials
+                            case .sources: sources
+                            }
                         }
+                        .padding(.top, 18)
+                    } header: {
+                        TextTabs(options: [(.overview, "Overview"), (.research, "Research"), (.financials, "Financials"), (.sources, "Sources")], selection: $tab)
+                            .background(Palette.canvas)
+                            .id(ScrollTarget.tabs)
                     }
-                    .padding(.top, 18)
-                } header: {
-                    TextTabs(options: [(.overview, "Overview"), (.research, "Research"), (.financials, "Financials"), (.sources, "Sources")], selection: $tab)
-                        .background(Palette.canvas)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
+                .readableWidth()
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-            .readableWidth()
+            .onChange(of: tab) { _, section in
+                proxy.scrollTo(section == .overview ? ScrollTarget.identity : .tabs, anchor: .top)
+            }
         }
         .canvasBackground()
         .navigationTitle(company.symbol)
@@ -211,11 +218,9 @@ struct CompanyHub: View {
                 Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                // Plain issuer facts in place of a logo mark.
-                Text(company.cik.isEmpty ? company.symbol : "\(company.symbol) · SEC CIK \(company.cik)")
+                Text(company.symbol)
                     .font(.mono(.caption)).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(company.cik.isEmpty ? "Ticker \(company.symbol)" : "Ticker \(company.symbol), SEC issuer number \(company.cik)")
+                    .accessibilityLabel("Ticker \(company.symbol)")
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { followControl }
@@ -268,16 +273,15 @@ struct CompanyHub: View {
     }
 
     @ViewBuilder private var overview: some View {
-        // Price first, then the research paths, then who the company is.
         CompanyMarketSection(company: company, isSample: isDemo)
         if isDemo {
             business
             latestPreview
             readings
         } else {
+            about
             nextInKea
             latestPreview
-            about
             // With no research loaded there can be no interpretations; a third empty block only pushed
             // the coverage line and actions further down. The coverage line still states 0 loaded.
             if !briefs.isEmpty { readings }
@@ -288,9 +292,7 @@ struct CompanyHub: View {
     /// The obvious next steps: the latest private brief, reported figures and all research.
     private var nextInKea: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Research \(company.symbol)")
-            // Entry only: the private draft is read in the owner workspace, never on this page,
-            // and never beside the fictional sample profile.
+            SectionHeader(title: "Kea research")
             if showOwnerEntry { OwnerCompanyEntry(company: company) }
             VStack(spacing: 0) {
                 pathRow(symbol: "chart.bar.xaxis", title: "Financials",
@@ -330,15 +332,15 @@ struct CompanyHub: View {
         .accessibilityHint("Shows \(title) for \(company.name)")
     }
 
-    /// Issuer facts Kea can state exactly, and the original routes. No invented profile.
     private var about: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionHeader(title: "About")
-            SectionStatusView(status: .unavailable, title: "No sourced business summary yet",
-                              message: "A summary of \(company.name) appears here once it's sourced from its filings. Missing coverage isn't a statement about the business.")
-            coverageRow("Name", company.name)
-            coverageRow("Ticker", company.symbol, mono: true)
-            if !company.cik.isEmpty { coverageRow("SEC issuer (CIK)", company.cik, mono: true) }
+        VStack(alignment: .leading, spacing: 8) {
+            if CompanyAboutProfile.lookup(company) != nil {
+                CompanyAboutSection(company: company)
+            } else {
+                SectionHeader(title: "About")
+                Text("Open the original filings to learn about \(company.name).")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+            }
             VStack(alignment: .leading, spacing: 10) {
                 // On Overview, Latest already offers the filings route when nothing is loaded; don't repeat it.
                 if !researchEmptyOffersFilings { edgarButton }
@@ -583,9 +585,9 @@ struct CompanyHub: View {
             // The issuer identifier lets a reader match these sources to the company's SEC filings.
             if !company.cik.isEmpty { coverageRow("SEC issuer (CIK)", company.cik, mono: true) }
             coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
-            coverageRow("Business overview", isDemo ? "Fictional example" : "Not sourced yet")
+            coverageRow("Business overview", isDemo ? "Fictional example" : (CompanyAboutProfile.lookup(company) == nil ? "Original filings" : "Issuer report in About"))
             coverageRow("Financial figures", isDemo ? "Fictional example" : "SEC history in Financials")
-            coverageRow("Prices", marketLoader == nil || isDemo ? "No connected feed" : "Connected feed · Overview")
+            coverageRow("Prices", marketLoader == nil || isDemo ? "No connected feed" : "See Overview for feed and time")
             coverageRow("Estimates, transcripts", "No connected feed")
         }
     }

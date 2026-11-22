@@ -4,11 +4,10 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from uuid import NAMESPACE_URL, uuid5
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .filing_watch import plan_filing_watch
-from .owner_jobs import JobCapacity
+from .owner_jobs import JobCapacity, filing_watch_request_id
 from .research_api import COMPANY_BY_SYMBOL, utc_now
 from .storage import PilotStore
 from .research import _instant
@@ -167,7 +166,7 @@ class OwnerFilingWatch:
                 break
             try:
                 assistant.submit_research({
-                    "request_id": str(uuid5(NAMESPACE_URL, "kea:filing-watch:" + item["event_id"])),
+                    "request_id": filing_watch_request_id(item["event_id"]),
                     "symbol": item["symbol"], "filing_id": item["event_id"],
                     "previous_version_id": latest,
                 })
