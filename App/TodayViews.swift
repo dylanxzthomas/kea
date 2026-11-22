@@ -438,15 +438,20 @@ struct TodayEmptyState: View {
 
     @ViewBuilder private var buttons: some View {
         // A capsule clipped the wrapped label at accessibility sizes ("Your companies" at AX5 on a 390 pt phone).
-        Button(primary.title, action: primary.action)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.onAccent)
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
-            .frame(minHeight: 44)
-            .background(Palette.accent, in: RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous))
-            .buttonStyle(.plain)
+        // The padded, filled shape is the button's label, so the whole 44 pt capsule is tappable,
+        // not only the text inside it.
+        Button(action: primary.action) {
+            Text(primary.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.onAccent)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+                .frame(minHeight: 44)
+                .background(Palette.accent, in: RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
         if let secondary {
             Button(secondary.title, action: secondary.action).buttonStyle(SecondaryButtonStyle())
         }

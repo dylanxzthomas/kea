@@ -93,7 +93,10 @@ struct UpdatesView: View {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
             }
-            Text(state.failure == nil ? "Reconnect to see filing updates and Kea briefs." : "Filing updates and Kea briefs need the private connection.")
+            // "Reconnect" only when there is a remembered connection to return to.
+            Text(state.failure != nil ? "Filing updates and Kea briefs need the private connection."
+                 : state.action == .connect ? "Connect your private desk to see filing updates and Kea briefs."
+                 : "Reconnect to see filing updates and Kea briefs.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             switch state.action {
             case .reconnect(let origin):

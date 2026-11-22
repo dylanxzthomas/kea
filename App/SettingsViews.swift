@@ -251,12 +251,13 @@ struct SettingsView: View {
                     }
                     SettingsSection(title: "Coverage in this build") {
                         note("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
-                        note("Connected briefs can include selected year-over-year comparisons. Full company financial tables and overviews remain fictional examples.")
-                        note("The private desk can create research for supported filings and answer questions about an exact brief when its server enables those actions. Saved versions stay separate.")
+                        note("Company pages show reported SEC figures in Financials, each linked to its original filing, and sourced issuer profiles in About. Only sample mode's figures and overviews are fictional.")
+                        note("The private desk's server checks supported companies' SEC filings automatically and can prepare briefs for new ones. Updates shows what it found and when it last checked. It can also answer questions about an exact brief. Saved versions stay separate.")
                     }
                     SettingsSection(title: "Not in this build") {
-                        SettingsRow(title: "Alerts and background monitoring", symbol: "bell.slash", tint: Palette.muted)
-                        SettingsRow(title: "Stock prices, ratings and estimates", symbol: "chart.line.downtrend.xyaxis", tint: Palette.muted)
+                        SettingsRow(title: "Phone alerts and news", symbol: "bell.slash", tint: Palette.muted)
+                        SettingsRow(title: "Current quotes without a connected market feed", symbol: "chart.line.downtrend.xyaxis", tint: Palette.muted)
+                        SettingsRow(title: "Ratings and estimates", symbol: "star.slash", tint: Palette.muted)
                         SettingsRow(title: "Trading or brokerage connections", symbol: "xmark.circle", tint: Palette.muted)
                     }
                     SettingsSection(title: "Privacy") {
@@ -329,7 +330,10 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Close Settings")
+            // The spoken name contains the visible word, so Voice Control's "Tap Back" works.
+            .accessibilityLabel("Back")
+            .accessibilityHint("Closes Settings and returns to where you were")
+            .accessibilityInputLabels(["Back", "Close Settings"])
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
