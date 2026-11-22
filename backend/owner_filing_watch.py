@@ -29,12 +29,19 @@ _TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
 _SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
 _SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
                 ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
+_PERIODIC_FORMS = frozenset({"10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "20-F/A"})
 _SCHEDULE_STATES = {WatchState.QUIET, WatchState.BASELINE, WatchState.NO_ELIGIBLE_FILING,
                     WatchState.REQUIRES_SOURCE_VERIFICATION}
 
 
 def _stamp(moment):
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _admission_priority(item):
+    if item["status"] != "pending":
+        return 0
+    return int(item["form"] in _PERIODIC_FORMS or (item["form"] == "8-K" and item.get("notice_kind") == "earnings_release"))
 
 
 def _tsm_monthly_filing(item):
@@ -231,8 +238,9 @@ class OwnerFilingWatch:
             if event in items:
                 items[event]["notice_kind"] = kind
         ordered = sorted(items.values(), key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
-        # Keep pending work until its durable admission is resolved.
-        ordered.sort(key=lambda item: item["status"] != "pending")
+        # Keep pending work until its durable admission is resolved. Prefer
+        # identified earnings and periodic filings if the checkpoint is full.
+        ordered.sort(key=lambda item: (item["status"] == "pending", _admission_priority(item)), reverse=True)
         checked_count = sum(issuer["checked_at"] is not None for issuer in issuers)
         checked = {"started_at": started, "last_checked_at": completed,
                 "next_check_at": _stamp(_instant(completed) + (
@@ -389,7 +397,9 @@ class OwnerFilingWatch:
         if state["next_check_at"] is None or _instant(self.now()) >= _instant(state["next_check_at"]):
             state = self._checked(state)
             self._save(state)
-        for item in state["items"]:
+        # Apply the same stable priority when restarting with pending work.
+        # Receipt order and the durable worker's existing jobs are independent.
+        for item in sorted(state["items"], key=_admission_priority, reverse=True):
             if item["status"] == "pending":
                 item["status"] = self._admit(assistant, item)
                 if item["status"] != "pending":

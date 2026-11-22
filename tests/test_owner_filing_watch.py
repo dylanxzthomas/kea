@@ -13,7 +13,7 @@ from backend.documents import DocumentError
 from backend.earnings_headline import EarningsHeadline, ReportedQuarterRevenue
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
 from backend.owner_filing_watch import OwnerFilingWatch, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
-from backend.owner_jobs import JobStore
+from backend.owner_jobs import MAX_QUEUED, JobStore
 from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument
@@ -52,9 +52,9 @@ class OwnerFilingWatchTests(unittest.TestCase):
         }
         self.watch().tick(self.service)
 
-    def watch(self):
+    def watch(self, *, policy=None):
         return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
-                                source_basis=BASIS, policies=(watched("NVDA"),), now=self.now,
+                                source_basis=BASIS, policies=(policy or watched("NVDA"),), now=self.now,
                                 budget_snapshot=lambda: {"remaining_usd": self.balance})
 
     def submit(self, **work):
@@ -406,12 +406,56 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02,9.01", "5.02,9.01", "not item codes"]
         watch.tick(self.service)
         items = {item["event_id"]: item for item in watch.snapshot(self.service)["items"]}
+        self.assertEqual([call.kwargs["filing_id"] for call in self.generation.submit.call_args_list],
+                         [filing_id(NVDA, 2), filing_id(NVDA, 4)])
+        self.assertEqual(list(items), [filing_id(NVDA, index) for index in (4, 3, 2)])
         self.assertEqual(items[filing_id(NVDA, 2)]["notice_kind"], "earnings_release")
         self.assertEqual(items[filing_id(NVDA, 2)]["status"], "queued")
         self.assertEqual(items[filing_id(NVDA, 3)]["notice_kind"], "director_or_officer_notice")
         self.assertEqual(items[filing_id(NVDA, 3)]["status"], "filing_available")
         self.assertNotIn("notice_kind", items[filing_id(NVDA, 4)])
         self.assertEqual(items[filing_id(NVDA, 4)]["status"], "queued")
+
+    def test_periodic_and_earnings_get_available_slots_before_unclassified_current_report(self):
+        periodic = watched("NVDA")
+        earnings, = watched("NVDA", form="8-K").rules
+        policy = replace(periodic, rules=(*periodic.rules, replace(earnings, rule_id="authored-earnings")))
+        poll = self.watch(policy=policy)
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now())
+                              for symbol in WATCH_SYMBOLS}
+        poll.tick(self.service)
+        # Simulate two free job slots without preferring this new poll over
+        # requests that were already accepted by the durable worker.
+        incumbents = [self.submit(request_id=str(uuid4()), symbol="NVDA", filing_id=filing_id(NVDA, number), previous_version_id=None)
+                      for number in range(100, 100 + MAX_QUEUED - 2)]
+        self.clock += timedelta(minutes=30)
+        rows = [(2, "8-K", "2026-11-18T20:08:00Z", "earnings.htm"),
+                (3, "10-Q", "2026-11-18T20:06:00Z", "quarter.htm"),
+                (4, "8-K", "2026-11-18T20:10:00Z", "unclassified.htm"),
+                (5, "8-K", "2026-11-18T20:12:00Z", "officer.htm")]
+        self.sec.snapshots[NVDA] = fixture("NVDA", rows, retrieved=self.now())
+        self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02", "", "", "5.02"]
+        poll.tick(self.service)
+        self.assertEqual([call.kwargs["filing_id"] for call in self.generation.submit.call_args_list],
+                         [filing_id(NVDA, number) for number in (2, 3, 4)])
+        state = {item["event_id"]: item["status"] for item in poll._load()["items"]}
+        self.assertEqual([state[filing_id(NVDA, number)] for number in (2, 3, 4, 5)],
+                         ["admitted", "admitted", "pending", "filing_available"])
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 4)), ())
+
+        first = self.jobs.claim()
+        self.assertEqual(first.job_id, incumbents[0].job_id)
+        self.jobs.finish(first.job_id, state="blocked", error_code="needs_source_selection")
+        self.watch(policy=policy).tick(self.service)
+        self.watch(policy=policy).tick(self.service)
+        for number in (2, 3, 4):
+            self.assertEqual(len(self.jobs.research_for_filing(filing_id(NVDA, number))), 1)
+        self.assertEqual(self.generation.submit.call_count, 4)
+        shown = poll.snapshot(self.service)["items"]
+        self.assertEqual([item["event_id"] for item in shown], [filing_id(NVDA, number) for number in (5, 4, 2, 3)])
+        self.assertEqual([item["published_at"] for item in shown], [row[2] for row in sorted(rows, key=lambda row: row[2], reverse=True)])
+        self.assertEqual((shown[0]["notice_kind"], shown[0]["status"]), ("director_or_officer_notice", "filing_available"))
+        self.assertTrue(shown[0]["source_url"].endswith("/officer.htm"))
 
     def test_exact_earnings_receipt_survives_restart_and_respects_source_expiry(self):
         published = "2026-11-18T19:00:00Z"
