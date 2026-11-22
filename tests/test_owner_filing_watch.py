@@ -5,13 +5,14 @@ from decimal import Decimal
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
 from backend.documents import DocumentError
 from backend.earnings_headline import EarningsHeadline, ReportedQuarterRevenue
-from backend.owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS, _stamp
+from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
+from backend.owner_filing_watch import OwnerFilingWatch, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
 from backend.owner_jobs import JobStore
 from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
@@ -20,6 +21,7 @@ from backend.storage import PilotStore
 from tests.test_assistant_api import request
 from tests.test_disclosure_check import BASIS, SEC
 from tests.test_filing_watch import AAPL, NVDA, filing_id, fixture, watched
+from tests.test_owner_api import fixture as draft_fixture
 from tests.test_tsm_monthly_revenue import _report, _response
 
 
@@ -258,6 +260,73 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual(payload["status"], "starting")
         self.assertEqual(self.sec.calls, [])
         self.assertFalse(self.generation.submit.called)
+
+    def test_notice_burst_keeps_newest_readable_brief_and_figure_in_the_bounded_feed(self):
+        self.clock += timedelta(minutes=10)
+        watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                source_basis=BASIS, policies=(watched("NVDA"), watched("AAPL", form="8-K")),
+                                now=self.now, budget_snapshot=lambda: {"remaining_usd": self.balance})
+        owner = OwnerResearchService(DatabaseOwnerReader(self.research), owner_inspection=True, now=self.now)
+        service = PrivateAssistantService(owner, self.jobs, generation=self.generation, now=self.now, filing_watch=watch)
+
+        def filing(symbol, number, form, published):
+            cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+            parent = FilingIdentity(cik, filing_id(cik, number).split(":")[-1], form, "filing.htm", published)
+            return parent, {"symbol": symbol, "event_id": parent.filing_id, "form": form, "published_at": published,
+                            "source_url": parent.document_url(parent.primary_filename), "status": "filing_available"}
+
+        notices = [filing("NVDA", 100 + i, "8-K", _stamp(_instant("2026-11-18T19:00:00Z") + timedelta(minutes=i)))[1]
+                   for i in range(VISIBLE_ITEMS + 5)]
+        stale_parent, stale = filing("NVDA", 5, "10-Q", "2026-11-18T18:59:00Z")
+        expired_parent, expired = filing("NVDA", 4, "10-Q", "2026-11-18T18:57:00Z")
+        ready_parent, ready = filing("NVDA", 3, "10-Q", "2026-11-18T18:54:00Z")
+        expired_figure_parent, expired_figure = filing("AAPL", 2, "8-K", "2026-11-18T18:58:00Z")
+        figure_parent, figure = filing("AAPL", 1, "8-K", "2026-11-18T18:56:00Z")
+        stale["status"] = "ready"
+        expiry = _stamp(self.clock + timedelta(minutes=10))
+        with PilotStore(self.research) as store:
+            expired_version = draft_fixture(event="expired-watched", filing_event=expired_parent.filing_id, expiry=self.now())
+            durable_version = draft_fixture(event="retained-watched", filing_event=ready_parent.filing_id, expiry=expiry)
+            for version in (expired_version, durable_version):
+                store.save_version(version, storage_basis=BASIS)
+            for i in range(4):
+                store.save_version(draft_fixture(event=f"unwatched-{i}"), storage_basis=BASIS)
+        state = watch._load()
+        state["items"] = [*notices, stale, expired, ready, expired_figure, figure]
+        watch._save(state)
+
+        def retain(parent, expires_at):
+            selection = ExhibitSelection("release.htm", 2)
+            source = IndexedDocument(parent, selection, parent.document_url(selection.filename), parent.index_url,
+                                     "a" * 64, self.now(), 5000)
+            headline = EarningsHeadline(source, self.now(), "b" * 64, "Revenue", "Three Months Ended",
+                                       ReportedQuarterRevenue(date(2026, 9, 26), Decimal("120")),
+                                       ReportedQuarterRevenue(date(2025, 9, 27), Decimal("100")),
+                                       1_000_000, None, "In millions")
+            watch.retain_earnings(headline, expires_at=expires_at)
+
+        retain(expired_figure_parent, self.now())
+        retain(figure_parent, expiry)
+        with patch.object(self.jobs, "research_for_filing", wraps=self.jobs.research_for_filing) as lookup:
+            status, payload, _ = request(service, "/owner/v1/filing-watch")
+            self.assertEqual(status, 200)
+            self.assertLessEqual(lookup.call_count, VISIBLE_ITEMS)
+        ids = [row["event_id"] for row in payload["items"]]
+        self.assertEqual(ids, [row["event_id"] for row in reversed(notices)][:VISIBLE_ITEMS - 2]
+                         + [figure_parent.filing_id, ready_parent.filing_id])
+        self.assertNotIn(stale_parent.filing_id, ids)
+        self.assertEqual(payload["items"][-1]["version_id"], durable_version.id)
+        self.assertEqual(payload["items"][-1]["status"], "ready")
+        self.assertEqual(payload["items"][-2]["reported_revenue"]["current"]["amount_millions"], "120")
+
+        self.clock += timedelta(minutes=10)
+        status, payload, _ = request(service, "/owner/v1/filing-watch")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["event_id"] for row in payload["items"]],
+                         [row["event_id"] for row in reversed(notices)][:VISIBLE_ITEMS])
+        self.assertFalse(any(row["version_id"] or "reported_revenue" in row for row in payload["items"]))
+        self.assertEqual(self.sec.calls, [])
+        self.generation.submit.assert_not_called()
 
     def test_new_monthly_report_is_verified_without_a_job_and_survives_restart(self):
         tsm = COMPANY_BY_SYMBOL["TSM"]["cik"]

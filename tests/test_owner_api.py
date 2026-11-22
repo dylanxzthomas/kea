@@ -43,7 +43,7 @@ class Budget:
 
 
 def fixture(*, event="one", symbol="NVDA", expiry=None, display=False,
-            demo=False, provider_test=False, clocks=(START, COMPLETE), comparison=True):
+            demo=False, provider_test=False, clocks=(START, COMPLETE), comparison=True, filing_event=None):
     company = api.COMPANY_BY_SYMBOL[symbol]
     permission = SourcePermissions("Authored fictional fixture; no source license claim.", True, display, display, expiry)
     source = SourceEvidence("fixture:" + event, "fixture-v1:" + event,
@@ -56,7 +56,7 @@ def fixture(*, event="one", symbol="NVDA", expiry=None, display=False,
         "quarter", "Q3", "GAAP", "consolidated", "actual", (citation,))
         for identifier, value, year, citation in zip(("prior", "current"), ("100", "120"), ("2025", "2026"), citations))
     calculations = (comparable_change(*facts, comparison_basis="year_over_year"),) if comparison else ()
-    packet = ResearchPacket(company["cik"], "fictional-event:" + event, (source,), facts, calculations,
+    packet = ResearchPacket(company["cik"], filing_event or "fictional-event:" + event, (source,), facts, calculations,
                             ("Only an authored excerpt is available; cash conversion was not examined.",), is_demo=demo)
     def synthesize(packet, limits):
         citation = {"evidence_id": source.id, "source_version": source.source_version, "quote": CURRENT}

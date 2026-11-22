@@ -13,7 +13,7 @@ from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
 from .source_documents import FilingIdentity, SourceDocumentError
-from .storage import PilotStore
+from .storage import MAX_SNAPSHOT_BYTES, PilotStore
 from .research import _instant
 from .tsm_monthly_revenue import MAX_TSM_MONTHLY_BYTES, extract_tsm_monthly_revenue
 
@@ -310,15 +310,16 @@ class OwnerFilingWatch:
                                  attempted_events=frozenset(), published_from=window, as_of=completed,
                                  open_ended=self.open_ended, first_gap_from=first_gap_from).issuers[0]
 
-    def _existing(self, assistant, item):
+    def _existing(self, assistant, item, *, version_ids=None):
         """Verify exact retained briefs, including versions outside the latest three."""
         cik = COMPANY_BY_SYMBOL[item["symbol"]]["cik"]
-        with PilotStore(self.research_db, read_only=True) as store:
-            version_ids = store.connection.execute(
-                "SELECT r.id FROM research r WHERE r.company_id=? AND json_extract(r.snapshot,'$.packet.event_id')=? "
-                "AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.version_id=r.id) ORDER BY r.rowid DESC LIMIT 5",
-                (cik, item["event_id"]),
-            ).fetchall()
+        if version_ids is None:
+            with PilotStore(self.research_db, read_only=True) as store:
+                version_ids = store.connection.execute(
+                    "SELECT r.id FROM research r WHERE r.company_id=? AND json_extract(r.snapshot,'$.packet.event_id')=? "
+                    "AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.version_id=r.id) ORDER BY r.rowid DESC LIMIT 5",
+                    (cik, item["event_id"]),
+                ).fetchall()
         for (identifier,) in version_ids:
             try:
                 draft = assistant.owner.draft(item["symbol"], identifier)
@@ -421,16 +422,95 @@ class OwnerFilingWatch:
             item["earnings"] = receipt
             self._save(state)
 
+    def _snapshot_versions(self, items):
+        """One ID-only lookup, with the same five private candidates per event."""
+        if not items:
+            return {}
+        pairs = {(COMPANY_BY_SYMBOL[item["symbol"]]["cik"], item["event_id"]) for item in items}
+        placeholders = ",".join("(?,?)" for _ in pairs)
+        parameters = tuple(value for pair in sorted(pairs) for value in pair)
+        with PilotStore(self.research_db, read_only=True) as store:
+            rows = store.connection.execute(f"""
+                WITH watched(cik,event_id) AS (VALUES {placeholders}),
+                     retained AS (
+                         SELECT json_extract(r.snapshot,'$.packet.event_id') AS event_id, r.id,
+                                row_number() OVER (
+                                    PARTITION BY r.company_id,json_extract(r.snapshot,'$.packet.event_id')
+                                    ORDER BY r.rowid DESC
+                                ) AS position
+                         FROM research r
+                         WHERE r.company_id IN (SELECT cik FROM watched)
+                           AND CASE WHEN typeof(r.snapshot)='text'
+                                    AND length(CAST(r.snapshot AS BLOB))<=? AND json_valid(r.snapshot)
+                                    THEN json_extract(r.snapshot,'$.packet.event_id') END IN (
+                                        SELECT event_id FROM watched WHERE cik=r.company_id
+                                    )
+                           AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.version_id=r.id)
+                     )
+                SELECT event_id,id FROM retained WHERE position<=5 ORDER BY event_id,position
+                """, (*parameters, MAX_SNAPSHOT_BYTES)).fetchall()
+        versions = {}
+        for event_id, identifier in rows:
+            versions.setdefault(event_id, []).append((identifier,))
+        return versions
+
+    def _reported_figures(self, item, monthly, read_at):
+        figures = {}
+        if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
+            figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
+        earnings = item.get("earnings")
+        if isinstance(earnings, dict) and set(earnings) == {"expires_at", "revenue"}:
+            policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
+            if policy is not None:
+                expiries = (earnings["expires_at"], policy.template.source_permissions.expires_at)
+                try:
+                    if all(expiry is None or read_at < _instant(expiry) for expiry in expiries):
+                        figures["reported_revenue"] = earnings["revenue"]
+                except (TypeError, ValueError):
+                    pass
+        return figures
+
+    def _visible_items(self, assistant, state, monthly, read_at):
+        def filing_order(item):
+            return item["published_at"], item["event_id"]
+
+        ordered = sorted(state["items"], key=filing_order, reverse=True)[:MAX_ITEMS]
+        versions = self._snapshot_versions(ordered)
+        recent, featured = [], {}
+        found_ready = found_figure = False
+        for index, item in enumerate(ordered):
+            if index >= VISIBLE_ITEMS and found_ready and found_figure:
+                break
+            figures = self._reported_figures(item, monthly, read_at)
+            has_figure = any(figures.values()) and not found_figure
+            if index >= VISIBLE_ITEMS and found_ready and not has_figure:
+                continue
+            event = item["event_id"]
+            version = self._existing(assistant, item, version_ids=versions.get(event, ()))
+            is_ready = version is not None and not found_ready
+            if index < VISIBLE_ITEMS or is_ready or has_figure:
+                projected = {key: value for key, value in item.items() if key != "earnings"}
+                projected.update(figures, version_id=version)
+                if index < VISIBLE_ITEMS:
+                    recent.append(projected)
+                if is_ready or has_figure:
+                    featured[event] = projected
+            found_ready |= is_ready
+            found_figure |= has_figure
+
+        # Reserve one slot per missing type, then keep the newest remaining notices.
+        visible = list(featured.values())
+        visible.extend(item for item in recent if item["event_id"] not in featured)
+        return sorted(visible[:VISIBLE_ITEMS], key=filing_order, reverse=True)
+
     def snapshot(self, assistant):
         state = self._load()
         monthly = self._project_tsm_monthly(state)
-        ordered = sorted(state["items"], key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
-        items = []
-        read_at = _instant(self.now())
-        for item in ordered[:VISIBLE_ITEMS]:
+        items = self._visible_items(assistant, state, monthly, _instant(self.now()))
+        for item in items:
             status = item["status"]
-            version = self._existing(assistant, item)
-            jobs = assistant.jobs.research_for_filing(item["event_id"])
+            version = item["version_id"]
+            jobs = assistant.jobs.research_for_filing(item["event_id"]) if version is None else ()
             if version is not None:
                 status = "ready"
             elif jobs:
@@ -442,21 +522,7 @@ class OwnerFilingWatch:
                 status = "filing_available"
             elif status == "pending":
                 status = "queued"
-            projected = {key: value for key, value in item.items() if key != "earnings"}
-            projected.update(status=status, version_id=version)
-            if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
-                projected["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
-            earnings = item.get("earnings")
-            if isinstance(earnings, dict) and set(earnings) == {"expires_at", "revenue"}:
-                policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
-                if policy is not None:
-                    expiries = (earnings["expires_at"], policy.template.source_permissions.expires_at)
-                    try:
-                        if all(expiry is None or read_at < _instant(expiry) for expiry in expiries):
-                            projected["reported_revenue"] = earnings["revenue"]
-                    except (TypeError, ValueError):
-                        pass
-            items.append(projected)
+            item["status"] = status
         try:
             balance = self.budget_snapshot()["remaining_usd"]
             threshold = min((policy.template.execution.maximum_cost_usd for policy in self.policies.values()), default=0)
