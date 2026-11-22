@@ -729,9 +729,19 @@ struct OwnerDraftReader: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink(value: OwnerRoute.company(draft.company.symbol)) {
+                HStack(spacing: 7) {
+                    metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityHint("Opens the company page and financials. Back returns to this brief.")
 
             Text(draft.draft.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
