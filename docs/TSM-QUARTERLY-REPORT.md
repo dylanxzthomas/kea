@@ -1,0 +1,11 @@
+# TSM quarterly revenue from the filed report
+
+`acquire_tsm_quarter(filing, document_client=...)` takes a server-selected TSM Form 6-K `FilingIdentity` from verified SEC metadata and a configured SEC `DocumentClient`. It fetches the bounded index and its unique EX-99.1 exactly once. `extract_tsm_quarter` accepts the same exact previously acquired responses and retrieval times for replay. It requires both response URLs to match the SEC archive binding.
+
+The extractor checks the index CIK, accession, primary form and exhibit through the existing binder. The index's filing date and acceptance clock are separate. Its period of report determines the end date and the expected statement heading covers a calendar interim quarter. The statement must show consolidated TSM figures, thousands of New Taiwan dollars and Taiwan-endorsed IAS 34.
+
+The table parser resolves each amount cell through the period header span, year header span and amount column. It checks the corresponding percentage cells and preserves the three-month current and prior fiscal-year pair. Adjacent six- or nine-month totals have their own required header group. Ambiguous structure, unsupported layouts or conflicting dates raise `TSMQuarterError`.
+
+The frozen result contains both reporting intervals, the original amounts in thousands, exact whole-TWD values and a Decimal year-over-year comparison. It retains SEC filing and exhibit identity, original clocks, canonical URLs and both body hashes. If connected to the app, identify it as filed interim report data. The endpoint for SEC Company Facts remains a separate XBRL source.
+
+The live September-quarter check used the November 13, 2026 SEC submission. The statement comparison produced TWD 1,494,243,284,000 and 989,918,318,000 for the three months ended September 30, 2026 and 2025, or 50.946% year over year. The same table checks accept matching March and June layouts in offline tests. [SEC filing index](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/0001046179-26-000801-index.htm) · [Filed interim statements](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm) · [SEC filing clock guidance](https://www.sec.gov/submit-filings/filer-support-resources/how-do-i-guides/determine-status-my-filing)
