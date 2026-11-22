@@ -165,9 +165,10 @@ import Foundation
                                      "exhibit_url": archive + "fixture.htm", "filed_at": "2026-07-01", "retrieved_at": attempt,
                                      "currency": "TWD", "accounting_basis": "Taiwan-endorsed IAS 34", "current": current, "prior": prior]
 
-        func validate(_ report: [String: Any]) throws -> OwnerTSMQuarterReport {
-            let object: [String: Any] = ["schema_version": "tsm-quarter-report-v1", "symbol": "TSM", "cik": company.cik,
+        func validate(_ report: [String: Any], history: [Any]? = nil) throws -> OwnerTSMQuarterReport {
+            var object: [String: Any] = ["schema_version": "tsm-quarter-report-v1", "symbol": "TSM", "cik": company.cik,
                                          "status": "available", "report": report]
+            if let history { object["quarter_history"] = history }
             let receipt = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self, from: JSONSerialization.data(withJSONObject: object))
             try receipt.validate(now: ISO8601DateFormatter().date(from: attempt)!)
             return receipt
@@ -175,6 +176,25 @@ import Foundation
 
         let receipt = try validate(report)
         precondition(receipt.report?.yearOverYear == Decimal(string: "0.3"))
+        let now = ISO8601DateFormatter().date(from: attempt)!
+        precondition(receipt.historyPoints(now: now).count == 2)
+        let earlyID = "0001046179-26-000001"
+        let earlyArchive = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000001/"
+        let earlier: [String: Any] = ["accession": earlyID, "filing_url": earlyArchive + earlyID + "-index.htm",
+                                      "exhibit_url": earlyArchive + "previous.htm", "filed_at": "2026-05-02", "retrieved_at": attempt,
+                                      "currency": "TWD", "accounting_basis": "Taiwan-endorsed IAS 34",
+                                      "current": ["period_start": "2026-01-01", "period_end": "2026-03-31", "value": "110000000"],
+                                      "prior": ["period_start": "2025-01-01", "period_end": "2025-03-31", "value": "90000000"]]
+        let mixed = try validate(report, history: ["unreadable", earlier]).historyPoints(now: now)
+        precondition(mixed.map(\.periodEnd) == ["2026-06-30", "2026-03-31", "2025-06-30", "2025-03-31"])
+        precondition(mixed[1].decimal == 110_000_000 && mixed[1].filingUrl == earlyArchive + "previous.htm")
+        let repeated = try validate(report, history: [earlier, earlier]).historyPoints(now: now)
+        precondition(repeated.count == 4)
+        let unsupported = try validate(report, history: [earlier, earlier, earlier]).historyPoints(now: now)
+        precondition(unsupported.count == 2)
+        let invalidEarlier = earlier.merging(["currency": "USD"]) { _, replacement in replacement }
+        let isolated = try validate(report, history: [invalidEarlier]).historyPoints(now: now)
+        precondition(isolated.count == 2)
         let exact = request(company: company, form: "6-K", accession: accession)!
         precondition(exact.figure(from: receipt)?.change == Decimal(string: "0.3"))
         precondition(exact.figure(from: receipt)?.currentSource == exact.figure(from: receipt)?.priorSource)

@@ -157,7 +157,7 @@ struct OwnerFinancialHistorySection: View {
                     comparison(change, metric: metric, currency: currency, basis: basis)
                 }
                 if !typeSize.isAccessibilitySize {
-                    reportedHistoryChart(points, metric: metric, currency: currency)
+                    ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, quarterly: period == .quarterly)
                 }
                 Text("Tap a period to see the SEC filing that reported its figure.")
                     .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 8)
@@ -173,70 +173,6 @@ struct OwnerFinancialHistorySection: View {
                     }
                 }
             }
-        }
-    }
-
-    @ViewBuilder private func reportedHistoryChart(_ points: [OwnerFinancialHistory.Point],
-                                                  metric: OwnerFinancialHistory.Metric, currency: String) -> some View {
-        let samples = points.reversed().compactMap(ReportedHistoryBar.init)
-        if samples.count >= 2, let first = samples.first, let last = samples.last,
-           samples.contains(where: { $0.amount != 0 }) {
-            // Use elapsed calendar time so missing quarters leave a gap. Zero is
-            // the baseline for both positive and negative reported figures.
-            let ticks = period == .quarterly && samples.count > 4
-                ? (0..<4).map { samples[$0 * (samples.count - 1) / 3].date }
-                : samples.map(\.date)
-            let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
-            let minimum = min(0, samples.map(\.amount).min() ?? 0)
-            let maximum = max(0, samples.map(\.amount).max() ?? 0)
-            Chart(samples) { sample in
-                BarMark(x: .value("Fiscal period ended", sample.date),
-                        y: .value("\(metric.label) in \(currency)", sample.amount),
-                        width: .fixed(16))
-                    .foregroundStyle(Palette.focus)
-            }
-            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 22))
-            .chartYScale(domain: minimum...maximum)
-            .chartXAxis {
-                AxisMarks(values: ticks) { value in
-                    AxisValueLabel(centered: false, anchor: .top, offsetsMarks: false) {
-                        if let date = value.as(Date.self) {
-                            Text(date, format: period == .annual ? dateFormat.year() : dateFormat.month(.abbreviated).year(.twoDigits))
-                        }
-                    }
-                    .foregroundStyle(Palette.muted)
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine().foregroundStyle(Palette.hairline)
-                    AxisValueLabel {
-                        if let amount = value.as(Double.self) {
-                            Text(amount, format: .number.notation(.compactName).precision(.fractionLength(0...1)).locale(locale))
-                        }
-                    }
-                    .foregroundStyle(Palette.muted)
-                }
-            }
-            .frame(height: 122)
-            .padding(.bottom, 12)
-            // The rows below provide exact values and original filings for each bar.
-            .accessibilityHidden(true)
-        }
-    }
-
-    private struct ReportedHistoryBar: Identifiable {
-        let date: Date
-        let amount: Double
-        var id: Date { date }
-
-        init?(_ point: OwnerFinancialHistory.Point) {
-            guard let date = OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true),
-                  let decimal = point.decimal else { return nil }
-            let amount = NSDecimalNumber(decimal: decimal).doubleValue
-            guard amount.isFinite else { return nil }
-            self.date = date
-            self.amount = amount
         }
     }
 
@@ -319,8 +255,82 @@ struct OwnerFinancialHistorySection: View {
     }
 }
 
+private struct ReportedHistoryChart: View {
+    @Environment(\.locale) private var locale
+    let points: [OwnerFinancialHistory.Point]
+    let metricLabel: String
+    let currency: String
+    let quarterly: Bool
+
+    var body: some View {
+        let samples = points.reversed().compactMap(ReportedHistoryBar.init)
+        if samples.count >= 2, let first = samples.first, let last = samples.last,
+           samples.contains(where: { $0.amount != 0 }) {
+            // Use elapsed calendar time so missing quarters leave a gap. Zero is
+            // the baseline for both positive and negative reported figures.
+            let ticks = quarterly && samples.count > 4
+                ? (0..<4).map { samples[$0 * (samples.count - 1) / 3].date }
+                : samples.map(\.date)
+            let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
+            let minimum = min(0, samples.map(\.amount).min() ?? 0)
+            let maximum = max(0, samples.map(\.amount).max() ?? 0)
+            Chart(samples) { sample in
+                BarMark(x: .value("Fiscal period ended", sample.date),
+                        y: .value("\(metricLabel) in \(currency)", sample.amount),
+                        width: .fixed(16))
+                    .foregroundStyle(Palette.focus)
+            }
+            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 22))
+            .chartYScale(domain: minimum...maximum)
+            .chartXAxis {
+                AxisMarks(values: ticks) { value in
+                    AxisValueLabel(centered: false, anchor: .top, offsetsMarks: false) {
+                        if let date = value.as(Date.self) {
+                            Text(date, format: quarterly ? dateFormat.month(.abbreviated).year(.twoDigits) : dateFormat.year())
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel {
+                        if let amount = value.as(Double.self) {
+                            Text(amount, format: .number.notation(.compactName).precision(.fractionLength(0...1)).locale(locale))
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                }
+            }
+            .frame(height: 122)
+            .padding(.bottom, 12)
+            // The rows below provide exact values and original filings for each bar.
+            .accessibilityHidden(true)
+        }
+    }
+
+    private struct ReportedHistoryBar: Identifiable {
+        let date: Date
+        let amount: Double
+        var id: Date { date }
+
+        init?(_ point: OwnerFinancialHistory.Point) {
+            guard let date = OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true),
+                  let decimal = point.decimal else { return nil }
+            let amount = NSDecimalNumber(decimal: decimal).doubleValue
+            guard amount.isFinite else { return nil }
+            self.date = date
+            self.amount = amount
+        }
+    }
+
+}
+
 private struct OwnerTSMFiledQuarterView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
 
     private enum Phase { case loading, loaded(OwnerTSMQuarterReport), failed }
     @State private var phase = Phase.loading
@@ -328,7 +338,7 @@ private struct OwnerTSMFiledQuarterView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Filed quarterly revenue", detail: "Source: TSM’s consolidated interim report on SEC EDGAR.")
+            SectionHeader(title: "Filed quarterly revenue", detail: "TSMC’s consolidated interim reports filed with the SEC.")
             switch phase {
             case .loading:
                 ProgressView("Checking the filed report").tint(Palette.accent).foregroundStyle(Palette.muted)
@@ -341,6 +351,10 @@ private struct OwnerTSMFiledQuarterView: View {
                     OwnerReportedRevenueCard(accession: report.accession, currency: report.currency, basis: report.accountingBasis,
                                              filedAt: report.filedAt, current: report.current, prior: report.prior,
                                              periodLabel: "Three months to", sourceTitle: "Open the consolidated report", sourceURL: report.exhibitUrl)
+                    let points = value.historyPoints()
+                    if points.count > 2 {
+                        quarterHistory(points, latest: report)
+                    }
                 } else {
                     SectionStatusView(status: .empty, title: "No supported filed quarter",
                                       message: "TSM’s investor site has its published financial reports.")
@@ -362,6 +376,21 @@ private struct OwnerTSMFiledQuarterView: View {
         }
     }
 
+    private func quarterHistory(_ points: [OwnerFinancialHistory.Point], latest: OwnerTSMQuarterReport.Report) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Quarterly revenue history", detail: "TWD · Taiwan-endorsed IAS 34")
+            if !typeSize.isAccessibilitySize {
+                ReportedHistoryChart(points: points, metricLabel: "Revenue", currency: "TWD", quarterly: true)
+            }
+            ForEach(points.filter { $0.periodEnd != latest.current.periodEnd && $0.periodEnd != latest.prior.periodEnd }) { point in
+                if let url = URL(string: point.filingUrl), let amount = point.decimal {
+                    let value = amount.formatted(.number.locale(locale))
+                    SafariLinkButton(title: "\(ResearchDate.display(point.periodEnd)) · \(value) TWD", url: url, prominent: false)
+                        .accessibilityHint("Opens the SEC report for this quarter")
+                }
+            }
+        }
+    }
 }
 
 private struct OwnerANTFiledAnnualView: View {

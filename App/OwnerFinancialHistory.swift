@@ -164,11 +164,56 @@ struct OwnerTSMQuarterReport: Decodable {
     let cik: String
     let status: OwnerFinancialHistory.Availability
     let report: Report?
+    private let earlierReports: [Report]
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, symbol, cik, status, report, quarterHistory
+    }
+
+    private struct HistoryEntry: Decodable {
+        let report: Report?
+        init(from decoder: Decoder) { report = try? Report(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(String.self, forKey: .schemaVersion)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        cik = try values.decode(String.self, forKey: .cik)
+        status = try values.decode(OwnerFinancialHistory.Availability.self, forKey: .status)
+        report = try values.decodeIfPresent(Report.self, forKey: .report)
+        var history: [Report] = []
+        if var records = try? values.nestedUnkeyedContainer(forKey: .quarterHistory), (records.count ?? 3) <= 2 {
+            while !records.isAtEnd {
+                if let record = try records.decode(HistoryEntry.self).report { history.append(record) }
+            }
+        }
+        earlierReports = history
+    }
 
     func validate(now: Date = Date()) throws {
         guard schemaVersion == "tsm-quarter-report-v1", symbol == "TSM", cik == "0001046179",
               (status == .available) == (report != nil) else { throw OwnerResearchError.invalidResponse }
-        guard let report else { return }
+        if let report, !Self.verified(report, now: now) { throw OwnerResearchError.invalidResponse }
+    }
+
+    func historyPoints(now: Date = Date()) -> [OwnerFinancialHistory.Point] {
+        guard let report, Self.verified(report, now: now) else { return [] }
+        let earlier = earlierReports.filter {
+            $0.current.periodEnd < report.current.periodEnd && Self.verified($0, now: now)
+        }.sorted { ($0.current.periodEnd, $0.filedAt, $0.retrievedAt) > ($1.current.periodEnd, $1.filedAt, $1.retrievedAt) }
+        var points: [String: OwnerFinancialHistory.Point] = [:]
+        var seen = Set<String>()
+        for filing in [report] + earlier where seen.insert(filing.current.periodEnd).inserted {
+            for period in [filing.current, filing.prior] where points[period.periodEnd] == nil {
+                points[period.periodEnd] = .init(value: period.value, periodStart: period.periodStart, periodEnd: period.periodEnd,
+                                                form: "6-K", filedAt: filing.filedAt, accession: filing.accession, filingUrl: filing.exhibitUrl)
+            }
+        }
+        return points.values.sorted { $0.periodEnd > $1.periodEnd }
+    }
+
+    private static func verified(_ report: Report, now: Date) -> Bool {
         let archive = "https://www.sec.gov/Archives/edgar/data/1046179/\(report.accession.replacingOccurrences(of: "-", with: ""))/"
         guard report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
               report.filingUrl == archive + report.accession + "-index.htm",
@@ -182,8 +227,9 @@ struct OwnerTSMQuarterReport: Decodable {
               current.end <= filed, filed <= retrieved, retrieved <= now.addingTimeInterval(60),
               Self.calendar.date(byAdding: .year, value: -1, to: current.start) == prior.start,
               Self.calendar.date(byAdding: .year, value: -1, to: current.end) == prior.end else {
-            throw OwnerResearchError.invalidResponse
+            return false
         }
+        return true
     }
 
     private static func periodBounds(_ period: Period) -> (start: Date, end: Date)? {
