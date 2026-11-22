@@ -274,6 +274,9 @@ private struct MarketPriceChart: View {
         if lastPoint {
             Text("Last chart point · no latest trade from this feed").font(.subheadline).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
+        } else if (snapshot.change ?? snapshot.changePercent)?.value == 0 {
+            Text("Unchanged vs. previous close").font(.subheadline).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         } else if snapshot.change != nil || snapshot.changePercent != nil {
             let parts = [snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) },
                          snapshot.changePercent.map { "(\(MarketFormat.percent($0)))" }].compactMap { $0 }
@@ -288,7 +291,7 @@ private struct MarketPriceChart: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " ")) versus previous close")
         } else {
-            Text("No change vs. previous close from this feed").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Previous close comparison unavailable").font(.subheadline).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
