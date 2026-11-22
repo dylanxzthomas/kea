@@ -586,10 +586,14 @@ struct CompanyHub: View {
 
     @ViewBuilder private var sources: some View {
         if !isDemo {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Original sources", detail: "Open the filing index or the issuer's own investor site.")
-                edgarButton
-                OwnerInvestorRelationsLink(company: company)
+            // The filings Kea's monitor has checked for this issuer come first when there are
+            // any; the filing index and investor site below are always there.
+            CompanyRecentFilings(company: company) {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Original sources", detail: "Open the filing index or the issuer's own investor site.")
+                    edgarButton
+                    OwnerInvestorRelationsLink(company: company)
+                }
             }
         }
         VStack(alignment: .leading, spacing: 12) {
@@ -637,6 +641,83 @@ struct CompanyHub: View {
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Sources: up to three recent SEC filings the monitor has checked for this issuer, ahead of
+/// the generic links it wraps. It only reads the retained filing-watch receipt through the
+/// store's session-checked route: no new SEC check, no research and no model call. Nothing is
+/// shown when disconnected, when the read fails, or when the issuer has no recent checked filing.
+private struct CompanyRecentFilings<Fallback: View>: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    let company: ResearchCompany
+    @ViewBuilder let fallback: Fallback
+    /// Bound to the session and company that read it; another session or company never shows it.
+    @State private var result: (key: String, filings: OwnerFilingWatch.RecentFilings?, readAt: Date)?
+
+    private var key: String? {
+        guard owner.isConnected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+        return "\(owner.sessionID)|\(company.symbol)|\(company.cik)"
+    }
+
+    private var shown: OwnerFilingWatch.RecentFilings? {
+        guard let key, let result, result.key == key else { return nil }
+        return result.filings
+    }
+
+    var body: some View {
+        // The same gap the Sources sections use between themselves.
+        VStack(alignment: .leading, spacing: 26) {
+            if let shown { section(shown) }
+            fallback
+        }
+        .task(id: key) { await read() }
+    }
+
+    private func section(_ filings: OwnerFilingWatch.RecentFilings) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(title: "Recent SEC filings",
+                          detail: "Filings Kea's monitor has checked for \(company.symbol). Not the complete filing history.")
+            ForEach(filings.items) { item in
+                row(item)
+                if item.id != filings.items.last?.id { Hairline() }
+            }
+            if let checked = filings.checkedAt {
+                Text("Monitor last checked \(ownerClock(checked))")
+                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityIdentifier("company.recentFilings")
+    }
+
+    @ViewBuilder private func row(_ item: OwnerFilingWatch.Item) -> some View {
+        if let url = URL(string: item.sourceUrl) {
+            let kind = item.filingTitle
+            let title = kind == item.form ? "Form \(item.form)" : "\(kind) · Form \(item.form)"
+            let filed = "Filed \(ownerClock(item.publishedAt))"
+            VStack(alignment: .leading, spacing: 0) {
+                CompactSECFilingLink(title: title, url: url)
+                    .accessibilityLabel("\(title), \(filed)")
+                Text(filed).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityIdentifier("company.recentFiling.\(item.eventId)")
+        }
+    }
+
+    /// One read of the retained receipt when Sources opens. Coming back to this view within two
+    /// minutes reads nothing again. A later failure keeps this session's earlier result.
+    private func read() async {
+        guard let key else { return }
+        if let result, result.key == key, Date().timeIntervalSince(result.readAt) < 120 { return }
+        let session = owner.sessionID
+        guard let receipt = try? await owner.readFilingWatch(),
+              !Task.isCancelled, owner.isConnected, owner.sessionID == session, key == self.key else { return }
+        let now = Date()
+        result = (key, receipt.recentFilings(for: company, companies: owner.companies, now: now), now)
     }
 }
 
