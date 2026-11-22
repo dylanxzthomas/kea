@@ -117,10 +117,13 @@ struct AutomatedFilingUpdates: View {
                 }
                 if let reportedFigure, figureRequest == reportedFigure.request {
                     reportedRevenue(reportedFigure.value, version: readable.versionId)
+                } else if readable.comparisons.isEmpty, let revenue = item.verifiedRevenue(now: receiptReadAt) {
+                    releaseRevenue(revenue, item: item)
                 }
             } else {
                 Text("\(company?.name ?? item.symbol) filing brief")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
+                if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -169,6 +172,63 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
+    // MARK: Earnings-release revenue (sec-earnings-revenue-v1)
+
+    private func percentText(_ value: Decimal) -> String {
+        value.formatted(.percent.scale(1).precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+    }
+
+    /// "94,930 million USD" or, when the release text didn't prove a currency, "94,930 reported millions".
+    private func millions(_ amount: Decimal, currency: String?) -> String {
+        let number = amount.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
+        return currency.map { "\(number) million \($0)" } ?? "\(number) reported millions"
+    }
+
+    /// Context for the numeric typography: same filing, same source bytes and same periods.
+    private func revenueContext(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> String {
+        "\(item.eventId)|release-revenue|\(revenue.sourceSHA256)|\(revenue.current.periodEnd)|\(revenue.prior.periodEnd)|\(revenue.currency ?? "reported")"
+    }
+
+    private func releaseRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
+        let percent = percentText(revenue.changePercent)
+        return VStack(alignment: .leading, spacing: 5) {
+            Hairline()
+            note("Reported revenue · year over year")
+            FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
+                .font(.display(.title3)).foregroundStyle(Palette.ink)
+                .accessibilityLabel(Text("\(percent) year over year"))
+            note("Quarter ended \(ResearchDate.display(revenue.current.periodEnd)) vs. quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(millions(revenue.current.amountMillions, currency: revenue.currency))
+                    .font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                note("vs. \(millions(revenue.prior.amountMillions, currency: revenue.currency))")
+            }
+            .accessibilityElement(children: .combine)
+            figureSource("Earnings release exhibit on SEC", url: revenue.exhibit)
+        }
+    }
+
+    @ViewBuilder private func compactRevenueParts(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item, percent: String) -> some View {
+        FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+        Text("revenue year over year · quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
+            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func compactRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
+        let percent = percentText(revenue.changePercent)
+        return VStack(alignment: .leading, spacing: 0) {
+            // Side by side when it fits; stacked (never clipped) at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) { compactRevenueParts(revenue, item: item, percent: percent) }
+                VStack(alignment: .leading, spacing: 2) { compactRevenueParts(revenue, item: item, percent: percent) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Reported revenue \(percent) year over year, quarter ended \(ResearchDate.display(revenue.current.periodEnd)) versus \(ResearchDate.display(revenue.prior.periodEnd))")
+            figureSource("Earnings release exhibit", url: revenue.exhibit)
+        }
+    }
+
     private func reportedPeriod(_ title: String, _ period: AutomatedFilingFigure.Period, currency: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             note("\(title) · \(ResearchDate.display(period.start)) – \(ResearchDate.display(period.end))")
@@ -208,6 +268,8 @@ struct AutomatedFilingUpdates: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the company Overview")
                     note("\(item.form) · Filed \(ownerClock(item.publishedAt)) · \(label(for: item.status))")
+                    // The release's own reported number, readable before (or without) its Kea brief.
+                    if let revenue = item.verifiedRevenue(now: receiptReadAt) { compactRevenue(revenue, item: item) }
                     if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }

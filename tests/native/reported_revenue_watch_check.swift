@@ -1,0 +1,96 @@
+import Foundation
+
+// owner-filing-watch-v1 `reported_revenue` (sec-earnings-revenue-v1). Authored fictional
+// values only; no network, model, operator cache or credential.
+@main struct ReportedRevenueWatchCheck {
+    static func main() throws {
+        var passed = 0
+        func check(_ c: Bool, _ n: String) { precondition(c, "FAIL: \(n)"); passed += 1 }
+        let now = ISO8601DateFormatter().date(from: "2026-10-31T12:00:00Z")!
+        let acc = "0000320193-26-000101", path = "000032019326000101"
+        let goodExhibit = "https://www.sec.gov/Archives/edgar/data/320193/\(path)/a8-kex991q4202609272026.htm"
+        func revenue(_ overrides: [String: Any] = [:]) -> [String: Any] {
+            var r: [String: Any] = ["schema_version": "sec-earnings-revenue-v1", "exhibit_url": goodExhibit,
+                                    "source_sha256": String(repeating: "a1", count: 32), "retrieved_at": "2026-10-30T21:05:00Z",
+                                    "currency": "USD",
+                                    "current": ["period_end": "2026-09-27", "amount_millions": "102466"],
+                                    "prior": ["period_end": "2025-09-27", "amount_millions": "94930"]]
+            for (k, v) in overrides { r[k] = v }
+            return r
+        }
+        func receipt(item extra: [String: Any]?, symbol: String = "AAPL", cik: String = "0000320193", eventAcc: String = acc,
+                     form: String = "8-K", published: String = "2026-10-30T20:30:00Z", status: String = "queued") throws -> Data {
+            var item: [String: Any] = ["symbol": symbol, "event_id": "sec:\(cik):\(eventAcc)", "form": form, "published_at": published,
+                                       "source_url": "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(eventAcc.replacingOccurrences(of: "-", with: ""))/\(eventAcc)-index.htm",
+                                       "status": status, "version_id": NSNull()]
+            if let extra { item["reported_revenue"] = extra }
+            let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-10-31T11:00:00Z",
+                                         "next_check_at": NSNull(), "status": "active", "budget_status": NSNull(),
+                                         "issuers": [["cik": cik, "symbols": [symbol], "state": "watching", "checked_at": "2026-10-31T11:00:00Z"]],
+                                         "items": [item]]
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        func read(_ data: Data) throws -> OwnerFilingWatch {
+            let watch = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: data)
+            try watch.validate(companies: ResearchCompany.initial, now: now)
+            return watch
+        }
+        func verified(_ data: Data) throws -> OwnerFilingWatch.VerifiedRevenue? { try read(data).items[0].verifiedRevenue(now: now) }
+
+        // Older receipts without the field stay readable.
+        let legacy = try read(try receipt(item: nil))
+        check(legacy.items.count == 1 && legacy.items[0].reportedRevenue == nil && legacy.items[0].verifiedRevenue(now: now) == nil, "legacy receipt readable, no figure")
+
+        // Valid figure.
+        let good = try verified(try receipt(item: revenue()))
+        check(good?.current.amountMillions == Decimal(string: "102466") && good?.prior.amountMillions == Decimal(string: "94930"), "exact amounts")
+        check(good?.currency == "USD" && good?.exhibit.absoluteString == goodExhibit, "currency and exhibit kept")
+        let expected = (Decimal(string: "102466")! - Decimal(string: "94930")!) / Decimal(string: "94930")! * 100
+        check(good?.changePercent == expected, "percentage from exact Decimal amounts")
+        let us = Locale(identifier: "en_US")
+        check(good.map { $0.changePercent.formatted(.percent.scale(1).precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(us)) } == "+7.9%", "displayed as +7.9%")
+        check(try verified(try receipt(item: revenue(["currency": NSNull()])))?.currency == nil, "absent currency stays absent (reported millions)")
+        check(try verified(try receipt(item: revenue(["current": ["period_end": "2026-09-27", "amount_millions": "102466.5"]]))) != nil, "up to 4 decimals")
+        check(try verified(try receipt(item: revenue(), published: "2026-09-27", status: "failed")) != nil, "same-day publication allowed; failed brief still shows the figure")
+        let goog = try verified(try receipt(item: revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000090/googexhibit991q32026.htm"]),
+                                         symbol: "GOOG", cik: "0001652044", eventAcc: "0001652044-26-000090"))
+        check(goog != nil, "GOOG exact 8-K allowed")
+
+        // Invalid nested data loses only the figure; the item and receipt remain.
+        func dropsOnly(_ extra: Any, _ name: String, symbol: String = "AAPL", cik: String = "0000320193", eventAcc: String = acc,
+                       form: String = "8-K", published: String = "2026-10-30T20:30:00Z") throws {
+            let data: Data
+            if let extra = extra as? [String: Any] { data = try receipt(item: extra, symbol: symbol, cik: cik, eventAcc: eventAcc, form: form, published: published) }
+            else {
+                var object = try JSONSerialization.jsonObject(with: try receipt(item: nil, symbol: symbol, cik: cik, eventAcc: eventAcc, form: form, published: published)) as! [String: Any]
+                var items = object["items"] as! [[String: Any]]; items[0]["reported_revenue"] = extra; object["items"] = items
+                data = try JSONSerialization.data(withJSONObject: object)
+            }
+            let watch = try read(data)
+            check(watch.items.count == 1 && watch.items[0].verifiedRevenue(now: now) == nil, name)
+        }
+        try dropsOnly("not an object", "malformed type")
+        try dropsOnly(["schema_version": "sec-earnings-revenue-v1"], "missing nested fields")
+        try dropsOnly(revenue(["schema_version": "sec-earnings-revenue-v2"]), "unknown schema version")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000999/x.htm"]), "exhibit from another accession")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1652044/\(path)/x.htm"]), "exhibit from another issuer")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/320193/\(path)/x.pdf"]), "non-HTML exhibit")
+        try dropsOnly(revenue(["exhibit_url": "http://www.sec.gov/Archives/edgar/data/320193/\(path)/x.htm"]), "non-HTTPS exhibit")
+        try dropsOnly(revenue(["source_sha256": String(repeating: "A1", count: 32)]), "uppercase hash")
+        try dropsOnly(revenue(["currency": "EUR"]), "currency other than USD")
+        try dropsOnly(revenue(["retrieved_at": "2026-10-30"]), "date-only retrieval")
+        try dropsOnly(revenue(["retrieved_at": "2026-10-30T20:00:00Z"]), "retrieved before publication")
+        try dropsOnly(revenue(["retrieved_at": "2026-11-02T00:00:00Z"]), "retrieved in the future")
+        try dropsOnly(revenue(["current": ["period_end": "2026-10-31", "amount_millions": "102466"]]), "current ends after publication")
+        try dropsOnly(revenue(["prior": ["period_end": "2026-06-28", "amount_millions": "94930"]]), "periods not a year apart")
+        try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "0"]]), "zero amount")
+        try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "0102466"]]), "leading zero")
+        try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "1.23456"]]), "more than 4 decimals")
+        try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "123456789012345"]]), "more than 14 digits")
+        try dropsOnly(revenue(), "8-K/A not eligible", form: "8-K/A")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000077/x.htm"]), "issuer outside AAPL/GOOG",
+                      symbol: "NVDA", cik: "0001045810", eventAcc: "0001045810-26-000077")
+
+        print("Reported revenue watch checks: \(passed) passed. Authored values only.")
+    }
+}

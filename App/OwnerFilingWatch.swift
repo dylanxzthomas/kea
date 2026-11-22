@@ -30,13 +30,70 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let sourceUrl: String
         let status: Status
         let versionId: String?
+        /// Optional `reported_revenue` (sec-earnings-revenue-v1). Decoded leniently: malformed data
+        /// drops only this figure, never the filing notice or its brief route. Use
+        /// `verifiedRevenue(now:)`, never this raw value, for display.
+        let reportedRevenue: ReportedRevenueWire?
 
         var id: String { eventId }
+
+        private enum CodingKeys: String, CodingKey {
+            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, reportedRevenue
+        }
+
+        init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
+             status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil) {
+            self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
+            self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            symbol = try values.decode(String.self, forKey: .symbol)
+            eventId = try values.decode(String.self, forKey: .eventId)
+            form = try values.decode(String.self, forKey: .form)
+            publishedAt = try values.decode(String.self, forKey: .publishedAt)
+            sourceUrl = try values.decode(String.self, forKey: .sourceUrl)
+            status = try values.decode(Status.self, forKey: .status)
+            versionId = try values.decodeIfPresent(String.self, forKey: .versionId)
+            reportedRevenue = (try? values.decodeIfPresent(ReportedRevenueWire.self, forKey: .reportedRevenue)) ?? nil
+        }
 
         func matches(_ draft: OwnerDraft, issuer: ResearchCompany?) -> Bool {
             draft.versionId == versionId && draft.eventId == eventId && draft.company.symbol == symbol &&
                 draft.company.cik == issuer?.cik
         }
+    }
+
+    /// Wire shape of `reported_revenue`. Field names follow ResearchJSON's snake_case conversion.
+    struct ReportedRevenueWire: Decodable, Equatable {
+        struct Period: Decodable, Equatable {
+            let periodEnd: String
+            let amountMillions: String
+        }
+        let schemaVersion: String
+        let exhibitUrl: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String?
+        let current: Period
+        let prior: Period
+    }
+
+    /// A reported-revenue comparison that passed every check against its own filing item.
+    struct VerifiedRevenue: Equatable {
+        struct Period: Equatable {
+            let periodEnd: String
+            let amountMillions: Decimal
+        }
+        let current: Period
+        let prior: Period
+        /// Year over year in percent, computed from the exact Decimal amounts.
+        let changePercent: Decimal
+        /// "USD" only when the original text proved it; otherwise nil ("reported millions").
+        let currency: String?
+        let exhibit: URL
+        let sourceSHA256: String
     }
 
     let schemaVersion: String
@@ -93,12 +150,61 @@ struct OwnerFilingWatch: Decodable, Equatable {
         }
     }
 
+    /// Issuers whose exact 8-K item may carry a reported-revenue figure.
+    static let reportedRevenueIssuers: [String: String] = ["AAPL": "0000320193", "GOOG": "0001652044"]
+
     private static let forms: Set<String> = [
         "8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "6-K", "S-1", "S-1/A", "424B4", "FWP", "8-A12B"
     ]
 
     private static func date(_ value: String, by deadline: Date, calendarDay: Bool = false) -> Bool {
         OwnerFilingCheckValidator.timestamp(value, dateAllowed: calendarDay).map { $0 <= deadline } == true
+    }
+
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+        value.range(of: pattern, options: .regularExpression) != nil
+    }
+}
+
+extension OwnerFilingWatch.Item {
+    /// The release's comparable-quarter revenue, or nil when any check fails. Checks it against this
+    /// item (issuer, accession, exact 8-K form, publication) and against `now`.
+    func verifiedRevenue(now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
+        guard let wire = reportedRevenue, wire.schemaVersion == "sec-earnings-revenue-v1",
+              form == "8-K", let cik = OwnerFilingWatch.reportedRevenueIssuers[symbol],
+              eventId.hasPrefix("sec:\(cik):"), let issuer = UInt64(cik) else { return nil }
+        // One direct HTML exhibit inside this exact filing's archive folder.
+        let accession = eventId.suffix(20).replacingOccurrences(of: "-", with: "")
+        let prefix = "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession)/"
+        let filename = String(wire.exhibitUrl.dropFirst(prefix.count))
+        guard wire.exhibitUrl.hasPrefix(prefix), Self.matches(filename, #"\A[A-Za-z0-9_.-]{1,200}\.html?\z"#),
+              !filename.hasPrefix("."), let exhibit = URL(string: wire.exhibitUrl),
+              Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
+              wire.currency == nil || wire.currency == "USD" else { return nil }
+        // Acquired no earlier than the filing's publication and not in the future.
+        guard let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
+              let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
+              retrieved >= published, retrieved <= now.addingTimeInterval(5 * 60) else { return nil }
+        // Comparable quarters: current ends on or before the publication day, one year after prior.
+        guard let current = Self.period(wire.current), let prior = Self.period(wire.prior),
+              let currentEnd = OwnerFilingCheckValidator.timestamp(current.periodEnd, dateAllowed: true),
+              let priorEnd = OwnerFilingCheckValidator.timestamp(prior.periodEnd, dateAllowed: true),
+              current.periodEnd <= String(publishedAt.prefix(10)) else { return nil }
+        let days = Int((currentEnd.timeIntervalSince(priorEnd) / 86_400).rounded())
+        guard (350...380).contains(days) else { return nil }
+        let change = (current.amountMillions - prior.amountMillions) / prior.amountMillions * 100
+        guard !change.isNaN else { return nil }
+        return .init(current: current, prior: prior, changePercent: change, currency: wire.currency,
+                     exhibit: exhibit, sourceSHA256: wire.sourceSha256)
+    }
+
+    /// An ISO calendar date and a positive decimal: 1–14 digits, no leading zero, up to 4 decimals.
+    private static func period(_ wire: OwnerFilingWatch.ReportedRevenueWire.Period) -> OwnerFilingWatch.VerifiedRevenue.Period? {
+        guard matches(wire.periodEnd, #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#),
+              matches(wire.amountMillions, #"\A(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\z"#),
+              let amount = Decimal(string: wire.amountMillions, locale: Locale(identifier: "en_US_POSIX")),
+              amount > 0 else { return nil }
+        return .init(periodEnd: wire.periodEnd, amountMillions: amount)
     }
 
     private static func matches(_ value: String, _ pattern: String) -> Bool {
