@@ -7,6 +7,7 @@ struct OwnerResearchLoaders {
     var draft: (String, String) async throws -> OwnerDraft
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
+    var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -16,6 +17,7 @@ struct OwnerResearchLoaders {
         draft = { try await client.draft(symbol: $0, versionID: $1) }
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
         financialHistory = { try await client.financialHistory(company: $0) }
+        tsmQuarterReport = { try await client.tsmQuarterReport() }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -28,9 +30,11 @@ struct OwnerResearchLoaders {
          draft: @escaping (String, String) async throws -> OwnerDraft,
          filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil,
          financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
+         tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
+        self.tsmQuarterReport = tsmQuarterReport
     }
 }
 
@@ -436,6 +440,18 @@ final class OwnerResearchStore: ObservableObject {
                 refreshAccess()
             }
         }
+        return response
+    }
+
+    func readTSMQuarterReport() async throws -> OwnerTSMQuarterReport {
+        try Task.checkCancellation()
+        guard isConnected, companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }),
+              let read = loaders?.tsmQuarterReport else { throw OwnerFilingCheckError.unavailable }
+        let capturedSession = sessionID
+        let response = try await read()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        try response.validate(now: now())
         return response
     }
 

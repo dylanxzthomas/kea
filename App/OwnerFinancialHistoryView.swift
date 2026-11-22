@@ -135,7 +135,9 @@ struct OwnerFinancialHistorySection: View {
 
     @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric) -> some View {
         let points = period == .annual ? metric.annual : metric.quarterly
-        if points.isEmpty {
+        if points.isEmpty, period == .quarterly, metric.id == .revenue, company.symbol == "TSM" {
+            OwnerTSMFiledQuarterView().id(owner.sessionID)
+        } else if points.isEmpty {
             SectionStatusView(status: .empty, title: "No \(period.rawValue.lowercased()) figures for \(metric.label.lowercased())",
                               message: "This view shows only comparable periods reported by the issuer. See the original filings for other figures.")
             originalLink
@@ -240,5 +242,86 @@ struct OwnerFinancialHistorySection: View {
             guard session == owner.sessionID, !Task.isCancelled, !(error is CancellationError) else { return }
             result = (session, .failed)
         }
+    }
+}
+
+private struct OwnerTSMFiledQuarterView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+
+    private enum Phase { case idle, loading, loaded(OwnerTSMQuarterReport), failed }
+    @State private var phase = Phase.idle
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Filed quarterly revenue", detail: "Source: TSM’s consolidated interim report on SEC EDGAR.")
+            switch phase {
+            case .idle:
+                Button("Load reported quarter") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            case .loading:
+                ProgressView("Checking the filed report").tint(Palette.accent).foregroundStyle(Palette.muted)
+            case .failed:
+                SectionStatusView(status: .unavailable, title: "Filed quarter couldn’t load",
+                                  message: "Retry the SEC report or open TSM’s investor site.")
+                Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            case .loaded(let value):
+                if let report = value.report {
+                    comparison(report)
+                } else {
+                    SectionStatusView(status: .empty, title: "No supported filed quarter",
+                                      message: "TSM’s investor site has its published financial reports.")
+                }
+            }
+            if let company = owner.ownerCompany("TSM") { OwnerInvestorRelationsLink(company: company) }
+        }
+        .task(id: attempt) {
+            guard attempt > 0 else { return }
+            phase = .loading
+            do {
+                let value = try await owner.readTSMQuarterReport()
+                guard !Task.isCancelled else { return }
+                phase = .loaded(value)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                phase = .failed
+            }
+        }
+    }
+
+    private func comparison(_ report: OwnerTSMQuarterReport.Report) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let change = report.yearOverYear {
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+                FinancialNumberText(text: "\(percent) YoY", value: change,
+                                    contextID: "tsm|\(report.accession)|quarter-revenue-yoy")
+                    .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityLabel(Text("\(percent) year over year"))
+            }
+            Text("\(report.currency) · \(report.accountingBasis)")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            Hairline()
+            amount(report.current, accession: report.accession)
+            amount(report.prior, accession: report.accession)
+            Text("Filed \(ResearchDate.display(report.filedAt))")
+                .font(.caption).foregroundStyle(Palette.muted)
+            if let url = URL(string: report.exhibitUrl) {
+                SafariLinkButton(title: "Open the consolidated report", url: url, prominent: false)
+            }
+        }
+        .surface(padding: 14)
+    }
+
+    private func amount(_ period: OwnerTSMQuarterReport.Period, accession: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Three months to \(ResearchDate.display(period.periodEnd))")
+                .font(.caption).foregroundStyle(Palette.muted)
+            let readable = period.amount?.formatted(.number.precision(.fractionLength(0)).locale(locale)) ?? period.value
+            FinancialNumberText(text: readable, value: period.amount, contextID: "tsm|\(accession)|\(period.periodEnd)|TWD")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .accessibilityLabel(Text("\(readable) New Taiwan dollars"))
+        }
+        .accessibilityElement(children: .combine)
     }
 }

@@ -54,8 +54,41 @@ import Foundation
         var untrusted = response()
         untrusted["source_url"] = "https://data.sec.gov.example.org/history"
         try mustReject(untrusted)
+        try verifyFiledQuarter()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyFiledQuarter() throws {
+        let accession = "0001046179-26-000002"
+        let archive = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000002/"
+        let current = ["period_start": "2026-04-01", "period_end": "2026-06-30", "value": "130260000"]
+        let prior = ["period_start": "2025-04-01", "period_end": "2025-06-30", "value": "100200000"]
+        var report: [String: Any] = ["accession": accession, "filing_url": archive + accession + "-index.htm",
+                                     "exhibit_url": archive + "fixture.htm", "filed_at": "2026-07-01", "retrieved_at": attempt,
+                                     "currency": "TWD", "accounting_basis": "Taiwan-endorsed IAS 34", "current": current, "prior": prior]
+
+        func validate(_ report: [String: Any]) throws -> OwnerTSMQuarterReport {
+            let object: [String: Any] = ["schema_version": "tsm-quarter-report-v1", "symbol": "TSM", "cik": company.cik,
+                                         "status": "available", "report": report]
+            let receipt = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self, from: JSONSerialization.data(withJSONObject: object))
+            try receipt.validate(now: ISO8601DateFormatter().date(from: attempt)!)
+            return receipt
+        }
+
+        let receipt = try validate(report)
+        precondition(receipt.report?.yearOverYear == Decimal(string: "0.3"))
+        report["current"] = current.merging(["period_start": "2026-01-01"]) { _, replacement in replacement }
+        do {
+            _ = try validate(report)
+            preconditionFailure("A half-year statement was accepted as a quarter")
+        } catch OwnerResearchError.invalidResponse { }
+        report["current"] = current
+        report["exhibit_url"] = archive + "fixture.htm?url=https://example.org"
+        do {
+            _ = try validate(report)
+            preconditionFailure("An unbound exhibit was accepted")
+        } catch OwnerResearchError.invalidResponse { }
     }
 
     @MainActor private static func verifySessionCache(_ history: OwnerFinancialHistory) async throws {

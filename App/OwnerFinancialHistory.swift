@@ -123,8 +123,79 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
-    private static func calendarDay(_ value: String) -> Date? {
+    fileprivate static func calendarDay(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+    }
+}
+
+/// Supplemental filed TSM interim statements. This receipt stays separate from Company Facts.
+struct OwnerTSMQuarterReport: Decodable {
+    struct Period: Decodable {
+        let periodStart: String
+        let periodEnd: String
+        let value: String
+        var amount: Decimal? { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) }
+    }
+
+    struct Report: Decodable {
+        let accession: String
+        let filingUrl: String
+        let exhibitUrl: String
+        let filedAt: String
+        let retrievedAt: String
+        let currency: String
+        let accountingBasis: String
+        let current: Period
+        let prior: Period
+
+        var yearOverYear: Decimal? {
+            guard let value = current.amount, let baseline = prior.amount, baseline > 0 else { return nil }
+            return value / baseline - 1
+        }
+    }
+
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: OwnerFinancialHistory.Availability
+    let report: Report?
+
+    func validate(now: Date = Date()) throws {
+        guard schemaVersion == "tsm-quarter-report-v1", symbol == "TSM", cik == "0001046179",
+              (status == .available) == (report != nil) else { throw OwnerResearchError.invalidResponse }
+        guard let report else { return }
+        let archive = "https://www.sec.gov/Archives/edgar/data/1046179/\(report.accession.replacingOccurrences(of: "-", with: ""))/"
+        guard report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+              report.filingUrl == archive + report.accession + "-index.htm",
+              report.exhibitUrl.hasPrefix(archive),
+              report.exhibitUrl.dropFirst(archive.count).range(of: #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,195}\.html?\z"#, options: .regularExpression) != nil,
+              !report.exhibitUrl.dropFirst(archive.count).contains(".."), report.currency == "TWD",
+              report.accountingBasis == "Taiwan-endorsed IAS 34",
+              let current = Self.periodBounds(report.current), let prior = Self.periodBounds(report.prior),
+              let filed = OwnerFinancialHistory.calendarDay(report.filedAt),
+              let retrieved = OwnerFilingCheckValidator.timestamp(report.retrievedAt),
+              current.end <= filed, filed <= retrieved, retrieved <= now.addingTimeInterval(60),
+              Self.calendar.date(byAdding: .year, value: -1, to: current.start) == prior.start,
+              Self.calendar.date(byAdding: .year, value: -1, to: current.end) == prior.end else {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+
+    private static func periodBounds(_ period: Period) -> (start: Date, end: Date)? {
+        guard period.value.range(of: #"\A[1-9][0-9]{0,20}000\z"#, options: .regularExpression) != nil,
+              let start = OwnerFinancialHistory.calendarDay(period.periodStart),
+              let end = OwnerFinancialHistory.calendarDay(period.periodEnd),
+              let endMonth = calendar.dateComponents([.year, .month], from: end).month,
+              [3, 6, 9].contains(endMonth), calendar.component(.day, from: start) == 1,
+              let followingMonth = calendar.date(byAdding: .month, value: 3, to: start),
+              calendar.date(byAdding: .day, value: -1, to: followingMonth) == end else { return nil }
+        return (start, end)
+    }
+
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
     }
 }

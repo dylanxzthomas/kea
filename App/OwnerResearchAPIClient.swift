@@ -89,6 +89,12 @@ final class OwnerResearchAPIClient {
         return value
     }
 
+    func tsmQuarterReport() async throws -> OwnerTSMQuarterReport {
+        let value: OwnerTSMQuarterReport = try await get(path: "owner/v1/quarter-report", query: [.init(name: "symbol", value: "TSM")])
+        try value.validate()
+        return value
+    }
+
     // MARK: Optional private assistant (docs/PRIVATE-ASSISTANT-API.md)
     //
     // Same memory-only session, authority, no-redirect transport and byte bound as the reads.
