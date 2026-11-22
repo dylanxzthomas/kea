@@ -1,0 +1,289 @@
+"""Extract quarterly revenue from a bound Apple or Alphabet SEC earnings exhibit."""
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+import re
+
+from .documents import FetchResponse, _VisibleTextParser, _decode_html, _reject_block_page
+from .source_documents import IndexedDocument, _stamp
+
+
+_APPLE = "0000320193"
+_ALPHABET = "0001652044"
+_STATEMENTS = {
+    _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
+    _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
+}
+_MAX_EXHIBIT_BYTES = 2_000_000
+_TABLE_WIDTH = 24
+_PERIOD_COLUMNS = ((3, 6), (9, 12), (15, 18), (21, 24))
+_QUARTER_GROUP = (3, 12)
+_TOTALS_GROUP = (15, 24)
+_TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "td", "th"}
+_MONTHS = ("January", "February", "March", "April", "May", "June",
+           "July", "August", "September", "October", "November", "December")
+_MONTH = "(" + "|".join(_MONTHS) + ")"
+_FULL_DATE = re.compile(_MONTH + r" ([1-9][0-9]?),\s*([0-9]{4})\Z", re.ASCII)
+_QUARTER_END = re.compile(r"Quarter Ended " + _MONTH + r" ([1-9][0-9]?),\Z", re.ASCII)
+_YEAR = re.compile(r"[0-9]{4}\Z", re.ASCII)
+_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\Z", re.ASCII)
+_UNITS = re.compile(
+    r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, "
+    r"(?P<exception>except number of shares, which are reflected in thousands, and per-share amounts"
+    r"|except per share amounts(?:, unaudited)?)\)\Z",
+    re.ASCII,
+)
+_ENVELOPE = re.compile(
+    rb"\A<DOCUMENT>\r?\n<TYPE>EX-99\.1\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
+    rb"<FILENAME>([A-Za-z0-9_.-]{1,200})\r?\n<DESCRIPTION>[^<>\r\n]{1,200}\r?\n<TEXT>\r?\n"
+)
+_ENVELOPE_END = re.compile(rb"\r?\n</TEXT>\r?\n</DOCUMENT>(?:\r?\n)?\Z")
+_NESTED_ENVELOPE = re.compile(rb"(?:\A|\n)</?(?:DOCUMENT|TEXT)>\r?(?:\n|\Z)")
+
+
+class _UnprovedHeadline(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ReportedQuarterRevenue:
+    period_end: date
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class EarningsHeadline:
+    source: IndexedDocument
+    retrieved_at: str
+    raw_sha256: str
+    metric_label: str
+    quarter_label: str
+    current: ReportedQuarterRevenue
+    prior: ReportedQuarterRevenue
+    scale: int
+    currency: str | None
+    unit_label: str
+
+
+@dataclass(frozen=True)
+class _Row:
+    width: int
+    cells: dict[tuple[int, int], str]
+
+
+class _StatementParser(_VisibleTextParser):
+    """Select the named consolidated statement and preserve visible cell spans."""
+
+    def __init__(self, issuer, heading):
+        super().__init__()
+        self.issuer, self.heading = issuer, heading
+        self.unit_label = None
+        self.rows = []
+        self.in_statement = False
+        self.row = None
+        self.cell = None
+        self.width = 0
+        self.hidden_padding = False
+        self.table_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if self.hidden:
+            if not self.in_statement:
+                return
+            if (tag == "td" and self.row is not None and self.cell is None
+                    and len(attrs) == 2 and dict(attrs) == {"colspan": "3", "style": "display:none"}):
+                # The SEC HTML has trailing empty Wdesk padding in quarter-only layouts.
+                if self.width + 3 > _TABLE_WIDTH:
+                    raise _UnprovedHeadline("The hidden padding exceeds the table width.")
+                self.cell, self.hidden_padding = (tag, 3, [], True), True
+            elif tag in _TABLE_TAGS or (self.cell is not None and self.cell[3]):
+                raise _UnprovedHeadline("Hidden table structure prevents column binding.")
+            return
+        if tag == "table":
+            self.table_depth += 1
+            if self.in_statement:
+                raise _UnprovedHeadline("Nested financial tables are unsupported.")
+            context = [
+                " ".join(line.split())
+                for line in "".join(self.parts[-100:])[-1600:].splitlines()
+                if line.strip()
+            ]
+            if len(context) >= 3 and context[-2] == self.heading:
+                if context[-3] != self.issuer or self.unit_label is not None or self.table_depth != 1:
+                    raise _UnprovedHeadline("The consolidated statement is ambiguous.")
+                self.unit_label = context[-1]
+                self.in_statement = True
+        elif self.in_statement and tag == "tr":
+            if self.row is not None or len(self.rows) >= 128:
+                raise _UnprovedHeadline("The statement has ambiguous or oversized rows.")
+            self.row, self.width, self.hidden_padding = {}, 0, False
+        elif self.in_statement and tag in {"td", "th"}:
+            dimensions = [(name, value) for name, value in attrs if name in {"colspan", "rowspan"}]
+            values = dict(dimensions)
+            span = values.get("colspan", "1")
+            if (self.row is None or self.cell is not None or self.hidden_padding or len(values) != len(dimensions)
+                    or values.get("rowspan", "1") != "1" or not isinstance(span, str)
+                    or not re.fullmatch(r"[1-9][0-9]?", span, re.ASCII)
+                    or self.width + int(span) > _TABLE_WIDTH):
+                raise _UnprovedHeadline("The statement has unsupported cell geometry.")
+            self.cell = (tag, int(span), [], False)
+
+    def handle_data(self, data):
+        super().handle_data(data)
+        if self.cell is not None:
+            if self.cell[3] and data.strip():
+                raise _UnprovedHeadline("Hidden padding cannot contain revenue or header text.")
+            if not self.hidden:
+                self.cell[2].append(data)
+
+    def handle_endtag(self, tag):
+        hidden_cell = self.cell is not None and self.cell[3] and tag == "td"
+        if not self.hidden or hidden_cell:
+            if self.in_statement and tag in {"td", "th"}:
+                if self.cell is None or self.row is None or tag != self.cell[0]:
+                    raise _UnprovedHeadline("The statement has an unmatched cell.")
+                _, span, parts, _ = self.cell
+                end = self.width + span
+                text = " ".join("".join(parts).split())
+                if len(text) > 500:
+                    raise _UnprovedHeadline("A statement cell is oversized.")
+                if text:
+                    self.row[self.width, end] = text
+                self.width, self.cell = end, None
+            elif self.in_statement and tag == "tr":
+                if self.row is None or self.cell is not None or not self.width:
+                    raise _UnprovedHeadline("The statement row is incomplete.")
+                self.rows.append(_Row(self.width, self.row))
+                self.row = None
+            elif tag == "table":
+                if self.in_statement and (self.row is not None or self.cell is not None):
+                    raise _UnprovedHeadline("The statement table is incomplete.")
+                self.in_statement = False
+                self.table_depth -= 1
+                if self.table_depth < 0:
+                    raise _UnprovedHeadline("The document has unmatched tables.")
+        super().handle_endtag(tag)
+
+
+def _check_exhibit(source, response, retrieved_at):
+    if (not isinstance(source, IndexedDocument) or source.filing.cik not in _STATEMENTS
+            or source.filing.form != "8-K" or source.selection.document_type != "EX-99.1"
+            or not isinstance(response, FetchResponse) or type(response.status) is not int or response.status != 200
+            or response.final_url != source.source_url or type(response.body) is not bytes
+            or not 0 < len(response.body) <= _MAX_EXHIBIT_BYTES
+            or not isinstance(response.content_type, str) or not isinstance(response.content_encoding, str)
+            or response.content_encoding.strip().lower() not in {"", "identity"}
+            or _stamp(retrieved_at) < _stamp(source.index_retrieved_at)):
+        raise _UnprovedHeadline("A bounded, exact SEC earnings exhibit response is required.")
+    start = _ENVELOPE.match(response.body)
+    end = _ENVELOPE_END.search(response.body)
+    if (start is None or end is None or start.end() >= end.start()
+            or start[1] != str(source.selection.sequence).encode("ascii")
+            or start[2] != source.selection.filename.encode("ascii")):
+        raise _UnprovedHeadline("The exhibit envelope conflicts with the bound index selection.")
+    body = response.body[start.end():end.start()]
+    if _NESTED_ENVELOPE.search(body):
+        raise _UnprovedHeadline("The response contains more than one exhibit envelope.")
+    return _decode_html(body, response.content_type)
+
+
+def _quarter_headers(groups, periods, *, apple):
+    label = groups.cells.get(_QUARTER_GROUP, "")
+    totals = groups.cells.get(_TOTALS_GROUP)
+    count = 4 if totals is not None else 2
+    if (set(groups.cells) != ({_QUARTER_GROUP, _TOTALS_GROUP} if count == 4 else {_QUARTER_GROUP})
+            or groups.width != (_TABLE_WIDTH if count == 4 else 18)
+            or periods.width != _TABLE_WIDTH or set(periods.cells) != set(_PERIOD_COLUMNS[:count])):
+        raise _UnprovedHeadline("The fiscal groups and period columns are ambiguous.")
+    labels = [periods.cells[column] for column in _PERIOD_COLUMNS[:count]]
+    if count == 4 and labels[:2] != labels[2:]:
+        raise _UnprovedHeadline("The cumulative period ends do not match the quarter-end headers.")
+    if apple:
+        if (label != "Three Months Ended"
+                or totals not in {None, "Six Months Ended", "Nine Months Ended", "Twelve Months Ended"}):
+            raise _UnprovedHeadline("The Apple period labels do not establish a quarter.")
+        parsed = [_FULL_DATE.fullmatch(value) for value in labels[:2]]
+        if any(value is None for value in parsed):
+            raise _UnprovedHeadline("Apple's printed quarter-end dates are required.")
+        ends = tuple(date(int(value[3]), _MONTHS.index(value[1]) + 1, int(value[2])) for value in parsed)
+    else:
+        month_day = _QUARTER_END.fullmatch(label)
+        if month_day is None or any(not _YEAR.fullmatch(value) for value in labels[:2]):
+            raise _UnprovedHeadline("Alphabet's printed quarter-end and year headers are required.")
+        month, day = _MONTHS.index(month_day[1]) + 1, int(month_day[2])
+        if (month, day) not in {(3, 31), (6, 30), (9, 30), (12, 31)}:
+            raise _UnprovedHeadline("Alphabet's quarter-end is outside the supported layout.")
+        suffix = f"{month_day[1]} {day},"
+        expected = "Year Ended " if month == 12 else "Year To Date "
+        if totals is not None and totals != expected + suffix:
+            raise _UnprovedHeadline("Alphabet's cumulative group conflicts with its quarter header.")
+        ends = tuple(date(int(year), month, day) for year in labels[:2])
+    return label, ends, count
+
+
+def _amounts(row, label, count, *, dollars):
+    offsets = [column[0] for column in _PERIOD_COLUMNS[:count]]
+    symbols = {(offset, offset + 1): "$" for offset in offsets} if dollars else {}
+    columns = [(offset + int(dollars), offset + 2) for offset in offsets]
+    expected = {(0, 3): label, **symbols}
+    if (row.width != _TABLE_WIDTH or set(row.cells) != (set(expected) | set(columns))
+            or any(row.cells[coord] != text for coord, text in expected.items())):
+        raise _UnprovedHeadline("The revenue values do not occupy the exact reported columns.")
+    amounts = [row.cells[column] for column in columns]
+    if any(not _AMOUNT.fullmatch(value) for value in amounts):
+        raise _UnprovedHeadline("Revenue needs explicit nonnegative amounts in the printed units.")
+    return tuple(Decimal(value.replace(",", "")) for value in amounts)
+
+
+def _extract_table(parser, *, apple, metric_label):
+    if parser.in_statement or parser.table_depth or parser.unit_label is None:
+        raise _UnprovedHeadline("No complete consolidated statement was verified.")
+    units = _UNITS.fullmatch(parser.unit_label)
+    if units is None or apple != units["exception"].startswith("except number of shares"):
+        raise _UnprovedHeadline("The income statement's million-unit header is required.")
+    rows = [row for row in parser.rows if row.cells]
+    matches = [index for index, row in enumerate(rows) if metric_label in row.cells.values()]
+    if len(matches) != 1 or matches[0] not in ((5,) if apple else (2, 3)):
+        raise _UnprovedHeadline("A unique revenue row below the known period headers is required.")
+    metric = matches[0]
+    if any(row.width != _TABLE_WIDTH for row in rows[1:]):
+        raise _UnprovedHeadline("The statement rows have inconsistent widths.")
+    label, ends, count = _quarter_headers(rows[0], rows[1], apple=apple)
+    amounts = _amounts(rows[metric], metric_label, count, dollars=not apple)
+    if apple:
+        if rows[2].cells != {(0, 3): "Net sales:"}:
+            raise _UnprovedHeadline("The Apple revenue row must belong to net sales.")
+        products = _amounts(rows[3], "Products", count, dollars=True)
+        services = _amounts(rows[4], "Services", count, dollars=False)
+        if any(int(product) + int(service) != int(total) for product, service, total in zip(products, services, amounts)):
+            raise _UnprovedHeadline("Apple's consolidated net sales do not agree with the supporting rows.")
+    elif metric == 3:
+        if count != 4 or rows[2].cells != {(3, 12): "(unaudited)", (21, 24): "(unaudited)"}:
+            raise _UnprovedHeadline("Alphabet's supplemental statement header is ambiguous.")
+    current_index, prior_index = (0, 1) if apple else (1, 0)
+    current = ReportedQuarterRevenue(ends[current_index], amounts[current_index])
+    prior = ReportedQuarterRevenue(ends[prior_index], amounts[prior_index])
+    if current.period_end.year != prior.period_end.year + 1 or not 357 <= (current.period_end - prior.period_end).days <= 372:
+        raise _UnprovedHeadline("The printed quarter ends are outside the supported year-over-year pairing.")
+    return label, current, prior, "USD" if units["usd"] is not None else None
+
+
+def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
+    """Read immutable captured SEC bytes. Return None when any proof is absent."""
+    try:
+        html = _check_exhibit(source, response, retrieved_at)
+        issuer, heading, metric_label = _STATEMENTS[source.filing.cik]
+        parser = _StatementParser(issuer, heading)
+        parser.feed(html)
+        parser.close()
+        _reject_block_page(html, parser.visible_text())
+        label, current, prior, currency = _extract_table(parser, apple=source.filing.cik == _APPLE, metric_label=metric_label)
+        filed = _stamp(source.filing.published_at, allow_date=True).date()
+        if not 0 <= (filed - current.period_end).days <= 90:
+            return None
+        return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
+                                label, current, prior, 1_000_000, currency, parser.unit_label)
+    except ValueError:
+        return None

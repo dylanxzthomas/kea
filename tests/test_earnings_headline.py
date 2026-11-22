@@ -1,0 +1,196 @@
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import unittest
+
+from backend.documents import FetchResponse
+from backend.earnings_headline import extract_earnings_headline
+from backend.planned_source_acquisition import _unique_exhibit
+from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, bind_exhibit
+
+
+_APPLE = "0000320193"
+_ALPHABET = "0001652044"
+_ACQUIRED = "2026-11-22T18:37:24Z"
+_INDEX_ACQUIRED = "2026-11-22T18:37:21Z"
+_APPLE_UNIT = "(In millions, except number of shares, which are reflected in thousands, and per-share amounts)"
+_ALPHABET_UNIT = "(In millions, except per share amounts, unaudited)"
+_PUBLIC_CAPTURES = os.environ.get("KEA_EARNINGS_PUBLIC_CAPTURE_DIR")
+
+
+def _source(cik=_APPLE, *, form="8-K", published_at="2026-10-29T20:30:00Z"):
+    filing = FilingIdentity(cik, cik + "-26-000001", form, "primary.htm", published_at)
+    selected = ExhibitSelection("filing-exhibit.htm", 2)
+    return IndexedDocument(filing, selected, filing.document_url(selected.filename), filing.index_url,
+                           "a" * 64, _INDEX_ACQUIRED, 999)
+
+
+def _row(*cells, width=24):
+    parts = []
+    offset = 0
+    for start, end, text in cells:
+        if offset < start:
+            parts.append(f'<td colspan="{start - offset}"></td>')
+        parts.append(f'<td colspan="{end - start}">{text}</td>')
+        offset = end
+    if offset < width:
+        parts.append(f'<td colspan="{width - offset}"></td>')
+    return "<tr>" + "".join(parts) + "</tr>"
+
+
+def _amount_row(label, values, *, dollars):
+    cells = [(0, 3, label)]
+    for column, amount in zip((3, 9, 15, 21), values):
+        if dollars:
+            cells.append((column, column + 1, "$"))
+        cells.append((column + int(dollars), column + 2, amount))
+    return _row(*cells)
+
+
+def _apple_statement(unit=_APPLE_UNIT):
+    rows = (
+        _row(),
+        _row((3, 12, "Three Months Ended"), (15, 24, "Twelve Months Ended")),
+        _row((3, 6, "September 26,<br>2026"), (9, 12, "September 27,<br>2025"),
+             (15, 18, "September 26,<br>2026"), (21, 24, "September 27,<br>2025")),
+        _row((0, 3, "Net sales:")),
+        _amount_row("Products", ("9,000", "7,800", "34,000", "33,000"), dollars=True),
+        _amount_row("Services", ("3,000", "2,200", "12,000", "9,000"), dollars=False),
+        _amount_row("Total net sales (1)", ("12,000", "10,000", "46,000", "42,000"), dollars=False),
+    )
+    return ("<div>Apple Inc.</div><div>CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)</div>"
+            f"<div>{unit}</div><table>{''.join(rows)}</table>")
+
+
+def _alphabet_statement(unit=_ALPHABET_UNIT):
+    rows = (
+        _row(),
+        _row((3, 12, "Quarter Ended September 30,"), (15, 24, "Year To Date September 30,")),
+        _row((3, 6, "2025"), (9, 12, "2026"), (15, 18, "2025"), (21, 24, "2026")),
+        _amount_row("Revenues", ("10,000", "12,000", "42,000", "46,000"), dollars=True),
+    )
+    return ("<div>Alphabet Inc.</div><div>CONSOLIDATED STATEMENTS OF INCOME</div>"
+            f"<div>{unit}</div><table>{''.join(rows)}</table>")
+
+
+def _response(source, statement):
+    header = f"<DOCUMENT>\n<TYPE>EX-99.1\n<SEQUENCE>{source.selection.sequence}\n<FILENAME>{source.selection.filename}"
+    body = (header + "\n<DESCRIPTION>EX-99.1\n<TEXT>\n<html><body>" + statement
+            + "</body></html>\n</TEXT>\n</DOCUMENT>\n").encode("utf-8")
+    return FetchResponse(200, body, source.source_url)
+
+
+class EarningsHeadlineTests(unittest.TestCase):
+    def test_quarter_amounts_small_numeric_scope_and_exact_binding(self):
+        for cik, statement, label, current, prior in (
+            (_APPLE, _apple_statement(), "Three Months Ended", date(2026, 9, 26), date(2025, 9, 27)),
+            (_ALPHABET, _alphabet_statement(), "Quarter Ended September 30,", date(2026, 9, 30), date(2025, 9, 30)),
+        ):
+            with self.subTest(cik=cik):
+                source = _source(cik)
+                response = _response(source, statement)
+                proof = extract_earnings_headline(source, response, retrieved_at=_ACQUIRED)
+                self.assertIsNotNone(proof)
+                self.assertEqual(proof.source, source)
+                self.assertEqual(proof.retrieved_at, _ACQUIRED)
+                self.assertEqual(proof.raw_sha256, sha256(response.body).hexdigest())
+                self.assertEqual(proof.quarter_label, label)
+                self.assertEqual((proof.current.period_end, proof.current.amount), (current, Decimal("12000")))
+                self.assertEqual((proof.prior.period_end, proof.prior.amount), (prior, Decimal("10000")))
+                self.assertEqual(proof.scale, 1_000_000)
+                self.assertIsNone(proof.currency, "A dollar symbol alone does not prove USD.")
+
+    def test_explicit_currency_requires_the_statement_unit_header(self):
+        source = _source()
+        unit = _APPLE_UNIT.replace("In millions", "In millions of U.S. dollars")
+        explicit = extract_earnings_headline(source, _response(source, _apple_statement(unit)), retrieved_at=_ACQUIRED)
+        self.assertEqual(explicit.currency, "USD")
+        unrelated_text = "<p>U.S. dollars are used in this press release narrative.</p>" + _apple_statement()
+        proof = extract_earnings_headline(source, _response(source, unrelated_text), retrieved_at=_ACQUIRED)
+        self.assertIsNone(proof.currency)
+
+    def test_transport_binding_and_exhibit_identity_fail_closed(self):
+        source = _source()
+        captured = _response(source, _apple_statement())
+        wrong_filename = replace(captured, body=captured.body.replace(b"<FILENAME>filing-exhibit.htm", b"<FILENAME>other.htm"))
+        wrong_type = replace(captured, body=captured.body.replace(b"<TYPE>EX-99.1", b"<TYPE>EX-99.2"))
+        wrong_sequence = replace(captured, body=captured.body.replace(b"<SEQUENCE>2", b"<SEQUENCE>3"))
+        double_envelope = replace(captured, body=captured.body + captured.body)
+        for response in (
+            replace(captured, final_url=source.index_url),
+            replace(captured, status=302),
+            replace(captured, content_encoding="gzip"),
+            replace(captured, body=b"<html/>"),
+            wrong_filename, wrong_type, wrong_sequence, double_envelope,
+        ):
+            with self.subTest(response=repr(response.body[:68])):
+                self.assertIsNone(extract_earnings_headline(source, response, retrieved_at=_ACQUIRED))
+        self.assertIsNone(extract_earnings_headline(source, captured, retrieved_at="2026-11-22T18:37:20Z"))
+        for mismatch in (_source(_ALPHABET), _source("0001045810"), _source(form="8-K/A"),
+                         _source(published_at="2026-09-23T20:30:00Z")):
+            self.assertIsNone(extract_earnings_headline(mismatch, _response(mismatch, _apple_statement()), retrieved_at=_ACQUIRED))
+
+    def test_ambiguous_table_geometry_or_periods_fail_closed(self):
+        source = _source(_ALPHABET)
+        statement = _alphabet_statement()
+        variants = (
+            statement.replace("Quarter Ended September 30,", "Nine Months Ended September 30,"),
+            statement.replace("Year To Date September 30,", "Year To Date June 30,"),
+            statement.replace('colspan="9">Quarter', 'colspan="8">Quarter'),
+            statement.replace('colspan="1">12,000', 'colspan="2">12,000'),
+            statement.replace('colspan="1">12,000', 'rowspan="2" colspan="1">12,000'),
+            statement.replace('colspan="1">12,000', 'colspan="1" style="display:none">12,000'),
+            statement.replace("12,000", "12,000.00"),
+            statement.replace(">2025<", ">2026<"),
+            statement.replace("In millions", "In thousands"),
+            statement + statement,
+        )
+        for index, variant in enumerate(variants):
+            with self.subTest(variant=index):
+                self.assertIsNone(extract_earnings_headline(source, _response(source, variant), retrieved_at=_ACQUIRED))
+        apple = _source()
+        bad_total = _apple_statement().replace("12,000", "12,001")
+        self.assertIsNone(extract_earnings_headline(apple, _response(apple, bad_total), retrieved_at=_ACQUIRED))
+
+    @unittest.skipUnless(_PUBLIC_CAPTURES, "Supply retained public SEC exhibits to replay all eight real cases.")
+    def test_retained_public_sec_exhibits(self):
+        expected = {
+            "0000320193-26-000005": ("2025-12-27", 143756, "2024-12-28", 124300),
+            "0000320193-26-000011": ("2026-03-28", 111184, "2025-03-29", 95359),
+            "0000320193-26-000018": ("2026-06-27", 109417, "2025-06-28", 94036),
+            "0000320193-26-000024": ("2026-09-26", 114477, "2025-09-27", 102466),
+            "0001652044-26-000012": ("2025-12-31", 113828, "2024-12-31", 96469),
+            "0001652044-26-000043": ("2026-03-31", 109896, "2025-03-31", 90234),
+            "0001652044-26-000066": ("2026-06-30", 119796, "2025-06-30", 96428),
+            "0001652044-26-000080": ("2026-09-30", 127577, "2025-09-30", 102346),
+        }
+        directory = Path(_PUBLIC_CAPTURES)
+        captures = json.loads((directory / "capture.json").read_text())
+        self.assertEqual(set(captures), set(expected))
+        for accession, metadata in captures.items():
+            with self.subTest(accession=accession):
+                filing = FilingIdentity(**metadata["filing"])
+                self.assertEqual(filing.accession, accession)
+                index, exhibit = metadata["index"], metadata["exhibit"]
+                index_response = FetchResponse(200, (directory / (accession + ".index")).read_bytes(),
+                                               index["url"], index["content_type"])
+                bound = bind_exhibit(index_response.body, index_url=index_response.final_url, retrieved_at=index["timestamp"],
+                                     content_type=index_response.content_type, filing=filing, selection=_unique_exhibit(index_response))
+                self.assertEqual(bound.index_raw_sha256, index["sha256"])
+                response = FetchResponse(200, (directory / (accession + ".body")).read_bytes(),
+                                         exhibit["url"], exhibit["content_type"])
+                proof = extract_earnings_headline(bound, response, retrieved_at=exhibit["timestamp"])
+                self.assertIsNotNone(proof)
+                self.assertEqual(proof.raw_sha256, exhibit["sha256"])
+                self.assertEqual((proof.current.period_end.isoformat(), proof.current.amount,
+                                  proof.prior.period_end.isoformat(), proof.prior.amount), expected[accession])
+                self.assertIsNone(proof.currency)
+                self.assertEqual(proof.scale, 1_000_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
