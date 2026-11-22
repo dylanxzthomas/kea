@@ -7,6 +7,7 @@ struct AutomatedFilingUpdates: View {
     @Environment(\.locale) private var locale
     @State private var phase = Phase.loading
     @State private var receipt: OwnerFilingWatch?
+    @State private var receiptReadAt = Date.distantPast
     @State private var lead: OwnerDraft?
     @State private var reportedFigure: (request: AutomatedFilingFigure.Request, value: AutomatedFilingFigure)?
     @State private var showAllFilings = false
@@ -65,14 +66,22 @@ struct AutomatedFilingUpdates: View {
     }
 
     @ViewBuilder private func monitorStatus(_ receipt: OwnerFilingWatch) -> some View {
+        let unchecked = receipt.issuers.filter { $0.checkedAt == nil }.flatMap(\.symbols)
         if receipt.status == .checkFailed {
             NoticeView(text: "The last automatic SEC check could not finish.", symbol: "exclamationmark.triangle", tone: .caution)
         } else if receipt.status == .starting {
             note("Kea is preparing the first automatic check.")
+        } else if let planned = receipt.nextCheckAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  planned.addingTimeInterval(5 * 60) < receiptReadAt {
+            NoticeView(text: "The next automatic SEC check is overdue. Earlier updates are still available.",
+                       symbol: "exclamationmark.triangle", tone: .caution)
+        } else if !unchecked.isEmpty {
+            NoticeView(text: "The latest SEC check couldn’t verify \(unchecked.joined(separator: ", ")).",
+                       symbol: "exclamationmark.triangle", tone: .caution)
         } else if receipt.items.isEmpty {
             if receipt.issuers.isEmpty {
                 note("No companies are set up for automatic filing checks.")
-            } else if receipt.issuers.contains(where: { ["baseline", "check_failed", "unverified_observation"].contains($0.state) }) {
+            } else if receipt.issuers.contains(where: { $0.state == "baseline" }) {
                 note("The filing monitor is building or refreshing company coverage.")
             } else {
                 note("No new filings in the monitored SEC window.")
@@ -321,6 +330,7 @@ struct AutomatedFilingUpdates: View {
                     return
                 }
                 receipt = value
+                receiptReadAt = Date()
                 phase = .loaded
                 await readLead(value, session: session)
             } catch is CancellationError {

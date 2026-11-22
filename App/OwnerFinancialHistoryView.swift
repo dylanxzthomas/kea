@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 struct OwnerFinancialHistoryView: View {
@@ -147,11 +148,14 @@ struct OwnerFinancialHistorySection: View {
                 Text("\(period.label) · \(currency) · \(basis)")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
-                Text("Tap a period to see the SEC filing that reported its figure.")
-                    .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 if let change = metric.yearOverYear(quarterly: period == .quarterly) {
                     comparison(change, metric: metric, currency: currency, basis: basis)
                 }
+                if !typeSize.isAccessibilitySize {
+                    reportedHistoryChart(points, metric: metric, currency: currency)
+                }
+                Text("Tap a period to see the SEC filing that reported its figure.")
+                    .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 Hairline()
                 ForEach(points) { point in
                     if let url = URL(string: point.filingUrl) {
@@ -164,6 +168,69 @@ struct OwnerFinancialHistorySection: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func reportedHistoryChart(_ points: [OwnerFinancialHistory.Point],
+                                                  metric: OwnerFinancialHistory.Metric, currency: String) -> some View {
+        let samples = points.reversed().compactMap(ReportedHistoryBar.init)
+        if samples.count >= 2, let first = samples.first, let last = samples.last,
+           samples.contains(where: { $0.amount != 0 }) {
+            // Use elapsed calendar time so missing quarters leave a gap. Zero is
+            // the baseline for both positive and negative reported figures.
+            let ticks = samples.count > 5 ? stride(from: 0, to: samples.count, by: 2).map { samples[$0].date }
+                                           : samples.map(\.date)
+            let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
+            let minimum = min(0, samples.map(\.amount).min() ?? 0)
+            let maximum = max(0, samples.map(\.amount).max() ?? 0)
+            Chart(samples) { sample in
+                BarMark(x: .value("Fiscal period ended", sample.date),
+                        y: .value("\(metric.label) in \(currency)", sample.amount),
+                        width: .fixed(16))
+                    .foregroundStyle(Palette.focus)
+            }
+            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 14))
+            .chartYScale(domain: minimum...maximum)
+            .chartXAxis {
+                AxisMarks(values: ticks) { value in
+                    AxisValueLabel {
+                        if let date = value.as(Date.self) {
+                            Text(date, format: period == .annual ? dateFormat.year() : dateFormat.month(.abbreviated).year(.twoDigits))
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel {
+                        if let amount = value.as(Double.self) {
+                            Text(amount, format: .number.notation(.compactName).precision(.fractionLength(0...1)).locale(locale))
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                }
+            }
+            .frame(height: 122)
+            .padding(.bottom, 12)
+            // The rows below provide exact values and original filings for each bar.
+            .accessibilityHidden(true)
+        }
+    }
+
+    private struct ReportedHistoryBar: Identifiable {
+        let date: Date
+        let amount: Double
+        var id: Date { date }
+
+        init?(_ point: OwnerFinancialHistory.Point) {
+            guard let date = OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true),
+                  let decimal = point.decimal else { return nil }
+            let amount = NSDecimalNumber(decimal: decimal).doubleValue
+            guard amount.isFinite else { return nil }
+            self.date = date
+            self.amount = amount
         }
     }
 
