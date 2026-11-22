@@ -6,6 +6,7 @@ struct OwnerResearchLoaders {
     var drafts: (String) async throws -> OwnerDraftListResponse
     var draft: (String, String) async throws -> OwnerDraft
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
+    var filingWatch: (() async throws -> OwnerFilingWatch?)?
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
@@ -17,6 +18,7 @@ struct OwnerResearchLoaders {
         drafts = { try await client.drafts(symbol: $0) }
         draft = { try await client.draft(symbol: $0, versionID: $1) }
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
+        filingWatch = { try await client.filingWatch() }
         financialHistory = { try await client.financialHistory(company: $0) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
@@ -34,11 +36,13 @@ struct OwnerResearchLoaders {
          financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
+         filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
         self.tsmQuarterReport = tsmQuarterReport
         self.antAnnualReport = antAnnualReport
+        self.filingWatch = filingWatch
     }
 }
 
@@ -487,6 +491,19 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try OwnerFilingCheckValidator.validate(response, symbols: symbols, companies: registry, now: now())
+        return response
+    }
+
+    /// Read the server's stored monitoring receipt with the current private session.
+    func readFilingWatch() async throws -> OwnerFilingWatch? {
+        try Task.checkCancellation()
+        guard isConnected else { throw CancellationError() }
+        guard let read = loaders?.filingWatch else { return nil }
+        let capturedSession = sessionID, registry = companies
+        let response = try await read()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        try response?.validate(companies: registry, now: now())
         return response
     }
 

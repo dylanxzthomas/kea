@@ -15,6 +15,17 @@ enum OwnerResearchError: LocalizedError, Equatable {
     }
 }
 
+extension OwnerResearchAPIClient {
+    /// The monitor runs on the server. Reading its receipt does not check SEC or start research.
+    func filingWatch() async throws -> OwnerFilingWatch? {
+        do {
+            return try await get(path: "owner/v1/filing-watch")
+        } catch OwnerResearchError.draftUnavailable {
+            return nil
+        }
+    }
+}
+
 /// No cookies, shared credentials, HTTP cache or redirects. A server redirect
 /// must never forward the private bearer token to another path or authority.
 final class OwnerResearchTransport: NSObject, URLSessionTaskDelegate {

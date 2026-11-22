@@ -30,7 +30,7 @@ struct UpdatesView: View {
                 Button("Open Companies") { router.show(.companies) }
                     .buttonStyle(SecondaryButtonStyle())
                 Hairline()
-                SectionHeader(title: "Alerts", detail: "Notifications are pending. Check SEC filings here when you want an update.")
+                SectionHeader(title: "Alerts", detail: "Phone notifications are pending. Filing updates appear here.")
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
@@ -48,9 +48,13 @@ struct UpdatesView: View {
 
     private var filingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "SEC filings")
+            SectionHeader(title: "What changed")
             switch owner.connection {
             case .connected:
+                AutomatedFilingUpdates(open: { workspace = OwnerWorkspaceStart(route: $0) })
+                    .id(owner.sessionID)
+                Hairline()
+                SectionHeader(title: "Check SEC filings manually")
                 UpdatesFilings(
                     companies: owner.priorityCompanies,
                     open: { workspace = OwnerWorkspaceStart(route: $0) }
@@ -61,7 +65,7 @@ struct UpdatesView: View {
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityAddTraits(.updatesFrequently)
             case .disconnected, .failed:
-                Text("Connect your private desk to check recent filings and open the originals.")
+                Text("Connect your private desk to see filing updates and Kea briefs.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Open Private desk") { workspace = .desk }

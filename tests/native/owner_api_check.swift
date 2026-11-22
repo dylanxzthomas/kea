@@ -152,6 +152,49 @@ private final class OwnerOfflineHTTP: URLProtocol {
         OwnerOfflineHTTP.data = catalog
         _ = try await api.companies()
         check(OwnerOfflineHTTP.captured.count == 3 && OwnerOfflineHTTP.captured.allSatisfy { $0.value(forHTTPHeaderField:"Authorization") == "Bearer "+token && $0.value(forHTTPHeaderField:"Cookie") == nil && $0.url?.absoluteString.contains(token) == false }, "Token is header-only on scoped requests; no cookies")
+
+        let issuer = value.company.researchCompany
+        let event = "sec:\(issuer.cik):0001045810-26-999999"
+        let item: [String: Any] = [
+            "symbol": issuer.symbol, "event_id": event, "form": "10-Q",
+            "published_at": value.sources[0].publishedAt, "source_url": value.sources[0].url,
+            "status": "ready", "version_id": value.versionId,
+        ]
+        let watch: [String: Any] = [
+            "schema_version": "owner-filing-watch-v1", "status": "active",
+            "last_checked_at": value.inspectedAt, "next_check_at": NSNull(), "budget_status": "exhausted",
+            "issuers": [["cik": issuer.cik, "symbols": [issuer.symbol], "state": "quiet", "checked_at": value.inspectedAt]],
+            "items": [item],
+        ]
+        OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: watch)
+        let automatic = try await api.filingWatch()
+        try automatic?.validate(companies: [issuer], now: clock)
+        let request = OwnerOfflineHTTP.captured.last
+        check(request?.httpMethod == "GET" && request?.url?.path == "/owner/v1/filing-watch" &&
+              request?.url?.query == nil && request?.httpBody == nil &&
+              request?.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
+              "Automatic filings read uses the private read-only transport")
+        var matchingJSON = try JSONSerialization.jsonObject(with: original) as! [String: Any]
+        matchingJSON["event_id"] = event
+        let matchingDraft = try decode(JSONSerialization.data(withJSONObject: matchingJSON))
+        check(automatic?.newestReady?.matches(matchingDraft, issuer: issuer) == true && automatic?.budgetStatus == "exhausted",
+              "Ready filing and exact version are bound to the verified issuer")
+        check(automatic?.newestReady?.matches(value, issuer: issuer) == false, "The same version for a different event cannot supply a filing summary")
+        for (key, invalid) in [("source_url", "https://www.sec.gov/Archives/edgar/data/789019/000104581026999999/fictional.htm"),
+                               ("event_id", "sec:0000789019:0001045810-26-999999"),
+                               ("version_id", "latest"), ("status", "queued"), ("symbol", "MSFT")] {
+            var invalidItem = item
+            invalidItem[key] = invalid
+            var invalidWatch = watch
+            invalidWatch["items"] = [invalidItem]
+            let data = try JSONSerialization.data(withJSONObject: invalidWatch)
+            let candidate = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: data)
+            check((try? candidate.validate(companies: [issuer], now: clock)) == nil, "Automatic filing rejects inconsistent \(key)")
+        }
+        OwnerOfflineHTTP.status = 404
+        let unsupported = try await api.filingWatch()
+        check(unsupported == nil, "Older owner server can omit automatic filing watch")
+
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {
             OwnerOfflineHTTP.status = status; OwnerOfflineHTTP.data = Data("secret-provider-body-must-not-leak".utf8)
             do { _ = try await api.companies(); preconditionFailure("Status accepted") }
