@@ -577,13 +577,10 @@ struct OwnerCompanyEntry: View {
         let readable: Bool
     }
 
-    private var latest: OwnerDraftSummary? {
-        guard owner.isConnected, case .stored(let summary, _, _, _) = owner.coverage(company.symbol) else { return nil }
-        return summary
-    }
+    private var latest: OwnerDraftSummary? { currentListing.first }
 
     private var readKey: String? {
-        latest.map { "\(owner.sessionID)|\(company.symbol)|\(company.cik)|\($0.versionId)" }
+        latest.map { "\(owner.sessionID)|\(company.symbol)|\(company.cik)|\($0.versionId)|\(savedBrief(for: $0) != nil)" }
     }
 
     /// The read result for the current key, re-checked for access at render.
@@ -598,9 +595,7 @@ struct OwnerCompanyEntry: View {
             return .init(versionID: snapshot.id, title: draft.draft.title, savedAt: snapshot.savedAt)
         }.first
         let latestInput = latest.map { summary -> OwnerCompanyBriefChoice.Latest in
-            let exactSaved = owner.availableSavedDraft(summary.versionId).flatMap { draft in
-                draft.company.symbol == company.symbol && draft.company.cik == company.cik ? draft.draft.title : nil
-            }
+            let exactSaved = savedBrief(for: summary)?.draft.title
             let readTitle = readHere.draft.flatMap { draft in
                 draft.versionId == summary.versionId && draft.eventId == summary.eventId
                     && draft.company.symbol == company.symbol && draft.company.cik == company.cik ? draft.draft.title : nil
@@ -677,6 +672,12 @@ struct OwnerCompanyEntry: View {
         return draft
     }
 
+    private func savedBrief(for summary: OwnerDraftSummary) -> OwnerDraft? {
+        guard let draft = savedBrief(summary.versionId), draft.eventId == summary.eventId,
+              draft.provenance.completedAt == summary.generatedAt else { return nil }
+        return draft
+    }
+
     private func earlierBriefs(excluding target: OwnerCompanyBriefChoice.Target) -> [EarlierBrief] {
         let listing = currentListing
         let listedIDs = Set(listing.map(\.versionId))
@@ -685,9 +686,7 @@ struct OwnerCompanyEntry: View {
         case .company: nil
         }
         let rows = listing.filter { $0.versionId != currentID }.map { summary in
-            let saved = savedBrief(summary.versionId).flatMap { draft in
-                draft.eventId == summary.eventId && draft.provenance.completedAt == summary.generatedAt ? draft : nil
-            }
+            let saved = savedBrief(for: summary)
             let title = saved?.draft.title ?? (summary.isAccessRedacted ? "Brief unavailable" : summary.title)
             return EarlierBrief(id: summary.versionId, title: title, generatedAt: summary.generatedAt,
                                 saved: saved != nil, readable: saved != nil || !summary.isAccessRedacted)
@@ -733,7 +732,7 @@ struct OwnerCompanyEntry: View {
 
     private func readLatest() async {
         guard let key = readKey, let summary = latest, !summary.isAccessRedacted,
-              owner.availableSavedDraft(summary.versionId) == nil else { return }
+              savedBrief(for: summary) == nil else { return }
         let draft: OwnerDraft?
         do { draft = try await owner.readDraftForDesk(symbol: company.symbol, versionID: summary.versionId) }
         catch is CancellationError { return }
