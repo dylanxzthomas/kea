@@ -80,6 +80,31 @@ private enum OwnerContainedQuoteDisplay {
 
 // MARK: - Route resolution
 
+// BEGIN FOUNDATION DRAFT ROUTE
+/// The server can wrap one issuer-level version under several tickers. A reader opens the
+/// wrapper for its own route, including when a different wrapper has been saved on this device.
+struct OwnerDraftRouteIdentity {
+    let symbol: String
+    let versionID: String
+    let cik: String?
+
+    func matches(_ draft: OwnerDraft) -> Bool {
+        draft.versionId == versionID && draft.company.symbol == symbol && (cik == nil || draft.company.cik == cik)
+    }
+
+    @MainActor func savedSnapshot(in owner: OwnerResearchStore) -> OwnerSavedSnapshot? {
+        guard let saved = owner.savedSnapshot(versionID), matches(saved.draft) else { return nil }
+        return saved
+    }
+
+    @MainActor func loadIfNeeded(in owner: OwnerResearchStore, hasReadableDraft: Bool) {
+        guard owner.isConnected, savedSnapshot(in: owner) == nil, !hasReadableDraft,
+              !(owner.requestedDraftSymbol == symbol && owner.requestedDraftID == versionID && owner.detailPhase == .loading) else { return }
+        owner.loadDraft(symbol: symbol, versionID: versionID)
+    }
+}
+// END FOUNDATION DRAFT ROUTE
+
 /// Resolves one private version: the copy saved on this device first (the exact version with
 /// its original clocks), otherwise the owner server's stored draft.
 struct OwnerDraftRouteView: View {
@@ -96,10 +121,20 @@ struct OwnerDraftRouteView: View {
     /// Drafts the open workspace already read in this session (for a desk row or company card).
     @EnvironmentObject private var figures: OwnerDeskFigures
 
+    private var identity: OwnerDraftRouteIdentity {
+        let cik = owner.companies.first { $0.symbol == symbol }?.cik ?? ResearchCompany.initial.first { $0.symbol == symbol }?.cik
+        return OwnerDraftRouteIdentity(symbol: symbol, versionID: versionID, cik: cik)
+    }
+
+    private var savedHere: OwnerSavedSnapshot? { identity.savedSnapshot(in: owner) }
+
     /// The same draft the row or card was showing, so opening it needs no second request and
     /// the transition lands on content, not a placeholder.
     /// Held for this requested company and version, and readable now.
-    private var heldHere: OwnerDraft? { figures.readable(symbol, versionID, in: owner) }
+    private var heldHere: OwnerDraft? {
+        guard let draft = figures.readable(symbol, versionID, in: owner), identity.matches(draft) else { return nil }
+        return draft
+    }
 
     /// A draft opened from the shared cache is pinned here at once, with its session, so the
     /// cache's eviction cannot remove the only copy an open reader has.
@@ -109,8 +144,7 @@ struct OwnerDraftRouteView: View {
     }
 
     private var pinnedHere: OwnerDraft? {
-        guard owner.isConnected, let pinned, pinned.session == owner.sessionID, pinned.draft.versionId == versionID,
-              pinned.draft.company.symbol == symbol else { return nil }
+        guard owner.isConnected, let pinned, pinned.session == owner.sessionID, identity.matches(pinned.draft) else { return nil }
         return owner.availableDraft(pinned.draft)
     }
 
@@ -123,15 +157,14 @@ struct OwnerDraftRouteView: View {
 
     private var loadedHere: OwnerDraft? {
         guard foregroundIsHere, owner.detailPhase == .loaded, let draft = owner.selectedDraft,
-              draft.versionId == versionID, draft.company.symbol == symbol else { return nil }
+              identity.matches(draft) else { return nil }
         // Revalidated on every use: source access can expire while a draft is open.
         return owner.availableDraft(draft)
     }
 
     /// The saved copy when one is readable, otherwise this session's loaded draft.
     private var resolved: (draft: OwnerDraft, snapshot: OwnerSavedSnapshot?)? {
-        if let draft = owner.availableSavedDraft(versionID) { return (draft, owner.savedSnapshot(versionID)) }
-        if owner.isSaved(versionID) { return nil }
+        if let saved = savedHere { return owner.availableDraft(saved.draft).map { ($0, saved) } }
         return (loadedHere ?? pinnedHere ?? heldHere).map { ($0, nil) }
     }
 
@@ -141,7 +174,7 @@ struct OwnerDraftRouteView: View {
             // position, the viewed-source marks or an open sheet.
             if let resolved {
                 OwnerDraftReader(draft: resolved.draft, snapshot: resolved.snapshot)
-            } else if owner.isSaved(versionID) {
+            } else if savedHere != nil {
                 unavailable(title: "Your saved version is unavailable",
                             message: "This private version is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted.")
             } else if !owner.isConnected {
@@ -151,6 +184,9 @@ struct OwnerDraftRouteView: View {
             } else if foregroundIsHere, case .failed(let message) = owner.detailPhase {
                 unavailable(title: "Couldn't open this research brief",
                             message: "\(message) Nothing was substituted.", retry: true)
+            } else if foregroundIsHere, owner.detailPhase == .loaded, let draft = owner.selectedDraft, !identity.matches(draft) {
+                unavailable(title: "Couldn't open this research brief",
+                            message: "The response didn't match this company and version.", retry: true)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Opening the research brief…").font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
@@ -165,7 +201,7 @@ struct OwnerDraftRouteView: View {
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
-        .task(id: "\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
+        .task(id: "\(symbol)|\(identity.cik ?? "")|\(versionID)|\(owner.isConnected)|\(owner.sessionID)") { loadIfNeeded() }
         .onChange(of: loadedHere) { _, draft in
             guard let draft else { return }
             pinned = (draft, owner.sessionID)
@@ -179,7 +215,7 @@ struct OwnerDraftRouteView: View {
         .onChange(of: owner.sessionID) { _, _ in pinned = nil }
         // Removing the private save of a version that was opened from disk leaves nothing loaded:
         // read it from the server if a session is open, rather than waiting indefinitely.
-        .onChange(of: owner.isSaved(versionID)) { _, saved in if !saved { loadIfNeeded() } }
+        .onChange(of: savedHere == nil) { _, missing in if missing { loadIfNeeded() } }
         .onAppear {
             visible = true
             if let loadedHere { pinned = (loadedHere, owner.sessionID) } else { pinHeldIfNeeded() }
@@ -193,10 +229,7 @@ struct OwnerDraftRouteView: View {
     }
 
     private func loadIfNeeded() {
-        guard owner.availableSavedDraft(versionID) == nil, !owner.isSaved(versionID), owner.isConnected,
-              loadedHere == nil, pinnedHere == nil, heldHere == nil,
-              !(foregroundIsHere && owner.detailPhase == .loading) else { return }
-        owner.loadDraft(symbol: symbol, versionID: versionID)
+        identity.loadIfNeeded(in: owner, hasReadableDraft: loadedHere != nil || pinnedHere != nil || heldHere != nil)
     }
 
     private func unavailable(title: String, message: String, connect: Bool = false, retry: Bool = false) -> some View {
@@ -378,6 +411,15 @@ struct OwnerDraftReader: View {
 
     private let factLimit = 6
     private var isSaved: Bool { owner.isSaved(draft.versionId) }
+    private var anchorIdentity: OwnerDraftRouteIdentity {
+        OwnerDraftRouteIdentity(symbol: draft.company.symbol, versionID: draft.versionId, cik: draft.company.cik)
+    }
+    private var saveLabel: String {
+        if let saved = owner.savedSnapshot(draft.versionId), saved.draft.company.symbol != draft.company.symbol {
+            return "Remove private save under \(saved.draft.company.symbol)"
+        }
+        return isSaved ? "Remove this private save" : "Save this version privately"
+    }
     /// A model can return the required qualifier as the whole "interpretation". That is not analysis.
     private var writtenInterpretations: [OwnerDraftClaim] { OwnerBriefPresentation.writtenInterpretations(draft) }
     /// Source-only briefs offer a useful next step before long quoted tables.
@@ -476,7 +518,7 @@ struct OwnerDraftReader: View {
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel(isSaved ? "Remove this private save" : "Save this version privately")
+                .accessibilityLabel(saveLabel)
                 .accessibilityHint("Private saves stay on this device, apart from Saved research")
                 .sensoryFeedback(trigger: isSaved) { _, saved in saved ? .success : .selection }
             }
@@ -683,7 +725,7 @@ struct OwnerDraftReader: View {
         layout.returningToTop = true
         layout.resumed = nil
         cancelPendingSave()
-        if isSaved, owner.savedSnapshot(draft.versionId)?.anchor != nil { try? owner.setAnchor(nil, for: draft.versionId) }
+        if anchorIdentity.savedSnapshot(in: owner)?.anchor != nil { try? owner.setAnchor(nil, for: draft.versionId) }
         withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("top", anchor: .top) }
         withMotion(Motion.fade, reduceMotion: reduceMotion) { showResumed = false }
     }
@@ -691,8 +733,8 @@ struct OwnerDraftReader: View {
     /// The store writes its file on every change, so a section is saved after scrolling settles.
     private func scheduleAnchorSave(_ section: String) {
         cancelPendingSave()
-        guard isSaved else { return }
-        let versionID = draft.versionId
+        let identity = anchorIdentity
+        guard identity.savedSnapshot(in: owner) != nil else { return }
         layout.resumed = nil
         layout.pendingAnchor = section
         layout.pendingSave = Task { @MainActor [layout, owner] in
@@ -700,7 +742,9 @@ struct OwnerDraftReader: View {
             guard !Task.isCancelled, layout.pendingAnchor == section else { return }
             layout.pendingAnchor = nil
             layout.pendingSave = nil
-            if owner.savedSnapshot(versionID)?.anchor != section { try? owner.setAnchor(section, for: versionID) }
+            if let saved = identity.savedSnapshot(in: owner), saved.anchor != section {
+                try? owner.setAnchor(section, for: identity.versionID)
+            }
         }
     }
 
@@ -715,7 +759,7 @@ struct OwnerDraftReader: View {
     private func flushAnchor(cancelOnly: Bool = false) {
         let waiting = layout.pendingAnchor
         cancelPendingSave()
-        guard !cancelOnly, let waiting, isSaved, owner.savedSnapshot(draft.versionId)?.anchor != waiting else { return }
+        guard !cancelOnly, let waiting, let saved = anchorIdentity.savedSnapshot(in: owner), saved.anchor != waiting else { return }
         try? owner.setAnchor(waiting, for: draft.versionId)
     }
 
@@ -774,7 +818,9 @@ struct OwnerDraftReader: View {
     @ViewBuilder private var newerVersion: some View {
         if let newest = owner.listings[draft.company.symbol]?.items.first, newest.versionId != draft.versionId,
            let newestDate = ResearchDate.parse(newest.generatedAt), let thisDate = ResearchDate.parse(draft.provenance.completedAt), newestDate > thisDate {
-            NavigationLink(value: OwnerRoute.draft(symbol: draft.company.symbol, versionID: newest.versionId, preferSaved: owner.availableSavedDraft(newest.versionId) != nil)) {
+            let identity = OwnerDraftRouteIdentity(symbol: draft.company.symbol, versionID: newest.versionId, cik: draft.company.cik)
+            let saved = owner.availableDraft(identity.savedSnapshot(in: owner)?.draft) != nil
+            NavigationLink(value: OwnerRoute.draft(symbol: draft.company.symbol, versionID: newest.versionId, preferSaved: saved)) {
                 Label("Read a newer version", systemImage: "arrow.triangle.branch")
             }
             .buttonStyle(SecondaryButtonStyle())

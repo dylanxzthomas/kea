@@ -1,7 +1,7 @@
 // Production presentation policy and reader geometry are injected verbatim by the runner.
 // Authored data only; selection does not establish financial truth or source permission.
 @main struct OwnerBriefPresentationCheck {
-    static func main() throws {
+    @MainActor static func main() async throws {
         var checks = 0
         func check(_ condition: Bool, _ label: String) { precondition(condition, label); checks += 1 }
         let input = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -87,6 +87,73 @@
                 check(layout.section(in: ordered) == "top", "Reading the untagged early Ask region remains in the top checkpoint")
             }
         }
-        print("PASS: \(checks) production brief selection and reordered-checkpoint cases; authored data, no app/GUI/source/model calls.")
+
+        // Alias wrappers share the authored issuer's immutable version ID. The symbols exercise
+        // the same routing shape as Alphabet's share classes, with no real Alphabet figures.
+        func wrapper(_ file: String, symbol: String) throws -> OwnerDraft {
+            let data = try Data(contentsOf: input.appendingPathComponent(file + ".json"))
+            var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            var company = object["company"] as! [String: Any]
+            company["symbol"] = symbol
+            object["company"] = company
+            return try ResearchJSON.decoder.decode(OwnerDraft.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let classA = try wrapper("draft", symbol: "GOOGL")
+        let classC = try wrapper("draft", symbol: "GOOG")
+        let expiringA = try wrapper("expiring-draft", symbol: "GOOGL")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("owner-reader-alias-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let directoryFixtures = [classA.company.researchCompany, classC.company.researchCompany]
+        var requests: [String] = []
+        var clock = Date().addingTimeInterval(5)
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { clock }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { directoryFixtures }, drafts: { _ in throw OwnerResearchError.offline }, draft: { symbol, version in
+                requests.append("\(symbol)|\(version)")
+                guard symbol == classC.company.symbol, version == classC.versionId else { throw OwnerResearchError.draftUnavailable }
+                return classC
+            })
+        })
+        func waitFor(_ predicate: () -> Bool) async throws {
+            for _ in 0..<1000 { if predicate() { return }; try await Task.sleep(for: .milliseconds(1)) }
+            preconditionFailure("Owner reader transition did not complete")
+        }
+        try store.save(classA)
+        try store.setAnchor("facts", for: classA.versionId)
+        try store.save(expiringA)
+        let classARoute = OwnerDraftRouteIdentity(symbol: "GOOGL", versionID: classA.versionId, cik: classA.company.cik)
+        let classCRoute = OwnerDraftRouteIdentity(symbol: "GOOG", versionID: classC.versionId, cik: classC.company.cik)
+        let wrongIssuer = OwnerDraftRouteIdentity(symbol: "GOOGL", versionID: classA.versionId, cik: "0000000001")
+        let exactSave = classARoute.savedSnapshot(in: store)
+        check(store.availableDraft(exactSave?.draft) == classA && exactSave?.anchor == "facts", "Exact offline saved wrapper and reading position remain available")
+        check(classCRoute.savedSnapshot(in: store) == nil && wrongIssuer.savedSnapshot(in: store) == nil,
+              "A saved issuer version cannot satisfy another symbol or a different known issuer")
+        classCRoute.loadIfNeeded(in: store, hasReadableDraft: false)
+        check(store.detailPhase == .idle && requests.isEmpty, "A foreign local save is unavailable offline and starts no transport")
+
+        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "c", count: 64))
+        try await waitFor { store.isConnected }
+        classARoute.loadIfNeeded(in: store, hasReadableDraft: false)
+        check(store.detailPhase == .idle && requests.isEmpty, "The exact saved copy still avoids a connected read")
+        classCRoute.loadIfNeeded(in: store, hasReadableDraft: false)
+        classCRoute.loadIfNeeded(in: store, hasReadableDraft: false)
+        try await waitFor { store.detailPhase == .loaded }
+        check(requests == ["GOOG|\(classC.versionId)"] && store.selectedDraft == classC,
+              "A readable other-alias save permits one authenticated read of the requested wrapper")
+        check(classARoute.savedSnapshot(in: store)?.anchor == "facts" && classCRoute.savedSnapshot(in: store) == nil,
+              "Opening the other wrapper keeps the original save and reading position")
+
+        let expiry = expiringA.sources.compactMap { $0.permissions.expiresAt }.compactMap(ResearchDate.parse).min()!
+        clock = expiry.addingTimeInterval(1)
+        let expiredExact = OwnerDraftRouteIdentity(symbol: "GOOGL", versionID: expiringA.versionId, cik: expiringA.company.cik)
+        let expiredOther = OwnerDraftRouteIdentity(symbol: "GOOG", versionID: expiringA.versionId, cik: expiringA.company.cik)
+        check(expiredExact.savedSnapshot(in: store) != nil && store.availableSavedDraft(expiringA.versionId) == nil,
+              "An expired exact local save remains preserved and its text is unavailable")
+        expiredExact.loadIfNeeded(in: store, hasReadableDraft: false)
+        check(store.detailPhase == .loaded, "The exact expired local copy does not start a replacement read")
+        expiredOther.loadIfNeeded(in: store, hasReadableDraft: false)
+        try await waitFor { if case .failed = store.detailPhase { return true }; return false }
+        check(requests.last == "GOOG|\(expiringA.versionId)" && requests.count == 2 && store.selectedDraft == nil,
+              "An expired other-alias save permits the exact authenticated lookup and honors its access refusal")
+        print("PASS: \(checks) production brief selection, checkpoint and exact route cases with authored data.")
     }
 }

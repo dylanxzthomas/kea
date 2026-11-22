@@ -15,11 +15,14 @@ def main() -> int:
     end = "// END FOUNDATION BRIEF PRESENTATION"
     assert reader.count(start) == reader.count(end) == 1
     policy = reader.split(start, 1)[1].split(end, 1)[0]
+    route_start, route_end = "// BEGIN FOUNDATION DRAFT ROUTE\n", "// END FOUNDATION DRAFT ROUTE"
+    assert reader.count(route_start) == reader.count(route_end) == 1
+    route = reader.split(route_start, 1)[1].split(route_end, 1)[0]
     geometry = "private final class OwnerReaderLayout {" + reader.split("private final class OwnerReaderLayout {", 1)[1].split("\nprivate extension View", 1)[0]
     with tempfile.TemporaryDirectory(prefix="owner-brief-presentation-") as directory:
         temporary = Path(directory)
         source = temporary / "check.swift"
-        source.write_text("import Foundation\n" + policy + geometry + (ROOT / "tests/native/owner_brief_presentation_check.swift").read_text())
+        source.write_text("import Foundation\n" + policy + route + geometry + (ROOT / "tests/native/owner_brief_presentation_check.swift").read_text())
         binary = temporary / "check"
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, str(source), "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=240)
