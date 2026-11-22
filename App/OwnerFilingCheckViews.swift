@@ -160,7 +160,7 @@ struct OwnerFilingCompanyRow: View {
             if !listed.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(listed.prefix(limit)), id: \.filingId) { item in
-                        OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck, draft: storedDraft(for: item), company: company)
+                        OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck, draft: owner.storedDraft(forFilingID: item.filingId, symbols: observation.symbols), company: company)
                     }
                 }
                 if listed.count > limit || showAll {
@@ -240,22 +240,6 @@ struct OwnerFilingCompanyRow: View {
         }
     }
 
-    // MARK: Stored research
-
-    /// A stored or saved private draft whose source event is exactly this filing.
-    private func storedDraft(for item: OwnerFilingDescriptor) -> OwnerRoute? {
-        for symbol in observation.symbols {
-            if let summary = owner.listings[symbol]?.items.first(where: { $0.eventId == item.filingId }) {
-                return .draft(symbol: symbol, versionID: summary.versionId, preferSaved: owner.availableSavedDraft(summary.versionId) != nil)
-            }
-            if let snapshot = owner.savedSnapshots(symbol: symbol).first(where: { $0.draft.eventId == item.filingId }),
-               owner.availableSavedDraft(snapshot.id) != nil {
-                return .draft(symbol: symbol, versionID: snapshot.id, preferSaved: true)
-            }
-        }
-        return nil
-    }
-
     /// Every outcome leads to existing research or the company filing index.
     @ViewBuilder private var wayOn: some View {
         if let symbol = observation.symbols.first {
@@ -283,6 +267,34 @@ struct OwnerFilingCompanyRow: View {
     }
 }
 
+extension OwnerDraftSummary {
+    /// The listing API uses this placeholder when source access has expired.
+    var isAccessRedacted: Bool { title == "Private draft unavailable" }
+}
+
+extension OwnerResearchStore {
+    /// A private brief tied to this exact filing, using the checked issuer's symbols.
+    func storedDraft(forFilingID filingID: String, symbols: [String]) -> OwnerRoute? {
+        guard isConnected else { return nil }
+        for symbol in symbols {
+            for summary in listings[symbol]?.items ?? [] where summary.eventId == filingID && !summary.isAccessRedacted {
+                if let saved = availableSavedDraft(summary.versionId), saved.eventId == filingID {
+                    return .draft(symbol: symbol, versionID: summary.versionId, preferSaved: true)
+                }
+                if !isSaved(summary.versionId) {
+                    return .draft(symbol: symbol, versionID: summary.versionId, preferSaved: false)
+                }
+            }
+            if let snapshot = savedSnapshots(symbol: symbol).first(where: {
+                $0.draft.eventId == filingID && availableSavedDraft($0.id) != nil
+            }) {
+                return .draft(symbol: symbol, versionID: snapshot.id, preferSaved: true)
+            }
+        }
+        return nil
+    }
+}
+
 /// One filing: form, publication date, and the original on sec.gov. A loaded or saved private
 /// draft is linked only when its event is exactly this filing.
 struct OwnerFilingLinkRow: View {
@@ -292,6 +304,7 @@ struct OwnerFilingLinkRow: View {
     let isNew: Bool
     let draft: OwnerRoute?
     var company: ResearchCompany? = nil
+    var openDraft: ((OwnerRoute) -> Void)? = nil
     @State private var showOriginal = false
 
     private var url: URL? {
@@ -326,19 +339,26 @@ struct OwnerFilingLinkRow: View {
             }
 
             if let draft {
-                NavigationLink(value: draft) {
-                    Label("Read the brief from this filing", systemImage: "lock.doc")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.leading)
-                        .frame(minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                if let openDraft {
+                    Button { openDraft(draft) } label: { draftLabel }
+                        .buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: draft) { draftLabel }
+                        .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             if let company {
                 OwnerFilingResearchAction(company: company, filingID: item.filingId,
                     sourceLabel: "SEC Form \(item.form)", filedAt: item.publishedAt, originalURL: url)
             }
         }
+    }
+
+    private var draftLabel: some View {
+        Label("Read the brief from this filing", systemImage: "lock.doc")
+            .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }

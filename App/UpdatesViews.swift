@@ -53,7 +53,7 @@ struct UpdatesView: View {
             case .connected:
                 UpdatesFilings(
                     companies: owner.priorityCompanies,
-                    openCompany: { workspace = OwnerWorkspaceStart(route: .company($0)) }
+                    open: { workspace = OwnerWorkspaceStart(route: $0) }
                 )
                 .environmentObject(owner.filingChecks)
             case .connecting:
@@ -114,7 +114,7 @@ private struct UpdatesFilings: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var filings: OwnerFilingCheckStore
     let companies: [ResearchCompany]
-    let openCompany: (String) -> Void
+    let open: (OwnerRoute) -> Void
     private var symbols: [String] { Array(companies.prefix(5).map(\.symbol)) }
 
     var body: some View {
@@ -160,7 +160,7 @@ private struct UpdatesFilings: View {
         let observations = snapshot.observations.filter { !Set(symbols).isDisjoint(with: $0.symbols) }
         ForEach(observations) { observation in
             ForEach(companies.filter { observation.symbols.contains($0.symbol) }.prefix(1)) { company in
-                UpdatesFilingCompany(observation: observation, company: company) { openCompany(company.symbol) }
+                UpdatesFilingCompany(observation: observation, company: company, open: open)
                 Hairline()
             }
         }
@@ -172,9 +172,10 @@ private struct UpdatesFilings: View {
 }
 
 private struct UpdatesFilingCompany: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
     let observation: OwnerFilingObservation
     let company: ResearchCompany
-    let openCompany: () -> Void
+    let open: (OwnerRoute) -> Void
 
     private var status: String {
         switch observation.state {
@@ -194,8 +195,12 @@ private struct UpdatesFilingCompany: View {
     }
 
     var body: some View {
+        let session = owner.sessionID
         VStack(alignment: .leading, spacing: 4) {
-            Button(action: openCompany) {
+            Button {
+                guard owner.isConnected, owner.sessionID == session else { return }
+                open(.company(company.symbol))
+            } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -216,7 +221,13 @@ private struct UpdatesFilingCompany: View {
             Text(status).font(.footnote).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(items.prefix(observation.state == .newToLastCheck ? 3 : 1), id: \.filingId) { item in
-                OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck, draft: nil, company: company)
+                OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck,
+                                   draft: owner.storedDraft(forFilingID: item.filingId, symbols: observation.symbols),
+                                   company: company) { route in
+                    guard owner.isConnected, owner.sessionID == session,
+                          owner.storedDraft(forFilingID: item.filingId, symbols: observation.symbols) == route else { return }
+                    open(route)
+                }
             }
             if let clock = OwnerFilingCompanyRow.clock(observation) {
                 Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
@@ -255,8 +266,7 @@ private struct UpdatesPrivateBriefs: View {
         return companies.compactMap { company -> Item? in
             guard let listing = owner.listings[company.symbol], issuers.insert(company.cik).inserted else { return nil }
             return listing.items.compactMap { summary in
-                // The server redacts this summary when it knows access has ended.
-                guard summary.title != "Private draft unavailable", let date = ResearchDate.parse(summary.generatedAt) else { return nil }
+                guard !summary.isAccessRedacted, let date = ResearchDate.parse(summary.generatedAt) else { return nil }
                 return Item(company: company, summary: summary, generated: date)
             }
             .max { $0.generated < $1.generated }
