@@ -32,6 +32,7 @@ from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
 from .owner_quarter_report import OwnerQuarterReport
 from .owner_jobs import JobStore
+from .owner_market import AlpacaIEXClient, OwnerMarketData
 from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
@@ -96,6 +97,36 @@ class QuestionSettings:
 
 
 @dataclass(frozen=True)
+class MarketSettings:
+    key_id_env: str
+    secret_key_env: str
+
+    def __post_init__(self):
+        if (not all(isinstance(name, str) and re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", name)
+                    for name in (self.key_id_env, self.secret_key_env))
+                or self.key_id_env == self.secret_key_env
+                or "OWNER_RESEARCH_TOKEN" in (self.key_id_env, self.secret_key_env)):
+            raise RuntimeConfigurationError("Market data needs two dedicated server credential variables.")
+
+    def owner_data(self, environment, *, other_credentials):
+        key_id = environment.get(self.key_id_env, "")
+        secret = environment.get(self.secret_key_env, "")
+        if key_id == secret or any(value in other_credentials for value in (key_id, secret)):
+            return None
+        try:
+            return OwnerMarketData(AlpacaIEXClient(key_id, secret))
+        except ValueError:
+            return None
+
+
+def _market_settings(value):
+    _shape(value, {"provider", "key_id_env", "secret_key_env"})
+    if value["provider"] != "alpaca_iex":
+        raise RuntimeConfigurationError("Use the approved private market-data provider.")
+    return MarketSettings(value["key_id_env"], value["secret_key_env"])
+
+
+@dataclass(frozen=True)
 class RuntimeConfig:
     research_db: Path
     cost_db: Path
@@ -116,6 +147,7 @@ class RuntimeConfig:
     auto_policies: tuple[AutoIssuerPolicy, ...] = ()
     filing_watch_enabled: bool = False
     open_ended: bool = False
+    market_settings: MarketSettings | None = None
 
     def __post_init__(self):
         if (_stamp(self.period_start) >= _stamp(self.period_end)
@@ -137,6 +169,10 @@ class RuntimeConfig:
             raise RuntimeConfigurationError("Select an explicit canonical provider credential file path.")
         if self.api_key_env is not None and (not isinstance(self.api_key_env, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", self.api_key_env)):
             raise RuntimeConfigurationError("Choose one explicit credential environment name.")
+        if self.market_settings is not None:
+            if (not isinstance(self.market_settings, MarketSettings)
+                    or self.api_key_env in (self.market_settings.key_id_env, self.market_settings.secret_key_env)):
+                raise RuntimeConfigurationError("Market data requires distinct dedicated credential settings.")
         if type(self.https_origins) is not tuple:
             raise RuntimeConfigurationError("HTTPS origins must be an immutable explicit tuple.")
         if self.https_origins:
@@ -251,7 +287,8 @@ def load_runtime_config(path):
         raise RuntimeConfigurationError("The runtime manifest exceeds its bounded size.")
     value = json.loads(raw, object_pairs_hook=_pairs,
                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"}, {"https_origins", "port", "auto_policies", "filing_watch_enabled"})
+    _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"},
+           {"https_origins", "port", "auto_policies", "filing_watch_enabled", "market_data"})
     if value["schema"] != SCHEMA:
         raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
     base = path.parent
@@ -288,7 +325,9 @@ def load_runtime_config(path):
                          _path(credentials["api_key_file"], base) if "api_key_file" in credentials else None,
                          credentials.get("api_key_env"), tuple(origins), value.get("port", 8788),
                          _auto_policies(value["auto_policies"], base) if "auto_policies" in value else (),
-                         value.get("filing_watch_enabled", False), budget.get("open_ended", False))
+                         filing_watch_enabled=value.get("filing_watch_enabled", False),
+                         open_ended=budget.get("open_ended", False),
+                         market_settings=_market_settings(value["market_data"]) if "market_data" in value else None)
 
 
 def _active_period(config, at):
@@ -367,7 +406,7 @@ class AssistantRuntime:
                 self.service.close()
 
 
-def build_runtime(config, *, api_key, token):
+def build_runtime(config, *, api_key, token, market_environment=None):
     """Explicit serve assembly only; creates the separate jobs DB, but no work."""
     if not isinstance(config, RuntimeConfig) or not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", token, re.ASCII):
         raise RuntimeConfigurationError("An explicit runtime and dedicated owner bearer token are required.")
@@ -407,11 +446,15 @@ def build_runtime(config, *, api_key, token):
     if config.auto_policies:
         generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
                                                dependencies=configured_generation_dependencies, now=utc_now)
+    market_data = None
+    if config.market_settings is not None:
+        market_environment = os.environ if market_environment is None else market_environment
+        market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
                                 financial_history=OwnerFinancialHistory(sec),
                                 quarter_report=OwnerQuarterReport(sec, documents),
-                                annual_report=OwnerAnnualReport(config.sec_cache_dir))
+                                annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     def balance():
@@ -458,8 +501,9 @@ def main(argv=None, *, out=None, err=None, environment=None):
             print(configured_coverage(config), file=out)
             return 0
         verify_runtime_state(config)  # fail before credentials if ledger identity differs
-        api_key, token = _credentials(config, os.environ if environment is None else environment)
-        runtime = build_runtime(config, api_key=api_key, token=token)
+        runtime_environment = os.environ if environment is None else environment
+        api_key, token = _credentials(config, runtime_environment)
+        runtime = build_runtime(config, api_key=api_key, token=token, market_environment=runtime_environment)
         stop = threading.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
             handlers[sig] = signal.signal(sig, lambda *_: stop.set())

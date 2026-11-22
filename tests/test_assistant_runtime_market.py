@@ -1,0 +1,67 @@
+"""Optional market credentials remain independent of the assistant allowance."""
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from backend import assistant_runtime as runtime
+from tests.test_owner_api import request
+
+
+class MarketRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for item in ("research.sqlite3", "costs.sqlite3"):
+            (self.root / item).touch(mode=0o600)
+        self.path = self.root / "runtime.json"
+        self.value = {
+            "schema": runtime.SCHEMA, "research_db": "research.sqlite3", "cost_db": "costs.sqlite3",
+            "job_db": "jobs.sqlite3", "sec_cache_dir": "sec-cache",
+            "budget": {"period_start": "2026-11-18T00:00:00Z", "period_end": "2026-11-23T00:00:00Z",
+                       "cap_usd": "20", "authorized_remaining_usd": "20"},
+            "sec": {"user_agent": "Authored Fixture Contact fixture@invalid.invalid",
+                    "source_basis": "Offline fixture source basis for private owner tests."},
+            "questions": None, "plans": [], "credentials": {"api_key_env": "AUTHORED_OPENAI_KEY"},
+            "market_data": {"provider": "alpaca_iex", "key_id_env": "AUTHORED_MARKET_ID",
+                            "secret_key_env": "AUTHORED_MARKET_SECRET"},
+        }
+
+    def write(self):
+        self.path.write_text(json.dumps(self.value))
+
+    def test_dry_run_leaves_credentials_unread_and_provider_offline(self):
+        class PrivateEnvironment:
+            def get(self, *_):
+                raise AssertionError("Market dry-run read the environment")
+
+        self.write()
+        with patch.object(runtime.AlpacaIEXClient, "get", side_effect=AssertionError("Market network access")):
+            self.assertEqual(runtime.main(["--config", str(self.path)], out=io.StringIO(),
+                                          environment=PrivateEnvironment()), 0)
+        self.assertFalse((self.root / "jobs.sqlite3").exists())
+
+    def test_credentials_are_opt_in_and_cannot_reuse_openai_or_owner_keys(self):
+        self.write()
+        config = runtime.load_runtime_config(self.path)
+        market_env = {"AUTHORED_MARKET_ID": "authored-alpaca-id", "AUTHORED_MARKET_SECRET": "authored-alpaca-secret"}
+        owner_token = "f" * 64
+        with patch.object(runtime, "verify_runtime_state"):
+            configured = runtime.build_runtime(config, api_key="authored-model-key", token=owner_token,
+                                               market_environment=market_env)
+            self.assertIsNotNone(configured.service.owner.market_data)
+            reused_token = runtime.build_runtime(config, api_key="authored-model-key", token=owner_token,
+                                                  market_environment={**market_env, "AUTHORED_MARKET_SECRET": owner_token})
+            self.assertIsNone(reused_token.service.owner.market_data)
+            unconfigured = runtime.build_runtime(config, api_key="authored-model-key", token=owner_token,
+                                                  market_environment={})
+            self.assertEqual(request(unconfigured.service.owner, "/owner/v1/market/GOOG?range=1D")[1]["status"],
+                             "not_configured")
+
+        self.value["market_data"]["secret_key_env"] = "AUTHORED_OPENAI_KEY"
+        self.write()
+        with self.assertRaises(runtime.RuntimeConfigurationError):
+            runtime.load_runtime_config(self.path)
