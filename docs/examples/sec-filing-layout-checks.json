@@ -1,0 +1,491 @@
+{
+  "schema": "sec-filing-layout-checks-v1",
+  "rules": {
+    "aapl_quarter": {
+      "rule_id": "aapl-quarter-operations-and-expenses-v1",
+      "document_scope": "primary",
+      "forms": [
+        "10-Q"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)",
+          "end_heading": "See accompanying Notes to Condensed Consolidated Financial Statements.",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "In millions, except number of shares, which are reflected in thousands, and per-share amounts"
+          ],
+          "required_literals": [
+            "Total net sales",
+            "Gross margin",
+            "Operating income",
+            "Net income"
+          ]
+        },
+        {
+          "role": "current_context",
+          "start_heading": "Operating Expenses",
+          "end_heading": "Provision for Income Taxes",
+          "period_literals": [
+            "Three Months Ended",
+            "Operating expenses for"
+          ],
+          "unit_literals": [
+            "dollars in millions"
+          ],
+          "required_literals": [
+            "Total operating expenses",
+            "Research and Development",
+            "Selling, General and Administrative",
+            "compared to"
+          ]
+        }
+      ]
+    },
+    "aapl_annual": {
+      "document_scope": "primary",
+      "forms": [
+        "10-K"
+      ],
+      "passages": [
+        {
+          "end_heading": "See accompanying Notes to Consolidated Financial Statements.",
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "Years",
+            "September"
+          ],
+          "required_literals": [
+            "Total net sales",
+            "Gross margin",
+            "Operating income",
+            "Net income"
+          ],
+          "role": "current",
+          "start_heading": "CONSOLIDATED STATEMENTS OF OPERATIONS",
+          "unit_literals": [
+            "In millions"
+          ]
+        },
+        {
+          "end_heading": "Provision for Income Taxes",
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "Operating expenses for",
+            "compared to"
+          ],
+          "required_literals": [
+            "Research and Development",
+            "Selling, General and Administrative"
+          ],
+          "role": "current_context",
+          "start_heading": "Operating Expenses",
+          "unit_literals": [
+            "dollars in millions"
+          ]
+        }
+      ],
+      "rule_id": "aapl-annual-operations-and-expenses-v2"
+    },
+    "nvda_quarter": {
+      "rule_id": "nvda-quarter-income-statement-v1",
+      "document_scope": "primary",
+      "forms": [
+        "10-Q"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "Condensed Consolidated Statements of Income\n(In millions, except per share data)\n(Unaudited)",
+          "end_heading": "Condensed Consolidated Statements of Comprehensive Income",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "(In millions, except per share data)"
+          ],
+          "required_literals": [
+            "(Unaudited)",
+            "Revenue",
+            "Operating income",
+            "Net income"
+          ]
+        }
+      ]
+    },
+    "nvda_earnings": {
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "8-K"
+      ],
+      "passages": [
+        {
+          "end_heading": "CONDENSED CONSOLIDATED BALANCE SHEETS",
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "Three Months Ended",
+            "Nine Months Ended"
+          ],
+          "required_literals": [
+            "(Unaudited)",
+            "Revenue",
+            "Operating income",
+            "Net income"
+          ],
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF INCOME",
+          "unit_literals": [
+            "(In millions, except per share data)"
+          ]
+        },
+        {
+          "end_heading": "Highlights",
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "outlook for the",
+            "fiscal"
+          ],
+          "required_literals": [
+            "Revenue is expected",
+            "GAAP and non-GAAP gross margins"
+          ],
+          "role": "current_context",
+          "start_heading": "Outlook",
+          "unit_literals": [
+            "billion"
+          ]
+        }
+      ],
+      "rule_id": "nvda-quarterly-results-layout-v1"
+    },
+    "goog_annual": {
+      "rule_id": "goog-annual-income-and-oie-v1",
+      "document_scope": "primary",
+      "forms": [
+        "10-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONSOLIDATED STATEMENTS OF INCOME",
+          "end_heading": "See accompanying notes.",
+          "period_literals": [
+            "Year Ended December 31"
+          ],
+          "unit_literals": [
+            "(in millions, except per share amounts)"
+          ],
+          "required_literals": [
+            "Revenues",
+            "Income from operations",
+            "Other income (expense), net",
+            "Net income"
+          ]
+        },
+        {
+          "role": "current_context",
+          "start_heading": "Other Income (Expense), Net",
+          "end_heading": "Provision for Income Taxes",
+          "period_literals": [
+            "Year Ended December 31"
+          ],
+          "unit_literals": [
+            "in millions"
+          ],
+          "required_literals": [
+            "The following table presents OI&E",
+            "Other income (expense), net",
+            "Gain (loss) on equity securities, net"
+          ],
+          "forbidden_literals": [
+            "TABLE OF CONTENTS"
+          ]
+        }
+      ]
+    },
+    "goog_quarter": {
+      "rule_id": "goog-quarter-income-and-oie-v2",
+      "document_scope": "primary",
+      "forms": [
+        "10-Q"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONSOLIDATED STATEMENTS OF INCOME",
+          "end_heading": "See accompanying notes.",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "(in millions, except per share amounts; unaudited)"
+          ],
+          "required_literals": [
+            "Revenues",
+            "Income from operations",
+            "Other income (expense), net",
+            "Net income"
+          ]
+        },
+        {
+          "role": "current_context",
+          "start_heading": "Other Income (Expense), Net",
+          "end_heading": "Provision for Income Taxes",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "in millions"
+          ],
+          "required_literals": [
+            "The following table presents OI&E",
+            "Other income (expense), net"
+          ]
+        }
+      ]
+    },
+    "tsm_quarter": {
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "6-K"
+      ],
+      "passages": [
+        {
+          "end_heading": "NON-OPERATING INCOME AND EXPENSES",
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "required_literals": [
+            "NET REVENUE",
+            "COST OF REVENUE",
+            "GROSS PROFIT",
+            "INCOME FROM OPERATIONS"
+          ],
+          "role": "current",
+          "start_heading": "CONSOLIDATED STATEMENTS OF COMPREHENSIVE INCOME",
+          "unit_literals": [
+            "(In Thousands of New Taiwan Dollars, Except Earnings Per Share)",
+            "Amount"
+          ]
+        }
+      ],
+      "rule_id": "tsm-operating-subsection-quarter-invariant-v2"
+    },
+    "ant_prospectus": {
+      "document_scope": "primary",
+      "forms": [
+        "424B4"
+      ],
+      "passages": [
+        {
+          "end_heading": "Consolidated Statements of Comprehensive Loss",
+          "forbidden_literals": [],
+          "maximum_characters": 2000,
+          "minimum_characters": 200,
+          "period_literals": [
+            "Year Ended December 31,",
+            "Nine Months Ended\nSeptember 30,"
+          ],
+          "required_literals": [
+            "(unaudited)",
+            "Revenue",
+            "Operating loss",
+            "Net loss"
+          ],
+          "role": "current",
+          "start_heading": "Consolidated Statements of Operations",
+          "unit_literals": [
+            "(In millions, except share amounts which are in thousands, and per share data)"
+          ]
+        }
+      ],
+      "rule_id": "ant-full-operations-statement-layout-v1"
+    },
+    "nvda_annual": {
+      "rule_id": "nvda-annual-income-statement-v1",
+      "document_scope": "primary",
+      "forms": [
+        "10-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "Consolidated Statements of Income\n(In millions, except per share data)",
+          "end_heading": "Consolidated Statements of Comprehensive Income",
+          "period_literals": [
+            "Year Ended"
+          ],
+          "unit_literals": [
+            "(In millions, except per share data)"
+          ],
+          "required_literals": [
+            "Revenue",
+            "Gross profit",
+            "Operating income",
+            "Net income"
+          ],
+          "forbidden_literals": [
+            "TABLE OF CONTENTS"
+          ]
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_quarter",
+      "accession": "0000320193-26-000006",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_quarter",
+      "accession": "0000320193-26-000013",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_quarter",
+      "accession": "0000320193-26-000020",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_annual",
+      "accession": "0000320193-25-000079",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AAPL",
+      "rule": "aapl_annual",
+      "accession": "0000320193-26-000026",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_quarter",
+      "accession": "0001045810-25-000230",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_quarter",
+      "accession": "0001045810-26-000052",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_quarter",
+      "accession": "0001045810-26-000075",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_annual",
+      "accession": "0001045810-25-000023",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_annual",
+      "accession": "0001045810-26-000021",
+      "expected": "ready"
+    },
+    {
+      "symbol": "NVDA",
+      "rule": "nvda_earnings",
+      "accession": "0001045810-26-000088",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_annual",
+      "accession": "0001652044-25-000014",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_annual",
+      "accession": "0001652044-26-000018",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_quarter",
+      "accession": "0001652044-26-000048",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_quarter",
+      "accession": "0001652044-26-000071",
+      "expected": "ready"
+    },
+    {
+      "symbol": "GOOG",
+      "rule": "goog_quarter",
+      "accession": "0001652044-26-000084",
+      "expected": "ready"
+    },
+    {
+      "symbol": "TSM",
+      "rule": "tsm_quarter",
+      "accession": "0001046179-26-000278",
+      "expected": "ready"
+    },
+    {
+      "symbol": "TSM",
+      "rule": "tsm_quarter",
+      "accession": "0001046179-26-000541",
+      "expected": "ready"
+    },
+    {
+      "symbol": "TSM",
+      "rule": "tsm_quarter",
+      "accession": "0001046179-26-000801",
+      "expected": "ready"
+    },
+    {
+      "symbol": "TSM",
+      "rule": "tsm_quarter",
+      "accession": "0001046179-26-000726",
+      "expected": "missing_anchor"
+    },
+    {
+      "symbol": "ANT",
+      "rule": "ant_prospectus",
+      "accession": "0001628280-26-074944",
+      "expected": "ready"
+    }
+  ]
+}
