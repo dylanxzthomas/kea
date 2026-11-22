@@ -1,0 +1,8 @@
+# Walk through the combined Kea build
+
+Use this worktree, which contains your chart work plus the integrated company profiles and live filing Updates. Read AGENTS.md. Use included Claude allowance only through 7 PM Mexico City. Do not make a paid research call, use a provider key, or touch the user's iPhone or original saved data.
+
+1. Build the ordinary Debug simulator app and run it in a dedicated simulator. If a throwaway simulator is gated at Welcome, use documented test-only simulator preferences or the existing test route to enter the regular shell. Keep the source app onboarding intact.
+2. Test a normal company Overview for one of NVDA, TSM, or ANT, the compact market state, About and its exact filing link, and the Reported financials jump. Test switching among companies with Overview and Financials preserved. Confirm the Kea research paths make sense in a session with and without private context.
+3. Check connected Updates only if an existing test app session is already connected. Use only read actions. GPT independently verified actual private HTTPS status and exact opening of the ANT/NVDA versions using the production Swift client. If you have no test session, test disconnected Updates and the correctness of its recovery path and clearly report that limit.
+4. Check large text and Reduce Motion on the actual combined view, plus a light/dark pass. Make small native fixes only when you can verify a defect. Capture a few normal screenshots, commit a short result and any scoped fixes, and report exact checks. If blocked, send a progress message with the specific blocker. Keep working on release acceptance through 7 PM.
