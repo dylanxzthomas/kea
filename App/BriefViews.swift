@@ -171,16 +171,19 @@ struct BriefReader: View {
         VStack(alignment: .leading, spacing: 14) {
             Button { router.push(.company(brief.symbol)) } label: {
                 HStack(spacing: 10) {
-                    CompanyMark(symbol: brief.symbol, size: 32)
-                    Text(brief.companyName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(brief.companyName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(brief.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(context.isPreview)
-            .accessibilityLabel("\(brief.companyName), open company")
+            .accessibilityLabel("Open \(brief.companyName), \(brief.symbol)")
 
             Text(brief.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)

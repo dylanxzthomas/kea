@@ -67,8 +67,8 @@ struct OwnerAskEntry: View {
     var body: some View {
         let thread = questions.thread(draft.company.symbol, draft.versionId)
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(kicker: "Private · answers are AI-written and not reviewed", title: "Ask about this brief",
-                          detail: "Answers use only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts") and cite them. The brief itself doesn't change.")
+            SectionHeader(title: "Ask about this brief",
+                          detail: "Get a private answer with citations from this brief's sources.")
             if let last = thread.turns.last ?? thread.history.last {
                 Button(action: open) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -167,19 +167,18 @@ struct OwnerAskSheet: View {
     /// Which exact research the answers come from.
     private var scope: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                CompanyMark(symbol: draft.company.symbol, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(draft.draft.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("\(draft.company.symbol) · AI draft generated \(ownerClock(draft.provenance.completedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                }
+            VStack(alignment: .leading, spacing: 3) {
+                metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
+                    .font(.caption).foregroundStyle(Palette.muted)
+                Text(draft.draft.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Prepared \(ownerClock(draft.provenance.completedAt))")
+                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
             }
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            Text("Private AI answers · not reviewed. Uses only this version's \(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts"), without web search or full-filing coverage. The stored brief stays unchanged.")
+            Text("AI-generated answers use only this version's \(draft.sources.count) source \(draft.sources.count == 1 ? "excerpt" : "excerpts"). Human review is unverified.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Text("Questions and answers stay in memory for this connection. Saving keeps the brief and its evidence, not this conversation.")
+            Text("This conversation lasts for the current connection. You can save the brief and its evidence.")
                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -638,7 +637,7 @@ struct OwnerAnswerView: View {
 
     private var record: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Private · AI-written · not reviewed · unpublished. Completed \(ownerClock(answer.provenance.completedAt)) from this version only. Not a forecast or advice.")
+            Text("AI-generated · review unverified. Answered \(ownerClock(answer.provenance.completedAt)).")
                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button { showRecord.toggle() } label: {
                 HStack(spacing: 8) {

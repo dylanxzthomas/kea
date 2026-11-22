@@ -149,11 +149,11 @@ struct OwnerDraftRouteView: View {
                             message: "This version isn't saved on this device, so it can only be read while connected.",
                             connect: true)
             } else if foregroundIsHere, case .failed(let message) = owner.detailPhase {
-                unavailable(title: "This private draft couldn't be opened",
+                unavailable(title: "Couldn't open this research brief",
                             message: "\(message) Nothing was substituted.", retry: true)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Opening the stored draft…").font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
+                    Text("Opening the research brief…").font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
                     SkeletonCard(); SkeletonCard()
                     Spacer()
                 }
@@ -410,7 +410,7 @@ struct OwnerDraftReader: View {
                     nextSection.readingSection("next", layout)
                     // The long technical record comes last and stays folded.
                     recordSection.readingSection("record", layout)
-                    Text("A private draft frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
+                    Text("Use the linked originals to check the full context before making an investment decision.")
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .readingSection("end", layout)
                 }
@@ -540,7 +540,7 @@ struct OwnerDraftReader: View {
         Button { showStatus = true } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "lock.doc").foregroundStyle(Palette.caution).accessibilityHidden(true)
-                Text(typeSize.isAccessibilitySize ? "Private AI draft · not reviewed" : "Private AI draft · review not verified · unpublished")
+                Text("Private brief · AI-generated · review unverified")
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle").foregroundStyle(Palette.muted).accessibilityHidden(true)
@@ -555,8 +555,8 @@ struct OwnerDraftReader: View {
         .buttonStyle(.plain)
         // The strip is a persistent label; its full wording is in the sheet at any size.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .accessibilityLabel("Private AI draft. Review not verified. Unpublished.")
-        .accessibilityHint("Explains what a private draft is and its limits")
+        .accessibilityLabel("Private research brief, AI-generated. Human review is unverified.")
+        .accessibilityHint("Shows review status, research limits and source dates")
     }
 
     // MARK: Save and position
@@ -729,12 +729,9 @@ struct OwnerDraftReader: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                CompanyMark(symbol: draft.company.symbol, size: 32)
-                Text(draft.company.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+            metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text(draft.draft.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -745,7 +742,7 @@ struct OwnerDraftReader: View {
                 Text("From \(draft.sourceLine)")
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("AI draft generated \(ownerClock(draft.provenance.completedAt))")
+                Text("Prepared \(ownerClock(draft.provenance.completedAt))")
                     .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -757,7 +754,7 @@ struct OwnerDraftReader: View {
             }
 
             if let snapshot {
-                NoticeView(text: "Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)). This is the exact version you saved. Reopening it does not refresh the sources or the draft.", symbol: "archivebox.fill")
+                NoticeView(text: "Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)).", symbol: "archivebox.fill")
             }
             newerVersion
         }
@@ -768,7 +765,7 @@ struct OwnerDraftReader: View {
         if let newest = owner.listings[draft.company.symbol]?.items.first, newest.versionId != draft.versionId,
            let newestDate = ResearchDate.parse(newest.generatedAt), let thisDate = ResearchDate.parse(draft.provenance.completedAt), newestDate > thisDate {
             NavigationLink(value: OwnerRoute.draft(symbol: draft.company.symbol, versionID: newest.versionId, preferSaved: owner.availableSavedDraft(newest.versionId) != nil)) {
-                Label("A newer stored draft exists · open it", systemImage: "arrow.triangle.branch")
+                Label("Read a newer version", systemImage: "arrow.triangle.branch")
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityHint("Opens the newer version. This version is not changed.")
@@ -868,8 +865,8 @@ struct OwnerDraftReader: View {
         if writtenInterpretations.isEmpty {
             // Weak output is stated in one line, not dressed up as a section.
             NoticeView(text: draft.draft.interpretations.isEmpty
-                        ? "No interpretation in this draft. It contains source statements\(draft.comparisons.isEmpty ? "" : " and calculated figures") only."
-                        : "No interpretation was written: the model returned only its required label. Read this draft as extraction\(draft.comparisons.isEmpty ? "" : " and arithmetic"), not analysis.",
+                        ? "This brief covers source statements\(draft.comparisons.isEmpty ? "" : " and calculated figures")."
+                        : "The model returned no interpretation. This brief covers source statements\(draft.comparisons.isEmpty ? "" : " and calculated figures").",
                        symbol: "text.badge.xmark", tone: .caution)
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -1024,7 +1021,7 @@ struct OwnerDraftReader: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityLabel("Next on your desk: \(next.company.name). \(next.title). Private draft, not reviewed.")
+                    .accessibilityLabel("Next on your desk. \(next.company.name). \(next.title). Private AI-generated brief, review unverified.")
                 }
             }
         }
@@ -1035,7 +1032,7 @@ struct OwnerDraftReader: View {
         VStack(alignment: .leading, spacing: 4) {
             SectionHeader(title: "Coverage and record", detail: scopeLine)
             if !draft.unknowns.isEmpty {
-                disclosure("Limits recorded with this draft (\(draft.unknowns.count))", isOn: $showLimits) {
+                disclosure("Research limits (\(draft.unknowns.count))", isOn: $showLimits) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(draft.unknowns.enumerated()), id: \.offset) { index, text in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -1050,7 +1047,7 @@ struct OwnerDraftReader: View {
                     }
                 }
             }
-            disclosure("How this draft was made", isOn: $showProvenance) {
+            disclosure("How this brief was made", isOn: $showProvenance) {
                 VStack(spacing: 0) {
                     OwnerDetailRow(label: "Model", value: "\(draft.provenance.provider) · \(draft.provenance.model)")
                     OwnerDetailRow(label: "Policy", value: draft.provenance.policyVersion, mono: true)
@@ -1167,12 +1164,12 @@ struct OwnerDraftStatusSheet: View {
                         ForEach(draft.warnings, id: \.self) { NoticeView(text: $0, symbol: "exclamationmark.triangle", tone: .caution) }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        SectionHeader(title: "Times", detail: "Original times. Opening this draft again does not change them or refresh anything.")
+                        SectionHeader(title: "Source and research dates", detail: "These dates belong to this exact research version.")
                         ForEach(draft.sources) { source in
                             OwnerDetailRow(label: "\(draft.evidenceLabel(source.id)) published", value: ownerClock(source.publishedAt))
                             OwnerDetailRow(label: "\(draft.evidenceLabel(source.id)) retrieved", value: ownerClock(source.retrievedAt))
                         }
-                        OwnerDetailRow(label: "Draft generated", value: ownerClock(draft.provenance.completedAt))
+                        OwnerDetailRow(label: "Brief prepared", value: ownerClock(draft.provenance.completedAt))
                         OwnerDetailRow(label: "Read from owner server", value: ownerClock(draft.inspectedAt))
                         if let snapshot { OwnerDetailRow(label: "Saved privately", value: snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)) }
                     }
@@ -1181,7 +1178,7 @@ struct OwnerDraftStatusSheet: View {
                 .readableWidth(640)
             }
             .canvasBackground()
-            .navigationTitle("Private draft")
+            .navigationTitle("Research details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
         }
@@ -1218,13 +1215,13 @@ struct OwnerEvidenceSheet: View {
                         // Source access ended while this sheet was open: the text is no longer shown.
                         SectionStatusView(status: .unavailable, title: "This source text is no longer available",
                                           message: "Access to the acquired excerpt has ended. Nothing was deleted from your private saves. Open the original filing instead.")
-                        Button("Back to the draft") { dismiss() }.buttonStyle(SecondaryButtonStyle())
+                        Button("Back to the brief") { dismiss() }.buttonStyle(SecondaryButtonStyle())
                     } else if let source {
                         if draft.sources.count > 1 { picker }
                         content(source)
                     } else {
-                        SectionStatusView(status: .unavailable, title: "This citation isn't in this draft", message: "The citation doesn't match an acquired source. No replacement was shown.")
-                        Button("Back to the draft") { dismiss() }.buttonStyle(SecondaryButtonStyle())
+                        SectionStatusView(status: .unavailable, title: "Citation unavailable", message: "This citation doesn't match a source excerpt in this brief.")
+                        Button("Back to the brief") { dismiss() }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
                 .padding(20)
@@ -1262,7 +1259,7 @@ struct OwnerEvidenceSheet: View {
             Text(source.title).font(.display(.title2)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Label(source.ownerLabel, systemImage: "building.columns").font(.footnote).foregroundStyle(Palette.muted)
+            Label(source.ownerLabel, systemImage: "doc.text").font(.footnote).foregroundStyle(Palette.muted)
             Text("Published \(ownerClock(source.publishedAt)) · Retrieved \(ownerClock(source.retrievedAt))")
                 .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             // The title is shown as stored. Its filing date is a calendar day; the times are instants.
@@ -1278,7 +1275,7 @@ struct OwnerEvidenceSheet: View {
         let backlinks = draft.backlinks(citing: source.id)
         if !backlinks.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(kicker: "How it's used in this draft", title: "Cited by")
+                SectionHeader(title: "Cited in this brief")
                 ForEach(backlinks) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         switch item.kind {
@@ -1319,7 +1316,7 @@ struct OwnerEvidenceSheet: View {
             } else if let url = source.originalURL {
                 SafariLinkButton(title: "Open original", url: url)
                     .accessibilityLabel("Open original: \(source.title)")
-                Text("Opens in an in-app browser. Close it to come back to this sheet and your place in the draft.")
+                Text("Close the in-app browser to return to this excerpt.")
                     .font(.caption).foregroundStyle(Palette.muted)
                 Text(source.url).font(.mono(.caption2)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
@@ -1408,7 +1405,7 @@ struct OwnerExcerptView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id(line.id)
                     // Surrounding lines stay readable in order; quoted lines say that they are quoted.
-                    .accessibilityLabel((line.quoted ? "Quoted in the draft: " : "") + OwnerQuotedText.cells(line.plain).joined(separator: ", "))
+                    .accessibilityLabel((line.quoted ? "Quoted passage. " : "") + OwnerQuotedText.cells(line.plain).joined(separator: ", "))
             }
         }
     }
@@ -1431,7 +1428,7 @@ struct OwnerExcerptView: View {
 
     private func summary(_ layout: OwnerExcerptLayout) -> String {
         let count = layout.focusStarts.count
-        if focus.isEmpty { return "No passage from this excerpt is quoted in the draft." }
+        if focus.isEmpty { return "No passage is highlighted." }
         if count == 0 { return "The quoted text was not found in this excerpt as supplied." }
         return count == 1 ? "The quoted passage is highlighted in place, with the lines around it."
                           : "\(count) quoted passages are highlighted in place, with the lines around them."
@@ -1481,7 +1478,7 @@ struct OwnerExcerptLayout {
         for quote in focus where seen.insert(quote).inserted {
             let ranges = offsets(of: quote)
             if ranges.isEmpty { notes.append("“\(label(quote))” was not found in this excerpt as supplied.") }
-            if ranges.count > 1 { notes.append("“\(label(quote))” appears \(ranges.count) times. The draft does not record which occurrence it used, so all are highlighted.") }
+            if ranges.count > 1 { notes.append("“\(label(quote))” appears \(ranges.count) times. All matches are highlighted.") }
             for range in ranges { starts.append(range.lowerBound); for index in range { strong[index] = true } }
         }
         for quote in others where seen.insert(quote).inserted {

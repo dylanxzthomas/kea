@@ -53,14 +53,14 @@ struct SavedView: View {
                                 .tint(.red)
                         }
                         .contextMenu {
-                            Button { router.push(.company(snapshot.brief.symbol)) } label: { Label("Open \(snapshot.brief.companyName)", systemImage: "building.columns") }
+                            Button("Open \(snapshot.brief.companyName)") { router.push(.company(snapshot.brief.symbol)) }
                             Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove from Saved", systemImage: "bookmark.slash") }
                         }
                         .accessibilityAction(named: "Remove from Saved") { store.remove(snapshot) }
                         .accessibilityAction(named: "Open company") { router.push(.company(snapshot.brief.symbol)) }
                         .listRowSeparator(.visible)
                         .listRowSeparatorTint(Palette.hairline)
-                        .alignmentGuide(.listRowSeparatorLeading) { _ in 54 }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
                 } header: {
                     Kicker(text: "\(store.saved.count) saved")
@@ -124,9 +124,8 @@ struct SavedRow: View {
         let brief = snapshot.brief
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
         layout {
-            CompanyMark(symbol: brief.symbol)
             VStack(alignment: .leading, spacing: 5) {
-                metaLine([brief.symbol, snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved · date not recorded"], emphasizeFirst: true)
+                metaLine([brief.symbol, brief.companyName, snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved · date not recorded"], emphasizeFirst: true)
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Text(brief.title).font(.headline).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)

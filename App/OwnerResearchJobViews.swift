@@ -36,7 +36,7 @@ struct OwnerFilingResearchAction: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .accessibilityHint("Shows the private research action and any request already made for this filing. Expanding does not create a draft.")
+                .accessibilityHint("Shows the option to create a brief or the status of an existing request")
                 if expanded {
                     OwnerResearchJobAction(company: company, filingID: selection.filingID,
                         sourceLabel: sourceLabel, filedAt: filedAt, previousVersionID: selection.previousVersionID,
@@ -110,7 +110,7 @@ struct OwnerResearchJobAction: View {
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
         case .enabled:
-            Text("Uses your private research allowance. Creates an AI draft to inspect and save separately.")
+            Text("Uses your research allowance to prepare a private brief with citations.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Create a private brief from this filing") {
                 store.create(company: company, filingID: filingID, previousVersionID: previousVersionID)
@@ -149,7 +149,7 @@ struct OwnerResearchJobAction: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     Text(resultDetail(result)).font(.footnote).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Private · AI-written · not reviewed · unpublished")
+                    Text("Private · AI-generated · review unverified")
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Text("Source evaluated \(ResearchDate.displayWithTimeZone(result.sourceCheckedAt))")
                         .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
@@ -226,19 +226,19 @@ struct OwnerResearchJobAction: View {
         switch result.changeKind {
         case .initialResearch: "Private brief ready"
         case .newFiling: "Research from a different filing"
-        case .changedSourceSnapshot: "Updated source, new draft"
-        case .sameSourceNewDraft: "New draft from the same filing"
+        case .changedSourceSnapshot: "New brief from an updated source"
+        case .sameSourceNewDraft: "New brief from the same filing"
         case .unchanged: "Existing private brief available"
         }
     }
 
     private func resultDetail(_ result: OwnerResearchJobResult) -> String {
         switch result.changeKind {
-        case .initialResearch: "A source-backed draft is ready to inspect. It has not been published or approved."
-        case .newFiling: "This draft uses a different filing from the earlier version used for comparison. Inspect its evidence to understand what changed."
-        case .changedSourceSnapshot: "The source document differs from the one behind your earlier version. Inspect the new draft and its sources."
-        case .sameSourceNewDraft: "This draft uses the same filing as your earlier version."
-        case .unchanged: "The server returned an existing exact version. Its original research and source dates are retained."
+        case .initialResearch: "Read the finding and follow its citations to the source."
+        case .newFiling: "Open the evidence to see what this filing reports."
+        case .changedSourceSnapshot: "The source changed since your earlier version. Read the brief to see what it cites."
+        case .sameSourceNewDraft: "Open the citations to review which passages this version uses."
+        case .unchanged: "This keeps the original research and source dates."
         }
     }
 }
