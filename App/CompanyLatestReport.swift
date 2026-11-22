@@ -56,6 +56,16 @@ struct CompanyLatestReport: Equatable {
         return current.start == history.current.start
     }
 
+    static func latestEarningsRevenue(in watch: OwnerFilingWatch, for company: ResearchCompany,
+                                      now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
+        guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return nil }
+        return watch.items.compactMap { item -> (report: OwnerFilingWatch.VerifiedRevenue, published: Date)? in
+            guard item.symbol == company.symbol, let report = item.verifiedRevenue(now: now),
+                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { return nil }
+            return (report, published)
+        }.max { ($0.report.current.periodEnd, $0.published) < ($1.report.current.periodEnd, $1.published) }?.report
+    }
+
     private static func period(_ point: OwnerFinancialHistory.Point) -> Period? {
         guard let amount = point.decimal, let filingURL = secURL(point.filingUrl) else { return nil }
         return .init(start: point.periodStart, end: point.periodEnd, amount: amount, filingURL: filingURL)

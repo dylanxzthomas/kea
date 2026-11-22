@@ -20,6 +20,7 @@ struct CompanyLatestReportSection: View {
     }
 
     @State private var result: (request: Request, report: CompanyLatestReport, exact: Bool)?
+    @State private var release: (request: Request, figure: OwnerFilingWatch.VerifiedRevenue)?
     @State private var filing: FilingURL?
 
     private var request: Request? {
@@ -29,8 +30,13 @@ struct CompanyLatestReportSection: View {
 
     var body: some View {
         let current = request
+        let latest = result?.request == current ? result?.report : nil
         VStack(alignment: .leading, spacing: 0) {
-            if let result, result.request == current { content(result.report) }
+            if let release, release.request == current, release.figure.current.periodEnd > (latest?.current.end ?? "") {
+                earningsRelease(release.figure)
+            } else if let latest {
+                content(latest)
+            }
         }
         .task(id: current) {
             guard let current else { return }
@@ -38,6 +44,33 @@ struct CompanyLatestReportSection: View {
         }
         .onChange(of: current) { _, _ in filing = nil }
         .fullScreenCover(item: $filing) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue) -> some View {
+        let amount = format(figure.current.amountMillions)
+        let context = "\(owner.sessionID)|\(company.symbol)|earnings-revenue|\(figure.current.periodEnd)|\(figure.sourceSHA256)"
+        let units = figure.currency.map { "\($0) millions" } ?? "Reported millions"
+        let change = figure.changePercent.formatted(.percent.scale(1).precision(.fractionLength(1))
+            .sign(strategy: .always(includingZero: false)).locale(locale))
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("Earnings release revenue").font(.headline).accessibilityAddTraits(.isHeader)
+            FinancialNumberText(text: amount, value: figure.current.amountMillions, contextID: context)
+                .font(.display(.title2)).accessibilityLabel(Text("\(amount), \(units)"))
+            Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("\(change) year over year").font(.footnote.weight(.medium))
+            DisclosureGroup("Prior-year quarter") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quarter ended \(ResearchDate.display(figure.prior.periodEnd))").font(.caption).foregroundStyle(Palette.muted)
+                    Text("\(format(figure.prior.amountMillions)) · \(units)").monospacedDigit()
+                }
+                .padding(.top, 6)
+            }
+            .font(.footnote).tint(Palette.focus)
+            sourceButton("SEC earnings release", url: figure.exhibit)
+        }
+        .foregroundStyle(Palette.ink)
+        .surface(padding: 14)
     }
 
     private func content(_ report: CompanyLatestReport) -> some View {
@@ -122,16 +155,23 @@ struct CompanyLatestReportSection: View {
     @MainActor private func load(_ current: Request, for company: ResearchCompany) async {
         guard current == request else { return }
         async let history: Void = loadHistory(current, for: company)
+        async let earnings: Void = loadEarnings(current, for: company)
         if let report = await supplementalReport(for: company) {
             show(report, for: current, exact: true)
         }
-        await history
+        _ = await (history, earnings)
     }
 
     @MainActor private func loadHistory(_ current: Request, for company: ResearchCompany) async {
         guard let receipt = try? await owner.readFinancialHistory(for: company),
               let report = CompanyLatestReport.from(receipt, for: company) else { return }
         show(report, for: current, exact: false)
+    }
+
+    @MainActor private func loadEarnings(_ current: Request, for company: ResearchCompany) async {
+        guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik,
+              let watch = try? await owner.readFilingWatch(), !Task.isCancelled, current == request else { return }
+        release = CompanyLatestReport.latestEarningsRevenue(in: watch, for: company, now: Date()).map { (current, $0) }
     }
 
     @MainActor private func show(_ report: CompanyLatestReport, for current: Request, exact: Bool) {

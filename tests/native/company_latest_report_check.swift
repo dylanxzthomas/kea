@@ -45,6 +45,7 @@ import Foundation
         precondition(antReport.current.end == "2025-12-31" && antReport.prior?.end == "2024-12-31")
         precondition(antReport.current.filingURL == antReport.prior?.filingURL && antReport.change == Decimal(string: "0.3"))
         precondition(CompanyLatestReport.from(prospectus, for: tsm) == nil)
+        try verifyLatestEarningsRelease()
         print("Company reported revenue checks passed with authored receipts.")
 
         if let path = CommandLine.arguments.dropFirst().first {
@@ -55,6 +56,34 @@ import Foundation
             precondition(realReport.change != nil && realReport.current.filingURL == realReport.prior?.filingURL)
             print("Retained real ANT prospectus receipt passed.")
         }
+    }
+
+    private static func verifyLatestEarningsRelease() throws {
+        func item(_ number: String, current: String, prior: String, publication: String, retrieved: String, amount: String) -> [String: Any] {
+            let accession = "0000320193-26-\(number)"
+            let archive = "https://www.sec.gov/Archives/edgar/data/320193/\(accession.replacingOccurrences(of: "-", with: ""))/"
+            return ["symbol": "AAPL", "event_id": "sec:\(issuer.cik):\(accession)", "form": "8-K", "published_at": publication,
+                    "source_url": archive + "cover.htm", "status": "filing_available", "version_id": NSNull(),
+                    "reported_revenue": ["schema_version": "sec-earnings-revenue-v1", "exhibit_url": archive + "release.htm",
+                                         "source_sha256": String(repeating: "a", count: 64), "retrieved_at": retrieved,
+                                         "current": ["period_end": current, "amount_millions": amount],
+                                         "prior": ["period_end": prior, "amount_millions": "10000"]]]
+        }
+        let receipts = [
+            item("000010", current: "2026-09-26", prior: "2025-09-27", publication: "2026-10-22T20:00:00Z", retrieved: asOf, amount: "14300"),
+            item("000012", current: "2026-06-27", prior: "2025-06-28", publication: "2026-10-25T20:00:00Z", retrieved: asOf, amount: "12200"),
+            item("000014", current: "2026-10-30", prior: "2025-10-31", publication: "2026-11-10T20:00:00Z",
+                 retrieved: "2026-11-22T12:00:00Z", amount: "99999"),
+        ]
+        let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": asOf, "status": "active",
+                                     "issuers": [["cik": issuer.cik, "symbols": [issuer.symbol], "state": "quiet", "checked_at": asOf]],
+                                     "items": receipts]
+        let watch = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: object))
+        try watch.validate(companies: [issuer], now: clock())
+        let release = CompanyLatestReport.latestEarningsRevenue(in: watch, for: issuer, now: clock())
+        precondition(release?.current.periodEnd == "2026-09-26" && release?.current.amountMillions == 14_300)
+        precondition(release?.currency == nil && release?.exhibit.lastPathComponent == "release.htm")
+        precondition(CompanyLatestReport.latestEarningsRevenue(in: watch, for: tsm, now: clock()) == nil)
     }
 
     private static func point(_ amount: String, start: String, end: String, date: String, number: Int,
