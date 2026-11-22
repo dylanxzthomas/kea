@@ -71,6 +71,7 @@ struct CompanyLatestReportSection: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens Financials for \(company.symbol)")
+            .accessibilityIdentifier("company.reported-revenue.financials")
 
             if let prior = report.prior {
                 DisclosureGroup("Prior-year period") {
