@@ -18,7 +18,7 @@ struct AutomatedFilingUpdates: View {
     private var isVisible: Bool { router.tab == .updates && router.updates.isEmpty && scenePhase == .active }
 
     private var figureRequest: AutomatedFilingFigure.Request? {
-        guard isVisible, owner.isConnected, let item = receipt?.newestReady,
+        guard isVisible, owner.isConnected, let item = receipt?.lead(now: receiptReadAt), item.status == .ready,
               let company = owner.ownerCompany(item.symbol), let draft = owner.availableDraft(lead),
               item.matches(draft, issuer: company), draft.comparisons.isEmpty else { return nil }
         return .init(item: item, company: company, session: owner.sessionID)
@@ -33,8 +33,8 @@ struct AutomatedFilingUpdates: View {
                                symbol: "exclamationmark.triangle", tone: .caution)
                 }
                 monitorStatus(receipt)
-                if let newest = receipt.newestReady {
-                    featuredBrief(newest, figureRequest: request)
+                if let lead = receipt.lead(now: receiptReadAt) {
+                    featuredBrief(lead, figureRequest: request)
                 }
                 recentFilings(receipt)
                 coverage(receipt)
@@ -120,18 +120,25 @@ struct AutomatedFilingUpdates: View {
                 } else if readable.comparisons.isEmpty, let revenue = item.verifiedRevenue(now: receiptReadAt) {
                     releaseRevenue(revenue, item: item)
                 }
-            } else {
+            } else if item.status == .ready {
                 Text("\(company?.name ?? item.symbol) filing brief")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
+                if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
+            } else {
+                // A newer verified release whose Kea brief isn't ready: the reported change leads.
+                Text("\(company?.displayName ?? item.symbol) earnings release")
+                    .font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                note(label(for: item.status))
                 if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    briefButton(item)
+                    if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    briefButton(item)
+                    if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }
             }
@@ -248,7 +255,7 @@ struct AutomatedFilingUpdates: View {
     }
 
     @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch) -> some View {
-        let rows = receipt.items.filter { $0.id != receipt.newestReady?.id }
+        let rows = receipt.items.filter { $0.id != receipt.lead(now: receiptReadAt)?.id }
         if !rows.isEmpty {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in
@@ -408,7 +415,8 @@ struct AutomatedFilingUpdates: View {
     }
 
     @MainActor private func readLead(_ value: OwnerFilingWatch, session: UUID) async {
-        guard let item = value.newestReady, let version = item.versionId else { lead = nil; return }
+        // Only a ready card has a brief title to read.
+        guard let item = value.lead(now: receiptReadAt), item.status == .ready, let version = item.versionId else { lead = nil; return }
         let issuer = owner.ownerCompany(item.symbol)
         if let lead, item.matches(lead, issuer: issuer), owner.availableDraft(lead) != nil { return }
         lead = nil

@@ -211,3 +211,20 @@ extension OwnerFilingWatch.Item {
         value.range(of: pattern, options: .regularExpression) != nil
     }
 }
+
+extension OwnerFilingWatch {
+    /// The What changed card's filing. The newest ready brief, unless a more recently published
+    /// filing already carries a verified reported figure (sec-earnings-revenue-v1), even while its
+    /// own brief is queued, running or failed. A filing without that figure never displaces a ready
+    /// brief. Equal publication times keep the ready brief.
+    func lead(now: Date) -> Item? {
+        let ready = newestReady
+        let verified = items.filter { $0.id != ready?.id && $0.verifiedRevenue(now: now) != nil }
+        return ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
+    }
+
+    private static func published(_ item: Item) -> Date {
+        OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) ?? .distantPast
+    }
+}
+
