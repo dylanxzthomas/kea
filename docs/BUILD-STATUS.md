@@ -10,6 +10,8 @@ Live Swift HTTPS validation covered all five priority companies. NVDA, AAPL and 
 
 Verified 768 offline backend tests, seven reader wire examples, the private native Foundation suite and a signed iOS Simulator build. The signed launch image renders while iOS waits for the app to start. The current device walkthrough is pending. News and push alerts remain parked. The filing-watch planner is model-free and awaits exact document or exhibit validation and runtime integration. [Research navigation and sources](KEA-RESEARCH-NAVIGATION.md) · [Financials API](FINANCIAL-HISTORY-API.md) · [TSM filed quarter](OWNER-QUARTER-REPORT.md) · [ANT audited annual figures](OWNER-ANNUAL-REPORT.md) · [Filing watch planning](FILING-WATCH.md)
 
+One private HTTPS run reached the first cited GOOG finding in 108 ms from the initial catalog request. With the connection open, reading the list and then the first valid cited finding took 22–36 ms across the five priority issuers. These timings cover Swift HTTP reads, decoding and citation validation. The updated iPhone gesture walkthrough remains pending.
+
 ## Kea rename — November 20, 2026
 
 Kea is the native app's display name, target, scheme and built product. Open `Kea.xcodeproj` in the active `kea-development` checkout. The renamed private GitHub repository, support preview, local worktrees and current project docs use Kea. The app retains its bundle identifier, local storage and Keychain identity for in-place updates. The older builds in the historical sections used their original names.
