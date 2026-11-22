@@ -1,5 +1,19 @@
 import Foundation
 
+extension OwnerDraftContent {
+    /// Filing tables and long excerpts belong in the brief reader. Use a
+    /// self-contained finding in the feed when the original supplied one.
+    var updateFinding: String? {
+        ([summary] + facts.map(\.text)).lazy.compactMap { value -> String? in
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (24...260).contains(text.count), text.allSatisfy({ !$0.isNewline && $0 != "\t" }) else {
+                return nil
+            }
+            return text
+        }.first
+    }
+}
+
 /// Reported revenue context for a readable featured brief without its own comparison.
 /// The Financials endpoints validate each receipt before this projection binds it to the brief's filing.
 struct AutomatedFilingFigure {

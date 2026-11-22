@@ -45,6 +45,7 @@ import Foundation
         precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
         precondition(revenue.yearOverYear(quarterly: true) == nil)
         try verifyFeaturedFigure(history)
+        try verifyUpdateFinding()
         let negative = try validated(response(prior: "-100"))
         precondition(negative.metrics[0].yearOverYear(quarterly: false) == nil)
         let differentPeriod = try validated(response(priorEnd: "2024-12-22"))
@@ -59,6 +60,23 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyUpdateFinding() throws {
+        let concise = "The filing reports higher operating expenses in the current period."
+        let table = "Consolidated Statements of Operations\n\nYears Ended December 31\n\n2024\n\n2025\n\nRevenue"
+        func content(summary: String, facts: [[String: Any]] = []) throws -> OwnerDraftContent {
+            let object: [String: Any] = ["title": "Filing brief", "summary": summary, "facts": facts,
+                                        "interpretations": [], "questions": []]
+            return try ResearchJSON.decoder.decode(OwnerDraftContent.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let single = try content(summary: concise)
+        let raw = try content(summary: table)
+        let fact = ["text": concise, "citations": [], "qualifier": "Reported"] as [String: Any]
+        let fallback = try content(summary: table, facts: [fact])
+        precondition(single.updateFinding == concise)
+        precondition(raw.updateFinding == nil)
+        precondition(fallback.updateFinding == concise)
     }
 
     private static func request(company: ResearchCompany, form: String, accession: String,

@@ -91,14 +91,11 @@ struct AutomatedFilingUpdates: View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         return VStack(alignment: .leading, spacing: 9) {
-            note("\(item.symbol) · \(item.form) · Filed \(ownerClock(item.publishedAt))")
+            note("\(item.symbol) · \(filingTitle(item.form)) · Filed \(ownerClock(item.publishedAt))")
             if let readable {
                 Text(readable.draft.title)
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(readable.draft.summary)
-                    .font(.subheadline).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let comparison = readable.comparisons.first {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
@@ -107,8 +104,8 @@ struct AutomatedFilingUpdates: View {
                         note("\(comparison.current.metricLabel) year over year")
                     }
                     .accessibilityElement(children: .combine)
+                    note("\(ResearchDate.display(comparison.current.periodEnd)) vs. \(ResearchDate.display(comparison.previous.periodEnd))")
                 }
-                note("AI-generated Kea brief · review not verified")
                 if let reportedFigure, figureRequest == reportedFigure.request {
                     reportedRevenue(reportedFigure.value, version: readable.versionId)
                 }
@@ -126,6 +123,14 @@ struct AutomatedFilingUpdates: View {
                     originalLink(item)
                 }
             }
+            if let readable {
+                if let finding = readable.draft.updateFinding {
+                    Text(finding)
+                        .font(.subheadline).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                note("AI-generated Kea brief · review not verified")
+            }
         }
         .surface()
         .accessibilityIdentifier("updates.automatic.featured")
@@ -139,6 +144,7 @@ struct AutomatedFilingUpdates: View {
             FinancialNumberText(text: percent, value: figure.change,
                                 contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)")
                 .font(.display(.title3)).foregroundStyle(Palette.ink)
+            note("\(ResearchDate.display(figure.current.end)) vs. \(ResearchDate.display(figure.prior.end))")
             note("\(figure.currency) · \(figure.basis)")
             DisclosureGroup("Periods and SEC sources") {
                 reportedPeriod("Current period", figure.current, currency: figure.currency)
@@ -178,9 +184,9 @@ struct AutomatedFilingUpdates: View {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(item.symbol) · \(item.form)")
+                    Text("\(item.symbol) · \(filingTitle(item.form))")
                         .font(.headline).foregroundStyle(Palette.ink)
-                    note("Filed \(ownerClock(item.publishedAt)) · \(label(for: item.status))")
+                    note("\(item.form) · Filed \(ownerClock(item.publishedAt)) · \(label(for: item.status))")
                     if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }
@@ -193,6 +199,24 @@ struct AutomatedFilingUpdates: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
+        }
+    }
+
+    private func filingTitle(_ form: String) -> String {
+        switch form {
+        case "10-Q": "Quarterly report"
+        case "10-Q/A": "Amended quarterly report"
+        case "10-K", "20-F": "Annual report"
+        case "10-K/A": "Amended annual report"
+        case "8-K": "Current report"
+        case "8-K/A": "Amended current report"
+        case "6-K": "Foreign issuer report"
+        case "S-1": "Registration statement"
+        case "S-1/A": "Amended registration statement"
+        case "424B4": "Prospectus"
+        case "FWP": "Offering communication"
+        case "8-A12B": "Exchange registration"
+        default: form
         }
     }
 
