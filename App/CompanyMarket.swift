@@ -28,8 +28,7 @@ enum MarketRange: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-/// A decimal from the feed with its exact written form. JSON numbers are read through their
-/// shortest round-trip text so `123.45` stays `123.45`.
+/// A decimal from the feed, kept in base 10 through validation and price formatting.
 struct MarketDecimal: Decodable, Equatable, Sendable {
     let value: Decimal
     /// Digits after the decimal point as delivered (never fewer than the feed sent).
@@ -50,9 +49,9 @@ struct MarketDecimal: Decodable, Equatable, Sendable {
         if let text = try? container.decode(String.self) {
             try self.init(text)
         } else {
-            let number = try container.decode(Double.self)
-            guard number.isFinite else { throw MarketDataError.invalidNumber }
-            try self.init(String(number))
+            let number = try container.decode(Decimal.self)
+            guard !number.isNaN else { throw MarketDataError.invalidNumber }
+            try self.init(NSDecimalNumber(decimal: number).stringValue)
         }
     }
 

@@ -1,12 +1,12 @@
 # Use the personal research pilot
 
-Updated November20,2026 during the continuation through noon. This is the private **Mac-local iPhone simulator pilot**, covering NVDA, ANT/Anthropic, AAPL, TSM and GOOG. It helps you understand a selected disclosure, ask a cited follow-up and recover the exact research you saved. Physical iPhone access is still unfinished. Current evidence and limits are in [BUILD-STATUS](BUILD-STATUS.md).
+Updated November 22, 2026. Kea watches NVDA, ANT, AAPL, TSM and GOOG on the private Mac service. Use the iPhone to read what changed, ask a cited follow-up and recover the exact research you saved. See the installed and prepared build status. [Build status](BUILD-STATUS.md)
 
 ## Open and connect
 
-1. Open **Research** on the dedicated **Fable13 iPhone17e** simulator. From Today choose **Private desk**. Keep fictional sample mode off for real research.
-2. If disconnected, import the staged **Private research session.json** through Connection. The service uses the private8788 endpoint. Never import a provider API key. Memory-only remains default. An optional **Remember new connection on this iPhone** stores only a successfully verified connection in the device/passcode-protected Keychain; after relaunch, explicitly **Reconnect to** the displayed exact origin. Nothing reconnects or runs AI automatically. **Forget** removes the remembered item; **Disconnect** also ends the memory session. Without Remember, import again after relaunch. Real iPhone Keychain/tap validation remains outstanding; see [scope and recovery](REMEMBERED-OWNER-CONNECTION.md).
-3. Select a company and its current private brief. Start with **GOOG** for a Cloud-led source brief alongside a supported explanation of quarterly operating income versus net income. Dates identify the source and generation; an old filing is not today's company news.
+1. Open **Kea** on the iPhone. From Today choose **Private desk**. Keep fictional sample mode off for real research.
+2. If disconnected, import the private connection file through Connection. The iPhone reaches the Mac over the existing private Tailscale route. **Remember new connection on this iPhone** stores the verified connection in Keychain. After relaunch choose **Reconnect to** the displayed address. **Forget** removes the remembered item. **Disconnect** also ends the current session. [Connection recovery](REMEMBERED-OWNER-CONNECTION.md)
+3. Open a company and its current brief. The Overview puts the market-data status first, followed by sourced About information and Kea research. **Financials** opens reported historical figures. Quotes will appear if a market feed is configured.
 
 The normal public Today feed is separate and has no published real corpus. Use the Private desk for this pilot. The source/model service must be running on the same Mac. A physical iPhone does not reach that Mac through127.0.0.1.
 
@@ -16,11 +16,11 @@ Open the qualified interpretation and supporting source chips. The complete unch
 
 **Ask about this brief** opens an editor for that exact version's acquired evidence. **Explain this brief** prefills an editable question; nothing is sent until you tap **Ask**. Each question stands alone: earlier conversation is not sent. The server can answer only from the selected excerpts, so an insufficient-evidence answer is useful information. It offers existing sources and an editable next question. It does not search the web, predict a price, calculate your position's P&L or prove that a selected excerpt represents the entire filing.
 
-**Check SEC filings** is an explicit dated metadata check, separate from reloading stored briefs. The first successful check establishes a recent window; later checks distinguish additional filing IDs, quiet results and failures. Desk close/reopen retains the connection's baseline; disconnect clears it. A quiet SEC window does not mean no company news occurred.
+In build 7, open **Updates → What changed** for the automatic filing check time, recent SEC filings, and ready Kea briefs. Tap **Open brief** to open the exact version from that filing. **Periods and SEC sources** explains the revenue comparison when available. The Mac checks approximately every 30 minutes while awake and catches up after a restart. **Check SEC filings manually** remains available for a separate on-demand check. [Filing watch](FILING-WATCH.md)
 
 The company/filing **Create research** action submits one bounded job. It acquires a supported prepared/curated source selection and may generate a new private version. An unsupported layout reports that source selection is needed; it never substitutes fictional content or guesses a passage. Waiting, recovery and replay retain the same request identity. Do not repeatedly create new requests to work around an unknown result. New filing, changed snapshot, new draft and unchanged are provenance states, not proof that the business or investment thesis materially changed.
 
-All model work uses the same user-authorized20USD total ceiling, including previous spend and unknown holds, with bounded per-attempt limits. A failed call is not automatically refunded. When that allowance or its configured period is unavailable, retained research and sources remain the useful fallback. The07:00handoff is complete: the same8788private service is available for explicit requests through07:00Pacific November21 under the remaining18.92931100USD of the original20USD authorization. No automatic source/model monitoring runs. The Mac must be awake; restart uses the frozen original successor cap, preserving prior spending and holds.
+Ask, Create and automatic filing briefs share the original $20 ceiling, including previous charges and unresolved holds. The remaining allowance stays available until spent. When it cannot fund a new brief, Updates shows the budget state and continues to show filing notices and retained briefs.
 
 ## Save and return
 
@@ -34,6 +34,6 @@ Save a useful version. **Continue** opens the newest readable saved version, and
 - **TSM:** the selected operating table uses TWD thousands and multiple duration/percentage columns. It does not establish USD ADR results, net income, EPS or cash flow.
 - **ANT:** selected operations distinguish operating loss from other expense and net loss. Accounting loss is not automatically cash burn; additional evidence is needed.
 
-Curated layouts are bounded support for these source documents, not universal filing coverage. No broker import, live quotes, licensed news/calls, automatic monitoring, cloud sync or push alerts are connected. Required versus optional integrations are in [CORE-JOBS-AND-CONNECTORS](CORE-JOBS-AND-CONNECTORS.md).
+The watcher generates briefs for verified layouts and links other filings directly to the SEC. Broker import, licensed news and calls, cloud sync and push alerts are future integrations. The private market connector stays optional. [Research connectors](CORE-JOBS-AND-CONNECTORS.md)
 
 If reload/check fails, retained rows and original clocks remain; retry explicitly. If disconnected, read saved research or reconnect for server versions. The system picker remains slow in the simulator. Prior real gestures verified saved reading/source return, but the latest question/create/return surfaces and final presentation still need a real touch walkthrough. A generic build or native HTTP test does not close that gap.

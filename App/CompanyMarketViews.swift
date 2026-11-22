@@ -70,6 +70,7 @@ struct CompanyMarketSection: View {
 
     @Environment(\.companyMarketSource) private var source
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     /// Kept across companies, so switching compares like with like.
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
     @State private var result: (key: String, phase: Phase)?
@@ -113,20 +114,22 @@ struct CompanyMarketSection: View {
                     compact(title: "No \(range.spoken) price for \(company.symbol)", message: unavailableMessage(snapshot))
                     rangePicker
                 case .failed(let message)?:
-                    compact(title: "Price couldn't load", message: "\(message) Nothing is shown in its place.", retry: true)
+                    compact(title: "Price couldn't load", message: message, retry: true)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: source == nil || isSample ? "none" : key) { await load() }
+        .task(id: scenePhase != .active || source == nil || isSample ? nil : key) {
+            guard scenePhase == .active else { return }
+            await refreshWhileVisible()
+        }
         // A new or ended session drops whatever was shown for the previous one.
         .onChange(of: source?.id) { _, _ in result = nil }
     }
 
     /// The same compact state whether the app has no market path or the service has no feed set up.
     private var noFeed: some View {
-        compact(title: "No market price",
-                message: "Kea shows a price only with its feed and trade time, and never estimates one.")
+        compact(title: "Market data unavailable", message: "No quote feed is connected.")
     }
 
     @ViewBuilder
@@ -160,7 +163,16 @@ struct CompanyMarketSection: View {
 
     private func unavailableMessage(_ snapshot: MarketSnapshot) -> String {
         if case .unavailable(let reason?) = snapshot.availability { return "The service says: \(reason)" }
-        return "The service returned no price for this range. Nothing is estimated in its place."
+        return "The feed returned no price for this range."
+    }
+
+    private func refreshWhileVisible() async {
+        while !Task.isCancelled {
+            await load()
+            guard case .loaded = phase else { return }
+            do { try await Task.sleep(for: .seconds(15)) }
+            catch { return }
+        }
     }
 
     private func load() async {
