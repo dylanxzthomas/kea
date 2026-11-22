@@ -414,16 +414,36 @@ struct OwnerSyntheticBanner: View {
 
 // MARK: - Entry points in the reviewed reader
 
-/// Today's one-tap entry: the private desk, or straight back into the saved version being read.
-/// Summarizes only what is on this device or already loaded; it makes no request itself.
+/// One tap into the desk, a saved reading position, or an exact stored brief
+/// from this session's existing lists.
 struct OwnerDeskEntry: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
+        OwnerDeskEntryRows(ledger: owner.returnLedger)
+    }
+}
+
+private struct OwnerDeskEntryRows: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ObservedObject var ledger: OwnerReturnLedger
+    @State private var start: OwnerWorkspaceStart?
+
+    private struct BriefShortcut {
+        let company: ResearchCompany
+        let summary: OwnerDraftSummary
+        let generated: Date
+        let title: String
+        let status: String
+        let priority: Int
+    }
+
+    var body: some View {
+        let resumable = owner.resumable
+        let session = owner.sessionID
         VStack(alignment: .leading, spacing: 0) {
-            if let resumable = owner.resumable {
+            if let resumable {
                 row(symbol: "arrow.uturn.forward", kicker: "Continue · private brief",
                     title: resumable.draft.draft.title,
                     detail: "\(resumable.draft.company.symbol) · saved privately \(ResearchDate.age(resumable.savedAt))") {
@@ -431,11 +451,68 @@ struct OwnerDeskEntry: View {
                 }
                 Hairline(inset: 40)
             }
+            if let shortcut = briefShortcut(excluding: resumable?.id) {
+                row(symbol: "doc.text", kicker: shortcut.status, title: shortcut.title,
+                    detail: "\(shortcut.company.symbol) · Private AI brief prepared \(ResearchDate.display(shortcut.summary.generatedAt))",
+                    hint: "Opens this exact private brief. Human review is unverified.") {
+                    open(shortcut, session: session)
+                }
+                .accessibilityIdentifier("today.privateBriefShortcut")
+                Hairline(inset: 40)
+            }
             row(symbol: "lock.doc", kicker: nil, title: "Private desk", detail: summary) { start = .desk }
         }
         .padding(.horizontal, 12)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
+    }
+
+    private func briefShortcut(excluding resumedVersion: String?) -> BriefShortcut? {
+        guard owner.isConnected, let origin = owner.returnOrigin else { return nil }
+        let foreground = owner.detailPhase == .loaded ? owner.availableDraft(owner.selectedDraft) : nil
+        return owner.priorityCompanies.compactMap { company -> BriefShortcut? in
+            guard owner.listErrors[company.symbol] == nil, !owner.loadingSymbols.contains(company.symbol),
+                  let listing = owner.listings[company.symbol],
+                  let newest = listing.items.compactMap({ summary in
+                      ResearchDate.parse(summary.generatedAt).map { (summary: summary, generated: $0) }
+                  }).max(by: { $0.generated < $1.generated }),
+                  newest.summary.versionId != resumedVersion, !newest.summary.isAccessRedacted else { return nil }
+            let summary = newest.summary
+            let saved = matching(owner.availableSavedDraft(summary.versionId), company: company, summary: summary)
+            guard !owner.isSaved(summary.versionId) || saved != nil else { return nil }
+            let readable = saved ?? matching(foreground, company: company, summary: summary)
+            let assessment = ledger.assessment(origin: origin, companyID: company.cik, summary: summary)
+            let status: String
+            let priority: Int
+            switch assessment {
+            case .differentFiling: (status, priority) = ("Different filing since your last read", 2)
+            case .sameFiling: (status, priority) = ("New brief from the same filing", 2)
+            case .firstReady: (status, priority) = ("Research brief available", 1)
+            case .seen where readable != nil: (status, priority) = ("Previously opened", 0)
+            default: return nil
+            }
+            return BriefShortcut(company: company, summary: summary, generated: newest.generated,
+                                 title: readable?.draft.title ?? company.name, status: status, priority: priority)
+        }
+        .max { left, right in
+            left.priority == right.priority ? left.generated < right.generated : left.priority < right.priority
+        }
+    }
+
+    private func matching(_ draft: OwnerDraft?, company: ResearchCompany, summary: OwnerDraftSummary) -> OwnerDraft? {
+        guard let draft, draft.company.symbol == company.symbol, draft.company.cik == company.cik,
+              draft.versionId == summary.versionId, draft.eventId == summary.eventId,
+              draft.provenance.completedAt == summary.generatedAt else { return nil }
+        return draft
+    }
+
+    private func open(_ shortcut: BriefShortcut, session: UUID) {
+        let symbol = shortcut.company.symbol, version = shortcut.summary.versionId
+        guard owner.isConnected, owner.sessionID == session, owner.resumable?.id != version,
+              owner.listings[symbol]?.items.contains(shortcut.summary) == true else { return }
+        let saved = matching(owner.availableSavedDraft(version), company: shortcut.company, summary: shortcut.summary) != nil
+        guard !owner.isSaved(version) || saved else { return }
+        start = .init(route: .draft(symbol: symbol, versionID: version, preferSaved: saved))
     }
 
     private var summary: String {
@@ -450,7 +527,8 @@ struct OwnerDeskEntry: View {
         return [names.isEmpty ? nil : names, savedCount, state].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func row(symbol: String, kicker: String?, title: String, detail: String, action: @escaping () -> Void) -> some View {
+    private func row(symbol: String, kicker: String?, title: String, detail: String,
+                     hint: String = "Opens your private workspace", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
                 // Decorative mark at a fixed size, so it never outgrows its circle at accessibility sizes.
@@ -474,7 +552,7 @@ struct OwnerDeskEntry: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([kicker, title, detail].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityHint("Opens your private workspace. Private drafts are not reviewed research.")
+        .accessibilityHint(hint)
     }
 }
 
