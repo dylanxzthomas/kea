@@ -590,29 +590,28 @@ struct CompanyHub: View {
             // any; the filing index and investor site below are always there.
             CompanyRecentFilings(company: company) {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Original sources", detail: "Open the filing index or the issuer's own investor site.")
+                    SectionHeader(title: "Original sources")
                     edgarButton
                     OwnerInvestorRelationsLink(company: company)
                 }
             }
         }
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Cited sources", detail: briefs.isEmpty ? nil : "Tap to inspect the evidence behind a brief.")
-            if briefs.isEmpty {
-                SectionStatusView(status: .empty, title: "No sources loaded", message: "Sources appear once research for \(company.symbol) is loaded.")
-            }
-            VStack(spacing: 0) {
-                ForEach(briefs) { brief in
-                    ForEach(brief.sources) { source in
-                        Button {
-                            evidence = (brief, source.id)
-                            evidenceShown = true
-                        } label: {
-                            SourceRow(source: source, viewed: store.viewedEvidence(brief.id).contains(source.id), isDemo: brief.isDemo)
-                                .environment(\.evidenceLabels, brief.evidenceLabels)
+        if !briefs.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Cited sources")
+                VStack(spacing: 0) {
+                    ForEach(briefs) { brief in
+                        ForEach(brief.sources) { source in
+                            Button {
+                                evidence = (brief, source.id)
+                                evidenceShown = true
+                            } label: {
+                                SourceRow(source: source, viewed: store.viewedEvidence(brief.id).contains(source.id), isDemo: brief.isDemo)
+                                    .environment(\.evidenceLabels, brief.evidenceLabels)
+                            }
+                            .buttonStyle(.plain)
+                            Hairline()
                         }
-                        .buttonStyle(.plain)
-                        Hairline()
                     }
                 }
             }
@@ -621,7 +620,7 @@ struct CompanyHub: View {
             SectionHeader(title: "Coverage")
             // The issuer identifier lets a reader match these sources to the company's SEC filings.
             if !company.cik.isEmpty { coverageRow("SEC issuer (CIK)", company.cik, mono: true) }
-            coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
+            if !briefs.isEmpty { coverageRow("Briefs with citations", "\(briefs.count) on this device") }
             coverageRow("Business overview", isDemo ? "Fictional example" : (CompanyAboutProfile.lookup(company) == nil ? "Original filings" : "Issuer report in About"))
             coverageRow("Financial figures", isDemo ? "Fictional example" : "SEC history in Financials")
             coverageRow("Prices", marketSource == nil || isDemo ? "No connected feed" : "See Overview for feed and time")
@@ -676,8 +675,7 @@ private struct CompanyRecentFilings<Fallback: View>: View {
 
     private func section(_ filings: OwnerFilingWatch.RecentFilings) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(title: "Recent SEC filings",
-                          detail: "From Kea’s filing watch for \(company.symbol).")
+            SectionHeader(title: "Recent SEC filings")
             ForEach(filings.items) { item in
                 row(item)
                 if item.id != filings.items.last?.id { Hairline() }
