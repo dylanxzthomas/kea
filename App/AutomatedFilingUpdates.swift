@@ -72,8 +72,7 @@ struct AutomatedFilingUpdates: View {
             NoticeView(text: "The last automatic SEC check could not finish.", symbol: "exclamationmark.triangle", tone: .caution)
         } else if receipt.status == .starting {
             note("Kea is preparing the first automatic check.")
-        } else if let planned = receipt.nextCheckAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
-                  planned.addingTimeInterval(5 * 60) < receiptReadAt {
+        } else if receipt.checkIsOverdue(at: receiptReadAt) {
             NoticeView(text: "The next automatic SEC check is overdue. Earlier updates are still available.",
                        symbol: "exclamationmark.triangle", tone: .caution)
         } else if !unchecked.isEmpty {

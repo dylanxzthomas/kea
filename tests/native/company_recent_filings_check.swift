@@ -15,9 +15,9 @@ import Foundation
                     "source_url": "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(path)/\(acc)-index.htm",
                     "status": status, "version_id": NSNull()]
         }
-        func watch(_ items: [[String: Any]], issuers: [[String: Any]]) throws -> OwnerFilingWatch {
-            let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-22T17:00:00Z", "next_check_at": NSNull(),
-                                         "status": "active", "budget_status": NSNull(), "issuers": issuers, "items": items]
+        func watch(_ items: [[String: Any]], issuers: [[String: Any]], status: String = "active", scheduled: Any = NSNull()) throws -> OwnerFilingWatch {
+            let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-22T17:00:00Z", "next_check_at": scheduled,
+                                         "status": status, "budget_status": NSNull(), "issuers": issuers, "items": items]
             let w = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: object))
             try w.validate(companies: registry, now: now)
             return w
@@ -66,9 +66,17 @@ import Foundation
         check(try watch([], issuers: [issuer(["NVDA"])]).recentFilings(for: company("NVDA"), companies: registry, now: now) == nil, "empty receipt: no section")
         let tied = try watch([item("NVDA", "000021", published: "2026-11-10"), item("NVDA", "000022", published: "2026-11-10")], issuers: [issuer(["NVDA"])])
         check(tied.recentFilings(for: company("NVDA"), companies: registry, now: now)?.items.map { String($0.eventId.suffix(6)) } == ["000022", "000021"], "equal dates order the same way every time")
-        check(try watch([item("NVDA", "000023", published: "2026-11-10")], issuers: [issuer(["NVDA"], checked: NSNull())])
-            .recentFilings(for: company("NVDA"), companies: registry, now: now)?.checkedAt == nil, "an unchecked issuer claims no check time")
+        let priorFiling = [item("NVDA", "000023", published: "2026-11-10")]
+        check(try watch(priorFiling, issuers: [issuer(["NVDA"], checked: NSNull())])
+            .recentFilings(for: company("NVDA"), companies: registry, now: now) == nil, "an unchecked issuer has no section")
+        check(try watch(priorFiling, issuers: [issuer(["NVDA"])], status: "check_failed")
+            .recentFilings(for: company("NVDA"), companies: registry, now: now) == nil, "failed poll leaves the source index")
+        check(try watch(priorFiling, issuers: [issuer(["NVDA"])], scheduled: "2026-11-22T17:55:00Z")
+            .recentFilings(for: company("NVDA"), companies: registry, now: now) != nil, "the existing five-minute poll grace is honored")
+        check(try watch(priorFiling, issuers: [issuer(["NVDA"])], scheduled: "2026-11-22T17:54:59Z")
+            .recentFilings(for: company("NVDA"), companies: registry, now: now) == nil, "an overdue poll leaves the source index")
 
         print("Company recent filings checks: \(passed) passed. Authored values only.")
+
     }
 }

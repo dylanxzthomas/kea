@@ -677,16 +677,14 @@ private struct CompanyRecentFilings<Fallback: View>: View {
     private func section(_ filings: OwnerFilingWatch.RecentFilings) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(title: "Recent SEC filings",
-                          detail: "Filings Kea's monitor has checked for \(company.symbol). Not the complete filing history.")
+                          detail: "From Kea’s filing watch for \(company.symbol).")
             ForEach(filings.items) { item in
                 row(item)
                 if item.id != filings.items.last?.id { Hairline() }
             }
-            if let checked = filings.checkedAt {
-                Text("Monitor last checked \(ownerClock(checked))")
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Monitor last checked \(ownerClock(filings.checkedAt))")
+                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("company.recentFilings")
     }
@@ -708,16 +706,15 @@ private struct CompanyRecentFilings<Fallback: View>: View {
         }
     }
 
-    /// One read of the retained receipt when Sources opens. Coming back to this view within two
-    /// minutes reads nothing again. A later failure keeps this session's earlier result.
+    /// One read of the retained receipt on opening. Refreshes leave the SEC index and issuer site in place.
     private func read() async {
         guard let key else { return }
         if let result, result.key == key, Date().timeIntervalSince(result.readAt) < 120 { return }
         let session = owner.sessionID
-        guard let receipt = try? await owner.readFilingWatch(),
-              !Task.isCancelled, owner.isConnected, owner.sessionID == session, key == self.key else { return }
+        let receipt = try? await owner.readFilingWatch()
+        guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, key == self.key else { return }
         let now = Date()
-        result = (key, receipt.recentFilings(for: company, companies: owner.companies, now: now), now)
+        result = (key, receipt?.recentFilings(for: company, companies: owner.companies, now: now), now)
     }
 }
 

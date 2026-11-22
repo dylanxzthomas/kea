@@ -174,6 +174,11 @@ struct OwnerFilingWatch: Decodable, Equatable {
         }
     }
 
+    func checkIsOverdue(at now: Date) -> Bool {
+        nextCheckAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+            .map { $0.addingTimeInterval(5 * 60) < now } ?? false
+    }
+
     func validate(companies: [ResearchCompany], now: Date) throws {
         let deadline = now.addingTimeInterval(5 * 60)
         guard schemaVersion == "owner-filing-watch-v1", issuers.count <= 16, items.count <= 100,
@@ -349,8 +354,7 @@ extension OwnerFilingWatch {
     struct RecentFilings: Equatable {
         /// Newest first, at most the requested limit.
         let items: [Item]
-        /// When the monitor last checked this issuer, if it has.
-        let checkedAt: String?
+        let checkedAt: String
     }
 
     /// How far back a filing still counts as recent on a company page.
@@ -364,9 +368,10 @@ extension OwnerFilingWatch {
     /// never does. Items older than `recentFilingWindow` or dated after `now` are left out; the
     /// SEC index stays the way to older filings.
     func recentFilings(for company: ResearchCompany, companies: [ResearchCompany], now: Date, limit: Int = 3) -> RecentFilings? {
-        guard limit > 0, !company.cik.isEmpty,
+        guard status == .active, !checkIsOverdue(at: now), limit > 0, !company.cik.isEmpty,
               companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
-              let issuer = issuers.first(where: { $0.cik == company.cik }) else { return nil }
+              let issuer = issuers.first(where: { $0.cik == company.cik }),
+              let checkedAt = issuer.checkedAt else { return nil }
         let earliest = now.addingTimeInterval(-Self.recentFilingWindow), latest = now.addingTimeInterval(5 * 60)
         let dated = items.compactMap { item -> (item: Item, published: Date)? in
             guard issuer.symbols.contains(item.symbol), item.eventId.hasPrefix("sec:\(issuer.cik):"),
@@ -377,6 +382,6 @@ extension OwnerFilingWatch {
         // Publication order, newest first; the accession breaks a tie the same way every time.
         let ordered = dated.sorted { $0.published == $1.published ? $0.item.eventId > $1.item.eventId : $0.published > $1.published }
         guard !ordered.isEmpty else { return nil }
-        return RecentFilings(items: ordered.prefix(limit).map(\.item), checkedAt: issuer.checkedAt)
+        return RecentFilings(items: ordered.prefix(limit).map(\.item), checkedAt: checkedAt)
     }
 }
