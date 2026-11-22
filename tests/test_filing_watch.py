@@ -133,6 +133,16 @@ class FilingWatchTests(unittest.TestCase):
                     self.assertEqual(result.state, WatchState.UNVERIFIED_OBSERVATION)
                     self.assertIsNone(result.candidate)
 
+    def test_unseen_baseline_requires_same_verified_receipt_clocks(self):
+        for acquisition, retrieved in (("cached_snapshot", RETRIEVED), ("unknown", RETRIEVED),
+                                       ("network", "2026-11-18T21:58:00Z")):
+            with self.subTest(acquisition=acquisition):
+                source = receipt({NVDA: fixture("NVDA", [], acquisition=acquisition, retrieved=retrieved)})
+                self.assertEqual(plan(source).issuers[0].state, WatchState.UNVERIFIED_OBSERVATION)
+        source = receipt({NVDA: fixture("NVDA", [])})
+        source["results"][0]["source_checked_at"] = "2026-11-18T22:00:15Z"
+        self.assertEqual(plan(source).issuers[0].state, WatchState.UNVERIFIED_OBSERVATION)
+
     def test_publication_precision_and_scope_guard(self):
         result = receipt({NVDA: fixture("NVDA", [
             (1, "10-Q", "2026-11-17T20:00:00Z", "backdated.htm"),

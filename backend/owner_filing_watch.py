@@ -11,7 +11,7 @@ from .documents import DocumentError
 from .earnings_headline import EarningsHeadline
 from .filing_watch import plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
-from .research_api import COMPANY_BY_SYMBOL, utc_now
+from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
 from .source_documents import FilingIdentity
 from .storage import PilotStore
 from .research import _instant
@@ -126,31 +126,42 @@ class OwnerFilingWatch:
         items = {item["event_id"]: item for item in state["items"]}
         issuers = []
         next_baseline = dict(state["baseline"])
+        # A verified first check remains notice-only. A failed first check
+        # records its original start so a later recovery can catch up safely.
+        first_gaps = state.get("first_check_gaps")
+        first_gaps = {cik: stamp for cik, stamp in (first_gaps.items() if isinstance(first_gaps, dict) else ())
+                      if cik not in next_baseline and valid_iso_timestamp(stamp)
+                      and _instant(started) <= _instant(stamp) <= _instant(completed)}
         for group in receipt["results"]:
             cik = group["company_cik"]
             scope = {"schema": receipt["schema"], "scope": receipt["scope"], "results": [group],
                      "next_baseline": {"schema": BASELINE_SCHEMA, "issuers": {
                          key: value for key, value in receipt["next_baseline"]["issuers"].items() if key == cik}}}
             excluded = frozenset(items)
-            plan = self._plan(scope, excluded, window, completed)
+            gap = first_gaps.get(cik)
+            plan = self._plan(scope, excluded, window, completed, first_gap_from=gap)
             verified = group["acquisition"] == "network" and plan.state.value != "unverified_observation"
             checked = group["source_checked_at"] if verified else None
             status = plan.state.value if verified or plan.state.value == "check_failed" else "unverified_observation"
             issuers.append({"cik": cik, "symbols": group["symbols"], "state": status, "checked_at": checked})
             if not verified:
+                attempted = group["attempt_started_at"]
+                if cik not in next_baseline and valid_iso_timestamp(attempted):
+                    first_gaps.setdefault(cik, attempted)
                 continue
             next_baseline[cik] = group["current_filing_ids"]
+            first_gaps.pop(cik, None)
             # The pure planner selects one candidate at a time. Repeat with
             # prior picks excluded so two filings in one poll are both seen.
             eligible = set()
             while plan.candidate is not None:
                 eligible.add(plan.candidate.event_id)
-                plan = self._plan(scope, excluded | eligible, window, completed)
+                plan = self._plan(scope, excluded | eligible, window, completed, first_gap_from=gap)
             for item in group["items"]:
                 event = item["filing_id"]
                 published = _instant(item["published_at"], date_allowed=True)
                 cutoff = recent_from if group["status"] == "unseen" else _instant(window)
-                if event in items or published < cutoff:
+                if event in items or (published < cutoff and event not in eligible):
                     continue
                 monthly = cik == _TSM_CIK and self.monthly_documents is not None and _tsm_monthly_filing(item) is not None
                 kind = notice_kinds.get(event)
@@ -170,6 +181,8 @@ class OwnerFilingWatch:
                     WATCH_INTERVAL if checked_count == len(issuers) else RETRY_INTERVAL)),
                 "status": "active" if checked_count else "check_failed",
                 "baseline": next_baseline, "issuers": issuers, "items": ordered[:MAX_ITEMS]}
+        if first_gaps:
+            checked["first_check_gaps"] = first_gaps
         for key in ("tsm_monthly_revenue", "tsm_monthly_attempt"):
             if key in state:
                 checked[key] = state[key]
@@ -232,10 +245,10 @@ class OwnerFilingWatch:
             pass
         return None
 
-    def _plan(self, receipt, excluded, window, completed):
+    def _plan(self, receipt, excluded, window, completed, *, first_gap_from=None):
         return plan_filing_watch(receipt, policies=self.policies, retained_events=excluded,
                                  attempted_events=frozenset(), published_from=window, as_of=completed,
-                                 open_ended=self.open_ended).issuers[0]
+                                 open_ended=self.open_ended, first_gap_from=first_gap_from).issuers[0]
 
     def _existing(self, assistant, item):
         """Verify exact retained briefs, including versions outside the latest three."""

@@ -90,6 +90,68 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.tick_at(15, new)
         self.assertEqual(self.generation.submit.call_count, 1)
 
+    def test_first_verified_check_never_admits_recent_historical_filings(self):
+        self.tick_at(0, [(9, "10-Q", "2026-11-18T20:00:00Z", "same-second.htm"),
+                         (8, "10-Q", "2026-11-18T19:00:00Z", "before-monitor.htm")])
+        watch = self.watch()
+        self.assertEqual(watch.snapshot(self.service)["issuers"][0]["state"], "baseline")
+        self.assertEqual([item["status"] for item in watch.snapshot(self.service)["items"]], ["filing_available"] * 2)
+        self.assertNotIn("first_check_gaps", watch._load())
+        self.generation.submit.assert_not_called()
+
+    def test_startup_outage_recovers_only_proven_new_filings_across_restarts(self):
+        def watch():
+            return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec, source_basis=BASIS,
+                                    policies=(watched("NVDA"), watched("AAPL")), now=self.now,
+                                    budget_snapshot=lambda: {"remaining_usd": self.balance})
+
+        def poll(nvda, aapl):
+            self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+            self.sec.snapshots[NVDA], self.sec.snapshots[AAPL] = nvda, aapl
+            watch().tick(self.service)
+
+        early = [(1, "10-Q", "2026-11-18T19:59:59Z", "historic.htm")]
+        gap = self.now()
+        poll(RuntimeError("offline fixture first SEC outage"), fixture("AAPL", [], retrieved=gap))
+        first = watch()._load()
+        self.assertEqual(first["first_check_gaps"], {NVDA: gap})
+        self.assertNotIn(NVDA, first["baseline"])
+        self.assertIn(AAPL, first["baseline"])
+
+        self.clock += timedelta(minutes=15)
+        sibling = [(3, "10-Q", "2026-11-18T20:06:00Z", "healthy-sibling.htm")]
+        poll(fixture("NVDA", early, retrieved="2026-11-18T20:13:00Z"), fixture("AAPL", sibling, retrieved=self.now()))
+        self.assertEqual(watch()._load()["first_check_gaps"], {NVDA: gap})
+        first_jobs = self.jobs.research_for_filing(filing_id(AAPL, 3))
+        self.assertEqual(len(first_jobs), 1)
+        self.assertEqual(watch().snapshot(self.service)["issuers"][0]["state"], "unverified_observation")
+
+        self.clock += timedelta(minutes=15)
+        rows = early + [(2, "10-Q", "2026-11-18T20:00:00Z", "boundary.htm"),
+                        (3, "10-Q", "2026-11-18", "date-only.htm"),
+                        (4, "10-Q", "2026-11-18T20:09:00Z", "caught-up.htm")]
+        poll(fixture("NVDA", rows, retrieved=self.now()), fixture("AAPL", sibling, retrieved=self.now()))
+        projected = {item["event_id"]: item for item in watch().snapshot(self.service)["items"]}
+        self.assertEqual(projected[filing_id(NVDA, 4)]["status"], "queued")
+        for number in (1, 2, 3):
+            self.assertEqual(projected[filing_id(NVDA, number)]["status"], "filing_available")
+            self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, number)), ())
+        self.assertNotIn("first_check_gaps", watch()._load())
+        caught_up, = self.jobs.research_for_filing(filing_id(NVDA, 4))
+        self.clock += timedelta(minutes=30)
+        poll(fixture("NVDA", rows, retrieved=self.now()), fixture("AAPL", sibling, retrieved=self.now()))
+        self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 4)), (caught_up,))
+        self.assertEqual(self.jobs.research_for_filing(filing_id(AAPL, 3)), first_jobs)
+        self.assertEqual(self.generation.submit.call_count, 2)
+
+    def test_first_gap_recovery_respects_available_ai_balance(self):
+        self.tick_at(0, [], acquisition="cached_snapshot")
+        self.balance = Decimal(0)
+        self.tick_at(15, [(4, "10-Q", "2026-11-18T20:09:00Z", "source-link.htm")])
+        displayed = self.watch().snapshot(self.service)["items"][0]
+        self.assertEqual((displayed["event_id"], displayed["status"]), (filing_id(NVDA, 4), "budget_exhausted"))
+        self.generation.submit.assert_not_called()
+
     def test_known_failure_and_exhausted_balance_are_visible_without_retry(self):
         self.first()
         job = self.submit(request_id=str(uuid4()), symbol="NVDA", filing_id=filing_id(NVDA, 2), previous_version_id=None)

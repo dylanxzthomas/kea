@@ -74,7 +74,7 @@ def _identity(value):
     return match.groups()
 
 
-def _candidate(group, cik, window_start, retrieved, excluded, policy):
+def _candidate(group, cik, window_start, retrieved, excluded, policy, *, strictly_after=None):
     possible = []
     seen = set()
     for item in group["items"]:
@@ -95,7 +95,8 @@ def _candidate(group, cik, window_start, retrieved, excluded, policy):
         if url != filing_url(cik, accession, filename):
             raise FilingWatchError("The filing URL must bind to its exact accession.")
         rule = policy.rule_for(form)
-        if published < window_start or event in excluded or rule is None:
+        if (published < window_start or (strictly_after is not None and published <= strictly_after)
+                or event in excluded or rule is None):
             continue
         try:
             filing = FilingIdentity(cik, accession, form, filename, value)
@@ -119,16 +120,20 @@ def plan_filing_watch(
     published_from: str,
     as_of: str,
     open_ended: bool = False,
+    first_gap_from: str | None = None,
 ) -> FilingWatchPlan:
     """Select one metadata candidate per issuer for a future layout preflight.
 
     Use the complete retained SEC event set and the complete set of pending,
     failed or charged attempts, including unresolved holds from prior windows.
+    For a previously unverified first check, first_gap_from limits recovery
+    to filings published after that issuer's original attempt began.
     This function accepts the output of the server's bounded disclosure check.
     It does not admit work or claim that a document matches the curated layout.
     """
     window_start, now = _clock(published_from), _clock(as_of)
-    if window_start > now:
+    gap_start = _clock(first_gap_from) if first_gap_from is not None else None
+    if window_start > now or (gap_start is not None and not window_start <= gap_start <= now):
         raise FilingWatchError("The publication window must start on or before the planning time.")
     if (not isinstance(policies, Mapping) or len(policies) > MAX_ISSUER_POLICIES
             or any(not isinstance(policy, AutoIssuerPolicy) or policy.cik != cik for cik, policy in policies.items())):
@@ -140,14 +145,14 @@ def plan_filing_watch(
         _identity(event)
 
     try:
-        return _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended)
+        return _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended, gap_start)
     except FilingWatchError:
         raise
     except (KeyError, TypeError, ValueError, OverflowError, ResearchError) as exc:
         raise FilingWatchError("The bounded disclosure receipt is invalid.") from exc
 
 
-def _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended):
+def _plan(receipt, policies, excluded, published_from, as_of, window_start, now, open_ended, gap_start):
     if (not isinstance(receipt, dict) or receipt.get("schema") != "sec-disclosure-check-v1"
             or receipt.get("scope") != _SCOPE or type(receipt.get("results")) is not list
             or not 1 <= len(receipt["results"]) <= 5):
@@ -168,35 +173,41 @@ def _plan(receipt, policies, excluded, published_from, as_of, window_start, now,
         if symbol_count > 5:
             raise FilingWatchError("A disclosure receipt supports at most five watched symbols.")
         candidate, state = _issuer_plan(group, cik, current_baseline, policies.get(cik), excluded, as_of, window_start, now,
-                                        open_ended)
+                                        open_ended, gap_start)
         issuers.append(IssuerWatchPlan(cik, tuple(raw_symbols), state, candidate))
     return FilingWatchPlan(published_from, as_of, tuple(issuers))
 
 
-def _issuer_plan(group, cik, baseline, policy, excluded, as_of, window_start, now, open_ended):
+def _issuer_plan(group, cik, baseline, policy, excluded, as_of, window_start, now, open_ended, gap_start):
     status = group["status"]
     if status == "failed":
         return None, WatchState.CHECK_FAILED
-    if status == "unseen":
-        return None, WatchState.BASELINE
-    if status not in ("new_to_baseline", "no_new_within_window"):
+    if status not in ("unseen", "new_to_baseline", "no_new_within_window"):
         raise FilingWatchError("The disclosure observation status is unsupported.")
     if (type(group["items"]) is not list or len(group["items"]) > 100
-            or bool(group["items"]) != (status == "new_to_baseline")
+            or (status != "unseen" and bool(group["items"]) != (status == "new_to_baseline"))
             or group["current_filing_ids"] != list(baseline[cik])):
         raise FilingWatchError("The disclosure status conflicts with its bounded issuer snapshot.")
     retrieved = _clock(group["metadata_retrieved_at"])
     started, completed = _clock(group["attempt_started_at"]), _clock(group["attempt_completed_at"])
     if not started <= completed <= now or retrieved > completed:
         raise FilingWatchError("The receipt clocks conflict with the planning time.")
+    fresh_since = max(started, window_start)
+    if status == "unseen" and gap_start is not None:
+        fresh_since = max(fresh_since, gap_start)
     if (group["acquisition"] != "network" or group["source_checked_at"] != group["metadata_retrieved_at"]
-            or not max(started, window_start) <= retrieved):
+            or retrieved < fresh_since):
         return None, WatchState.UNVERIFIED_OBSERVATION
+    if status == "unseen" and gap_start is None:
+        return None, WatchState.BASELINE
     if status == "no_new_within_window":
         return None, WatchState.QUIET
     if (policy is None or now < _clock(policy.template.period_start)
             or (not open_ended and now >= _clock(policy.template.period_end))
             or not policy.template.source_permissions.permits_model(as_of)):
         return None, WatchState.POLICY_UNAVAILABLE
-    candidate = _candidate(group, cik, window_start, retrieved, excluded, policy)
-    return candidate, WatchState.REQUIRES_SOURCE_VERIFICATION if candidate else WatchState.NO_ELIGIBLE_FILING
+    eligible_from = gap_start if status == "unseen" else None
+    candidate = _candidate(group, cik, window_start, retrieved, excluded, policy, strictly_after=eligible_from)
+    if candidate is not None:
+        return candidate, WatchState.REQUIRES_SOURCE_VERIFICATION
+    return None, WatchState.BASELINE if status == "unseen" else WatchState.NO_ELIGIBLE_FILING
