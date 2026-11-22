@@ -136,7 +136,7 @@ struct TodayView: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                TodayEmptyState(symbol: "building.columns", title: "Pick a few companies",
+                TodayEmptyState(symbol: "list.bullet", title: "Pick a few companies",
                                 message: "Today collects research and filing notices for the companies you follow. No brokerage account needed.",
                                 primary: ("Choose companies", { router.companies = []; router.show(.companies) }))
             }
@@ -190,7 +190,7 @@ struct TodayView: View {
                     BriefCard(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id),
                               openBrief: { router.push(.brief(brief.id)) },
                               openCompany: { router.push(.company(brief.symbol)) })
-                    if brief.id != filtered.last?.id { Hairline(inset: 58) }
+                    if brief.id != filtered.last?.id { Hairline() }
                 }
                 .id(brief.id)
             }
@@ -460,21 +460,28 @@ struct BriefCard: View {
     let openBrief: () -> Void
     var openCompany: (() -> Void)?
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        layout {
+        VStack(alignment: .leading, spacing: 0) {
             if let openCompany {
-                Button(action: openCompany) { mark }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open \(brief.companyName)")
-            } else {
-                mark
+                Button(action: openCompany) {
+                    HStack(spacing: 6) {
+                        Text(brief.symbol).font(.mono(.caption, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("Open \(brief.companyName), ticker \(brief.symbol)")
             }
             Button(action: openBrief) {
                 VStack(alignment: .leading, spacing: 6) {
-                    metaLine([brief.symbol, brief.kindLabel, ResearchDate.age(brief.publishedAt)], emphasizeFirst: true)
+                    metaLine(openCompany == nil
+                             ? [brief.symbol, brief.kindLabel, ResearchDate.age(brief.publishedAt)]
+                             : [brief.kindLabel, ResearchDate.age(brief.publishedAt)],
+                             emphasizeFirst: openCompany == nil)
                         .font(.caption)
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -496,7 +503,7 @@ struct BriefCard: View {
                     }
                     .padding(.top, 2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
@@ -505,22 +512,8 @@ struct BriefCard: View {
             .accessibilityHint("Opens the brief")
             .accessibilityAddTraits(.isButton)
         }
-        .padding(.vertical, 16)
-    }
-
-    /// Unread is a small focus dot on the mark, so titles stay aligned.
-    private var mark: some View {
-        CompanyMark(symbol: brief.symbol)
-            .overlay(alignment: .topTrailing) {
-                if !isRead {
-                    Circle().fill(Palette.focus).frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(Palette.canvas, lineWidth: 2))
-                        .offset(x: 1, y: -1)
-                }
-            }
-            // Minimum, not fixed: the mark grows with Dynamic Type and must not overflow
-            // into the gutter (it showed through the pinned filter row at AX5).
-            .frame(minWidth: 44, minHeight: 44)
+        .padding(.top, openCompany == nil ? 16 : 2)
+        .padding(.bottom, 16)
     }
 
     private var accessibilityText: String {

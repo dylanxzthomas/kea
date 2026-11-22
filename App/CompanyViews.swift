@@ -4,7 +4,6 @@ import SwiftUI
 
 struct CompaniesView: View {
     @EnvironmentObject private var store: ResearchStore
-    @EnvironmentObject private var router: AppRouter
     @State private var search = ""
 
     private func matches(_ c: ResearchCompany) -> Bool {
@@ -62,7 +61,7 @@ struct CompaniesView: View {
         ForEach(companies) { company in
             VStack(spacing: 0) {
                 CompanyRow(company: company)
-                if company.id != companies.last?.id { Hairline(inset: 58) }
+                if company.id != companies.last?.id { Hairline() }
             }
         }
     }
@@ -85,7 +84,6 @@ struct CompaniesView: View {
 struct CompanyRow: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
-    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
 
     private var status: String {
@@ -97,19 +95,18 @@ struct CompanyRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Button { router.push(.company(company.symbol)) } label: {
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
-                layout {
-                    CompanyMark(symbol: company.symbol)
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                         Text(company.name).font(.headline).foregroundStyle(Palette.ink)
                         Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     }
-                    if !typeSize.isAccessibilitySize {
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
-                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
-                // Leading, full width: at accessibility sizes a short name ("NVIDIA") was centered and looked indented.
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -128,10 +125,11 @@ struct CompanyRow: View {
 struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
     let symbol: String
+    let originTab: AppTab
 
     var body: some View {
         if let company = store.company(symbol) {
-            CompanyHub(company: company)
+            CompanyHub(company: company, originTab: originTab)
         } else {
             RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
@@ -145,6 +143,7 @@ struct CompanyHub: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
+    let originTab: AppTab
 
     @State private var tab = HubTab.overview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -185,6 +184,7 @@ struct CompanyHub: View {
         .canvasBackground()
         .navigationTitle(company.symbol)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { companySwitcher } }
         .sheet(item: Binding(get: { metric.map { MetricBox(metric: $0) } }, set: { metric = $0?.metric })) { box in
             MetricSheet(metric: box.metric, comparison: comparison)
         }
@@ -199,24 +199,43 @@ struct CompanyHub: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 12) {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
-            layout {
-                CompanyMark(symbol: company.symbol, size: 52)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    // Ticker only: the SEC CIK is a verification detail and lives under Sources › Coverage.
-                    Text(company.symbol)
-                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
-                }
-            }
+            Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { followControl }
                 VStack(alignment: .leading, spacing: 8) { followControl }
             }
         }
         .padding(.top, 6)
+    }
+
+    private var companySwitcher: some View {
+        let alternatives = store.companies.filter { $0.symbol != company.symbol }
+        let followed = alternatives.filter { store.isFollowing($0.symbol) }
+        let others = alternatives.filter { !store.isFollowing($0.symbol) }
+        return Menu {
+            if !followed.isEmpty {
+                Section("Following") { switcherOptions(followed) }
+            }
+            if !others.isEmpty {
+                Section("Other companies") { switcherOptions(others) }
+            }
+        } label: {
+            Image(systemName: "arrow.left.arrow.right")
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Switch company")
+        .accessibilityHint("Current company: \(company.name)")
+        .disabled(alternatives.isEmpty)
+    }
+
+    private func switcherOptions(_ companies: [ResearchCompany]) -> some View {
+        ForEach(companies) { option in
+            Button("\(option.symbol) · \(option.name)") {
+                router.switchCompany(to: option.symbol, in: originTab)
+            }
+        }
     }
 
     @ViewBuilder private var followControl: some View {

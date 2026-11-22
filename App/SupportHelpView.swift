@@ -123,6 +123,7 @@ struct SupportHelpView: View {
         switch tab {
         case .today: router.today = []
         case .companies: router.companies = []
+        case .updates: router.updates = []
         case .saved: router.saved = []
         }
         router.show(tab)

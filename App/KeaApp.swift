@@ -45,32 +45,60 @@ enum Route: Hashable, Codable {
     case savedBrief(String)
 }
 
-enum AppTab: String, Codable { case today, companies, saved }
+enum AppTab: String, Codable { case today, companies, updates, saved }
 
 @MainActor
 final class AppRouter: ObservableObject {
-    struct Snapshot: Codable { var tab: AppTab; var today: [Route]; var companies: [Route]; var saved: [Route] }
+    struct Snapshot: Codable {
+        var tab: AppTab
+        var today: [Route]
+        var companies: [Route]
+        var saved: [Route]
+        // Scenes saved before Updates have no entry for this navigation stack.
+        var updates: [Route]? = nil
+    }
 
     @Published var tab: AppTab = .today
     @Published var today: [Route] = []
     @Published var companies: [Route] = []
+    @Published var updates: [Route] = []
     @Published var saved: [Route] = []
     @Published var showSettings = false
 
-    func push(_ route: Route) {
+    func push(_ route: Route, in originTab: AppTab? = nil) {
+        let path = path(for: originTab ?? tab)
+        self[keyPath: path].append(route)
+    }
+
+    /// Replace the company in place so Back still leads to the original list or brief.
+    func switchCompany(to symbol: String, in tab: AppTab) {
+        let path = path(for: tab)
+        guard case .company? = self[keyPath: path].last else { return }
+        guard self[keyPath: path].last != .company(symbol) else { return }
+        self[keyPath: path][self[keyPath: path].count - 1] = .company(symbol)
+    }
+
+    private func path(for tab: AppTab) -> ReferenceWritableKeyPath<AppRouter, [Route]> {
         switch tab {
-        case .today: today.append(route)
-        case .companies: companies.append(route)
-        case .saved: saved.append(route)
+        case .today: \.today
+        case .companies: \.companies
+        case .updates: \.updates
+        case .saved: \.saved
         }
     }
 
     func show(_ tab: AppTab) { self.tab = tab }
 
-    var snapshot: Snapshot { Snapshot(tab: tab, today: today, companies: companies, saved: saved) }
+    var snapshot: Snapshot {
+        Snapshot(tab: tab, today: today, companies: companies, saved: saved, updates: updates)
+    }
 
     func restore(_ snapshot: Snapshot) {
-        tab = snapshot.tab; today = snapshot.today; companies = snapshot.companies; saved = snapshot.saved
+        today = snapshot.today
+        companies = snapshot.companies
+        updates = snapshot.updates ?? []
+        saved = snapshot.saved
+        tab = snapshot.tab
     }
 }
 
@@ -92,6 +120,7 @@ struct ResearchRootView: View {
         .onAppear(perform: restoreNavigation)
         .onChange(of: router.today) { _, _ in persistNavigation() }
         .onChange(of: router.companies) { _, _ in persistNavigation() }
+        .onChange(of: router.updates) { _, _ in persistNavigation() }
         .onChange(of: router.saved) { _, _ in persistNavigation() }
         .onChange(of: router.tab) { _, _ in persistNavigation() }
     }
@@ -99,19 +128,25 @@ struct ResearchRootView: View {
     private var tabs: some View {
         TabView(selection: $router.tab) {
             NavigationStack(path: $router.today) {
-                TodayView().withRouteDestinations()
+                TodayView().withRouteDestinations(in: .today)
             }
             .tabItem { Label("Today", systemImage: "newspaper") }
             .tag(AppTab.today)
 
             NavigationStack(path: $router.companies) {
-                CompaniesView().withRouteDestinations()
+                CompaniesView().withRouteDestinations(in: .companies)
             }
-            .tabItem { Label("Companies", systemImage: "building.columns") }
+            .tabItem { Label("Companies", systemImage: "list.bullet") }
             .tag(AppTab.companies)
 
+            NavigationStack(path: $router.updates) {
+                UpdatesView().withRouteDestinations(in: .updates)
+            }
+            .tabItem { Label("Updates", systemImage: "bell") }
+            .tag(AppTab.updates)
+
             NavigationStack(path: $router.saved) {
-                SavedView().withRouteDestinations()
+                SavedView().withRouteDestinations(in: .saved)
             }
             .tabItem { Label("Saved", systemImage: "bookmark") }
             .badge(store.saved.count)
@@ -133,10 +168,10 @@ struct ResearchRootView: View {
 }
 
 extension View {
-    func withRouteDestinations() -> some View {
+    func withRouteDestinations(in tab: AppTab) -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
-            case .company(let symbol): CompanyView(symbol: symbol)
+            case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .brief(let id): BriefRouteView(id: id, preferSaved: false)
             case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
             }
