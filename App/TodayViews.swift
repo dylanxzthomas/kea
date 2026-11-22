@@ -141,9 +141,13 @@ struct TodayView: View {
                                 primary: ("Choose companies", { router.companies = []; router.show(.companies) }))
             }
         } else if store.mode == nil {
-            TodayEmptyState(symbol: "doc.text.magnifyingglass", title: "Choose a research source",
-                            message: "Explore fictional sample research or connect a research server in Settings.",
-                            primary: ("Choose a research source", { router.showSettings = true }))
+            // Real company profiles and original filings need no setup; a research source is optional.
+            TodayEmptyState(symbol: "list.bullet", title: "Browse your companies",
+                            message: showOwnerDesk
+                                ? "Company profiles and original SEC filings are ready now. For research briefs, open the Private desk above or choose a research source."
+                                : "Company profiles and original SEC filings are ready now. For research briefs, choose a research source.",
+                            primary: ("Browse companies", { router.companies = []; router.show(.companies) }),
+                            secondary: ("Choose a research source", { router.showSettings = true }))
         } else if store.phase == .loading && store.items.isEmpty {
             HStack(spacing: 8) {
                 ProgressView()

@@ -117,7 +117,7 @@ struct OnboardingView: View {
             Button(action: browseCompanies) {
                 HStack(spacing: 10) {
                     // At accessibility sizes the icon would split the label mid-word.
-                    if !typeSize.isAccessibilitySize { Image(systemName: "building.2").accessibilityHidden(true) }
+                    if !typeSize.isAccessibilitySize { Image(systemName: "list.bullet").accessibilityHidden(true) }
                     Text("Browse companies")
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
