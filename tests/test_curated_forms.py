@@ -124,6 +124,32 @@ class CuratedFormsTests(unittest.TestCase):
             self.assertEqual(dto['sources'][0]['retrieved_at'],'2026-11-18T19:00:01Z')
             self.assertEqual(dto['review_status'],'not_verified')
 
+    def test_equivalent_inputs_keep_the_exact_bound_exhibit_url(self):
+        _, item = descriptor('TSM', '6-K')
+        raw_index, parent, _ = index(item, '6-K', 'TSM')
+        rule = SelectionRule('authored-foreign-report', 'index_bound_ex99_1', ('6-K',), source.rule().passages)
+        inputs = []
+
+        def collect(packet):
+            inputs.append(auto._substantive_input(packet))
+            return 'research:' + 'a' * 64
+
+        for body, exhibit_index in (
+            (source.RAW, raw_index),
+            (source.RAW + b'<!-- formatting only -->', raw_index + b'<!-- formatting only -->'),
+            (source.RAW, raw_index.replace(b'authored-report.htm', b'another-report.htm')),
+        ):
+            with self.acquire('TSM', item, rule, self.client(item, exhibit_index, parent, body)) as captured:
+                plan = captured.prepared_plan(self.config('TSM', item))
+                result = g.generate(plan.config, metadata_service=captured.metadata_service,
+                                    document_client=captured.document_client, provider=self.f.provider,
+                                    budget=self.f.budget, store=self.f.store, now=lambda: gt.NOW,
+                                    reuse_equivalent=collect)
+                self.assertEqual(result.state, 'reused')
+        self.assertEqual(inputs[0], inputs[1])
+        self.assertNotEqual(inputs[0], inputs[2])
+        self.assertEqual(self.f.provider.calls, 0)
+
     def test_bad_or_ambiguous_six_k_index_never_fetches_report_or_falls_back_to_cover(self):
         _, item = descriptor('TSM','6-K')
         good,parent,row = index(item,'6-K','TSM')

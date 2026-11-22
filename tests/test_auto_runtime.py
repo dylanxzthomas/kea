@@ -12,7 +12,9 @@ import uuid
 from backend import assistant_runtime as runtime, owner_jobs, research_api
 from backend.documents import DocumentClient, FetchResponse, _normalize_snapshot
 from backend.owner_auto_generation import OwnerAutoGenerationService
+from backend.owner_jobs import filing_watch_request_id
 from backend.research import ProviderIdentity
+from tests.test_assistant_api import request
 from tests import test_assistant_runtime as existing, test_generate_research as gen
 from tests import test_owner_auto_generation as authored
 from tests.test_financial_context import value as financial_context_fixture
@@ -124,6 +126,108 @@ class CuratedRuntimeTests(unittest.TestCase):
 
     def test_prepared_only_immediate_completed_receipt_uses_same_reader_clock(self):
         self.check_completed_receipt(auto=False)
+
+    def test_newly_watched_filing_and_manual_create_reuse_only_equivalent_evidence(self):
+        self.f.value["filing_watch_enabled"] = True
+        config = self.load()
+        symbol, cik = "NVDA", "0001045810"
+        accession = "0001045810-26-999992"
+        event = f"sec:{cik}:{accession}"
+        clock = existing.NOW
+        seen_new = False
+        document_body = authored.RAW
+        document_budgets = []
+
+        class FixedTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                current = datetime.fromisoformat(clock)
+                return current.astimezone(tz) if tz is not None else current.replace(tzinfo=None)
+
+        def metadata_fetch(url, **bounds):
+            requested_cik = url.rsplit("CIK", 1)[1].split(".")[0]
+            rows = []
+            if requested_cik == cik:
+                rows.append(("0001045810-26-999991", "10-Q", "2026-11-19",
+                             "authored-old.htm", "2026-11-19T19:00:00Z"))
+                if seen_new:
+                    rows.insert(0, (accession, "10-Q", "2026-11-19",
+                                    "authored-new.htm", "2026-11-19T20:05:00Z"))
+            fields = ("accessionNumber", "form", "filingDate", "primaryDocument", "acceptanceDateTime")
+            recent = {field: [row[position] for row in rows] for position, field in enumerate(fields)}
+            return json.dumps({"cik": requested_cik, "filings": {"recent": recent}}).encode()
+
+        def sec_factory(user_agent, cache_dir):
+            client = research_api.SECClient(user_agent, cache_dir=cache_dir, fetcher=metadata_fetch)
+            client.throttle = gen.Throttle()
+            return client
+
+        def document_factory(user_agent, *, throttle, stream_budget_seconds=30):
+            def fetch(request, **bounds):
+                self.assertTrue(request.full_url.endswith("/authored-new.htm"))
+                document_budgets.append(stream_budget_seconds)
+                return FetchResponse(200, document_body, request.full_url)
+            return DocumentClient(user_agent, throttle=throttle, fetcher=fetch, now=lambda: clock,
+                                  stream_budget_seconds=stream_budget_seconds)
+
+        provider = gen.Provider()
+        provider.identity = ProviderIdentity("offline-fixture", "fixture-generation-model", False)
+        with patch.object(owner_jobs, "datetime", FixedTime), patch.object(research_api, "datetime", FixedTime), \
+                patch.object(runtime, "SECClient", side_effect=sec_factory), \
+                patch.object(runtime, "DocumentClient", side_effect=document_factory), \
+                patch.object(runtime, "OpenAIResearchProvider", return_value=provider):
+            handle = runtime.build_runtime(config, api_key="authored-placeholder-not-a-key", token="a" * 64)
+            self.addCleanup(handle.close)
+            service = handle.service
+            watch = service.filing_watch
+            watch.tick(service)
+            self.assertEqual(service.jobs.research_for_filing(event), ())
+            seen_new, clock = True, "2026-11-19T20:30:00Z"
+            for cached in config.sec_cache_dir.glob("*.json"):
+                cached.unlink()
+            watch.tick(service)
+            watched = service.jobs.get_request(filing_watch_request_id(event))
+            self.assertEqual(watched.state, "queued")
+            manual_body = {"request_id": str(uuid.uuid4()), "symbol": symbol, "filing_id": event,
+                           "previous_version_id": None}
+            manual = service.submit_research(manual_body)
+
+            first = service.run_one()
+            self.assertEqual(first.job_id, watched.job_id)
+            self.assertEqual(first.state, "succeeded", first.receipt())
+            version_id = first.result["version_id"]
+            original = service.owner.reader.get_version(cik, version_id)
+            self.assertIn(sha256(authored.RAW).hexdigest(), " ".join(original.packet.unknowns))
+
+            clock = "2026-11-19T20:31:00Z"
+            document_body = authored.RAW + b"<!-- harmless archive markup -->"
+            reused = service.run_one()
+            self.assertEqual(reused.job_id, manual.job_id)
+            self.assertEqual(reused.state, "succeeded", reused.receipt())
+            self.assertEqual(reused.result["version_id"], version_id)
+            self.assertEqual(reused.result["source_checked_at"], clock)
+            self.assertEqual(service.owner.reader.get_version(cik, version_id), original)
+            self.assertEqual(provider.calls, 1)
+            self.assertEqual(service.receipt(manual.job_id)["state"], "succeeded")
+
+            clock = "2026-11-19T20:32:00Z"
+            document_body = authored.RAW.replace(b"Authored source-only body.", b"Authored changed operating context.")
+            service.submit_research({**manual_body, "request_id": str(uuid.uuid4()), "previous_version_id": version_id})
+            changed = service.run_one()
+            self.assertEqual(changed.state, "succeeded", changed.receipt())
+            self.assertEqual(changed.result["previous_version_id"], version_id)
+            self.assertEqual(changed.result["change_kind"], "changed_source_snapshot")
+            self.assertNotEqual(changed.result["version_id"], version_id)
+            self.assertEqual(provider.calls, 2)
+            self.assertEqual(document_budgets, [75.0, 30.0, 30.0])
+            self.assertEqual(watch.budget_snapshot()["committed_usd"], Decimal(".010"))
+
+            status, updates, _ = request(service, "/owner/v1/filing-watch")
+            self.assertEqual(status, 200)
+            item = next(item for item in updates["items"] if item["event_id"] == event)
+            self.assertEqual((item["status"], item["version_id"]), ("ready", changed.result["version_id"]))
+            draft = service.owner.draft(symbol, item["version_id"])
+            self.assertEqual((draft["review_status"], draft["publication_status"]), ("not_verified", "unpublished"))
 
     def check_completed_receipt(self, *, auto):
         filing_id = 'sec:0001045810:0001045810-26-999992' if auto else gen.FILING

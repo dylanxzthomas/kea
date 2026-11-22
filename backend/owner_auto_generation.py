@@ -22,6 +22,7 @@ from .owner_projection import project_owner_draft
 from .planned_source_acquisition import acquire_planned_source
 from .research import POLICY_VERSION, SOURCE_INSTRUCTIONS, ProviderIdentity, _instant
 from .research_api import COMPANY_BY_SYMBOL
+from .source_documents import _WINDOW_RECEIPT
 from .source_planner import SCHEMA_VERSION as PLANNING_POLICY_VERSION, SelectionRule
 from .storage import PilotStore
 
@@ -29,6 +30,41 @@ from .storage import PilotStore
 AUTO_POLICY_VERSION = 'owner-auto-generation-v1'
 MAX_ISSUER_POLICIES = 16
 _RESULT_FIELDS = {'schema_version', 'version_id', 'event_id', 'previous_version_id', 'change_kind', 'source_checked_at'}
+_PASSAGE_ROLES = {'current', 'current_context', 'supporting_context'}
+_INDEX_RECEIPT = re.compile(
+    r'(Exhibit EX-99\.1, sequence [1-9][0-9]{0,2}; parent sec:[0-9:-]+; index https://www\.sec\.gov/[^;]+); '
+    r'index SHA-256 [0-9a-f]{64}; index retrieved [^;]+\.', re.ASCII)
+
+
+def _substantive_input(packet):
+    """Compare curated model inputs without rewriting any stored provenance."""
+    if packet.facts or packet.calculations or packet.is_demo or packet.scope != 'event_brief':
+        return None
+    payload = packet.model_payload()
+    del payload['packet_hash']
+    data = payload['untrusted_source_data']
+    source_ids = {}
+    for position, evidence in enumerate(data['evidence'], start=1):
+        source_ids[evidence.pop('id')] = position
+        del evidence['source_version'], evidence['retrieved_at']
+    unknowns = []
+    for line in data['unknowns']:
+        prefix, separator, receipt = line.partition(': ')
+        if not separator or not set(prefix.split(', ')) <= _PASSAGE_ROLES:
+            prefix, separator, receipt = '', '', line
+        # Keep exact ranges, normalized text hash, and exhibit sequence/URL.
+        # Only these server-authored receipt fields carry raw digests/clocks.
+        if _WINDOW_RECEIPT.fullmatch(receipt):
+            line = prefix + separator + receipt.rsplit('Full acquired-byte SHA-256: ', 1)[0]
+        elif indexed := _INDEX_RECEIPT.fullmatch(receipt):
+            line = prefix + separator + indexed[1]
+        else:
+            role, marker, identifier = line.partition(' source evidence ID: ')
+            if role in _PASSAGE_ROLES and marker and identifier.endswith('.') and identifier[:-1] in source_ids:
+                line = role + marker + str(source_ids[identifier[:-1]]) + '.'
+        unknowns.append(line)
+    data['unknowns'] = unknowns
+    return payload
 
 
 @dataclass(frozen=True)
@@ -211,8 +247,8 @@ class OwnerAutoGenerationService:
                                       (job.fingerprint, job.job_id, MAX_JOBS)).fetchall()
         return tuple(self.jobs.get(identifier) for (identifier,) in rows)
 
-    def _reuse(self, runtime, job, config, selection):
-        expected = frozenset({(selection.source.normalized_sha256, selection.source.raw_sha256)})
+    def _reuse_candidates(self, runtime, job, config, selection):
+        candidates = []
         for old in self._successes(job):
             result = old.result
             if (type(result) is not dict or set(result) != _RESULT_FIELDS or result['schema_version'] != 'assistant-research-result-v1'
@@ -224,9 +260,10 @@ class OwnerAutoGenerationService:
             if (not snapshots or version.packet.event_id != config.filing_id
                     or version.provenance.policy_version != POLICY_VERSION or version.provenance.model != config.model):
                 raise JobError('Earlier research source/policy cannot be verified.')
-            if snapshots == expected:
-                return version.id
-        return None
+            if ({normalized for normalized, _ in snapshots} == {selection.source.normalized_sha256}
+                    and version.provenance.provider == runtime.provider.identity.provider):
+                candidates.append(version)
+        return tuple(candidates)
 
     def _execute(self, job):
         payload = job.payload
@@ -294,20 +331,36 @@ class OwnerAutoGenerationService:
                         return self._blocked(job, 'needs_source_selection')
                     try:
                         previous = self._previous(runtime, job, config)
-                        version_id = self._reuse(runtime, job, config, captured.selection)
+                        candidates = self._reuse_candidates(runtime, job, config, captured.selection)
                     except Exception:
                         return self._blocked(job, 'evidence_unavailable')
-                    if version_id is not None:
-                        result = self.known._result(runtime.store, version_id, job, previous=previous)
-                        result['source_checked_at'] = captured.selection.source.retrieved_at
-                        return self.jobs.finish(job.job_id, state='succeeded', result=result)
                     plan = captured.prepared_plan(config)
                     checked = _CheckedDocuments(captured.document_client, plan)
                     paid_config = replace(plan.config, call_id='assistant-research:' + plan.fingerprint)
+
+                    def reuse_equivalent(packet):
+                        inputs = _substantive_input(packet)
+                        if inputs is None:
+                            return None
+                        for version in candidates:
+                            if _substantive_input(version.packet) == inputs:
+                                code = self._preflight(config, runtime)
+                                if code is not None:
+                                    raise _AcquisitionBlocked(code)
+                                try:
+                                    self._previous(runtime, job, config)
+                                except Exception:
+                                    raise _AcquisitionBlocked('evidence_unavailable') from None
+                                return version.id
+                        return None
+
                     outcome = generate(paid_config, metadata_service=captured.metadata_service, document_client=checked,
-                        provider=runtime.provider, budget=runtime.budget, store=runtime.store, now=self.now)
-                    if outcome.state == 'review_required' and outcome.version_id is not None:
+                        provider=runtime.provider, budget=runtime.budget, store=runtime.store, now=self.now,
+                        reuse_equivalent=reuse_equivalent if candidates else None)
+                    if outcome.state in {'review_required', 'reused'} and outcome.version_id is not None:
                         result = self.known._result(runtime.store, outcome.version_id, job, previous=previous)
+                        if outcome.state == 'reused':
+                            result['source_checked_at'] = captured.selection.source.retrieved_at
                         return self.jobs.finish(job.job_id, state='succeeded', result=result)
                     if checked.changed:
                         return self._blocked(job, 'source_changed')

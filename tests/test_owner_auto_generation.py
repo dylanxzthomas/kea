@@ -140,7 +140,8 @@ class OwnerAutoGenerationTests(unittest.TestCase):
 
     def test_changed_source_then_a_b_a_reuses_matching_older_success_without_model_retry(self):
         first=self.run_job(self.submit());a=first.result['version_id']
-        self.raw=RAW+b'<!--authored changed raw snapshot-->';self.body_clock='2026-11-18T19:01:00Z'
+        self.raw=RAW.replace(b'Authored source-only body.', b'Authored materially changed statement.')
+        self.body_clock='2026-11-18T19:01:00Z'
         second=self.run_job(self.submit(previous_version_id=a));b=second.result['version_id']
         self.assertEqual(second.state,'succeeded',second.receipt());self.assertNotEqual(a,b)
         self.assertEqual(second.result['change_kind'],'changed_source_snapshot')

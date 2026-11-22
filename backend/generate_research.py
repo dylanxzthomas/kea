@@ -213,7 +213,8 @@ class GenerationOutcome:
     reasons: tuple[str, ...] = ()
 
 
-def generate(config: GenerationConfig, *, metadata_service, document_client, provider, budget, store, now=utc_now) -> GenerationOutcome:
+def generate(config: GenerationConfig, *, metadata_service, document_client, provider, budget, store,
+             now=utc_now, reuse_equivalent=None) -> GenerationOutcome:
     """Compose explicitly injected dependencies; never infer rights or publish."""
     if provider is None or budget is None or store is None:
         return GenerationOutcome("blocked", reasons=("Explicit provider, durable budget and existing research store are required.",))
@@ -310,6 +311,10 @@ def generate(config: GenerationConfig, *, metadata_service, document_client, pro
                                 scope="event_brief", is_demo=False)
     except Exception:
         return GenerationOutcome("failed", reasons=("Source acquisition, exact descriptor binding or excerpt preparation failed; no model call or sample substitution occurred.",))
+    if reuse_equivalent is not None:
+        version_id = reuse_equivalent(packet)
+        if version_id is not None:
+            return GenerationOutcome("reused", version_id=version_id)
     result = run_research(packet, provider=provider, limits=config.execution, budget=budget, call_id=config.call_id, now=now)
     if result.state != "review_required" or result.version is None:
         return GenerationOutcome(result.state, packet_hash=packet.fingerprint, reservation_id=result.reservation_id, reasons=result.reasons)
