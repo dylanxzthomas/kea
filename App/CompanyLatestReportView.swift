@@ -43,6 +43,10 @@ struct CompanyLatestReportSection: View {
     private func content(_ report: CompanyLatestReport) -> some View {
         let amount = format(report.current.amount)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
+        let changeText = report.change.map {
+            "\($0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year"
+        }
+        let periodLabel = report.quarterly ? "Fiscal quarter" : "Fiscal year"
         return VStack(alignment: .leading, spacing: 7) {
             Button {
                 openFinancials(report.quarterly)
@@ -52,10 +56,10 @@ struct CompanyLatestReportSection: View {
                         Text("Reported revenue").font(.subheadline.weight(.semibold))
                         FinancialNumberText(text: amount, value: report.current.amount, contextID: context)
                             .font(.display(.title2)).accessibilityLabel(Text("\(amount) \(report.currency)"))
-                        dateRange(report.current, label: report.quarterly ? "Fiscal quarter" : "Fiscal year")
+                        dateRange(report.current, label: periodLabel)
                         Text("\(report.currency) · \(report.basis)").font(.caption).foregroundStyle(Palette.muted)
-                        if let change = report.change {
-                            Text("\(change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year")
+                        if let changeText {
+                            Text(changeText)
                                 .font(.footnote.weight(.medium))
                         }
                     }
@@ -70,6 +74,8 @@ struct CompanyLatestReportSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text("Reported revenue, \(amount) \(report.currency)"))
+            .accessibilityValue(Text(["\(periodLabel) ended \(ResearchDate.display(report.current.end))", changeText].compactMap { $0 }.joined(separator: ". ")))
             .accessibilityHint("Opens Financials for \(company.symbol)")
             .accessibilityIdentifier("company.reported-revenue.financials")
 
@@ -91,7 +97,6 @@ struct CompanyLatestReportSection: View {
             sourceButton(title, url: report.current.filingURL)
         }
         .surface(padding: 14)
-        .accessibilityIdentifier("company.reported-revenue")
     }
 
     private func dateRange(_ period: CompanyLatestReport.Period, label: String?) -> some View {
