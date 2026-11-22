@@ -268,29 +268,35 @@ private struct ReportedHistoryChart: View {
            samples.contains(where: { $0.amount != 0 }) {
             // Use elapsed calendar time so missing quarters leave a gap. Zero is
             // the baseline for both positive and negative reported figures.
-            let ticks = quarterly && samples.count > 4
-                ? (0..<4).map { samples[$0 * (samples.count - 1) / 3].date }
-                : samples.map(\.date)
+            let tickCount = min(quarterly ? 3 : 4, samples.count)
+            let ticks = (0..<tickCount).map { samples[$0 * (samples.count - 1) / (tickCount - 1)].date }
             let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
             let minimum = min(0, samples.map(\.amount).min() ?? 0)
             let maximum = max(0, samples.map(\.amount).max() ?? 0)
+            let margin = last.date.timeIntervalSince(first.date) * 0.06
             Chart(samples) { sample in
                 BarMark(x: .value("Fiscal period ended", sample.date),
                         y: .value("\(metricLabel) in \(currency)", sample.amount),
                         width: .fixed(16))
                     .foregroundStyle(Palette.focus)
             }
-            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 22))
+            .chartXScale(domain: first.date.addingTimeInterval(-margin)...last.date.addingTimeInterval(margin))
             .chartYScale(domain: minimum...maximum)
-            .chartXAxis {
-                AxisMarks(values: ticks) { value in
-                    AxisValueLabel(centered: false, anchor: .top, offsetsMarks: false) {
-                        if let date = value.as(Date.self) {
-                            Text(date, format: quarterly ? dateFormat.month(.abbreviated).year(.twoDigits) : dateFormat.year())
+            .chartXAxis(.hidden)
+            .chartOverlay { chart in
+                GeometryReader { geometry in
+                    if let plot = chart.plotFrame {
+                        let bounds = geometry[plot]
+                        ForEach(ticks, id: \.self) { date in
+                            if let x = chart.position(forX: date) {
+                                Text(date, format: quarterly ? dateFormat.month(.abbreviated).year(.twoDigits) : dateFormat.year())
+                                    .font(.caption2).foregroundStyle(Palette.muted).fixedSize()
+                                    .position(x: bounds.minX + x, y: bounds.maxY + 11)
+                            }
                         }
                     }
-                    .foregroundStyle(Palette.muted)
                 }
+                .allowsHitTesting(false)
             }
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
@@ -303,8 +309,8 @@ private struct ReportedHistoryChart: View {
                     .foregroundStyle(Palette.muted)
                 }
             }
-            .frame(height: 122)
-            .padding(.bottom, 12)
+            .frame(height: 104)
+            .padding(.bottom, 30)
             // The rows below provide exact values and original filings for each bar.
             .accessibilityHidden(true)
         }
