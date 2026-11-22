@@ -199,7 +199,7 @@ struct OwnerFinancialHistorySection: View {
             .chartYScale(domain: minimum...maximum)
             .chartXAxis {
                 AxisMarks(values: ticks) { value in
-                    AxisValueLabel(centered: false) {
+                    AxisValueLabel(centered: false, anchor: .top, offsetsMarks: false) {
                         if let date = value.as(Date.self) {
                             Text(date, format: period == .annual ? dateFormat.year() : dateFormat.month(.abbreviated).year(.twoDigits))
                         }
