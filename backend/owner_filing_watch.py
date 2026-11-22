@@ -151,7 +151,9 @@ class OwnerFilingWatch:
 
     def _retain_tsm_monthly(self, state, candidates):
         policy = self.policies.get(_TSM_CIK)
-        if not candidates or policy is None or not policy.template.source_permissions.permits(self.now()):
+        # Use the same private source window as the periodic brief policy. The
+        # receipt contains factual amounts and a link, with no excerpt or model.
+        if not candidates or policy is None or not policy.template.source_permissions.permits_model(self.now()):
             return
         candidates.sort(key=lambda filing: _instant(filing.published_at, date_allowed=True), reverse=True)
         filing = candidates[0]
@@ -174,7 +176,7 @@ class OwnerFilingWatch:
         except DocumentError:
             return  # Retry a transport failure on at most two subsequent checks.
         attempt["complete"] = True
-        if report is None or not policy.template.source_permissions.permits(self.now()):
+        if report is None or not policy.template.source_permissions.permits_model(self.now()):
             return
 
         def period(point):
@@ -196,7 +198,7 @@ class OwnerFilingWatch:
         at = self.now()
         try:
             expiry = retained["expires_at"]
-            if policy.template.source_permissions.permits(at) and (expiry is None or _instant(at) < _instant(expiry)):
+            if policy.template.source_permissions.permits_model(at) and (expiry is None or _instant(at) < _instant(expiry)):
                 return retained["filing"]
         except (KeyError, TypeError, ValueError):
             pass

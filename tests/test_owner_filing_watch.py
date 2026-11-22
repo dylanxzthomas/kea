@@ -1,4 +1,5 @@
 """Exercise the durable watch with ordinary jobs and authored SEC receipts."""
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -134,6 +135,8 @@ class OwnerFilingWatchTests(unittest.TestCase):
         documents = Mock()
         documents._acquire.side_effect = [DocumentError("authored transient transport"), (_response(html, filing), "2026-11-18T21:00:00Z")]
         policy = watched("TSM", form="6-K")
+        private_source = replace(policy.template.source_permissions, excerpt_display=False, derivative_display=False)
+        policy = replace(policy, template=replace(policy.template, source_permissions=private_source))
 
         def watch():
             return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
