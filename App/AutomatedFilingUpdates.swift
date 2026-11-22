@@ -28,15 +28,16 @@ struct AutomatedFilingUpdates: View {
         let request = figureRequest
         return VStack(alignment: .leading, spacing: 12) {
             if let receipt {
+                let featured = receipt.lead(now: receiptReadAt)
                 if phase == .failed {
                     NoticeView(text: "Couldn’t refresh automatic updates. Showing the previous result.",
                                symbol: "exclamationmark.triangle", tone: .caution)
                 }
                 monitorStatus(receipt)
-                if let lead = receipt.lead(now: receiptReadAt) {
-                    featuredBrief(lead, figureRequest: request)
+                if let featured {
+                    featuredBrief(featured, figureRequest: request)
                 }
-                recentFilings(receipt)
+                recentFilings(receipt, excluding: featured?.id)
                 coverage(receipt)
             } else {
                 switch phase {
@@ -254,8 +255,8 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
-    @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch) -> some View {
-        let rows = receipt.items.filter { $0.id != receipt.lead(now: receiptReadAt)?.id }
+    @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch, excluding featuredID: String?) -> some View {
+        let rows = receipt.items.filter { $0.id != featuredID }
         if !rows.isEmpty {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in

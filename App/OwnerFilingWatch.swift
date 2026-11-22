@@ -104,7 +104,9 @@ struct OwnerFilingWatch: Decodable, Equatable {
     let items: [Item]
     let budgetStatus: String?
 
-    var newestReady: Item? { items.first { $0.status == .ready } }
+    var newestReady: Item? {
+        items.lazy.filter { $0.status == .ready }.max { Self.published($0) < Self.published($1) }
+    }
 
     func validate(companies: [ResearchCompany], now: Date) throws {
         let deadline = now.addingTimeInterval(5 * 60)

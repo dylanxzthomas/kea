@@ -47,6 +47,8 @@ import Foundation
         // An older verified release does not displace a newer ready brief.
         let readyNew = item("NVDA", "0001045810", "000012", published: "2026-10-31T21:00:00Z", status: "ready", revenue: false, ready: true)
         check(try watch([readyNew, aaplQueued]).lead(now: now)?.symbol == "NVDA", "newer ready brief keeps the card")
+        check(try watch([readyOld, aaplQueued, readyNew]).lead(now: now)?.versionId == readyNew["version_id"] as? String,
+              "newest ready is chosen by time when wire items arrive out of order")
         // Equal publication time keeps the ready brief.
         let readySame = item("NVDA", "0001045810", "000013", published: "2026-10-30T20:30:00Z", status: "ready", revenue: false, ready: true)
         check(try watch([aaplQueued, readySame]).lead(now: now)?.symbol == "NVDA", "tie keeps the ready brief")
