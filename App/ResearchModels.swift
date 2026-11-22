@@ -245,7 +245,7 @@ struct ResearchBrief: Codable, Identifiable, Hashable {
         switch kindValue {
         case .filing: "doc.text"
         case .earnings: "chart.bar.doc.horizontal"
-        case .companyUpdate: "building.2"
+        case .companyUpdate: "doc.text"
         }
     }
 

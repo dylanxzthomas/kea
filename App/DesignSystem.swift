@@ -141,24 +141,6 @@ struct Hairline: View {
 
 // MARK: - Identity
 
-/// Neutral company mark. No logos (trademarks); the ticker is the mark.
-struct CompanyMark: View {
-    let symbol: String
-    var size: CGFloat = 40
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-    var body: some View {
-        let side = size * min(scale, 1.4)
-        Text(String(symbol.prefix(4)))
-            .font(.system(size: side * 0.28, weight: .bold, design: .monospaced))
-            .foregroundStyle(Palette.ink)
-            .minimumScaleFactor(0.6)
-            .lineLimit(1)
-            .frame(width: side, height: side)
-            .background(Palette.raised, in: Circle())
-            .accessibilityHidden(true)
-    }
-}
-
 struct TickerChip: View {
     let symbol: String
     var prominent = false

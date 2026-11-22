@@ -65,7 +65,7 @@ for config in ("Debug", "Release"):
     }
     target_settings = {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "4", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
+        "CURRENT_PROJECT_VERSION": "5", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
         "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "com.dylanszeto.research",
         "PRODUCT_NAME": "Kea", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
@@ -121,15 +121,17 @@ for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"),
     "info": {"author": "xcode", "version": 1},
 }, indent=2) + "\n")
 
-# Launch and Welcome share the brand field. The launch storyboard centers the plain mark.
-for asset_name, filename in (("KeaLaunchMark", "LaunchMark.svg"), ("KeaWelcomeField", "WelcomeField.svg")):
+# The system launch storyboard uses PNGs from the same approved artwork as the vector Welcome field.
+for asset_name, filename in (("KeaLaunchMark", "LaunchMark.png"), ("KeaLaunchField", "LaunchField.png"), ("KeaWelcomeField", "WelcomeField.svg")):
     image_set = ROOT / "App" / "Assets.xcassets" / f"{asset_name}.imageset"
     image_set.mkdir(exist_ok=True)
-    (image_set / "Contents.json").write_text(json.dumps({
+    contents = {
         "images": [{"filename": filename, "idiom": "universal"}],
         "info": {"author": "xcode", "version": 1},
-        "properties": {"preserves-vector-representation": True},
-    }, indent=2) + "\n")
+    }
+    if filename.endswith(".svg"):
+        contents["properties"] = {"preserves-vector-representation": True}
+    (image_set / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n")
 
 launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
 launch_color.mkdir(exist_ok=True)

@@ -430,7 +430,7 @@ struct CompanyHub: View {
 
     private var coverageSummary: String {
         isDemo ? "Coverage: \(briefs.count) sample items · overview and financials are fictional examples"
-               : "Coverage: \(briefs.count) loaded · overview and financials not sourced yet"
+               : "Coverage: \(briefs.count) public briefs · reported figures in Financials"
     }
 
     // MARK: Financials
@@ -460,14 +460,11 @@ struct CompanyHub: View {
                 .id(comparison)
                 .transition(.opacity)
             }
+        } else if !company.cik.isEmpty {
+            OwnerFinancialHistorySection(company: company).id(company.symbol)
         } else {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionStatusView(status: .unavailable, title: "No verified figures yet",
-                                  message: "Metrics will show their period, unit and accounting basis once sourced. Nothing is estimated meanwhile.")
-                SectionStatusView(status: .unavailable, title: "Prices, estimates and call transcripts",
-                                  message: "Not shown. There's no permitted source for them in this build.")
-                edgarButton
-            }
+            SectionStatusView(status: .unavailable, title: "No SEC issuer found",
+                              message: "There is no SEC financial history route for \(company.symbol).")
         }
     }
 

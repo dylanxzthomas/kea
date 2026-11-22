@@ -1,0 +1,59 @@
+import Foundation
+
+// Authored contract values only. This check neither creates a brief nor calls the SEC.
+@main struct OwnerFinancialHistoryCheck {
+    static let company = ResearchCompany(symbol: "TSM", name: "TSMC", cik: "0001046179")
+    static let attempt = "2026-07-01T12:00:00Z"
+
+    static func point(_ value: String, start: String, end: String, filed: String, form: String) -> [String: String] {
+        let accession = "0001046179-26-000002"
+        return ["value": value, "period_start": start, "period_end": end, "filed_at": filed, "form": form,
+                "accession": accession, "filing_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000002/\(accession)-index.html"]
+    }
+
+    static func response(currency: String = "TWD", prior: String = "100.20", priorEnd: String = "2024-12-31") -> [String: Any] {
+        let current = point("130.26", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
+        let previous = point(prior, start: "2024-01-01", end: priorEnd, filed: "2026-04-27", form: "20-F")
+        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.allCases.map { metric in
+            let available = metric == .revenue
+            return ["id": metric.rawValue, "label": metric.label, "status": available ? "available" : "unavailable",
+                    "accounting_basis": available ? "IFRS" : NSNull(), "taxonomy": available ? "ifrs-full" : NSNull(),
+                    "concept": available ? "Revenue" : NSNull(), "unit": available ? currency : NSNull(),
+                    "annual": available ? [current, previous] : [], "quarterly": []]
+        }
+        return ["schema_version": "financial-history-v1", "symbol": "TSM", "cik": company.cik, "status": "available",
+                "source_url": "https://data.sec.gov/api/xbrl/companyfacts/CIK\(company.cik).json", "retrieved_at": attempt, "metrics": metrics]
+    }
+
+    static func validated(_ object: [String: Any], issuer: ResearchCompany = company) throws -> OwnerFinancialHistory {
+        let history = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: JSONSerialization.data(withJSONObject: object))
+        try history.validate(for: issuer, now: ISO8601DateFormatter().date(from: attempt)!)
+        return history
+    }
+
+    static func mustReject(_ object: [String: Any], issuer: ResearchCompany = company) throws {
+        do {
+            _ = try validated(object, issuer: issuer)
+            preconditionFailure("Unsafe history receipt accepted")
+        } catch OwnerResearchError.invalidResponse { }
+    }
+
+    static func main() throws {
+        let history = try validated(response())
+        let revenue = history.metrics[0]
+        precondition(revenue.unit == "TWD" && revenue.annual[0].value == "130.26")
+        precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
+        precondition(revenue.yearOverYear(quarterly: true) == nil)
+        let negative = try validated(response(prior: "-100"))
+        precondition(negative.metrics[0].yearOverYear(quarterly: false) == nil)
+        let differentPeriod = try validated(response(priorEnd: "2024-12-22"))
+        precondition(differentPeriod.metrics[0].yearOverYear(quarterly: false) == nil)
+        try mustReject(response(currency: "USD"))
+        try mustReject(response(priorEnd: "2024-02-30"))
+        try mustReject(response(), issuer: .init(symbol: "AAPL", name: "Apple", cik: "0000320193"))
+        var untrusted = response()
+        untrusted["source_url"] = "https://data.sec.gov.example.org/history"
+        try mustReject(untrusted)
+        print("Native Financials receipt and comparison checks passed.")
+    }
+}

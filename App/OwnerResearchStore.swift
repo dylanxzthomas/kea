@@ -6,6 +6,7 @@ struct OwnerResearchLoaders {
     var drafts: (String) async throws -> OwnerDraftListResponse
     var draft: (String, String) async throws -> OwnerDraft
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
+    var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -14,6 +15,7 @@ struct OwnerResearchLoaders {
         drafts = { try await client.drafts(symbol: $0) }
         draft = { try await client.draft(symbol: $0, versionID: $1) }
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
+        financialHistory = { try await client.financialHistory(company: $0) }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -25,8 +27,10 @@ struct OwnerResearchLoaders {
          drafts: @escaping (String) async throws -> OwnerDraftListResponse,
          draft: @escaping (String, String) async throws -> OwnerDraft,
          filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil,
+         financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
+        self.financialHistory = financialHistory
     }
 }
 
@@ -449,6 +453,21 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try OwnerFilingCheckValidator.validate(response, symbols: symbols, companies: registry, now: now())
+        return response
+    }
+
+    /// Financials use the current session for a separate read. They never generate a brief.
+    func readFinancialHistory(for company: ResearchCompany) async throws -> OwnerFinancialHistory {
+        try Task.checkCancellation()
+        guard isConnected, let registered = companies.first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
+              let read = loaders?.financialHistory else {
+            throw OwnerFilingCheckError.unavailable
+        }
+        let capturedSession = sessionID
+        let response = try await read(registered)
+        try Task.checkCancellation()
+        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
+        try response.validate(for: registered, now: now())
         return response
     }
 

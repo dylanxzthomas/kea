@@ -82,6 +82,13 @@ final class OwnerResearchAPIClient {
         return response
     }
 
+    func financialHistory(company: ResearchCompany) async throws -> OwnerFinancialHistory {
+        guard ResearchCompanyValidator.validSymbol(company.symbol) else { throw OwnerResearchError.invalidResponse }
+        let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: [.init(name: "symbol", value: company.symbol)])
+        try value.validate(for: company)
+        return value
+    }
+
     // MARK: Optional private assistant (docs/PRIVATE-ASSISTANT-API.md)
     //
     // Same memory-only session, authority, no-redirect transport and byte bound as the reads.

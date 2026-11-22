@@ -146,7 +146,6 @@ let lightSurfaceMark = document(width: 112, height: 112, artwork: mark(ink))
 let defaultIcon = icon(frost("icon", x: 0, y: 0, width: 1024, height: 1024), ice)
 let darkIcon = icon(frost("night-icon", x: 0, y: 0, width: 1024, height: 1024, night: true), ice)
 let tintedIcon = icon(block(0, 0, 1024, 1024, "#101010"), "#F1F1F1")
-let launchMark = darkSurfaceMark
 let welcome = document(width: 720, height: 1280, artwork: frost("welcome", x: 0, y: 0, width: 720, height: 1280, night: true))
 let field = document(width: 1600, height: 900, artwork: frost("field", x: 0, y: 0, width: 1600, height: 900))
 
@@ -173,7 +172,9 @@ try png("\(brand)/kea-wordmark-on-dark.png", darkSurfaceLogo, width: 960, height
 try svg("\(catalog)/KeaWordmark.imageset/MarkOnLight.svg", lightSurfaceLogo)
 try svg("\(catalog)/KeaWordmark.imageset/MarkOnDark.svg", darkSurfaceLogo)
 try svg("\(catalog)/KeaWelcomeField.imageset/WelcomeField.svg", welcome)
-try svg("\(catalog)/KeaLaunchMark.imageset/LaunchMark.svg", launchMark)
+// The system launch storyboard needs raster asset-catalog images. Match Welcome's source artwork.
+try png("\(catalog)/KeaLaunchMark.imageset/LaunchMark.png", darkSurfaceMark, width: 336, height: 336)
+try png("\(catalog)/KeaLaunchField.imageset/LaunchField.png", welcome, width: 1440, height: 2560, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIcon.png", defaultIcon, width: 1024, height: 1024, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIconDark.png", darkIcon, width: 1024, height: 1024, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIconTinted.png", tintedIcon, width: 1024, height: 1024, grayscale: true)

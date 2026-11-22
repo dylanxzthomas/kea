@@ -1,0 +1,229 @@
+import SwiftUI
+
+struct OwnerFinancialHistoryView: View {
+    let company: ResearchCompany
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
+                    Text(company.name).font(.display(.title2, weight: .bold)).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                }
+                OwnerFinancialHistorySection(company: company)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Financials")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { OwnerCloseButton() } }
+    }
+}
+
+/// A company's reported history, separate from AI-written analysis and share prices.
+struct OwnerFinancialHistorySection: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
+    let company: ResearchCompany
+
+    private enum Period: String, CaseIterable, Identifiable {
+        case annual = "Annual", quarterly = "Quarterly"
+        var id: Self { self }
+        var label: String { self == .annual ? "Fiscal year" : "Fiscal quarter" }
+    }
+
+    private enum Phase {
+        case loading, loaded(OwnerFinancialHistory), failed
+    }
+
+    @State private var metricID = OwnerFinancialHistory.Metric.ID.revenue
+    @State private var period = Period.annual
+    @State private var result: (session: UUID, phase: Phase)?
+    @State private var attempt = 0
+    @State private var showConnection = false
+
+    private var phase: Phase {
+        guard let result, result.session == owner.sessionID else { return .loading }
+        return result.phase
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if !owner.isConnected {
+                SectionStatusView(status: .unavailable, title: "Connect for reported financials",
+                                  message: "Your private desk can load SEC history for \(company.symbol).")
+                Button("Connect private desk") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+                originalLink
+            } else {
+                switch phase {
+                case .loading:
+                    ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
+                    SkeletonCard()
+                case .failed:
+                    SectionStatusView(status: .unavailable, title: "Financials couldn't load",
+                                      message: "Try the SEC history again or open the issuer's filing index.")
+                    Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                    originalLink
+                case .loaded(let history):
+                    content(history)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(company.symbol)|\(attempt)") { await load() }
+    }
+
+    @ViewBuilder private func content(_ history: OwnerFinancialHistory) -> some View {
+        if history.status == .available {
+            if let metric = history.metrics.first(where: { $0.id == metricID }) {
+                metricPicker(history.metrics)
+                periodPicker
+                series(metric)
+            }
+        } else {
+            SectionStatusView(status: .empty, title: "No comparable history available",
+                              message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
+            originalLink
+        }
+        if let retrievedAt = history.retrievedAt, let url = URL(string: history.sourceUrl) {
+            VStack(alignment: .leading, spacing: 6) {
+                Hairline()
+                Link(destination: url) { Label("SEC Company Facts", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)) }
+                    .foregroundStyle(Palette.accent)
+                Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
+            }
+            .padding(.top, 5)
+        }
+    }
+
+    private func metricPicker(_ metrics: [OwnerFinancialHistory.Metric]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Metric").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Picker("Metric", selection: $metricID) {
+                ForEach(metrics) { metric in Text(metric.label).tag(metric.id) }
+            }
+            .pickerStyle(.menu)
+            .tint(Palette.accent)
+            .frame(minHeight: 44, alignment: .leading)
+            .padding(.trailing, 12)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    @ViewBuilder private var periodPicker: some View {
+        let picker = Picker("Fiscal period", selection: $period) {
+            ForEach(Period.allCases) { period in Text(period.rawValue).tag(period) }
+        }
+        if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).tint(Palette.accent)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric) -> some View {
+        let points = period == .annual ? metric.annual : metric.quarterly
+        if points.isEmpty {
+            SectionStatusView(status: .empty, title: "No \(period.rawValue.lowercased()) figures for \(metric.label.lowercased())",
+                              message: "This view shows only comparable periods reported by the issuer. See the original filings for other figures.")
+            originalLink
+        } else if let currency = metric.unit, let basis = metric.accountingBasis {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(period.label) · \(currency) · \(basis)")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
+                Text("Tap a period to see the SEC filing that reported its figure.")
+                    .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                if let change = metric.yearOverYear(quarterly: period == .quarterly) {
+                    comparison(change, metric: metric, currency: currency, basis: basis)
+                }
+                Hairline()
+                ForEach(points) { point in
+                    if let url = URL(string: point.filingUrl) {
+                        Link(destination: url) { pointRow(point, metric: metric, currency: currency, basis: basis) }
+                            .buttonStyle(RowPressStyle())
+                        Hairline()
+                    }
+                }
+            }
+        }
+    }
+
+    private func comparison(_ change: (current: OwnerFinancialHistory.Point, prior: OwnerFinancialHistory.Point, percent: Decimal),
+                            metric: OwnerFinancialHistory.Metric, currency: String, basis: String) -> some View {
+        let readable = (change.percent / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+        let text = change.percent > 0 && readable != Decimal.zero.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+            ? "+" + readable : readable
+        return VStack(alignment: .leading, spacing: 4) {
+            FinancialNumberText(text: "\(text) YoY", value: change.percent,
+                                contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(change.current.periodStart)|\(change.current.periodEnd)|\(change.prior.periodStart)|\(change.prior.periodEnd)|\(currency)|\(basis)|YoY")
+                .font(.display(.title3, weight: .semibold)).foregroundStyle(Palette.ink)
+                .accessibilityLabel(Text("\(text) year over year"))
+            Text("\(ResearchDate.display(change.current.periodEnd)) versus \(ResearchDate.display(change.prior.periodEnd))")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func pointRow(_ point: OwnerFinancialHistory.Point, metric: OwnerFinancialHistory.Metric,
+                          currency: String, basis: String) -> some View {
+        let decimal = point.decimal
+        let precision = point.value.split(separator: ".").dropFirst().first?.count ?? 0
+        let amount = decimal?.formatted(.number.precision(.fractionLength(precision)).locale(locale)) ?? point.value
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ResearchDate.display(point.periodEnd)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("\(point.form) · filed \(ResearchDate.display(point.filedAt))")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            FinancialNumberText(text: amount, value: decimal,
+                                contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(point.periodStart)|\(point.periodEnd)|\(currency)|\(basis)")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text("\(amount) \(currency)"))
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var originalLink: some View {
+        OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: false)
+    }
+
+    private func load() async {
+        guard owner.isConnected else { return }
+        let session = owner.sessionID
+        result = (session, .loading)
+        do {
+            let history = try await owner.readFinancialHistory(for: company)
+            guard session == owner.sessionID, !Task.isCancelled else { return }
+            if !history.metrics.contains(where: { $0.id == metricID && $0.status == .available }),
+               let first = history.metrics.first(where: { $0.status == .available }) {
+                metricID = first.id
+            }
+            result = (session, .loaded(history))
+        } catch {
+            guard session == owner.sessionID, !Task.isCancelled, !(error is CancellationError) else { return }
+            result = (session, .failed)
+        }
+    }
+}

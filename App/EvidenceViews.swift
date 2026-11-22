@@ -64,7 +64,7 @@ struct EvidenceSheet: View {
             Text(source.title).font(.display(.title2)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Label(brief.isDemo ? "No real source · fictional" : source.ownerLabel, systemImage: brief.isDemo ? "flask" : "building.columns")
+            Label(brief.isDemo ? "No real source · fictional" : source.ownerLabel, systemImage: brief.isDemo ? "flask" : "doc.text")
                 .font(.footnote).foregroundStyle(brief.isDemo ? Palette.sample : Palette.muted)
         }
 

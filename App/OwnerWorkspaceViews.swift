@@ -31,7 +31,7 @@ struct OwnerDeskView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
-                    OwnerDraftTag(text: "Private AI drafts · review not verified · unpublished")
+                    OwnerDraftTag(text: "Private research · AI-generated · review not verified")
                     // At accessibility sizes the first company row matters more than the preamble.
                     if !typeSize.isAccessibilitySize {
                         Text("Your own companies. Each row shows what is actually stored or saved for it, or where its original filings are.")
@@ -63,7 +63,7 @@ struct OwnerDeskView: View {
                 // A separate explicit action; never started by connecting, rendering or reloading drafts.
                 OwnerFilingCheckSection(companies: priority)
                 if !others.isEmpty { registry }
-                Text("Private drafts frame questions; they don't tell you what to buy or sell. Checks and research reloads happen when you request them. Nothing is monitored or published automatically.")
+                Text("Use the briefs to check a filing, ask a question, or pick up where you left off. Updates shows the latest filing check.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 32)
@@ -190,8 +190,8 @@ struct OwnerDeskView: View {
             Label("Connecting to the owner server…", systemImage: "arrow.triangle.2.circlepath")
                 .font(.footnote).foregroundStyle(Palette.muted)
         case .disconnected:
-            connectPrompt(owner.saved.isEmpty ? "Not connected, so nothing has been checked. Connect to look for stored drafts; each company's original filings are available either way."
-                                             : "Not connected. Versions you saved privately stay readable; connect to look for other stored drafts.",
+            connectPrompt(owner.saved.isEmpty ? "Connect to see your companies' briefs. The original filings are available now."
+                                             : "Read your saved versions now, or reconnect for more research.",
                           button: "Connect")
         case .failed(let message):
             connectPrompt("\(message) Nothing was substituted.", button: "Reconnect", caution: true)
@@ -261,7 +261,7 @@ struct OwnerResumeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Continue reading. \(snapshot.draft.draft.title). \(snapshot.draft.company.name), private draft, not reviewed.")
+        .accessibilityLabel("Continue reading. \(snapshot.draft.draft.title). \(snapshot.draft.company.name), private brief, review not verified.")
         .accessibilityHint("Opens the version saved on this device at your last position")
     }
 }
@@ -381,11 +381,11 @@ struct OwnerDeskRow: View {
         NavigationLink(value: destination) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
             layout {
-                CompanyMark(symbol: company.symbol)
                 VStack(alignment: .leading, spacing: 3) {
                     // Name and title share the line with the figure; the status runs full width beneath.
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
+                            Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                             Text(company.name).font(.headline).foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             if let headline {
@@ -417,9 +417,9 @@ struct OwnerDeskRow: View {
         // The row's figure is the same exact amount the reader leads with; the row opens into it.
         .ownerHeroSource(draftID ?? "")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private draft, not reviewed: \($0)" },
+        .accessibilityLabel([company.name, "ticker \(company.symbol)", headline.map { "Private brief, review not verified. \($0)" },
                              figure.map { "Calculated, not reviewed. \($0.comparison.explanation)" }, status].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityHint(headline == nil ? "Opens this company's private drafts and original filings" : "Opens the private draft")
+        .accessibilityHint(headline == nil ? "Opens this company's research and original filings" : "Opens the private brief")
     }
 
     /// The exact signed result with its metric and comparison named beside it. Monochrome:
@@ -473,13 +473,13 @@ struct OwnerDeskRow: View {
             // A failed refresh is stated once above the rows, with the time of what is shown.
             let saved = owner.isSaved(summary.versionId) ? " · saved privately" : ""
             let extra = more > 0 ? " · \(more) more stored" : ""
-            return "Private draft · generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)"
+            return "Brief generated \(ResearchDate.age(summary.generatedAt))\(saved)\(extra)"
         case .savedOnly(let snapshot, let serverHasNone):
             guard item.savedReadable else { return "Saved copy unavailable · original filings" }
             return "Saved privately \(ResearchDate.age(snapshot.savedAt))" + (serverHasNone ? " · none stored on the server now" : "")
         case .none:
-            return "No stored draft · original filings"
-        case .checking: return "Checking stored drafts…"
+            return "No brief yet · original filings"
+        case .checking: return "Loading research briefs…"
         case .notChecked: return "Not checked yet · original filings"
         case .notConnected: return "Not checked · original filings"
         case .failed: return "Couldn't check · original filings"
@@ -539,10 +539,11 @@ struct OwnerCompanyPage: View {
                 if let company {
                     identity(company)
                     OwnerSyntheticBanner()
+                    if !company.cik.isEmpty { financials(company) }
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionHeader(title: "Private drafts",
+                        SectionHeader(title: "Research briefs",
                                       trailing: owner.isConnected && !owner.loadingSymbols.contains(symbol) ? ("Check again", { owner.loadDrafts(symbol: symbol) }) : nil)
-                        OwnerDraftTag(text: "AI-generated · review not verified · unpublished")
+                        OwnerDraftTag(text: "AI-generated · review not verified")
                         content(company, lead: lead)
                     }
                     if owner.isConnected {
@@ -550,7 +551,7 @@ struct OwnerCompanyPage: View {
                            OwnerResearchJobStore.key(company: company, filingID: newest.eventId, previousVersionID: newest.versionId) != nil {
                             let source = lead?.draft.eventId == newest.eventId ? lead?.draft.sources.first : nil
                             OwnerFilingResearchAction(company: company, filingID: newest.eventId,
-                                sourceLabel: source?.title ?? "Filing behind the newest stored draft",
+                                sourceLabel: source?.title ?? "Filing behind the newest brief",
                                 filedAt: source?.publishedAt, originalURL: source?.originalURL)
                         }
                         OwnerFilingCheckSection(companies: [company])
@@ -612,15 +613,34 @@ struct OwnerCompanyPage: View {
     }
 
     private func identity(_ company: ResearchCompany) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
-        return layout {
-            CompanyMark(symbol: company.symbol, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(company.name).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text(company.symbol).font(.mono(.caption)).foregroundStyle(Palette.muted)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
+            Text(company.name).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         }
+    }
+
+    private func financials(_ company: ResearchCompany) -> some View {
+        NavigationLink {
+            OwnerFinancialHistoryView(company: company)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Financials").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Reported annual and quarterly figures").font(.subheadline).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func content(_ company: ResearchCompany, lead: (draft: OwnerDraft, saved: OwnerSavedSnapshot?)?) -> some View {
@@ -631,38 +651,38 @@ struct OwnerCompanyPage: View {
         } else if let newest = stored.first {
             // The list answered; the newest detail is on its way or failed.
             if let heroFailure, heroFailure.versionID == newest.versionId {
-                problem(title: "The newest stored draft couldn't be opened", message: heroFailure.message) { heroAttempt += 1 }
+                problem(title: "The latest brief couldn't be opened", message: heroFailure.message) { heroAttempt += 1 }
             } else if heroLoading || !owner.isConnected {
-                loading("Opening the newest stored draft…")
+                loading("Opening the latest brief…")
             } else {
                 // Nothing in flight and nothing readable: say so, with the way forward.
-                problem(title: "The newest stored draft can't be shown now",
+                problem(title: "The latest brief can't be shown now",
                         message: "Its text is not available at the moment, usually because source access has ended.") { heroAttempt += 1 }
             }
             versions(company, hasLead: false)
         } else {
             switch owner.coverage(symbol) {
             case .none(let inspectedAt, let refreshError):
-                SectionStatusView(status: .empty, title: "No stored private draft for \(symbol)",
-                                  message: "The owner server held no unpublished draft for \(company.name) when checked \(ownerClock(inspectedAt)). That is about what has been generated, not about the company. Its original filings are below.")
+                SectionStatusView(status: .empty, title: "No brief for \(symbol) yet",
+                                  message: "Checked \(ownerClock(inspectedAt)). Open the original filings below to keep researching \(company.name).")
                 if let refreshError {
                     NoticeView(text: "A later check failed, so this answer is from \(ownerClock(inspectedAt)). \(refreshError)", symbol: "exclamationmark.triangle", tone: .caution)
                 }
                 actions { checkAgain }
-                if let notes = list?.warnings, !notes.isEmpty { OwnerLimitsDisclosure(title: "What a private draft is", notes: notes) }
+                if let notes = list?.warnings, !notes.isEmpty { OwnerLimitsDisclosure(title: "About Kea’s briefs", notes: notes) }
             case .notConnected:
                 SectionStatusView(status: .unavailable, title: "Private workspace not connected",
-                                  message: "Nothing has been checked for \(company.name), so this is not a statement that no draft exists. Connect to look, or read the original filings below.")
+                                  message: "Connect to open briefs for \(company.name), or read the original filings below.")
                 actions { Button("Connect") { showConnection = true }.buttonStyle(SecondaryButtonStyle()) }
             case .failed(let message):
-                problem(title: "Couldn't check stored drafts", message: message) { owner.loadDrafts(symbol: symbol) }
+                problem(title: "Couldn't load research briefs", message: message) { owner.loadDrafts(symbol: symbol) }
             case .savedOnly:
                 // A saved copy exists but can no longer be shown (for example, source access expired).
                 SectionStatusView(status: .unavailable, title: "Your saved version is unavailable",
                                   message: "A private version for \(symbol) is preserved on this device, but its text can't be shown now, usually because source access has expired. Nothing was deleted. The original filings are below.")
                 savedUnavailableRows
             case .checking, .notChecked, .stored:
-                loading("Checking stored drafts for \(symbol)…")
+                loading("Checking research for \(symbol)…")
             }
         }
     }
@@ -702,9 +722,9 @@ struct OwnerCompanyPage: View {
         } else if list == nil, let error = owner.listErrors[symbol] {
             NoticeView(text: "Showing the version saved on this device. Stored drafts couldn't be checked: \(error)", symbol: "exclamationmark.triangle", tone: .caution)
         } else if list == nil, !owner.isConnected {
-            NoticeView(text: "Showing the version saved on this device. Connect to look for other stored drafts.", symbol: "lock")
+            NoticeView(text: "Showing your saved version. Connect to check for newer research.", symbol: "lock")
         } else if let list, list.items.isEmpty {
-            NoticeView(text: "The owner server holds no stored draft for \(symbol) now. Your saved version is still yours to read.", symbol: "archivebox")
+            NoticeView(text: "Showing your saved brief. The server has no additional briefs for \(symbol).", symbol: "archivebox")
         }
     }
 
@@ -719,7 +739,7 @@ struct OwnerCompanyPage: View {
                     .padding(.top, 4).accessibilityAddTraits(.isHeader)
                 ForEach(Array(stored.enumerated()), id: \.element.id) { index, summary in
                     let saved = owner.availableSavedDraft(summary.versionId) != nil
-                    let filingMarks = index > 0 && summary.eventId == newestFiling ? ["Same SEC filing as newest draft"] : []
+                    let filingMarks = index > 0 && summary.eventId == newestFiling ? ["Same SEC filing as latest brief"] : []
                     OwnerVersionRow(route: .draft(symbol: symbol, versionID: summary.versionId, preferSaved: saved),
                                     title: summary.title, detail: "Generated \(ownerClock(summary.generatedAt))",
                                     marks: (index == 0 ? ["Newest stored"] : []) + filingMarks + (saved ? ["Saved privately"] : []))
@@ -735,10 +755,10 @@ struct OwnerCompanyPage: View {
                 }
                 savedUnavailableRows
                 if list?.hasMore == true {
-                    Text("Older stored drafts exist. The owner server lists the three newest.")
+                    Text("Showing the three newest briefs. Your saved versions are also available.")
                         .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
                 }
-                Text("Each version is separate. A newer draft never replaces one you saved.")
+                Text("Your saves reopen the exact version you read.")
                     .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
             }
         }
@@ -812,7 +832,7 @@ struct OwnerVersionRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([title, detail] + marks).joined(separator: ". ") + ". Private draft, not reviewed.")
+        .accessibilityLabel(([title, detail] + marks).joined(separator: ". ") + ". Private brief, review not verified.")
         .accessibilityHint("Opens this version")
     }
 }
@@ -890,7 +910,7 @@ struct OwnerDraftHero: View {
                             Text("Selected source brief").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                             Text("\(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts") · source statements only")
                                 .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                            Text("Open the draft for the complete quotations, source context and limits.")
+                            Text("Open the brief for quotations, source context and limits.")
                                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -898,7 +918,7 @@ struct OwnerDraftHero: View {
                 metaLine(meta).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
-                    Text(saved?.anchor == nil ? "Read the private draft" : "Continue the private draft")
+                    Text(saved?.anchor == nil ? "Read brief" : "Continue reading")
                     Image(systemName: "arrow.right").accessibilityHidden(true)
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
@@ -910,18 +930,18 @@ struct OwnerDraftHero: View {
         .ownerHeroSource(draft.versionId)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityHint("Opens the full private draft with its sources")
+        .accessibilityHint("Opens the brief and its sources")
         .accessibilityAddTraits(.isButton)
     }
 
     /// The disclosure it covers first; when the draft was written second.
     private var meta: [String] {
-        ["From \(draft.sourceLine)", "drafted \(ResearchDate.age(draft.provenance.completedAt))"]
+        ["From \(draft.sourceLine)", "generated \(ResearchDate.age(draft.provenance.completedAt))"]
         + (saved.map { ["saved privately \(ResearchDate.age($0.savedAt))"] } ?? [])
     }
 
     private var spoken: String {
-        var parts = ["Private AI draft, not reviewed", draft.draft.title]
+        var parts = ["AI-generated private brief, review not verified", draft.draft.title]
         if let comparison = draft.comparisons.first { parts.append(comparison.explanation) }
         switch content {
         case .interpretation(let claim):
@@ -929,7 +949,7 @@ struct OwnerDraftHero: View {
             parts.append(claim.qualifier)
         case .sourceStatement(let statement): parts.append("Source statement: \(statement)")
         case .sourceOverview:
-            if draft.comparisons.isEmpty { parts.append("Selected source brief. \(draft.sources.count) acquired excerpts, source statements only. Full quotations are in the draft.") }
+            if draft.comparisons.isEmpty { parts.append("Selected source brief. \(draft.sources.count) acquired excerpts, source statements only. Open for quotations.") }
         }
         parts.append(contentsOf: meta)
         return parts.joined(separator: ". ")
@@ -1020,7 +1040,7 @@ struct OwnerConnectionView: View {
         Form {
             Section {
                 Text("Research your companies").font(.display(.title2))
-                Text("Read source-backed briefs, ask cited questions and save useful research on this device. These AI-written drafts are private and unreviewed.")
+                Text("Read source-backed briefs, ask cited questions and save useful research on this device. These AI-generated briefs are private.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Section("Status") {
@@ -1091,7 +1111,7 @@ struct OwnerConnectionView: View {
                 Section {
                     Button("Connect", action: connect).fontWeight(.semibold).disabled(!tokenLooksValid)
                 } footer: {
-                    Text("Connecting reads stored drafts only. It never runs AI, fetches sources or spends money.")
+                    Text("Connecting opens research already available to your private desk.")
                 }
             }
             Section("What stays separate") {
@@ -1280,7 +1300,7 @@ struct OwnerSettingsSection: View {
 
     var body: some View {
         SettingsSection(title: "Private owner workspace",
-                        footer: "Unpublished AI drafts for your own inspection; their review is not verified. They stay out of Today's feed, Saved and the reading-data export, and are stored separately on this device.") {
+                        footer: "Your private, AI-generated briefs are stored separately on this device. Review is not verified.") {
             Button {
                 showOnToday = true
                 start = .desk
@@ -1403,7 +1423,7 @@ struct OwnerSavedList: View {
     private func details(title: String, snapshot: OwnerSavedSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
-            Text("\(snapshot.draft.company.symbol) · private draft · review not verified").font(.caption).foregroundStyle(.secondary)
+            Text("\(snapshot.draft.company.symbol) · private brief · review not verified").font(.caption).foregroundStyle(.secondary)
             Text("Saved \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
@@ -1466,7 +1486,7 @@ private struct OwnerReturnSection: View {
                 if !rows.isEmpty {
                     Text(rows.contains { $0.status == .differentFiling || $0.status == .sameFiling } ? "Since your last read" : "Research ready")
                         .font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-                    Text("Stored drafts compared with versions you opened on this device from this server. These are not new filing checks.")
+                    Text("Compares available briefs with the versions you opened on this device.")
                         .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { item in
@@ -1478,7 +1498,7 @@ private struct OwnerReturnSection: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                     Text(item.summary.title).font(.subheadline).foregroundStyle(Palette.ink)
                                         .multilineTextAlignment(.leading).lineLimit(2)
-                                    Text("AI draft generated \(ownerClock(item.summary.generatedAt))")
+                                    Text("AI brief generated \(ownerClock(item.summary.generatedAt))")
                                         .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -1486,7 +1506,7 @@ private struct OwnerReturnSection: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Opens this exact private draft, with its source quotations")
+                            .accessibilityHint("Opens this exact brief and its source quotations")
                             if item.id != rows.last?.id { Hairline() }
                         }
                     }
@@ -1503,7 +1523,7 @@ private struct OwnerReturnSection: View {
     private func label(_ status: OwnerReturnLedger.Assessment) -> String {
         switch status {
         case .differentFiling: "Research from a different filing"
-        case .sameFiling: "New draft from the same filing"
+        case .sameFiling: "New brief from the same filing"
         default: "Research ready"
         }
     }

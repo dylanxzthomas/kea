@@ -13,7 +13,7 @@
                     <view key="view" contentMode="scaleToFill" id="Kea-Launch-View">
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <subviews>
-                            <imageView userInteractionEnabled="NO" contentMode="scaleToFill" image="KeaWelcomeField" translatesAutoresizingMaskIntoConstraints="NO" id="Kea-Launch-Field">
+                            <imageView userInteractionEnabled="NO" contentMode="scaleToFill" image="KeaLaunchField" translatesAutoresizingMaskIntoConstraints="NO" id="Kea-Launch-Field">
                                 <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                             </imageView>
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="KeaLaunchMark" translatesAutoresizingMaskIntoConstraints="NO" id="Kea-Launch-Mark">
@@ -41,7 +41,7 @@
     </scenes>
     <resources>
         <image name="KeaLaunchMark" width="112" height="112"/>
-        <image name="KeaWelcomeField" width="720" height="1280"/>
+        <image name="KeaLaunchField" width="720" height="1280"/>
         <namedColor name="LaunchBackground">
             <color red="0.012" green="0.020" blue="0.090" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>
