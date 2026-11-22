@@ -1,6 +1,6 @@
 # Kea
 
-Kea is a private investing research assistant for iPhone, named after the kea parrot. Build 6 pairs the edge-to-edge ultramarine launch with the new research workflow. Build 4 is installed on the paired iPhone. See [build status](docs/BUILD-STATUS.md) for the latest update.
+Kea is a private investing research assistant for iPhone, named after the kea parrot. The paired iPhone has build 6. Build 7 adds automatic SEC filing Updates, verified revenue on company pages, and a faster route back into private research. [Build status](docs/BUILD-STATUS.md)
 
 Kea helps an investor identify which followed company needs attention, understand a material disclosure with inspectable evidence, and come back to the research when it matters. [Value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md) · [Product scope](docs/PRODUCT.md) · [Research navigation and sources](docs/KEA-RESEARCH-NAVIGATION.md)
 
