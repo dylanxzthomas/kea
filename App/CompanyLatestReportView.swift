@@ -67,6 +67,10 @@ struct CompanyLatestReportSection: View {
                 .padding(.top, 6)
             }
             .font(.footnote).tint(Palette.focus)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
             sourceButton("SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
