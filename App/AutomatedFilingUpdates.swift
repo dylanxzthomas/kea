@@ -350,11 +350,11 @@ struct AutomatedFilingUpdates: View {
     private func label(for state: String) -> String {
         switch state {
         case "baseline": "First check recorded"
-        case "quiet", "no_eligible_filing": "No new filing in scope"
+        case "quiet": "No new filing in scope"
         case "check_failed": "Couldn’t check this company"
         case "unverified_observation": "Waiting for a verified SEC check"
         case "policy_unavailable": "Filing notices only for this company"
-        case "requires_source_verification": "New filing found"
+        case "no_eligible_filing", "requires_source_verification": "New filing found"
         default: "Check status unavailable"
         }
     }
