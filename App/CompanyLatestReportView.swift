@@ -6,7 +6,7 @@ struct CompanyLatestReportSection: View {
     @Environment(\.locale) private var locale
 
     let company: ResearchCompany
-    let openFinancials: () -> Void
+    let openFinancials: (_ quarterly: Bool) -> Void
 
     private struct Request: Equatable {
         let symbol: String
@@ -44,7 +44,9 @@ struct CompanyLatestReportSection: View {
         let amount = format(report.current.amount)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
         return VStack(alignment: .leading, spacing: 7) {
-            Button(action: openFinancials) {
+            Button {
+                openFinancials(report.quarterly)
+            } label: {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.subheadline.weight(.semibold))

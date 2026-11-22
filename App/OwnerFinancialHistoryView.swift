@@ -42,7 +42,7 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @State private var metricID = OwnerFinancialHistory.Metric.ID.revenue
-    @State private var period = Period.annual
+    @State private var period: Period
     @State private var result: (session: UUID, phase: Phase)?
     @State private var attempt = 0
     @State private var showConnection = false
@@ -51,6 +51,11 @@ struct OwnerFinancialHistorySection: View {
     private struct FilingLink: Identifiable {
         let url: URL
         var id: URL { url }
+    }
+
+    init(company: ResearchCompany, startsQuarterly: Bool = false) {
+        self.company = company
+        _period = State(initialValue: startsQuarterly ? .quarterly : .annual)
     }
 
     private var phase: Phase {
@@ -178,8 +183,9 @@ struct OwnerFinancialHistorySection: View {
            samples.contains(where: { $0.amount != 0 }) {
             // Use elapsed calendar time so missing quarters leave a gap. Zero is
             // the baseline for both positive and negative reported figures.
-            let ticks = samples.count > 5 ? stride(from: 0, to: samples.count, by: 2).map { samples[$0].date }
-                                           : samples.map(\.date)
+            let ticks = period == .quarterly && samples.count > 4
+                ? (0..<4).map { samples[$0 * (samples.count - 1) / 3].date }
+                : samples.map(\.date)
             let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
             let minimum = min(0, samples.map(\.amount).min() ?? 0)
             let maximum = max(0, samples.map(\.amount).max() ?? 0)
@@ -189,11 +195,11 @@ struct OwnerFinancialHistorySection: View {
                         width: .fixed(16))
                     .foregroundStyle(Palette.focus)
             }
-            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 14))
+            .chartXScale(domain: first.date...last.date, range: .plotDimension(padding: 22))
             .chartYScale(domain: minimum...maximum)
             .chartXAxis {
                 AxisMarks(values: ticks) { value in
-                    AxisValueLabel {
+                    AxisValueLabel(centered: false) {
                         if let date = value.as(Date.self) {
                             Text(date, format: period == .annual ? dateFormat.year() : dateFormat.month(.abbreviated).year(.twoDigits))
                         }

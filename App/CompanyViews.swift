@@ -148,6 +148,7 @@ struct CompanyHub: View {
     let originTab: AppTab
 
     @State private var tab: HubTab
+    @State private var startsQuarterlyFinancials = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.companyMarketSource) private var marketSource
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
@@ -289,7 +290,8 @@ struct CompanyHub: View {
     @ViewBuilder private var overview: some View {
         // The verified reported figure leads when there is one; it renders nothing otherwise.
         if !isDemo {
-            CompanyLatestReportSection(company: company) {
+            CompanyLatestReportSection(company: company) { quarterly in
+                startsQuarterlyFinancials = quarterly
                 withMotion(reduceMotion: reduceMotion) { tab = .financials }
             }
         }
@@ -574,7 +576,7 @@ struct CompanyHub: View {
                 .transition(.opacity)
             }
         } else if !company.cik.isEmpty {
-            OwnerFinancialHistorySection(company: company).id(company.symbol)
+            OwnerFinancialHistorySection(company: company, startsQuarterly: startsQuarterlyFinancials).id(company.symbol)
         } else {
             SectionStatusView(status: .unavailable, title: "No SEC issuer found",
                               message: "There is no SEC financial history route for \(company.symbol).")
