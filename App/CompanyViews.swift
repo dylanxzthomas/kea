@@ -142,6 +142,7 @@ enum HubTab: String, Codable, Hashable { case overview, research, financials, so
 struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
     let originTab: AppTab
@@ -315,7 +316,11 @@ struct CompanyHub: View {
     private var nextInKea: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Kea research")
-            if showOwnerEntry { OwnerCompanyEntry(company: company) }
+            // Connected, or holding a saved private version of this company, the exact latest
+            // brief (or that saved version) is one tap away; otherwise only if the desk is enabled.
+            if showOwnerEntry || owner.isConnected || !owner.savedSnapshots(symbol: company.symbol).isEmpty {
+                OwnerCompanyEntry(company: company)
+            }
             pathRow(symbol: "doc.text.magnifyingglass", title: "Research",
                     detail: briefs.isEmpty ? "Briefs and the private desk for \(company.symbol)"
                         : "\(briefs.count) loaded · briefs and the private desk") { tab = .research }
