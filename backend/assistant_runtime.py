@@ -5,7 +5,6 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
 from decimal import Decimal
-from hashlib import sha256
 import hmac
 import json
 import os
@@ -19,7 +18,7 @@ import threading
 
 from .assistant_api import (AssistantError, PrivateAssistantService, QuestionDependencies, QuestionPolicy,
                             make_server)
-from .budget import PilotBudgetLedger
+from .budget import BudgetError, PilotBudgetLedger, read_budget_snapshot, verify_budget_period
 from .documents import DocumentClient
 from .financial_history import OwnerFinancialHistory
 from .generate_research import load_config as load_generation_config, _money, _stamp
@@ -116,6 +115,7 @@ class RuntimeConfig:
     port: int = 8788
     auto_policies: tuple[AutoIssuerPolicy, ...] = ()
     filing_watch_enabled: bool = False
+    open_ended: bool = False
 
     def __post_init__(self):
         if (_stamp(self.period_start) >= _stamp(self.period_end)
@@ -126,6 +126,8 @@ class RuntimeConfig:
             raise RuntimeConfigurationError("Choose an explicit valid loopback port.")
         if type(self.filing_watch_enabled) is not bool or (self.filing_watch_enabled and not self.auto_policies):
             raise RuntimeConfigurationError("Filing watch requires explicit curated source policies.")
+        if type(self.open_ended) is not bool:
+            raise RuntimeConfigurationError("Choose an explicit grant expiry policy.")
         validate_user_agent(self.user_agent)
         OwnerFilingChecker(None, source_basis=self.source_basis)  # pure basis validation
         if (self.api_key_file is None) == (self.api_key_env is None):
@@ -253,7 +255,7 @@ def load_runtime_config(path):
     if value["schema"] != SCHEMA:
         raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
     base = path.parent
-    budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd", "authorized_remaining_usd"})
+    budget = _shape(value["budget"], {"period_start", "period_end", "cap_usd", "authorized_remaining_usd"}, {"open_ended"})
     sec = _shape(value["sec"], {"user_agent", "source_basis"})
     credentials = value["credentials"]
     if type(credentials) is not dict or set(credentials) not in ({"api_key_file"}, {"api_key_env"}):
@@ -286,11 +288,12 @@ def load_runtime_config(path):
                          _path(credentials["api_key_file"], base) if "api_key_file" in credentials else None,
                          credentials.get("api_key_env"), tuple(origins), value.get("port", 8788),
                          _auto_policies(value["auto_policies"], base) if "auto_policies" in value else (),
-                         value.get("filing_watch_enabled", False))
+                         value.get("filing_watch_enabled", False), budget.get("open_ended", False))
 
 
 def _active_period(config, at):
-    if not _stamp(config.period_start) <= _stamp(at) < _stamp(config.period_end):
+    instant = _stamp(at)
+    if instant < _stamp(config.period_start) or (not config.open_ended and instant >= _stamp(config.period_end)):
         raise RuntimeConfigurationError("The authorized runtime budget period is not active.")
 
 
@@ -304,14 +307,11 @@ def verify_runtime_state(config, *, now=utc_now):
     connection = sqlite3.connect(config.cost_db.as_uri() + "?mode=ro", uri=True)
     try:
         connection.execute("BEGIN")
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise RuntimeConfigurationError("The canonical cost ledger must already be initialized.")
-        period = sha256(f"{config.period_start}/{config.period_end}".encode()).hexdigest()
-        row = connection.execute("SELECT start,end,cap FROM periods WHERE id=?", (period,)).fetchone()
-        if (row is None or tuple(row[:2]) != (config.period_start, config.period_end)
-                or Decimal(row[2]) != config.cap_usd
-                or connection.execute("SELECT 1 FROM periods WHERE id!=? AND start<? AND end>?", (period, config.period_end, config.period_start)).fetchone()):
-            raise RuntimeConfigurationError("The initialized canonical budget period/cap must match exactly.")
+        try:
+            period = verify_budget_period(connection, period_start=config.period_start, period_end=config.period_end,
+                                          cap_usd=config.cap_usd, open_ended=config.open_ended)
+        except BudgetError as exc:
+            raise RuntimeConfigurationError("The initialized canonical budget period/cap must match exactly.") from exc
         connection.execute("SELECT maximum,actual,state FROM reservations WHERE period_id=? LIMIT 1", (period,)).fetchall()
     finally:
         connection.close()
@@ -384,7 +384,8 @@ def build_runtime(config, *, api_key, token):
     jobs = JobStore(config.job_db)
     def budget():
         _active_period(config, utc_now())
-        return PilotBudgetLedger(config.cost_db, period_start=config.period_start, period_end=config.period_end, cap_usd=config.cap_usd)
+        return PilotBudgetLedger(config.cost_db, period_start=config.period_start, period_end=config.period_end,
+                                 cap_usd=config.cap_usd, open_ended=config.open_ended)
     @contextmanager
     def question_dependencies():
         q = config.questions
@@ -411,16 +412,19 @@ def build_runtime(config, *, api_key, token):
                                 financial_history=OwnerFinancialHistory(sec),
                                 quarter_report=OwnerQuarterReport(sec, documents),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir))
-    policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd, config.questions.execution) if config.questions else None
+    policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
+                            config.questions.execution, open_ended=config.open_ended) if config.questions else None
     def balance():
-        with budget() as ledger:
-            return ledger.snapshot()
+        return read_budget_snapshot(config.cost_db, period_start=config.period_start, period_end=config.period_end,
+                                    cap_usd=config.cap_usd, open_ended=config.open_ended)
     watch = OwnerFilingWatch(path=config.job_db.with_name(config.job_db.name + ".filing-watch.json"),
                             research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
-                            policies=config.auto_policies, budget_snapshot=balance) if config.filing_watch_enabled else None
+                            policies=config.auto_policies, budget_snapshot=balance,
+                            open_ended=config.open_ended) if config.filing_watch_enabled else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,
-                                      admission_period=(config.period_start, config.period_end), filing_watch=watch)
+                                      admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
+                                      filing_watch=watch)
     return AssistantRuntime(config, service, token)
 
 
