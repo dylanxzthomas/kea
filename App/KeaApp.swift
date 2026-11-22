@@ -11,6 +11,8 @@ struct KeaApp: App {
     var body: some Scene {
         WindowGroup {
             ResearchRootView()
+                // Inside the owner store's environment, which the modifiers below provide.
+                .ownerMarketSource()
                 .environmentObject(store)
                 .environmentObject(ownerStore)
                 .environmentObject(router)

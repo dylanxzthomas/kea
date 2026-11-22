@@ -30,12 +30,38 @@ Actual Claude Opus 5.5, November 22, 2026, included allowance only. Worktree `ke
 
 ## Not verified
 
-- **Real price data:** `companyMarketLoader` is still nil in the app, so every real company shows the compact "No market price" state. This is per the 11:17 decision; the private service currently returns `not_configured` anyway. The wiring is a GET in the private client decoded by `MarketSnapshotValidator.decode`, plus `.environment(\.companyMarketLoader, …)` at the app root and on private company routes.
-- **Not run on screen:** VoiceOver listening (labels and the adjustable action are in code but were not heard), Reduce Motion (range changes and the scroll anchor use `withMotion`; the price text has no animation), Light appearance, and the real-company Overview with private research enabled. The scroll anchor on a real company page was checked in code and build only. On screen it needs a real-company Overview, which was not reachable without a private connection.
+- **Real price data:** no live market read was made. The read is wired (see CLAUDE-37 below), but my simulator has no private connection, and the live service returns `not_configured` until a feed is authorized. Every real company therefore shows the compact "No market price" state.
+- **Not run on screen:** VoiceOver listening (labels and the adjustable action are in code but were not heard), Reduce Motion (range changes and the scroll anchor use `withMotion`; the price text has no animation), Light appearance, and a connected private desk.
 - No physical device, signing or live private runtime.
 
 ## For the integration owner
 
 - The contract is confirmed and matched. Still open: whether an unavailable answer carries a `reason` (it is optional here), and which HTTP errors to expect (401/404/429/503 all become "Price couldn't load").
 - The About section keeps placeholders for your shared `CompanyAboutSection`.
-- Delete the temporary simulator `Claude36 Kea Company` and the scratch DerivedData when this pass ends.
+- I will delete the temporary simulator `Claude36 Kea Company` and my scratch DerivedData when QA ends.
+
+## CLAUDE-37: native market wiring (same branch)
+
+| File | Change |
+|---|---|
+| `App/OwnerResearchAPIClient.swift` | `market(symbol:range:)` sends GET `owner/v1/market/{symbol}?range=…` through the existing private client: same bearer session, origin policy, no-redirect transport, 2 MB bound and error mapping as Financials. The reply is validated against the exact ticker and range; any validation failure becomes `invalidResponse`. |
+| `App/OwnerResearchStore.swift` | `OwnerResearchLoaders.market` and `readMarket(symbol:range:session:)`. It asks only for catalog tickers, and only for the session that asked. A reply *or error* that lands after a reconnect or disconnect is dropped (`CancellationError`). There is no client cache, so no price is retained across sessions. `canReadMarket` reports whether the loaders include a market read. |
+| `App/CompanyMarketViews.swift` | `CompanyMarketSource` (session id plus loader) replaces the bare loader. Results are keyed by session id and cleared when it changes. `.ownerMarketSource()` provides the source only while the private desk is connected; otherwise every company shows the compact "No market price" state with "Reported financials" beneath it. |
+| `App/KeaApp.swift` | One line: `.ownerMarketSource()` at the root, inside the owner store's environment. |
+| `App/CompanyMarket.swift` | `MarketWire` is shared by the client and the fixtures (snake_case conversion like `ResearchJSON`). There is a 650-point cap. Percent shows two decimals (1.006 → "+1.01%"). Daily-bar labels read the New York trading day ("Close, Nov 19, 2026"), because a 05:00Z bar start shown in Central time would land on the previous evening. Intraday bars keep time and zone, and the last-trade time is shown separately. |
+| `scripts/check_owner_native.py` | Adds `App/CompanyMarket.swift` to the shared Foundation source list, because the store now references it. This is a dependent change in a Root-owned script. |
+| `tests/native/owner_market_check.swift`, `check_owner_market.py` | 25 checks. They cover both exact CLAUDE-37 examples, the client path, query and bearer header through a URLProtocol stub, wrong ticker or range, catalog-only and same-session reads, late replies and late errors after reconnect or disconnect, and same-session errors still being reported. |
+
+The two CLAUDE-37 examples use real tickers with invented numbers, so they live only in the checks, not in the on-screen gallery.
+
+### CLAUDE-37 checks actually run
+
+- `python3 tests/native/check_owner_market.py`: **25 passed**. `python3 tests/native/check_company_market.py`: **47 passed**. `python3 scripts/check_owner_native.py` (with `CompanyMarket.swift` now in its sources): **passed**.
+- Debug simulator build and unsigned Release `generic/platform=iOS` build: both succeeded.
+- On screen (Claude36 simulator, real mode via the app's own "finish onboarding" flag, private desk not connected):
+  - The app launched with the root hook.
+  - The NVDA Overview shows the issuer line, then "No market price", then "Reported financials", then "Research NVDA".
+  - Scrolling into About and tapping the Research row opened Research at its start.
+  - "Reported financials" opened Financials.
+  - At accessibility XXXL the compact state and its button wrap with nothing clipped.
+- Not run: any live `/owner/v1/market` request, which needs the owner's private connection; a session switch on screen, which is covered by the store checks only; VoiceOver listening; Reduce Motion.

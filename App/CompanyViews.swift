@@ -148,7 +148,7 @@ struct CompanyHub: View {
 
     @State private var tab: HubTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.companyMarketLoader) private var marketLoader
+    @Environment(\.companyMarketSource) private var marketSource
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
@@ -586,7 +586,7 @@ struct CompanyHub: View {
             coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
             coverageRow("Business overview", isDemo ? "Fictional example" : (CompanyAboutProfile.lookup(company) == nil ? "Original filings" : "Issuer report in About"))
             coverageRow("Financial figures", isDemo ? "Fictional example" : "SEC history in Financials")
-            coverageRow("Prices", marketLoader == nil || isDemo ? "No connected feed" : "See Overview for feed and time")
+            coverageRow("Prices", marketSource == nil || isDemo ? "No connected feed" : "See Overview for feed and time")
             coverageRow("Estimates, transcripts", "No connected feed")
         }
     }

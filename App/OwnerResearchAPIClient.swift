@@ -100,6 +100,15 @@ final class OwnerResearchAPIClient {
         return value
     }
 
+    /// Private market read (docs/PRIVATE-MARKET-DATA.md): one ticker and range, validated
+    /// against exactly what was asked. Same session, authority and byte bound as Financials.
+    func market(symbol: String, range: MarketRange) async throws -> MarketSnapshot {
+        guard ResearchCompanyValidator.validSymbol(symbol) else { throw OwnerResearchError.invalidResponse }
+        let wire: MarketWire = try await get(path: "owner/v1/market/\(symbol)", query: [.init(name: "range", value: range.rawValue)])
+        do { return try MarketSnapshotValidator.validate(wire, symbol: symbol, range: range) }
+        catch { throw OwnerResearchError.invalidResponse }
+    }
+
     func tsmQuarterReport() async throws -> OwnerTSMQuarterReport {
         let value: OwnerTSMQuarterReport = try await get(path: "owner/v1/quarter-report", query: [.init(name: "symbol", value: "TSM")])
         try value.validate()

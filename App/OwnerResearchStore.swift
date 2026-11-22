@@ -10,6 +10,7 @@ struct OwnerResearchLoaders {
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
+    var market: ((String, MarketRange) async throws -> MarketSnapshot)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -22,6 +23,7 @@ struct OwnerResearchLoaders {
         financialHistory = { try await client.financialHistory(company: $0) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
+        market = { try await client.market(symbol: $0, range: $1) }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -37,7 +39,9 @@ struct OwnerResearchLoaders {
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
+         market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
+        self.market = market
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
         self.tsmQuarterReport = tsmQuarterReport
@@ -527,6 +531,31 @@ final class OwnerResearchStore: ObservableObject {
             let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
             if expiresAt > checkedAt { financialHistoryCache[registered.symbol] = (response, expiresAt) }
         }
+        return response
+    }
+
+    var canReadMarket: Bool { loaders?.market != nil }
+
+    /// Company price read for the session that asked. Nothing is cached here: the server keeps
+    /// prices briefly in memory, and a reply that arrives after a disconnect or a new session is
+    /// dropped rather than shown. Only catalog tickers are asked for.
+    func readMarket(symbol: String, range: MarketRange, session: UUID) async throws -> MarketSnapshot {
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session, companies.contains(where: { $0.symbol == symbol }),
+              let read = loaders?.market else {
+            throw OwnerFilingCheckError.unavailable
+        }
+        let response: MarketSnapshot
+        do { response = try await read(symbol, range) }
+        catch {
+            // Neither a price nor an error from a session that has ended reaches the screen.
+            try Task.checkCancellation()
+            guard isConnected, sessionID == session else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        guard response.ticker == symbol, response.range == range else { throw OwnerResearchError.invalidResponse }
         return response
     }
 

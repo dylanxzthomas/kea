@@ -8,14 +8,45 @@ import SwiftUI
 
 typealias CompanyMarketLoader = @Sendable (_ symbol: String, _ range: MarketRange) async throws -> MarketSnapshot
 
-private struct CompanyMarketLoaderKey: EnvironmentKey { static let defaultValue: CompanyMarketLoader? = nil }
+/// One market read path for one private session. `id` changes with the session, so a reply
+/// from an earlier session is never drawn and nothing priced outlives it on screen.
+struct CompanyMarketSource {
+    let id: String
+    let load: CompanyMarketLoader
+}
+
+private struct CompanyMarketSourceKey: EnvironmentKey { static let defaultValue: CompanyMarketSource? = nil }
 
 extension EnvironmentValues {
-    /// Nil until a market read path is confirmed and connected. Nil means "no feed connected".
-    var companyMarketLoader: CompanyMarketLoader? {
-        get { self[CompanyMarketLoaderKey.self] }
-        set { self[CompanyMarketLoaderKey.self] = newValue }
+    /// Nil while the private desk is not connected: the compact "No market price" state.
+    var companyMarketSource: CompanyMarketSource? {
+        get { self[CompanyMarketSourceKey.self] }
+        set { self[CompanyMarketSourceKey.self] = newValue }
     }
+}
+
+/// Hands every company screen the connected private session's market read, through the same
+/// client, bearer session and origin policy as Financials. Nothing is read until a screen asks.
+private struct OwnerMarketSourceModifier: ViewModifier {
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    func body(content: Content) -> some View {
+        content.environment(\.companyMarketSource, source)
+    }
+
+    private var source: CompanyMarketSource? {
+        guard owner.isConnected, owner.canReadMarket else { return nil }
+        let session = owner.sessionID
+        return CompanyMarketSource(id: session.uuidString) { [weak owner] symbol, range in
+            guard let owner else { throw CancellationError() }
+            return try await owner.readMarket(symbol: symbol, range: range, session: session)
+        }
+    }
+}
+
+extension View {
+    /// Apply once at the app root, inside the owner store's environment.
+    func ownerMarketSource() -> some View { modifier(OwnerMarketSourceModifier()) }
 }
 
 /// Iced ultramarine for price lines and the selected range only (sky-to-ice in dark,
@@ -37,7 +68,7 @@ struct CompanyMarketSection: View {
     var isSample = false
     var nextAction: MarketNextAction?
 
-    @Environment(\.companyMarketLoader) private var loader
+    @Environment(\.companyMarketSource) private var source
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Kept across companies, so switching compares like with like.
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
@@ -52,7 +83,7 @@ struct CompanyMarketSection: View {
     }
 
     private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
-    private var key: String { "\(company.symbol)|\(range.rawValue)|\(attempt)" }
+    private var key: String { "\(source?.id ?? "none")|\(company.symbol)|\(range.rawValue)|\(attempt)" }
     private var phase: Phase? {
         guard let result, result.key == key else { return nil }
         return result.phase
@@ -63,7 +94,7 @@ struct CompanyMarketSection: View {
             if isSample {
                 compact(title: "Prices aren't part of the sample",
                         message: "The fictional sample has no price or chart. Kea shows a price only from a connected feed, with its trade time.")
-            } else if loader == nil {
+            } else if source == nil {
                 noFeed
             } else {
                 switch phase {
@@ -87,7 +118,9 @@ struct CompanyMarketSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: loader == nil || isSample ? "none" : key) { await load() }
+        .task(id: source == nil || isSample ? "none" : key) { await load() }
+        // A new or ended session drops whatever was shown for the previous one.
+        .onChange(of: source?.id) { _, _ in result = nil }
     }
 
     /// The same compact state whether the app has no market path or the service has no feed set up.
@@ -131,7 +164,7 @@ struct CompanyMarketSection: View {
     }
 
     private func load() async {
-        guard let loader, !isSample else { return }
+        guard let loader = source?.load, !isSample else { return }
         let requested = key
         let symbol = company.symbol
         let range = range
@@ -198,7 +231,7 @@ private struct MarketPriceChart: View {
         VStack(alignment: .leading, spacing: 6) {
             if let selected {
                 priceText(selected.price, context: "scrub-\(selectedIndex ?? -1)")
-                Text(MarketFormat.instant(selected.time, range: snapshot.range))
+                Text(MarketFormat.point(selected.time, range: snapshot.range))
                     .font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
             } else if let headline {
                 priceText(headline.amount, context: "current")
@@ -334,10 +367,10 @@ private struct MarketPriceChart: View {
     private func spokenValue(_ extremes: (low: MarketSnapshot.Point, high: MarketSnapshot.Point)?) -> String {
         let money = { (amount: MarketDecimal) in MarketFormat.money(amount, currency: snapshot.currency) }
         if let selected {
-            return "\(money(selected.price)), \(MarketFormat.instant(selected.time, range: snapshot.range))"
+            return "\(money(selected.price)), \(MarketFormat.point(selected.time, range: snapshot.range))"
         }
         guard let first = points.first, let last = points.last, let extremes else { return "" }
-        return "From \(money(first.price)) on \(MarketFormat.instant(first.time, range: snapshot.range)) to \(money(last.price)) on \(MarketFormat.instant(last.time, range: snapshot.range)). Low \(money(extremes.low.price)), high \(money(extremes.high.price))."
+        return "From \(money(first.price)), \(MarketFormat.point(first.time, range: snapshot.range)), to \(money(last.price)), \(MarketFormat.point(last.time, range: snapshot.range)). Low \(money(extremes.low.price)), high \(money(extremes.high.price))."
     }
 }
 
@@ -475,7 +508,7 @@ struct MarketPreviewGallery: View {
                             NoticeView(text: "SYNTHETIC FIXTURE. Invented values, not a price.", symbol: "testtube.2", tone: .sample)
                             CompanyMarketSection(company: MarketSyntheticScenario.company,
                                                  nextAction: .init(title: "Open Financials", symbol: "chart.bar.xaxis", action: {}))
-                                .environment(\.companyMarketLoader, scenario.loader)
+                                .environment(\.companyMarketSource, .init(id: scenario.rawValue, load: scenario.loader))
                         }
                         .padding(20)
                         .readableWidth()

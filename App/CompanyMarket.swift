@@ -117,8 +117,9 @@ struct MarketSnapshot: Equatable, Sendable {
     }
 }
 
-/// Wire shape. Field names follow the expected snake_case contract.
-private struct MarketWire: Decodable {
+/// Wire shape. Decoded with snake_case conversion (`as_of` → `asOf`), the same strategy as the
+/// private client, so this struct is shared by the client read and the fixture checks.
+struct MarketWire: Decodable {
     struct Point: Decodable { let time: String; let price: MarketDecimal }
     let ticker: String
     let currency: String
@@ -133,20 +134,21 @@ private struct MarketWire: Decodable {
     let changePercent: MarketDecimal?
     let points: [Point]?
 
-    enum CodingKeys: String, CodingKey {
-        case ticker, currency, range, feed, session, status, reason, price, change, points
-        case asOf = "as_of"
-        case changePercent = "change_percent"
-    }
 }
 
 enum MarketSnapshotValidator {
-    /// The service caps a range at 650 points; anything far beyond that is not this contract.
-    static let maximumPoints = 2_000
+    /// The service returns 0–650 points per range.
+    static let maximumPoints = 650
 
     /// Decodes and checks one response against the exact request. Throws rather than repair.
     static func decode(_ data: Data, symbol: String, range: MarketRange) throws -> MarketSnapshot {
-        let wire = try JSONDecoder().decode(MarketWire.self, from: data)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try validate(try decoder.decode(MarketWire.self, from: data), symbol: symbol, range: range)
+    }
+
+    /// Checks one decoded response against the exact request. Throws rather than repair.
+    static func validate(_ wire: MarketWire, symbol: String, range: MarketRange) throws -> MarketSnapshot {
         guard wire.ticker.uppercased() == symbol.uppercased() else { throw MarketDataError.mismatchedTicker }
         guard wire.range == range.rawValue else { throw MarketDataError.mismatchedRange }
         guard wire.currency.range(of: #"^[A-Z]{3}$"#, options: .regularExpression) != nil else { throw MarketDataError.invalidCurrency }
@@ -227,9 +229,9 @@ enum MarketFormat {
         return (String(text[..<range.lowerBound]), String(text[range.lowerBound...]))
     }
 
+    /// Two decimals, the usual precision for a daily move (1.006 → "+1.01%").
     static func percent(_ amount: MarketDecimal, locale: Locale = .current) -> String {
-        let digits = max(2, min(amount.scale, 4))
-        let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(digits)).sign(strategy: .always())
+        let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(2)).sign(strategy: .always())
         return amount.value.formatted(style) + "%"
     }
 
@@ -253,6 +255,28 @@ enum MarketFormat {
         formatter.timeStyle = range == .year ? .none : .short
         let zone = range == .year ? "" : " " + (timeZone.abbreviation(for: date) ?? timeZone.identifier)
         return formatter.string(from: date) + zone
+    }
+}
+
+extension MarketFormat {
+    /// Daily bars start at midnight in New York, so their calendar day is read there; shown in
+    /// the reader's zone they would land on the previous evening.
+    static let exchangeZone = TimeZone(identifier: "America/New_York")!
+
+    /// Label for one chart point: the bar's trading day for daily ranges, the bar's start time
+    /// (with zone) for intraday ranges. Kept apart from the last-trade time.
+    static func point(_ date: Date, range: MarketRange, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        switch range {
+        case .month, .quarter, .year:
+            formatter.timeZone = exchangeZone
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            return "Close, " + formatter.string(from: date)
+        case .day, .week:
+            return instant(date, range: .day, timeZone: timeZone, locale: locale)
+        }
     }
 }
 
