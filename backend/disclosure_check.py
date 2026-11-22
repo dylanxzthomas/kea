@@ -101,7 +101,7 @@ def _strict_window(symbol, snapshot):
     return selected, supported > 100
 
 
-def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic):
+def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic, observe_network_window=None):
     if not isinstance(config, DisclosureCheckConfig):
         raise DisclosureCheckError("A validated disclosure-check plan is required.")
     deadline = monotonic() + CHECK_SECONDS
@@ -129,6 +129,8 @@ def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monoton
                 raise DisclosureCheckError("Metadata/check clocks conflict.")
             items = [{"filing_id": item["id"], "form": item["sources"][0]["excerpt"],
                       "published_at": item["published_at"], "primary_url": item["filing_url"]} for item in selected["items"]]
+            if observe_network_window is not None and snapshot.acquisition == "network":
+                observe_network_window(cik, items)
             current = [item["filing_id"] for item in items]
             previous = set(baseline.get(cik, ()))
             unseen = [item for item in items if item["filing_id"] not in previous]

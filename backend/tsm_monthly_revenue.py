@@ -21,7 +21,7 @@ _MONTHS = ("January", "February", "March", "April", "May", "June",
            "July", "August", "September", "October", "November", "December")
 _MONTH_LABELS = ("Jan.", "Feb.", "Mar.", "Apr.", "May", "Jun.",
                  "Jul.", "Aug.", "Sep.", "Oct.", "Nov.", "Dec.")
-_MAX_BYTES = 512_000
+MAX_TSM_MONTHLY_BYTES = 512_000
 _FILENAME = re.compile(r"tsm-revenue([0-9]{4})([0-9]{2})([0-9]{2})\.htm\Z", re.ASCII)
 _AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\Z", re.ASCII)
 _ENVELOPE = re.compile(rb"\A<DOCUMENT>\r?\n<TYPE>6-K\r?\n<SEQUENCE>1\r?\n"
@@ -138,7 +138,7 @@ def _primary_html(source, response, retrieved_at):
     if (filing_date != published_date or _stamp(retrieved_at) < published
             or not isinstance(response, FetchResponse) or type(response.status) is not int or response.status != 200
             or response.final_url != source.document_url(source.primary_filename)
-            or type(response.body) is not bytes or not 0 < len(response.body) <= _MAX_BYTES
+            or type(response.body) is not bytes or not 0 < len(response.body) <= MAX_TSM_MONTHLY_BYTES
             or not isinstance(response.content_type, str) or not isinstance(response.content_encoding, str)
             or response.content_encoding.strip().lower() not in {"", "identity"}):
         raise ValueError("A bounded direct response for the exact primary report is required.")

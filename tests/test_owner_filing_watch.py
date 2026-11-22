@@ -8,6 +8,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
+from backend.documents import DocumentError
 from backend.earnings_headline import EarningsHeadline, ReportedQuarterRevenue
 from backend.owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS, _stamp
 from backend.owner_jobs import JobStore
@@ -18,6 +19,7 @@ from backend.storage import PilotStore
 from tests.test_assistant_api import request
 from tests.test_disclosure_check import BASIS, SEC
 from tests.test_filing_watch import AAPL, NVDA, filing_id, fixture, watched
+from tests.test_tsm_monthly_revenue import _report, _response
 
 
 class OwnerFilingWatchTests(unittest.TestCase):
@@ -122,6 +124,66 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["status"], "starting")
         self.assertEqual(self.sec.calls, [])
+        self.assertFalse(self.generation.submit.called)
+
+    def test_new_monthly_report_is_verified_without_a_job_and_survives_restart(self):
+        tsm = COMPANY_BY_SYMBOL["TSM"]["cik"]
+        filing = FilingIdentity(tsm, filing_id(tsm, 8).split(":")[-1], "6-K", "tsm-revenue20261118.htm", "2026-11-18T20:05:00Z")
+        html = (_report().replace("February", "October").replace("Feb.", "Oct.")
+                .replace("2028", "2026").replace("2027", "2025"))
+        documents = Mock()
+        documents._acquire.side_effect = [DocumentError("authored transient transport"), (_response(html, filing), "2026-11-18T21:00:00Z")]
+        policy = watched("TSM", form="6-K")
+
+        def watch():
+            return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                    source_basis=BASIS, policies=(policy,), now=self.now, monthly_documents=documents,
+                                    budget_snapshot=lambda: {"remaining_usd": self.balance})
+
+        def poll(minutes, rows):
+            self.clock += timedelta(minutes=minutes)
+            self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
+                symbol, rows if symbol == "TSM" else [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+            watch().tick(self.service)
+
+        poll(0, [])
+        row = (8, filing.form, filing.published_at, filing.primary_filename)
+        poll(30, [row])
+        failed = watch().snapshot(self.service)
+        self.assertEqual(failed["items"][0]["status"], "filing_available")
+        self.assertNotIn("tsm_monthly_revenue", failed)
+        self.assertFalse(self.generation.submit.called)
+        poll(30, [row])
+        self.service.filing_watch = watch()
+        status, payload, _ = request(self.service, "/owner/v1/filing-watch")
+        self.assertEqual(status, 200)
+        comparison = payload["tsm_monthly_revenue"]
+        self.assertEqual(comparison["event_id"], filing.filing_id)
+        self.assertEqual(comparison["source_url"], filing.document_url(filing.primary_filename))
+        self.assertEqual(comparison["reported_monthly_revenue"], payload["items"][0]["reported_monthly_revenue"])
+        self.assertEqual(comparison["reported_monthly_revenue"]["current"], {"period_end": "2026-10-31", "amount_thousands": "20123456"})
+        poll(30, [row])
+        self.assertEqual(documents._acquire.call_count, 2)
+        self.assertFalse(self.generation.submit.called)
+
+    def test_existing_older_monthly_report_does_not_become_a_new_update(self):
+        tsm = COMPANY_BY_SYMBOL["TSM"]["cik"]
+        filing = FilingIdentity(tsm, filing_id(tsm, 8).split(":")[-1], "6-K", "tsm-revenue20261110.htm", "2026-11-10T12:00:00Z")
+        html = (_report().replace("February", "October").replace("Feb.", "Oct.")
+                .replace("2028", "2026").replace("2027", "2025"))
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
+            symbol, [(8, filing.form, filing.published_at, filing.primary_filename)] if symbol == "TSM" else [],
+            retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+        documents = Mock()
+        documents._acquire.return_value = (_response(html, filing), self.now())
+        watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                 source_basis=BASIS, policies=(watched("TSM", form="6-K"),), now=self.now,
+                                 monthly_documents=documents, budget_snapshot=lambda: {"remaining_usd": Decimal(0)})
+        watch.tick(self.service)
+        response = watch.snapshot(self.service)
+        self.assertEqual(response["items"], [])
+        self.assertEqual(response["tsm_monthly_revenue"]["event_id"], filing.filing_id)
+        self.assertEqual(response["budget_status"], "exhausted")
         self.assertFalse(self.generation.submit.called)
 
     def test_exact_earnings_receipt_survives_restart_and_respects_source_expiry(self):

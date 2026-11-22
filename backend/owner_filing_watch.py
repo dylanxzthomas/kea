@@ -3,15 +3,19 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
+from .documents import DocumentError
 from .earnings_headline import EarningsHeadline
 from .filing_watch import plan_filing_watch
 from .owner_jobs import JobCapacity, filing_watch_request_id
 from .research_api import COMPANY_BY_SYMBOL, utc_now
+from .source_documents import FilingIdentity
 from .storage import PilotStore
 from .research import _instant
+from .tsm_monthly_revenue import MAX_TSM_MONTHLY_BYTES, extract_tsm_monthly_revenue
 
 
 WATCH_SYMBOLS = ("NVDA", "AAPL", "GOOG", "TSM", "ANT")
@@ -20,10 +24,24 @@ RETRY_INTERVAL = timedelta(minutes=15)
 MAX_ITEMS = 100
 VISIBLE_ITEMS = 30
 MAX_STATE_BYTES = 256 * 1024
+_TSM_CIK = COMPANY_BY_SYMBOL["TSM"]["cik"]
+_TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
 
 
 def _stamp(moment):
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _tsm_monthly_filing(item):
+    accession = item["filing_id"].removeprefix(f"sec:{_TSM_CIK}:")
+    filename = item["primary_url"].rsplit("/", 1)[-1]
+    if item["form"] != "6-K" or not _TSM_MONTHLY_NAME.fullmatch(filename):
+        return None
+    try:
+        filing = FilingIdentity(_TSM_CIK, accession, "6-K", filename, item["published_at"])
+        return filing if filing.document_url(filename) == item["primary_url"] else None
+    except ValueError:
+        return None
 
 
 class OwnerFilingWatch:
@@ -34,12 +52,13 @@ class OwnerFilingWatch:
     Normal HTTP reads do not perform an SEC check or admit any work.
     """
     def __init__(self, *, path, research_db, sec_client, source_basis, policies,
-                 budget_snapshot, open_ended=False, now=utc_now):
+                 budget_snapshot, open_ended=False, now=utc_now, monthly_documents=None):
         self.path, self.research_db = Path(path), research_db
         self.sec_client, self.source_basis = sec_client, source_basis
         self.policies = {policy.cik: policy for policy in policies}
         self.budget_snapshot = budget_snapshot
         self.open_ended, self.now = open_ended, now
+        self.monthly_documents = monthly_documents
 
     def _load(self):
         try:
@@ -71,7 +90,14 @@ class OwnerFilingWatch:
         window = _stamp(_instant(started).replace(hour=0, minute=0, second=0, microsecond=0))
         previous = {"schema": BASELINE_SCHEMA, "issuers": state["baseline"]}
         config = DisclosureCheckConfig(WATCH_SYMBOLS, self.source_basis, previous)
-        receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now)
+        monthly_candidates = []
+
+        def observe_monthly(cik, items):
+            if cik == _TSM_CIK:
+                monthly_candidates.extend(filing for item in items if (filing := _tsm_monthly_filing(item)) is not None)
+
+        receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now,
+                                    observe_network_window=observe_monthly if self.monthly_documents is not None else None)
         completed = self.now()
         recent_from = _instant(completed) - timedelta(days=7)
         items = {item["event_id"]: item for item in state["items"]}
@@ -103,18 +129,78 @@ class OwnerFilingWatch:
                 cutoff = recent_from if group["status"] == "unseen" else _instant(window)
                 if event in items or published < cutoff:
                     continue
+                monthly = cik == _TSM_CIK and self.monthly_documents is not None and _tsm_monthly_filing(item) is not None
                 items[event] = {"symbol": group["symbols"][0], "event_id": event, "form": item["form"],
                                 "published_at": item["published_at"], "source_url": item["primary_url"],
-                                "status": "pending" if event in eligible else "filing_available"}
+                                "status": "pending" if event in eligible and not monthly else "filing_available"}
         ordered = sorted(items.values(), key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
         # Keep pending work until its durable admission is resolved.
         ordered.sort(key=lambda item: item["status"] != "pending")
         checked_count = sum(issuer["checked_at"] is not None for issuer in issuers)
-        return {"started_at": started, "last_checked_at": completed,
+        checked = {"started_at": started, "last_checked_at": completed,
                 "next_check_at": _stamp(_instant(completed) + (
                     WATCH_INTERVAL if checked_count == len(issuers) else RETRY_INTERVAL)),
                 "status": "active" if checked_count else "check_failed",
                 "baseline": next_baseline, "issuers": issuers, "items": ordered[:MAX_ITEMS]}
+        for key in ("tsm_monthly_revenue", "tsm_monthly_attempt"):
+            if key in state:
+                checked[key] = state[key]
+        if any(issuer["cik"] == _TSM_CIK and issuer["checked_at"] is not None for issuer in issuers):
+            self._retain_tsm_monthly(checked, monthly_candidates)
+        return checked
+
+    def _retain_tsm_monthly(self, state, candidates):
+        policy = self.policies.get(_TSM_CIK)
+        if not candidates or policy is None or not policy.template.source_permissions.permits(self.now()):
+            return
+        candidates.sort(key=lambda filing: _instant(filing.published_at, date_allowed=True), reverse=True)
+        filing = candidates[0]
+        if len(candidates) > 1 and _instant(candidates[1].published_at, date_allowed=True) == _instant(filing.published_at, date_allowed=True):
+            return
+        previous = state.get("tsm_monthly_revenue", {}).get("filing")
+        if previous is not None and _instant(previous["published_at"], date_allowed=True) >= _instant(filing.published_at, date_allowed=True):
+            return
+        prior_attempt = state.get("tsm_monthly_attempt", {})
+        attempts = prior_attempt.get("attempts", 0) if prior_attempt.get("event_id") == filing.filing_id else 0
+        if attempts >= 3 or (attempts and prior_attempt.get("complete")):
+            return
+        source_url = filing.document_url(filing.primary_filename)
+        attempt = {"event_id": filing.filing_id, "attempts": attempts + 1, "complete": False}
+        state["tsm_monthly_attempt"] = attempt
+        try:
+            response, retrieved = self.monthly_documents._acquire(source_url, published_at=filing.published_at,
+                                                                 max_bytes=MAX_TSM_MONTHLY_BYTES)
+            report = extract_tsm_monthly_revenue(filing, response, retrieved_at=retrieved)
+        except DocumentError:
+            return  # Retry a transport failure on at most two subsequent checks.
+        attempt["complete"] = True
+        if report is None or not policy.template.source_permissions.permits(self.now()):
+            return
+
+        def period(point):
+            return {"period_end": point.period_end.isoformat(), "amount_thousands": format(point.amount, "f")}
+
+        state["tsm_monthly_revenue"] = {"expires_at": policy.template.source_permissions.expires_at, "filing": {
+            "symbol": "TSM", "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
+            "source_url": source_url, "status": "filing_available", "version_id": None,
+            "reported_monthly_revenue": {"schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                         "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
+                                         "current": period(report.current), "prior": period(report.prior)},
+        }}
+
+    def _project_tsm_monthly(self, state):
+        policy = self.policies.get(_TSM_CIK)
+        retained = state.get("tsm_monthly_revenue")
+        if policy is None or not isinstance(retained, dict):
+            return None
+        at = self.now()
+        try:
+            expiry = retained["expires_at"]
+            if policy.template.source_permissions.permits(at) and (expiry is None or _instant(at) < _instant(expiry)):
+                return retained["filing"]
+        except (KeyError, TypeError, ValueError):
+            pass
+        return None
 
     def _plan(self, receipt, excluded, window, completed):
         return plan_filing_watch(receipt, policies=self.policies, retained_events=excluded,
@@ -213,6 +299,7 @@ class OwnerFilingWatch:
 
     def snapshot(self, assistant):
         state = self._load()
+        monthly = self._project_tsm_monthly(state)
         ordered = sorted(state["items"], key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
         items = []
         read_at = _instant(self.now())
@@ -233,6 +320,8 @@ class OwnerFilingWatch:
                 status = "queued"
             projected = {key: value for key, value in item.items() if key != "earnings"}
             projected.update(status=status, version_id=version)
+            if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
+                projected["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
             earnings = item.get("earnings")
             if isinstance(earnings, dict) and set(earnings) == {"expires_at", "revenue"}:
                 policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
@@ -250,7 +339,10 @@ class OwnerFilingWatch:
             budget_status = "available" if balance > 0 and balance >= threshold else "exhausted"
         except (ValueError, OSError):
             balance, budget_status = None, "unavailable"
-        return {"schema_version": "owner-filing-watch-v1", "last_checked_at": state["last_checked_at"],
+        response = {"schema_version": "owner-filing-watch-v1", "last_checked_at": state["last_checked_at"],
                 "next_check_at": state["next_check_at"], "status": state["status"], "issuers": state["issuers"],
                 "items": items, "budget_status": budget_status,
                 "budget_remaining_usd": str(balance) if balance is not None else None}
+        if monthly is not None:
+            response["tsm_monthly_revenue"] = monthly
+        return response
