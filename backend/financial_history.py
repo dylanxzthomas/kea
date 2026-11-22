@@ -1,20 +1,29 @@
 """Bounded, source-linked whole-issuer financial history from SEC Company Facts."""
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, DecimalException
+import fcntl
+from hashlib import sha256
+import hmac
 import json
+import os
+from pathlib import Path
 import re
+import secrets
+import stat
 import threading
 
 from .research_api import (
-    CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, ResearchError, SECNotFound,
+    CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound,
     company_facts_url, filing_url, utc_now, valid_filing_date, valid_iso_timestamp,
 )
 
 
 SCHEMA = "financial-history-v1"
 SOURCE_DEADLINE_SECONDS = 12.0
+PREWARM_DEADLINE_SECONDS = 90.0
 MAX_IN_FLIGHT = 2
 ANNUAL_LIMIT = 5
 QUARTERLY_LIMIT = 8
@@ -23,6 +32,10 @@ _ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 _QUARTERLY_FORMS = {"10-Q", "10-Q/A"}
 _BASIS = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 _PRESENTATION_CURRENCY = {"0001046179": "TWD"}
+_RECEIPT_SCHEMA = "sec-company-facts-receipt-v1"
+_MAX_HEADER_BYTES = 1024
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
+_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -166,37 +179,227 @@ def _projection(cik, raw, retrieved_at):
     }
 
 
+def _receipt_clock(value):
+    if not isinstance(value, str) or not _UTC.fullmatch(value):
+        raise FinancialHistoryUnavailable()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise FinancialHistoryUnavailable() from None
+
+
+def _receipt_header(cik, source_url, retrieved_at, raw_sha256, *, now):
+    if (source_url != company_facts_url(cik) or not isinstance(raw_sha256, str) or not _SHA256.fullmatch(raw_sha256)
+            or _receipt_clock(retrieved_at) > _receipt_clock(now)):
+        raise FinancialHistoryUnavailable()
+    return {"schema": _RECEIPT_SCHEMA, "cik": cik, "source_url": source_url,
+            "retrieved_at": retrieved_at, "raw_sha256": raw_sha256}
+
+
+def _header_line(header):
+    def encoded(data):
+        return json.dumps(data, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return encoded({**header, "header_sha256": sha256(encoded(header)).hexdigest()}) + b"\n"
+
+
+def _verified_bytes(cik, raw, header):
+    if (type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
+            or not hmac.compare_digest(sha256(raw).hexdigest(), header["raw_sha256"])):
+        raise FinancialHistoryUnavailable()
+    projected = _projection(cik, raw, header["retrieved_at"])
+    if projected["status"] != "available":
+        raise FinancialHistoryUnavailable()
+    return projected
+
+
+class _FinancialReceipts:
+    """One atomic, issuer-bound receipt per private cache slot."""
+    def __init__(self, directory):
+        self.directory = Path(directory)
+
+    @contextmanager
+    def _open_directory(self):
+        if not self.directory.is_absolute() or self.directory.resolve() != self.directory:
+            raise FinancialHistoryUnavailable()
+        descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(descriptor)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise FinancialHistoryUnavailable()
+            yield descriptor
+        finally:
+            os.close(descriptor)
+
+    @staticmethod
+    def _name(cik):
+        return f"company-facts-{cik}.receipt"
+
+    def _read(self, directory, cik, now):
+        try:
+            descriptor = os.open(self._name(cik), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(descriptor, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                        or stat.S_IMODE(info.st_mode) != 0o400
+                        or not 0 < info.st_size <= MAX_COMPANY_FACTS_BYTES + _MAX_HEADER_BYTES):
+                    return None
+                line = stream.readline(_MAX_HEADER_BYTES + 1)
+                if not line.endswith(b"\n") or len(line) > _MAX_HEADER_BYTES:
+                    return None
+                metadata = json.loads(line)
+                header = _receipt_header(cik, metadata["source_url"], metadata["retrieved_at"], metadata["raw_sha256"], now=now)
+                # Canonical re-encoding also rejects unknown and repeated fields.
+                if line != _header_line(header):
+                    return None
+                raw = stream.read(MAX_COMPANY_FACTS_BYTES + 1)
+                return _verified_bytes(cik, raw, header)
+        except (OSError, KeyError, TypeError, ValueError, RecursionError):
+            return None
+
+    def read(self, cik, now):
+        try:
+            with self._open_directory() as directory:
+                return self._read(directory, cik, now)
+        except (OSError, RuntimeError, FinancialHistoryUnavailable):
+            return None
+
+    def retain(self, cik, raw, header, record, now):
+        with self._open_directory() as directory:
+            # Serialize installs across the service and an explicit operator
+            # prewarm without delaying a request on someone else's write.
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            previous = self._read(directory, cik, now)
+            if previous is not None and previous["retrieved_at"] >= record["retrieved_at"]:
+                return previous
+            stage = "." + self._name(cik) + "." + secrets.token_hex(12)
+            descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(_header_line(header))
+                    stream.write(raw)
+                    stream.flush()
+                    os.fchmod(stream.fileno(), 0o400)
+                    os.fsync(stream.fileno())
+                os.replace(stage, self._name(cik), src_dir_fd=directory, dst_dir_fd=directory)
+                os.fsync(directory)
+            finally:
+                try:
+                    os.unlink(stage, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+            return record
+
+
 class OwnerFinancialHistory:
-    """Share the configured SEC client and bound live acquisitions on navigation."""
-    def __init__(self, sec_client):
+    """Bound cold SEC reads and serve retained figures while background work refreshes them."""
+    def __init__(self, sec_client, *, receipt_dir=None, now=None):
         self.client = sec_client
+        self.now = now if now is not None else utc_now
+        self._receipts = _FinancialReceipts(receipt_dir) if receipt_dir is not None else None
         self._lock = threading.Lock()
         self._cache = {}
         self._in_flight = set()
 
-    def history(self, symbol):
-        cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+    def _remember(self, cik, record):
         with self._lock:
-            now = self.client.monotonic()
-            if cik in self._cache:
-                expires, cached = self._cache[cik]
-                if now < expires:
-                    return {"symbol": symbol, **deepcopy(cached)}
+            previous = self._cache.get(cik)
+            if previous is not None:
+                previous = previous[1]
+                if (previous["status"] == "available" and
+                        (record["status"] != "available" or previous["retrieved_at"] >= record["retrieved_at"])):
+                    record = previous
+            self._cache[cik] = (self.client.monotonic() + CACHE_TTL_SECONDS, record)
+        return record
+
+    def _fresh(self, cik):
+        with self._lock:
+            entry = self._cache.get(cik)
+            return entry[1] if entry is not None and self.client.monotonic() < entry[0] else None
+
+    def _fetch(self, cik, *, seconds):
+        try:
+            raw = self.client.company_facts(cik, deadline=self.client.monotonic() + seconds)
+        except SECNotFound:
+            return None, _projection(cik, None, None)
+        except ResearchError as exc:
+            raise FinancialHistoryUnavailable() from exc
+        if type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES:
+            raise FinancialHistoryUnavailable()
+        return raw, _projection(cik, raw, self.now())
+
+    @contextmanager
+    def _acquisition(self, cik):
+        with self._lock:
             if cik in self._in_flight or len(self._in_flight) >= MAX_IN_FLIGHT:
                 raise FinancialHistoryBusy()
             self._in_flight.add(cik)
         try:
-            try:
-                raw = self.client.company_facts(cik, deadline=now + SOURCE_DEADLINE_SECONDS)
-                retrieved = utc_now()
-            except SECNotFound:
-                raw, retrieved = None, None
-            except ResearchError as exc:
-                raise FinancialHistoryUnavailable() from exc
-            record = _projection(cik, raw, retrieved)
-            with self._lock:
-                self._cache[cik] = (self.client.monotonic() + CACHE_TTL_SECONDS, record)
-            return {"symbol": symbol, **deepcopy(record)}
+            yield
         finally:
             with self._lock:
                 self._in_flight.remove(cik)
+
+    def _retain(self, cik, raw, record):
+        if self._receipts is None:
+            return record
+        now = self.now()
+        header = _receipt_header(cik, record["source_url"], record["retrieved_at"],
+                                 sha256(raw).hexdigest(), now=now)
+        try:
+            return self._receipts.retain(cik, raw, header, record, now)
+        except (OSError, RuntimeError) as exc:
+            raise FinancialHistoryUnavailable() from exc
+
+    def history(self, symbol):
+        cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+        fresh = self._fresh(cik)
+        if fresh is not None:
+            return {"symbol": symbol, **deepcopy(fresh)}
+        with self._lock:
+            entry = self._cache.get(cik)
+        fallback = entry[1] if entry is not None and entry[1]["status"] == "available" else None
+        if self._receipts is not None:
+            stored = self._receipts.read(cik, self.now())
+            if stored is not None or fallback is not None:
+                record = self._remember(cik, stored if stored is not None else fallback)
+                return {"symbol": symbol, **deepcopy(record)}
+        try:
+            with self._acquisition(cik):
+                record = self._fresh(cik)
+                if record is None:
+                    raw, record = self._fetch(cik, seconds=SOURCE_DEADLINE_SECONDS)
+                    if record["status"] == "available":
+                        try:
+                            record = self._retain(cik, raw, record)
+                        except FinancialHistoryUnavailable:
+                            pass  # A disk fault cannot invalidate an acquired filing.
+                    record = self._remember(cik, record)
+        except (FinancialHistoryBusy, FinancialHistoryUnavailable):
+            if fallback is None:
+                raise
+            record = self._remember(cik, fallback)
+        return {"symbol": symbol, **deepcopy(record)}
+
+    def prewarm(self, symbol):
+        """Refresh one issuer using the longer public-source deadline."""
+        cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+        with self._acquisition(cik):
+            raw, record = self._fetch(cik, seconds=PREWARM_DEADLINE_SECONDS)
+            if record["status"] != "available":
+                raise FinancialHistoryUnavailable()
+            record = self._remember(cik, self._retain(cik, raw, record))
+            return {"symbol": symbol, **deepcopy(record)}
+
+    def import_verified(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
+        """Install official SEC bytes from a caller's explicit trusted acquisition."""
+        if self._receipts is None:
+            raise FinancialHistoryUnavailable()
+        cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+        now = self.now()
+        header = _receipt_header(cik, source_url, retrieved_at, raw_sha256, now=now)
+        record = _verified_bytes(cik, raw, header)
+        try:
+            record = self._receipts.retain(cik, raw, header, record, now)
+        except (OSError, RuntimeError) as exc:
+            raise FinancialHistoryUnavailable() from exc
+        return {"symbol": symbol, **deepcopy(self._remember(cik, record))}

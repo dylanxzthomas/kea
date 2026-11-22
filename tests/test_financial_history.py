@@ -1,11 +1,16 @@
 """Offline SEC Company Facts projection and private routing tests."""
+from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.financial_history import FinancialHistoryBusy, OwnerFinancialHistory, _projection
+from backend.financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _projection
 from backend.owner_api import OwnerResearchService
-from backend.research_api import CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, SECClient, SECNotFound
+from backend.research_api import (
+    CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
+)
 from tests.test_owner_api import request
 
 
@@ -147,3 +152,96 @@ class FinancialHistoryTests(unittest.TestCase):
         self.assertEqual(request(service, TARGET, method="POST")[0], 405)
         client.company_facts.assert_not_called()
         self.assertEqual(request(OwnerResearchService(Mock(), owner_inspection=True), TARGET)[0], 503)
+
+
+class FinancialReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.directory = Path(self.scratch.name).resolve()
+        self.clock = 25.0
+        self.utc = NOW
+        self.raw = payload(us_gaap={REVENUE: {"units": {"USD": [fact(123)]}}})
+        self.fetcher = Mock(return_value=self.raw)
+        self.client = SECClient("Authored Test Operator operator@sample.org",
+                                fetcher=self.fetcher, monotonic=lambda: self.clock)
+
+    def start(self):
+        return OwnerFinancialHistory(self.client, receipt_dir=self.directory, now=lambda: self.utc)
+
+    def install(self, raw=None, **overrides):
+        raw = self.raw if raw is None else raw
+        fields = {"source_url": company_facts_url(NVDA), "retrieved_at": NOW, "raw_sha256": sha256(raw).hexdigest()}
+        return self.start().import_verified("NVDA", raw, **(fields | overrides))
+
+    @property
+    def path(self):
+        return self.directory / f"company-facts-{NVDA}.receipt"
+
+    def test_background_refresh_and_cold_restart_preserve_original_retrieval(self):
+        first = self.start().prewarm("NVDA")
+        self.fetcher.assert_called_once_with(company_facts_url(NVDA), deadline=115.0,
+                                           maximum_bytes=MAX_COMPANY_FACTS_BYTES)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o400)
+        self.utc = "2026-11-23T12:00:00Z"
+        self.fetcher.side_effect = ResearchError()
+        cold = self.start()
+        service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=cold)
+        self.assertEqual(request(service, TARGET)[:2], (200, first))
+        self.clock += CACHE_TTL_SECONDS
+        self.assertEqual(cold.history("NVDA"), first)
+        self.assertEqual(self.fetcher.call_count, 1)
+        with self.assertRaises(FinancialHistoryUnavailable):
+            cold.prewarm("NVDA")
+        self.assertEqual(cold.history("NVDA")["retrieved_at"], NOW)
+        self.assertEqual(self.fetcher.call_count, 2)
+
+    def test_foreground_cold_acquisition_keeps_twelve_second_bound(self):
+        first = self.start().history("NVDA")
+        self.fetcher.assert_called_once_with(company_facts_url(NVDA), deadline=37.0,
+                                           maximum_bytes=MAX_COMPANY_FACTS_BYTES)
+        self.assertEqual(self.start().history("NVDA"), first)
+        self.assertEqual(self.fetcher.call_count, 1)
+
+    def test_operator_import_rejects_unverified_bytes_and_foreign_receipts(self):
+        for changes in (
+            {"source_url": company_facts_url("0000320193")},
+            {"retrieved_at": "2026-11-22T12:00:01Z"},
+            {"retrieved_at": "2026-13-22T12:00:00Z"},
+            {"raw_sha256": "0" * 64},
+            {"raw": payload("0000320193", us_gaap={REVENUE: {"units": {"USD": [fact(999)]}}})},
+        ):
+            with self.subTest(changes=changes.keys()), self.assertRaises(FinancialHistoryUnavailable):
+                self.install(**changes)
+            self.assertFalse(self.path.exists())
+        self.install()
+        apple = self.directory / "company-facts-0000320193.receipt"
+        apple.write_bytes(self.path.read_bytes())
+        apple.chmod(0o400)
+        self.fetcher.side_effect = ResearchError()
+        with self.assertRaises(FinancialHistoryUnavailable):
+            self.start().history("AAPL")
+        self.assertEqual(self.start().history("NVDA")["metrics"][0]["annual"][0]["value"], "123")
+
+    def test_corrupt_or_public_receipts_cannot_restore_financial_figures(self):
+        self.install()
+        original = self.path.read_bytes()
+        self.fetcher.side_effect = ResearchError()
+        for stored, mode in (
+            (original.replace(b"123", b"456"), 0o400),
+            (original.replace(NOW.encode(), b"2026-11-21T12:00:00Z"), 0o400),
+            (original, 0o444),
+        ):
+            self.path.chmod(0o600)
+            self.path.write_bytes(stored)
+            self.path.chmod(mode)
+            with self.assertRaises(FinancialHistoryUnavailable):
+                self.start().history("NVDA")
+
+    def test_older_import_never_replaces_a_newer_verifiable_snapshot(self):
+        first = self.install()
+        older_bytes = payload(us_gaap={REVENUE: {"units": {"USD": [fact(999)]}}})
+        result = self.install(older_bytes, retrieved_at="2026-11-21T12:00:00Z")
+        self.assertEqual(result, first)
+        self.assertEqual(self.start().history("NVDA"), first)
+        self.fetcher.assert_not_called()
