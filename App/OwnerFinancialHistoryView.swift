@@ -322,16 +322,14 @@ struct OwnerFinancialHistorySection: View {
 private struct OwnerTSMFiledQuarterView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
 
-    private enum Phase { case idle, loading, loaded(OwnerTSMQuarterReport), failed }
-    @State private var phase = Phase.idle
+    private enum Phase { case loading, loaded(OwnerTSMQuarterReport), failed }
+    @State private var phase = Phase.loading
     @State private var attempt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Filed quarterly revenue", detail: "Source: TSM’s consolidated interim report on SEC EDGAR.")
             switch phase {
-            case .idle:
-                Button("Load reported quarter") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             case .loading:
                 ProgressView("Checking the filed report").tint(Palette.accent).foregroundStyle(Palette.muted)
             case .failed:
@@ -351,7 +349,6 @@ private struct OwnerTSMFiledQuarterView: View {
             if let company = owner.ownerCompany("TSM") { OwnerInvestorRelationsLink(company: company) }
         }
         .task(id: attempt) {
-            guard attempt > 0 else { return }
             phase = .loading
             do {
                 let value = try await owner.readTSMQuarterReport()
