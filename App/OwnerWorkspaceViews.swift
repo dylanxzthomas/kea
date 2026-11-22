@@ -717,7 +717,7 @@ struct OwnerCompanyPage: View {
 
     /// A failure is stated as a failure, with the next real thing to do. Nothing is substituted.
     @ViewBuilder private func problem(title: String, message: String, retry: @escaping () -> Void) -> some View {
-        SectionStatusView(status: .unavailable, title: title, message: "\(message) This isn't the same as having no draft.")
+        SectionStatusView(status: .unavailable, title: title, message: message)
         actions {
             Button("Try again", action: retry).buttonStyle(SecondaryButtonStyle())
             Button("Connection") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
@@ -1446,7 +1446,7 @@ struct OwnerSavedList: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { remove(owner.saved.map(\.id)) }
         } message: {
-            Text("This removes them from this device only. Drafts stored on the owner server are not changed.")
+            Text("This removes your saved copies from this device. Kea keeps the original briefs on your private desk.")
         }
         // The same isolated private reader as Continue. The reader applies the access guard again
         // and reads the saved copy, so nothing is requested or substituted.

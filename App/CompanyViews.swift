@@ -165,7 +165,7 @@ struct CompanyHub: View {
     }
 
     private var isDemo: Bool { store.mode == .demo }
-    private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
+    private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { $0.isDemo == isDemo } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
     private enum ScrollTarget { case identity, tabs }
 
@@ -310,7 +310,7 @@ struct CompanyHub: View {
         } else {
             about
             nextInKea
-            latestPreview
+            if store.mode != nil || !briefs.isEmpty { latestPreview }
             // With no research loaded there can be no interpretations; a third empty block only pushed
             // the coverage line and actions further down. The coverage line still states 0 loaded.
             if !briefs.isEmpty { readings }
