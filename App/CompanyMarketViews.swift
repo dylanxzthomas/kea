@@ -145,10 +145,15 @@ struct CompanyMarketSection: View {
     @ViewBuilder
     private func compactActions(retry: Bool) -> some View {
         if let nextAction {
+            // A compact link, so the unavailable state never pushes the first real fact down.
             Button(action: nextAction.action) {
                 Label(nextAction.title, systemImage: nextAction.symbol)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(SecondaryButtonStyle())
+            .buttonStyle(.plain)
         }
         if retry {
             Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())

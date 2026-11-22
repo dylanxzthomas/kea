@@ -633,8 +633,11 @@ struct OwnerCompanyPage: View {
     private func identity(_ company: ResearchCompany) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
-            Text(company.name).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                .accessibilityHidden(true)
+            Text(company.displayName).font(.display(.title, weight: .bold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(company.name), ticker \(company.symbol)")
+                .accessibilityAddTraits(.isHeader)
         }
     }
 

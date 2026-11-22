@@ -212,22 +212,35 @@ struct CompanyHub: View {
 
     // MARK: Identity
 
+    /// Short recognizable name with Follow beside it when it fits. The ticker is the navigation
+    /// title; the full legal name is spoken here and written in About.
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(company.name).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(company.symbol)
-                    .font(.mono(.caption)).foregroundStyle(Palette.muted)
-                    .accessibilityLabel("Ticker \(company.symbol)")
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { followControl }
+        let name = Text(company.displayName).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("\(company.name), ticker \(company.symbol)")
+            .accessibilityAddTraits(.isHeader)
+        return VStack(alignment: .leading, spacing: 10) {
+            if typeSize.isAccessibilitySize {
+                name
                 VStack(alignment: .leading, spacing: 8) { followControl }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        name
+                        Spacer(minLength: 8)
+                        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        name
+                        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+                    }
+                }
+                if isDemo {
+                    SampleModeLabel(title: "Sample · fictional", detail: "The business profile, figures and readings here describe an imaginary company placed under \(company.symbol) to show what full coverage will look like. Nothing here is about \(company.name).")
+                }
             }
         }
-        .padding(.top, 6)
+        .padding(.top, 4)
     }
 
     private var companySwitcher: some View {
@@ -252,7 +265,7 @@ struct CompanyHub: View {
 
     private func switcherOptions(_ companies: [ResearchCompany]) -> some View {
         ForEach(companies) { option in
-            Button("\(option.symbol) · \(option.name)") {
+            Button("\(option.symbol) · \(option.displayName)") {
                 router.switchCompany(to: option.symbol, in: originTab, keeping: tab)
             }
         }
@@ -273,6 +286,12 @@ struct CompanyHub: View {
     }
 
     @ViewBuilder private var overview: some View {
+        // The verified reported figure leads when there is one; it renders nothing otherwise.
+        if !isDemo {
+            CompanyLatestReportSection(company: company) {
+                withMotion(reduceMotion: reduceMotion) { tab = .financials }
+            }
+        }
         CompanyMarketSection(company: company, isSample: isDemo,
                              nextAction: isDemo || company.cik.isEmpty ? nil
                                 : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
@@ -283,12 +302,7 @@ struct CompanyHub: View {
             latestPreview
             readings
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                about
-                CompanyLatestReportSection(company: company) {
-                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
-                }
-            }
+            about
             nextInKea
             latestPreview
             // With no research loaded there can be no interpretations; a third empty block only pushed
@@ -340,13 +354,26 @@ struct CompanyHub: View {
         VStack(alignment: .leading, spacing: 8) {
             if CompanyAboutProfile.lookup(company) != nil {
                 CompanyAboutSection(company: company)
+                legalName
             } else {
                 SectionHeader(title: "About")
                 Text("Open the original filings to learn about \(company.name).")
                     .font(.subheadline).foregroundStyle(Palette.muted)
+                legalName
                 if !researchEmptyOffersFilings { edgarButton }
                 OwnerInvestorRelationsLink(company: company)
             }
+        }
+    }
+
+    /// The registered name, written out wherever the heading uses a shorter one.
+    @ViewBuilder private var legalName: some View {
+        if company.displayName != company.name {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Registered name").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text(company.name).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -877,3 +904,22 @@ struct CompactBriefRow: View {
         .accessibilityAddTraits(.isButton)
     }
 }
+
+// BEGIN FOUNDATION COMPANY DISPLAY NAME
+extension ResearchCompany {
+    /// A short, recognizable name for headings and pickers. The registered name stays in `name`
+    /// (About, accessibility). Share classes stay distinct (Alphabet Class A and Class C).
+    var displayName: String {
+        switch (cik, symbol) {
+        case ("0001046179", _): return "TSMC"
+        default: break
+        }
+        var short = name
+        for suffix in [", PBC", ", Inc.", " Inc.", ", Inc", " Inc", " Corporation", " Corp.", " Limited", " Ltd."] where short.hasSuffix(suffix) {
+            short = String(short.dropLast(suffix.count))
+            break
+        }
+        return short.isEmpty ? name : short
+    }
+}
+// END FOUNDATION COMPANY DISPLAY NAME

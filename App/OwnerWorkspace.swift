@@ -172,7 +172,7 @@ struct OwnerWorkspaceView: View {
 
     private func companyOptions(_ companies: [ResearchCompany], current: String, session: UUID) -> some View {
         ForEach(companies) { company in
-            Button("\(company.symbol) · \(company.name)") {
+            Button("\(company.symbol) · \(company.displayName)") {
                 guard owner.sessionID == session, owner.companies.contains(where: { $0.symbol == company.symbol }) else { return }
                 OwnerRoute.replaceActiveCompany(current, with: company.symbol, in: &path)
             }
