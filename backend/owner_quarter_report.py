@@ -14,10 +14,10 @@ import secrets
 import stat
 import threading
 
-from .disclosure_check import _instant, _strict_window
+from .disclosure_check import DisclosureCheckError, _instant, _strict_window
 from .documents import MAX_DOCUMENT_BYTES, DocumentClient
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
-from .research_api import CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, SECClient, utc_now, valid_filing_date
+from .research_api import CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, ResearchError, SECClient, utc_now, valid_filing_date
 from .source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp
 from .tsm_quarter import _EDGAR_ZONE, acquire_tsm_quarter
 
@@ -285,14 +285,17 @@ class OwnerQuarterReport:
         if not self._lock.acquire(blocking=False):
             raise QuarterReportBusy()
         try:
-            filing = self._latest(seconds=_PREWARM_METADATA_SECONDS)
+            try:
+                filing = self._latest(seconds=_PREWARM_METADATA_SECONDS)
+            except (ResearchError, DisclosureCheckError) as exc:
+                raise QuarterReportUnavailable() from exc
             if filing is None:
                 raise QuarterReportUnavailable()
             retained = self._retained()
             if retained is not None and retained.filing == filing:
                 return self._remember(retained.record)
-            result = acquire_tsm_quarter(filing, document_client=document_client)
             try:
+                result = acquire_tsm_quarter(filing, document_client=document_client)
                 return self._remember(_retain(self.receipt_dir, result, now=self.now()).record)
             except (OSError, ValueError, RuntimeError) as exc:
                 raise QuarterReportUnavailable() from exc

@@ -31,7 +31,7 @@ from .owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
-from .owner_quarter_report import OwnerQuarterReport
+from .owner_quarter_report import OwnerQuarterReport, QuarterReportBusy, QuarterReportUnavailable
 from .owner_jobs import JobStore
 from .owner_market import AlpacaIEXClient, OwnerMarketData
 from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
@@ -360,9 +360,10 @@ def verify_runtime_state(config, *, now=utc_now):
 
 class AssistantRuntime:
     """Lifecycle owner. Shutdown executes outside the serve_forever thread."""
-    def __init__(self, config, service, token):
+    def __init__(self, config, service, token, *, background_documents=None):
         self.config, self.service, self._token = config, service, token
         self.server, self._server_thread = None, None
+        self._background_documents = background_documents
         self._financial_stop = threading.Event()
         self._financial_thread = None
 
@@ -390,15 +391,20 @@ class AssistantRuntime:
         # Let the first filing check complete before starting the larger public SEC
         # downloads. The refresh stays separate from authenticated reads and inference.
         delay = 15
-        financials = self.service.owner.financial_history
+        owner = self.service.owner
         while not self._financial_stop.wait(delay):
             for symbol in WATCH_SYMBOLS:
                 if self._financial_stop.is_set():
                     return
                 try:
-                    financials.prewarm(symbol)
+                    owner.financial_history.prewarm(symbol)
                 except (FinancialHistoryUnavailable, FinancialHistoryBusy):
                     continue
+            if self._background_documents is not None and not self._financial_stop.is_set():
+                try:
+                    owner.quarter_report_reader.prewarm(document_client=self._background_documents)
+                except (QuarterReportUnavailable, QuarterReportBusy):
+                    pass
             delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):
@@ -470,6 +476,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     # not look fractionally newer than its immediate read/poll in this process.
     generation = OwnerGenerationService(jobs, plans=config.plans, dependencies=generation_dependencies,
                                         cost_db_path=config.cost_db, now=utc_now) if config.plans or config.auto_policies else None
+    background_documents = None
     if config.auto_policies:
         watch_dependencies = None
         if config.filing_watch_enabled:
@@ -486,7 +493,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
                                 financial_history=OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir),
-                                quarter_report=OwnerQuarterReport(sec, documents),
+                                quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
@@ -501,7 +508,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
                                       filing_watch=watch)
-    return AssistantRuntime(config, service, token)
+    return AssistantRuntime(config, service, token, background_documents=background_documents)
 
 
 def _credentials(config, environment):

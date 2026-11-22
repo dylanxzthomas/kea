@@ -171,7 +171,7 @@ class OwnerQuarterReceiptTests(unittest.TestCase):
             self.assertEqual(cold.report(), seeded)
         self.foreground_fetch.assert_not_called()
         self.assertEqual(self.sec.submissions_snapshot.call_count, 2)
-        with self.assertRaises(ResearchError):
+        with self.assertRaises(QuarterReportUnavailable):
             cold.prewarm(document_client=self.background)
         self.assertEqual(cold.report(), seeded)
 
@@ -199,7 +199,7 @@ class OwnerQuarterReceiptTests(unittest.TestCase):
         revision = ("0001046179-27-222222", "6-K", "2027-11-13", "tsm-fsx20271113x6k.htm", "2027-11-13T11:07:00Z")
         self.sec.submissions_snapshot.return_value = replace(snapshot(revision), retrieved_at="2027-11-13T14:30:00Z")
         self.background_fetch.side_effect = ResearchError()
-        with self.assertRaises(TSMQuarterError):
+        with self.assertRaises(QuarterReportUnavailable):
             owner.prewarm(document_client=self.background)
         self.assertEqual(owner.report(), seeded)
         self.assertEqual(self.path.read_bytes(), before)
