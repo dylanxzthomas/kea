@@ -1,8 +1,18 @@
 # Native prototype validation
 
+## November 22 private iPhone build
+
+Kea 0.1.0 build 4 was installed on the confirmed iPhone over the prior installation. The checked build 5 simulator shows the full-screen ultramarine launch field and centered mark. The paired iPhone is reachable and the build 5 update is awaiting device signing. The app's existing bundle identity and on-device research paths are reused.
+
+Today, Companies, Updates and Saved form the four primary routes. Update checks open exact SEC filings and the latest listed private brief for each priority issuer. Companies uses plain names and tickers and retains the selected section when switching. Sources offers direct links to original SEC filings and to the verified investor-relations sites for the five priority companies. Financials has exact SEC figures, disclosed fiscal periods and currencies, year-over-year comparisons when the reported periods align, and original-filing links.
+
+Live Swift HTTPS validation covered all five priority companies. NVDA, AAPL and GOOG have annual and quarterly observations across the four metrics. TSM has annual TWD history with explicit quarterly gaps. ANT has an explicit history unavailable state. All five have readable private briefs for their latest policy-compatible SEC filings. Earlier private briefs retain real SEC provenance and immutable save identities. The production paths checked here generated no new model charges. Original grant commitment is $1.147732, including $0.25 in unresolved holds, and $18.852268 remains.
+
+Verified 743 offline backend tests, seven reader wire examples, the private native Foundation suite and a signed iOS Simulator build. The signed launch image renders while iOS waits for the app to start. The current device walkthrough is pending. News and push alerts remain parked. The new filing-watch planner is model-free and awaits exact document or exhibit validation and runtime integration. [Research navigation and sources](KEA-RESEARCH-NAVIGATION.md) · [Financials API](FINANCIAL-HISTORY-API.md) · [Filing watch planning](FILING-WATCH.md)
+
 ## Kea rename — November 20, 2026
 
-Kea is the native app's display name, target, scheme and built product. Open `Kea.xcodeproj` in the active `kea-development` checkout. The renamed private GitHub repository, support preview, local worktrees and current project docs use Kea. The app retains its bundle identifier, local storage and Keychain identity for an in-place update. The previous signed and installed builds recorded below used their original names. The renamed build's physical installation is pending.
+Kea is the native app's display name, target, scheme and built product. Open `Kea.xcodeproj` in the active `kea-development` checkout. The renamed private GitHub repository, support preview, local worktrees and current project docs use Kea. The app retains its bundle identifier, local storage and Keychain identity for in-place updates. The older builds in the historical sections used their original names.
 
 Updated November 20, 2026 with installed Xcode 27 / iOS 27 SDK. Deployment target: iOS 17.0, iPhone and iPad. No third-party packages.
 

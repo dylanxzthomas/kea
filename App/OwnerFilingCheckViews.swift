@@ -26,7 +26,7 @@ struct OwnerFilingCheckSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 header(snapshot)
                 if case .failed(let message) = snapshot.phase {
-                    NoticeView(text: "\(message) Your stored drafts are unchanged.", symbol: "exclamationmark.triangle", tone: .caution)
+                    NoticeView(text: message, symbol: "exclamationmark.triangle", tone: .caution)
                 }
                 if !snapshot.observations.isEmpty {
                     if let summary = summary(snapshot) {
@@ -49,7 +49,7 @@ struct OwnerFilingCheckSection: View {
                             Text("This covers the checked SEC filing window. Other company news may still have changed.")
                                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        Text("These are filing notices: form, date and the original. A stored private draft is linked only where it was built from that exact filing.")
+                        Text("See the original filing and any Kea brief based on that disclosure.")
                             .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     if let receipt = snapshot.latestReceipt {
@@ -271,7 +271,7 @@ struct OwnerFilingCompanyRow: View {
             }()
             NavigationLink(value: route) {
                 HStack(spacing: 6) {
-                    Text({ if case .draft = route { "Open the stored draft for \(symbol)" } else { "Open \(symbol): drafts and filing index" } }())
+                    Text({ if case .draft = route { "Open the \(symbol) brief" } else { "Open \(symbol) research and filings" } }())
                     Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
                 }
                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
@@ -327,7 +327,7 @@ struct OwnerFilingLinkRow: View {
 
             if let draft {
                 NavigationLink(value: draft) {
-                    Label("A stored private draft was built from this filing · open it", systemImage: "lock.doc")
+                    Label("Read the brief from this filing", systemImage: "lock.doc")
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading)
                         .frame(minHeight: 44, alignment: .leading)

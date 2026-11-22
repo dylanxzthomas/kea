@@ -378,6 +378,21 @@ struct OwnerDeskRow: View {
     @ScaledMetric(relativeTo: .title2) private var figureSize: CGFloat = 24
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            primaryRow
+            if draftID != nil {
+                NavigationLink(value: OwnerRoute.company(company.symbol)) {
+                    Text("Company & financials")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("Company page and financials for \(company.name)")
+            }
+        }
+    }
+
+    private var primaryRow: some View {
         NavigationLink(value: destination) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
             layout {
@@ -780,7 +795,7 @@ struct OwnerCompanyPage: View {
 
     private func originals(_ company: ResearchCompany, hasLead: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Original sources", detail: "The issuer's own filings. Opening them here does not fetch or analyze anything.")
+            SectionHeader(title: "Original sources", detail: "SEC filings and the issuer's own materials.")
             if company.edgarURL != nil, !company.cik.isEmpty {
                 // With no readable draft, the originals are the main thing this page offers.
                 OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: !hasLead)
@@ -788,6 +803,18 @@ struct OwnerCompanyPage: View {
             } else {
                 Text("No SEC issuer identifier is listed for \(company.symbol).").font(.footnote).foregroundStyle(Palette.muted)
             }
+            OwnerInvestorRelationsLink(company: company)
+        }
+    }
+}
+
+struct OwnerInvestorRelationsLink: View {
+    @Environment(\.ownerSyntheticFixture) private var fixture
+    let company: ResearchCompany
+
+    var body: some View {
+        if fixture == nil, let url = company.investorRelationsURL {
+            SafariLinkButton(title: "Company investor relations", url: url, prominent: false)
         }
     }
 }

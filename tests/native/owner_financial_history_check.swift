@@ -38,7 +38,7 @@ import Foundation
         } catch OwnerResearchError.invalidResponse { }
     }
 
-    static func main() throws {
+    @MainActor static func main() async throws {
         let history = try validated(response())
         let revenue = history.metrics[0]
         precondition(revenue.unit == "TWD" && revenue.annual[0].value == "130.26")
@@ -54,6 +54,41 @@ import Foundation
         var untrusted = response()
         untrusted["source_url"] = "https://data.sec.gov.example.org/history"
         try mustReject(untrusted)
+        try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    @MainActor private static func verifySessionCache(_ history: OwnerFinancialHistory) async throws {
+        let instant = ISO8601DateFormatter().date(from: attempt)!
+        var clock = instant
+        var reads = 0
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let owner = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { clock }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial },
+                                 drafts: { _ in throw OwnerResearchError.offline },
+                                 draft: { _, _ in throw OwnerResearchError.offline },
+                                 financialHistory: { _ in reads += 1; return history })
+        })
+
+        func connect() async throws {
+            try owner.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "f", count: 64))
+            for _ in 0..<100 {
+                if owner.isConnected { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            preconditionFailure("Could not connect the local fixture transport")
+        }
+
+        try await connect()
+        _ = try await owner.readFinancialHistory(for: company)
+        _ = try await owner.readFinancialHistory(for: company)
+        precondition(reads == 1)
+        try await connect()
+        _ = try await owner.readFinancialHistory(for: company)
+        precondition(reads == 2)
+        clock = instant.addingTimeInterval(301)
+        _ = try await owner.readFinancialHistory(for: company)
+        precondition(reads == 3)
     }
 }

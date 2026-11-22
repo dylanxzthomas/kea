@@ -1,5 +1,11 @@
 # GPT + Claude team
 
+## November 22 Kea checkpoint
+
+Root integrates on `gpt/product-focus-08`. Separate Codex worktrees delivered SEC financial history, native navigation and Updates, private brief onboarding, and the model-free filing-watch planner. Root owns the physical iPhone update, source routing and build acceptance. The existing private HTTPS route serves the five priority companies. See [BUILD-STATUS](BUILD-STATUS.md) for verified and pending work.
+
+Claude's private company-switching task is staged in `claude/kea-private-company-switch-32`. The signed-in desktop could be read after the user unlocked the Mac. The controller could not send the task, and subsequently reported a locked Mac again. The user has the exact task to send using included allowance. Work will be attributed to Claude once its execution or commit is observed.
+
 ## Latest Kea checkpoint — November20, before noon
 
 The user named the overall project **Kea**, after the intelligent bird. The installed iPhone app is still Research. The user confirmed the real phone loop (current GOOG brief, cited Ask answer, Save/Continue) and explicitly deferred installing the prepared newer UI build. Do not repeat the phone/cable request or install while deferred.

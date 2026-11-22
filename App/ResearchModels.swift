@@ -30,6 +30,21 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
     var edgarURL: URL? {
         URL(string: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=\(cik)&type=&dateb=&owner=include&count=40")
     }
+
+    /// Verified publisher destinations for the first five companies, keyed by issuer so aliases
+    /// open the same materials. Kea does not fetch or ingest documents through this link.
+    var investorRelationsURL: URL? {
+        let address: String
+        switch cik {
+        case "0001045810": address = "https://investor.nvidia.com/financial-info/quarterly-results/default.aspx"
+        case "0002130357": address = "https://investor.anthropic.com/overview/default.aspx"
+        case "0000320193": address = "https://investor.apple.com/investor-relations/default.aspx"
+        case "0001046179": address = "https://investor.tsmc.com/english/financial-reports"
+        case "0001652044": address = "https://abc.xyz/investor/"
+        default: return nil
+        }
+        return URL(string: address)
+    }
 }
 
 struct ResearchClaim: Codable, Hashable {

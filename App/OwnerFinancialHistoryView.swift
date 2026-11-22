@@ -45,6 +45,12 @@ struct OwnerFinancialHistorySection: View {
     @State private var result: (session: UUID, phase: Phase)?
     @State private var attempt = 0
     @State private var showConnection = false
+    @State private var selectedFiling: FilingLink?
+
+    private struct FilingLink: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
 
     private var phase: Phase {
         guard let result, result.session == owner.sessionID else { return .loading }
@@ -63,6 +69,7 @@ struct OwnerFinancialHistorySection: View {
                 case .loading:
                     ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
                     SkeletonCard()
+                    originalLink
                 case .failed:
                     SectionStatusView(status: .unavailable, title: "Financials couldn't load",
                                       message: "Try the SEC history again or open the issuer's filing index.")
@@ -75,6 +82,7 @@ struct OwnerFinancialHistorySection: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        .fullScreenCover(item: $selectedFiling) { link in SafariView(url: link.url).ignoresSafeArea() }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(company.symbol)|\(attempt)") { await load() }
     }
 
@@ -93,8 +101,7 @@ struct OwnerFinancialHistorySection: View {
         if let retrievedAt = history.retrievedAt, let url = URL(string: history.sourceUrl) {
             VStack(alignment: .leading, spacing: 6) {
                 Hairline()
-                Link(destination: url) { Label("SEC Company Facts", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)) }
-                    .foregroundStyle(Palette.accent)
+                SafariLinkButton(title: "SEC Company Facts", url: url, prominent: false)
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
@@ -145,8 +152,11 @@ struct OwnerFinancialHistorySection: View {
                 Hairline()
                 ForEach(points) { point in
                     if let url = URL(string: point.filingUrl) {
-                        Link(destination: url) { pointRow(point, metric: metric, currency: currency, basis: basis) }
-                            .buttonStyle(RowPressStyle())
+                        Button { selectedFiling = FilingLink(url: url) } label: {
+                            pointRow(point, metric: metric, currency: currency, basis: basis)
+                        }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityHint("Opens the original SEC filing in Kea")
                         Hairline()
                     }
                 }
@@ -189,11 +199,13 @@ struct OwnerFinancialHistorySection: View {
                     .font(.caption).foregroundStyle(Palette.muted)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            FinancialNumberText(text: amount, value: decimal,
-                                contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(point.periodStart)|\(point.periodEnd)|\(currency)|\(basis)")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(Text("\(amount) \(currency)"))
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                FinancialNumberText(text: amount, value: decimal,
+                                    contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(point.periodStart)|\(point.periodEnd)|\(currency)|\(basis)")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(currency).font(.caption).foregroundStyle(Palette.muted)
+            }
             if !typeSize.isAccessibilitySize {
                 Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
                     .accessibilityHidden(true)
@@ -206,7 +218,10 @@ struct OwnerFinancialHistorySection: View {
     }
 
     private var originalLink: some View {
-        OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: false)
+        VStack(alignment: .leading, spacing: 10) {
+            OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: false)
+            OwnerInvestorRelationsLink(company: company)
+        }
     }
 
     private func load() async {

@@ -6,8 +6,8 @@ enum OwnerResearchError: LocalizedError, Equatable {
         switch self {
         case .invalidConnection: "Use a loopback owner server or review an imported HTTPS server, with its separate session token."
         case .authenticationRequired: "Reconnect the private owner workspace with its session token."
-        case .draftUnavailable: "This private draft is unavailable. Open the company's original sources."
-        case .invalidResponse: "The private draft could not be verified. No replacement content was loaded."
+        case .draftUnavailable: "This brief is unavailable. Open the company's original sources."
+        case .invalidResponse: "Kea couldn't verify the response."
         case .offline: "The private owner server is unavailable. Saved research remains separate."
         case .timedOut: "The private owner server did not respond in time."
         case .serverStatus(let status): "The private owner server returned an error (\(status))."

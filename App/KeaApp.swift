@@ -39,6 +39,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 enum Route: Hashable, Codable {
     case company(String)
+    case companySection(symbol: String, section: HubTab)
     /// Current feed version first, then the saved snapshot.
     case brief(String)
     /// The saved snapshot first — the version the reader kept.
@@ -71,11 +72,16 @@ final class AppRouter: ObservableObject {
     }
 
     /// Replace the company in place so Back still leads to the original list or brief.
-    func switchCompany(to symbol: String, in tab: AppTab) {
+    func switchCompany(to symbol: String, in tab: AppTab, keeping section: HubTab = .overview) {
         let path = path(for: tab)
-        guard case .company? = self[keyPath: path].last else { return }
-        guard self[keyPath: path].last != .company(symbol) else { return }
-        self[keyPath: path][self[keyPath: path].count - 1] = .company(symbol)
+        switch self[keyPath: path].last {
+        case .company(let current)?, .companySection(let current, _)?:
+            guard current != symbol else { return }
+            self[keyPath: path][self[keyPath: path].count - 1] = section == .overview
+                ? .company(symbol) : .companySection(symbol: symbol, section: section)
+        default:
+            return
+        }
     }
 
     private func path(for tab: AppTab) -> ReferenceWritableKeyPath<AppRouter, [Route]> {
@@ -172,6 +178,8 @@ extension View {
         navigationDestination(for: Route.self) { route in
             switch route {
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
+            case .companySection(let symbol, let section):
+                CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)
             case .brief(let id): BriefRouteView(id: id, preferSaved: false)
             case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
             }

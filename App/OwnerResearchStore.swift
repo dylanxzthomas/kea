@@ -79,6 +79,7 @@ final class OwnerResearchStore: ObservableObject {
     private let remoteFactory: (String, String, String) throws -> OwnerResearchLoaders
     private let now: () -> Date
     private var loaders: OwnerResearchLoaders?
+    private var financialHistoryCache: [String: (history: OwnerFinancialHistory, expiresAt: Date)] = [:]
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
@@ -206,6 +207,7 @@ final class OwnerResearchStore: ObservableObject {
         waiting.forEach { $0.continuation.resume() }
         detailTask?.cancel(); detailTask = nil; detailID = UUID()
         loaders = nil
+        financialHistoryCache.removeAll()
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -463,11 +465,19 @@ final class OwnerResearchStore: ObservableObject {
               let read = loaders?.financialHistory else {
             throw OwnerFilingCheckError.unavailable
         }
+        if let cached = financialHistoryCache[registered.symbol], cached.expiresAt > now() {
+            return cached.history
+        }
         let capturedSession = sessionID
         let response = try await read(registered)
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
-        try response.validate(for: registered, now: now())
+        let checkedAt = now()
+        try response.validate(for: registered, now: checkedAt)
+        if let retrieved = response.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
+            let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
+            if expiresAt > checkedAt { financialHistoryCache[registered.symbol] = (response, expiresAt) }
+        }
         return response
     }
 

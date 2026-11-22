@@ -126,17 +126,18 @@ struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
     let symbol: String
     let originTab: AppTab
+    var startingSection = HubTab.overview
 
     var body: some View {
         if let company = store.company(symbol) {
-            CompanyHub(company: company, originTab: originTab)
+            CompanyHub(company: company, originTab: originTab, startingSection: startingSection)
         } else {
             RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
     }
 }
 
-enum HubTab: String, Hashable { case overview, research, financials, sources }
+enum HubTab: String, Codable, Hashable { case overview, research, financials, sources }
 
 struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
@@ -145,7 +146,7 @@ struct CompanyHub: View {
     let company: ResearchCompany
     let originTab: AppTab
 
-    @State private var tab = HubTab.overview
+    @State private var tab: HubTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
     @State private var metric: SampleCompanyProfile.Metric?
@@ -153,6 +154,12 @@ struct CompanyHub: View {
     @State private var evidenceShown = false
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
+
+    init(company: ResearchCompany, originTab: AppTab, startingSection: HubTab) {
+        self.company = company
+        self.originTab = originTab
+        _tab = State(initialValue: startingSection)
+    }
 
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { isDemo ? $0.isDemo : !$0.isDemo || store.mode == nil } }
@@ -166,7 +173,7 @@ struct CompanyHub: View {
                     VStack(alignment: .leading, spacing: 26) {
                         switch tab {
                         case .overview: overview
-                        case .research: researchList(limit: nil)
+                        case .research: allResearch
                         case .financials: financials
                         case .sources: sources
                         }
@@ -233,7 +240,7 @@ struct CompanyHub: View {
     private func switcherOptions(_ companies: [ResearchCompany]) -> some View {
         ForEach(companies) { option in
             Button("\(option.symbol) · \(option.name)") {
-                router.switchCompany(to: option.symbol, in: originTab)
+                router.switchCompany(to: option.symbol, in: originTab, keeping: tab)
             }
         }
     }
@@ -246,6 +253,11 @@ struct CompanyHub: View {
     }
 
     // MARK: Overview
+
+    @ViewBuilder private var allResearch: some View {
+        if !isDemo { OwnerCompanyEntry(company: company) }
+        if store.mode != nil || !briefs.isEmpty { researchList(limit: nil) }
+    }
 
     @ViewBuilder private var overview: some View {
         if isDemo {
@@ -344,8 +356,8 @@ struct CompanyHub: View {
 
     @ViewBuilder private var researchEmpty: some View {
         if store.mode == nil {
-            SectionStatusView(status: .empty, title: "No research source chosen", message: "Choose sample data or a server in Settings.")
-            Button("Choose a research source") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+            SectionStatusView(status: .empty, title: "Public feed isn't connected", message: "Connect a feed in Settings or open the private desk.")
+            Button("Public feed settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
         } else if !store.isFollowing(company.symbol) {
             // The header already carries Follow; a second identical button here was redundant.
             SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
@@ -471,8 +483,15 @@ struct CompanyHub: View {
     // MARK: Sources
 
     @ViewBuilder private var sources: some View {
+        if !isDemo {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Original sources", detail: "Open the filing index or the issuer's own investor site.")
+                edgarButton
+                OwnerInvestorRelationsLink(company: company)
+            }
+        }
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Sources", detail: briefs.isEmpty ? nil : "Every source cited by loaded items. Tap to inspect.")
+            SectionHeader(title: "Cited sources", detail: briefs.isEmpty ? nil : "Tap to inspect the evidence behind a brief.")
             if briefs.isEmpty {
                 SectionStatusView(status: .empty, title: "No sources loaded", message: "Sources appear once research for \(company.symbol) is loaded.")
             }
@@ -491,7 +510,6 @@ struct CompanyHub: View {
                     }
                 }
             }
-            if !isDemo { edgarButton }
         }
         VStack(alignment: .leading, spacing: 4) {
             SectionHeader(title: "Coverage")
@@ -499,8 +517,8 @@ struct CompanyHub: View {
             if !company.cik.isEmpty { coverageRow("SEC issuer (CIK)", company.cik, mono: true) }
             coverageRow("Research loaded", briefs.isEmpty ? "None" : "\(briefs.count) items · not a full history")
             coverageRow("Business overview", isDemo ? "Fictional example" : "Not sourced yet")
-            coverageRow("Financial figures", isDemo ? "Fictional example" : "Not sourced yet")
-            coverageRow("Prices, estimates, transcripts", "No permitted source")
+            coverageRow("Financial figures", isDemo ? "Fictional example" : "SEC history in Financials")
+            coverageRow("Prices, estimates, transcripts", "No connected feed")
         }
     }
 
