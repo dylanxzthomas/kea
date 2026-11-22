@@ -50,9 +50,11 @@ class QuestionPolicy:
     period_end: str
     cap_usd: Decimal
     limits: ExecutionLimits
+    open_ended: bool = False
 
     def __post_init__(self):
         if (_instant(self.period_start) >= _instant(self.period_end)
+                or type(self.open_ended) is not bool
                 or not isinstance(self.cap_usd, Decimal) or not self.cap_usd.is_finite()
                 or not Decimal(0) < self.cap_usd <= Decimal(20)
                 or not isinstance(self.limits, ExecutionLimits)
@@ -67,7 +69,7 @@ class QuestionPolicy:
             state = budget.snapshot()
             if (Path(main).resolve() != self.cost_db_path
                     or state["period_start"] != self.period_start or state["period_end"] != self.period_end
-                    or state["cap_usd"] != self.cap_usd):
+                    or state["cap_usd"] != self.cap_usd or budget.open_ended != self.open_ended):
                 raise ValueError()
         except Exception:
             raise AssistantError("Question budget does not match the canonical authorized ledger.") from None
@@ -89,7 +91,7 @@ def _request(body, fields):
 
 class PrivateAssistantService:
     def __init__(self, owner, jobs, *, question_dependencies=None, question_policy=None,
-                 generation=None, now=utc_now, admission_period=None, filing_watch=None):
+                 generation=None, now=utc_now, admission_period=None, open_ended=False, filing_watch=None):
         if not isinstance(jobs, JobStore):
             raise AssistantError("An explicit separate durable job store is required.")
         if (question_dependencies is None) != (question_policy is None):
@@ -104,11 +106,15 @@ class PrivateAssistantService:
         period = admission_period
         if period is None and question_policy is not None:
             period = (question_policy.period_start, question_policy.period_end)
+        if (type(open_ended) is not bool or (open_ended and period is None)
+                or (question_policy is not None and question_policy.open_ended != open_ended)):
+            raise AssistantError("A matching explicit admission expiry policy is required.")
         if period is not None:
             if (type(period) is not tuple or len(period) != 2 or _instant(period[0]) >= _instant(period[1])
                     or (question_policy is not None and period != (question_policy.period_start, question_policy.period_end))):
                 raise AssistantError("A matching bounded admission period is required.")
         self.admission_period = period
+        self.open_ended = open_ended
         self._admission_lock = threading.RLock()
         self._closing = False
         self._wake, self._stop = threading.Event(), threading.Event()
@@ -121,7 +127,9 @@ class PrivateAssistantService:
             if self.admission_period is None:
                 return True
             try:
-                return _instant(self.admission_period[0]) <= _instant(self.now()) < _instant(self.admission_period[1])
+                now = _instant(self.now())
+                return (_instant(self.admission_period[0]) <= now
+                        and (self.open_ended or now < _instant(self.admission_period[1])))
             except Exception:
                 return False
 

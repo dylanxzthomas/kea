@@ -10,7 +10,7 @@ import unittest
 import uuid
 
 from backend import owner_auto_generation as auto, research_api
-from backend.budget import PilotBudgetLedger
+from backend.budget import PilotBudgetLedger, enable_open_ended
 from backend.documents import DocumentClient, FetchResponse
 from backend.owner_generation import GenerationDependencies, OwnerGenerationService, PreparedMetadataService, PreparedResearchPlan
 from backend.owner_jobs import JobConflict, JobError, JobStore
@@ -209,6 +209,21 @@ class OwnerAutoGenerationTests(unittest.TestCase):
         service=self.make_service(dependencies=other)
         blocked=self.run_job(self.submit(service),service)
         self.assertEqual(blocked.error_code,'budget_exhausted');self.assertEqual(self.metadata_calls,[])
+
+    def test_open_ended_grant_keeps_curated_policy_available_after_old_cutoff(self):
+        options = dict(period_start=self.config.period_start, period_end=self.config.period_end,
+                       cap_usd=self.config.cap_usd)
+        enable_open_ended(self.f.cost_db, **options)
+        self.f.budget.close()
+        self.clock = self.config.period_end
+        self.f.budget = PilotBudgetLedger(self.f.cost_db, **options, open_ended=True, now=lambda: self.clock)
+
+        job = self.submit()
+        completed = self.run_job(job)
+        self.assertEqual(completed.state, 'succeeded', completed.receipt())
+        self.assertEqual(completed.fingerprint, job.fingerprint)
+        self.assertEqual(self.f.provider.calls, 1)
+        self.assertEqual(self.f.budget.snapshot()['committed_usd'], Decimal('.005'))
 
     def test_missing_or_expired_wrong_company_previous_blocks_before_any_source(self):
         for previous in ('research:'+'b'*64,):

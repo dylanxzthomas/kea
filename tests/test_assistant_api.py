@@ -10,7 +10,7 @@ import unittest
 import uuid
 
 from backend.assistant_api import PrivateAssistantService, QuestionDependencies, QuestionPolicy, make_handler, AssistantError
-from backend.budget import PilotBudgetLedger
+from backend.budget import PilotBudgetLedger, enable_open_ended
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
 from backend.owner_jobs import JobStore, JobConflict
 from backend.research import ExecutionLimits
@@ -127,6 +127,30 @@ class AssistantServiceTests(AssistantFixture):
         with self.assertRaises(AssistantError):self.service.submit_question(self.body())
         self.assertEqual(self.provider.calls,1)
         self.assertIsNone(self.jobs.claim())
+
+    def test_open_ended_admission_continues_after_old_window_and_uses_the_same_grant(self):
+        first = self.service.submit_question(self.body())
+        self.assertEqual(self.service.run_one().state, "succeeded")
+        options = dict(period_start=START, period_end=END, cap_usd=Decimal("1"))
+        enable_open_ended(self.costs, **options)
+        policy = QuestionPolicy(self.costs, START, END, Decimal("1"), self.policy.limits, open_ended=True)
+
+        @contextmanager
+        def dependencies():
+            with PilotBudgetLedger(self.costs, **options, open_ended=True, now=lambda: END) as budget:
+                yield QuestionDependencies(self.provider, budget)
+
+        service = PrivateAssistantService(self.owner, self.jobs, question_dependencies=dependencies,
+                                          question_policy=policy, now=lambda: END, open_ended=True)
+        self.addCleanup(service.close)
+        self.assertTrue(service.capabilities()["questions_enabled"])
+        self.assertEqual(service.receipt(first.job_id)["state"], "succeeded")
+        service.submit_question(self.body(question="How did the company describe the revenue figures?"))
+        self.assertEqual(service.run_one().state, "succeeded")
+        self.assertEqual(self.provider.calls, 2)
+        with PilotBudgetLedger(self.costs, **options, open_ended=True) as budget:
+            self.assertEqual(budget.connection.execute("SELECT count(*) FROM periods").fetchone()[0], 1)
+            self.assertEqual(budget.connection.execute("SELECT count(*) FROM reservations").fetchone()[0], 2)
 
     def test_research_receipt_cannot_point_to_another_filing_of_the_same_company(self):
         result = {"schema_version": "assistant-research-result-v1", "version_id": self.version.id,

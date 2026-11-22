@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 
-from backend.budget import BudgetError, PilotBudgetLedger
+from backend.budget import BudgetError, PilotBudgetLedger, enable_open_ended, read_budget_snapshot
 
 START, END = '2026-11-18T00:00:00Z', '2026-11-19T00:00:00Z'
 NOW = '2026-11-18T12:00:00Z'
@@ -140,3 +140,47 @@ class BudgetTests(unittest.TestCase):
             with self.assertRaises(BudgetError):
                 self.ledger.reserve('fake-precision-2', Decimal('.009'))
             self.assertEqual(self.ledger.snapshot()['remaining_usd'], Decimal('.006'))
+
+    def test_open_ended_grant_keeps_holds_and_spend_after_old_cutoff(self):
+        settled = self.ledger.reserve('fake-open-settled', Decimal('.40'))
+        self.ledger.settle(settled, Decimal('.15'))
+        held = self.ledger.reserve('fake-open-held', Decimal('.35'))
+        self.ledger.retain_unknown(held)
+        options = dict(period_start=START, period_end=END, cap_usd=Decimal('1'))
+        before = self.ledger.snapshot()
+        with self.assertRaises(BudgetError):
+            self.open(open_ended=True)
+        enable_open_ended(self.path, **options)
+        enable_open_ended(self.path, **options)
+        self.assertEqual(read_budget_snapshot(self.path, open_ended=True, **options), before)
+        with self.assertRaises(BudgetError):
+            self.open()
+
+        with self.open(open_ended=True, now=lambda: END) as reopened:
+            self.assertEqual(reopened.period, self.ledger.period)
+            self.assertFalse(reopened.active_at('2026-11-17T23:59:59Z'))
+            self.assertTrue(reopened.active_at('2050-11-19T00:00:00Z'))
+            with self.assertRaises(BudgetError):
+                reopened.reserve('fake-open-held', Decimal('.01'))
+            with self.assertRaises(BudgetError):
+                reopened.reserve('fake-open-over', Decimal('.5001'))
+            reopened.reserve('fake-open-full', Decimal('.50'))
+            self.assertEqual(reopened.snapshot()['remaining_usd'], 0)
+            reopened.settle(held, Decimal('.10'))
+            self.assertEqual(reopened.snapshot()['remaining_usd'], Decimal('.25'))
+            with self.assertRaises(BudgetError):
+                self.open(period_start=END, period_end='2026-11-20T00:00:00Z')
+
+    def test_open_ended_grant_refuses_preexisting_successor(self):
+        with self.open(period_start=END, period_end='2026-11-20T00:00:00Z'):
+            pass
+        with self.assertRaises(BudgetError):
+            enable_open_ended(self.path, period_start=START, period_end=END, cap_usd=Decimal('1'))
+        self.assertEqual(self.ledger.connection.execute('PRAGMA user_version').fetchone()[0], 1)
+        self.assertEqual(self.ledger.snapshot()['remaining_usd'], Decimal('1'))
+
+    def test_open_ended_grant_prevents_legacy_period_insert(self):
+        enable_open_ended(self.path, period_start=START, period_end=END, cap_usd=Decimal('1'))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ledger.connection.execute('INSERT INTO periods VALUES (?,?,?,?)',
+                                           ('future', END, '2026-11-20T00:00:00Z', '1'))

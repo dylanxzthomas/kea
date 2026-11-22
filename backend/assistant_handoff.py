@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 from . import assistant_runtime as runtime
-from .budget import _money, _stamp
+from .budget import OPEN_ENDED_SCHEMA_VERSION, _money, _stamp
 from .generate_research import parse_config
 from .owner_jobs import _COLUMNS, MAX_JOBS
 from .research_api import utc_now
@@ -75,7 +75,10 @@ def _ledger(path, connection=None):
     connection = _read_connection(path) if own else connection
     try:
         if own: connection.execute('BEGIN')
-        if connection.execute('PRAGMA user_version').fetchone()[0] != 1:
+        version = connection.execute('PRAGMA user_version').fetchone()[0]
+        if version == OPEN_ENDED_SCHEMA_VERSION:
+            raise HandoffError('An existing open-ended grant cannot be rolled over.')
+        if version != 1:
             raise HandoffError('Every explicit cost database must use the existing ledger schema.')
         for table, fields in (('periods', ['id','start','end','cap']),
                               ('reservations', ['id','call_id','period_id','maximum','actual','state'])):

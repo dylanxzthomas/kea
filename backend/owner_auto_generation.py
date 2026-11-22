@@ -172,7 +172,8 @@ class OwnerAutoGenerationService:
             return 'budget_exhausted'
         remaining = budget.snapshot()['remaining_usd']
         for stamp in (self.now(), budget.now()):
-            if not _instant(config.period_start) <= _instant(stamp) < _instant(config.period_end):
+            at = _instant(stamp)
+            if at < _instant(config.period_start) or (not budget.open_ended and at >= _instant(config.period_end)):
                 return 'budget_exhausted'
         if remaining < config.execution.maximum_cost_usd:
             return 'budget_exhausted'
