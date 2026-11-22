@@ -1,6 +1,6 @@
 # Kea
 
-Kea is a private investing research assistant for iPhone, named after the kea parrot. The app and Xcode project are named Kea. Build 3 includes the approved ultramarine identity, a native icon launch screen, and the existing bundle identity for an in-place update.
+Kea is a private investing research assistant for iPhone, named after the kea parrot. The app and Xcode project are named Kea. Build 4 includes the approved ultramarine identity, an edge-to-edge native launch screen, and the existing bundle identity for an in-place update.
 
 The product has three jobs: identify which followed company needs attention, understand a material disclosure with inspectable evidence, and preserve research for a useful return. Read [the current value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md), [product scope](docs/PRODUCT.md) and [architecture](docs/ARCHITECTURE.md).
 

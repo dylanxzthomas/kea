@@ -19,7 +19,7 @@ Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected
 | Source focus | #263FBA | #A5BAFF |
 | Sample text | #45454A | #C2C2C7 |
 
-The native launch screen centers the icon on the dark canvas while iOS starts Kea. Welcome uses the blue-to-ice field, a white wordmark, and a pinned sample-research action. Today shows a progress indicator when its feed is checking and has no results to show yet. Sources and figures use flat light or dark reading surfaces.
+The native launch screen fills the display with the ultramarine field and centers the ice-white mark while iOS starts Kea. Welcome uses the blue-to-ice field, a white wordmark, and a pinned sample-research action. Today shows a progress indicator when its feed is checking and has no results to show yet. Sources and figures use flat light or dark reading surfaces.
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available. Helvetica Neue display titles use Dynamic Type. Body copy stays in the native system font, and figures keep tabular digits and exact financial strings. Fine dividers separate sections, and controls maintain 44 pt targets.
 

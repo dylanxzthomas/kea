@@ -43,12 +43,14 @@ assets_build = obj("assets-build", f"isa = PBXBuildFile; fileRef = {assets_ref};
 info_ref = obj("info", "isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\";")
 privacy_ref = obj("privacy-manifest", "isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = \"<group>\";")
 privacy_build = obj("privacy-manifest-build", f"isa = PBXBuildFile; fileRef = {privacy_ref};")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref])}; path = App; sourceTree = \"<group>\";")
+launch_ref = obj("launch-screen", 'isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>";')
+launch_build = obj("launch-screen-build", f"isa = PBXBuildFile; fileRef = {launch_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({assets_build}, {privacy_build},); runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({assets_build}, {privacy_build}, {launch_build},); runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []
@@ -63,7 +65,7 @@ for config in ("Debug", "Release"):
     }
     target_settings = {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "3", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
+        "CURRENT_PROJECT_VERSION": "4", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
         "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "com.dylanszeto.research",
         "PRODUCT_NAME": "Kea", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
@@ -98,9 +100,8 @@ info = {
     "CFBundleDisplayName": "Kea", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-    "LSRequiresIPhoneOS": True, "UILaunchScreen": {
-        "UIColorName": "LaunchBackground", "UIImageName": "KeaLaunchIcon", "UIImageRespectsSafeAreaInsets": True,
-    }, "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
+    "LSRequiresIPhoneOS": True, "UILaunchStoryboardName": "LaunchScreen",
+    "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
@@ -120,8 +121,8 @@ for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"),
     "info": {"author": "xcode", "version": 1},
 }, indent=2) + "\n")
 
-# The system shows the Kea icon while the app starts. Match the default Dark canvas.
-for asset_name, filename in (("KeaLaunchIcon", "LaunchIcon.svg"), ("KeaWelcomeField", "WelcomeField.svg")):
+# Launch and Welcome share the brand field. The launch storyboard centers the plain mark.
+for asset_name, filename in (("KeaLaunchMark", "LaunchMark.svg"), ("KeaWelcomeField", "WelcomeField.svg")):
     image_set = ROOT / "App" / "Assets.xcassets" / f"{asset_name}.imageset"
     image_set.mkdir(exist_ok=True)
     (image_set / "Contents.json").write_text(json.dumps({
@@ -134,7 +135,7 @@ launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
 launch_color.mkdir(exist_ok=True)
 (launch_color / "Contents.json").write_text(json.dumps({
     "colors": [{"idiom": "universal", "color": {"color-space": "srgb",
-        "components": {"red": "0.043", "green": "0.047", "blue": "0.059", "alpha": "1.000"}}}],
+        "components": {"red": "0.012", "green": "0.020", "blue": "0.090", "alpha": "1.000"}}}],
     "info": {"author": "xcode", "version": 1}
 }, indent=2) + "\n")
 
