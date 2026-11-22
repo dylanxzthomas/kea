@@ -14,7 +14,7 @@ On the iPhone simulator, the walkthrough opened TSMC’s latest filed quarter di
 
 Verification passed 849 backend tests with original public filing replays enabled, seven reader wire examples, the private native Foundation suite and 29 Today selection and refresh checks. A freshly installed, locally signed simulator build displayed the full-screen blue launch art and Kea mark before the Welcome screen. The existing open-ended AI grant carries $18.852268 of the original $20. Recorded commitments remain $1.147732, including $0.25 in unresolved holds. Automatic checks, source verification and this app walkthrough incurred no new model charges.
 
-The live private listing returned three readable retained briefs for each of the five watched companies. The simulator opened an earlier Apple brief by its exact version, closed back to Research, switched to TSMC within Research, and confirmed Apple’s version was absent there. Fable 5.2 committed the Today filing feature as `ce06e0a` on its separate branch. Its follow-up QA is checking the new brief-history routes.
+The live private listing returned three readable retained briefs for each of the five watched companies. The simulator opened an earlier Apple brief by its exact version, closed back to Research, switched to TSMC within Research, and confirmed Apple’s version was absent there. Fable 5.2 committed the Today filing feature as `ce06e0a` on its separate branch. The new brief-history QA assignment was queued in the same Fable session.
 
 ## Kea rename — November 20, 2026
 
