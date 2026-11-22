@@ -1,6 +1,6 @@
 """Optional curated policies: authored manifest/runtime/source, no live credentials."""
 from dataclasses import asdict, FrozenInstanceError, replace
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import io
@@ -133,7 +133,7 @@ class CuratedRuntimeTests(unittest.TestCase):
             self.f.value['plans'] = [{'plan_id': 'authored-exact-plan', 'config_path': 'auto-template.json',
                 'raw_sha256': raw_hash, 'normalized_sha256': sha256(normalized.encode('utf-8')).hexdigest()}]
         config=self.load()
-        precise=datetime.now(timezone.utc).replace(microsecond=500000)
+        precise=datetime.fromisoformat(existing.NOW).replace(microsecond=500000)
         class FrozenDateTime(datetime):
             @classmethod
             def now(cls,tz=None):return precise.astimezone(tz) if tz is not None else precise.replace(tzinfo=None)

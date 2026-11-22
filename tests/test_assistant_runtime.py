@@ -1,6 +1,7 @@
 """Authored configuration/temp databases only: no operator credentials or network."""
 from contextlib import closing
 from dataclasses import FrozenInstanceError, replace
+from datetime import datetime
 from decimal import Decimal
 import io
 import json
@@ -15,7 +16,7 @@ import unittest
 from unittest.mock import Mock, patch
 import uuid
 
-from backend import assistant_runtime as runtime
+from backend import assistant_runtime as runtime, budget, owner_jobs, research_api
 from backend.budget import PilotBudgetLedger
 from backend.storage import PilotStore
 from tests.test_generate_research import config_value
@@ -26,6 +27,13 @@ START, END = "2026-11-18T00:00:00Z", "2026-11-22T00:00:00Z"
 NOW = "2026-11-19T20:00:00Z"
 
 
+class FixtureDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        fixed = datetime.fromisoformat(NOW)
+        return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+
 class NoEnvironment(dict):
     def get(self, *_):
         raise AssertionError("Dry-run must not inspect environment credentials")
@@ -33,6 +41,9 @@ class NoEnvironment(dict):
 
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
+        # Keep authored ledgers and all consumers on their shared fixture period.
+        for clock_module in (budget, owner_jobs, research_api):
+            self.enterContext(patch.object(clock_module, "datetime", FixtureDateTime))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
