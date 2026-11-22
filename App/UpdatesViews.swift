@@ -5,6 +5,8 @@ struct UpdatesView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @State private var workspace: OwnerWorkspaceStart?
+    @State private var showConnection = false
+    @State private var reconnectFailure: String?
 
     private var feedItems: [ResearchBrief] {
         guard store.mode == .live else { return [] }
@@ -65,13 +67,85 @@ struct UpdatesView: View {
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityAddTraits(.updatesFrequently)
             case .disconnected, .failed:
-                Text("Connect your private desk to see filing updates and Kea briefs.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Private desk") { workspace = .desk }
-                    .buttonStyle(SecondaryButtonStyle())
+                reconnect
             }
         }
+        // Local Keychain read only (the same call the connection sheet makes): it shows which
+        // origin was remembered and never connects or sends a request.
+        .onAppear { if !owner.isConnected { owner.loadRememberedConnection() } }
+        .onChange(of: owner.isConnected) { _, connected in if !connected { owner.loadRememberedConnection() } }
+        .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+    }
+
+    /// Disconnected Updates: one explicit action back to the private feed. A remembered
+    /// connection reconnects only to its exact displayed origin, and only on this tap.
+    @ViewBuilder private var reconnect: some View {
+        let state = UpdatesReconnect.state(connection: owner.connection, canRemember: owner.canRememberConnection,
+                                           rememberedOrigin: owner.rememberedConnectionOrigin,
+                                           rememberedWarning: owner.rememberedConnectionWarning)
+        VStack(alignment: .leading, spacing: 10) {
+            if let failure = state.failure {
+                // The store's sanitized message, unchanged.
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+            }
+            if let warning = state.warning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+            }
+            Text(state.failure == nil ? "Reconnect to see filing updates and Kea briefs." : "Filing updates and Kea briefs need the private connection.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            switch state.action {
+            case .reconnect(let origin):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Remembered server").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(origin).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Remembered server origin: " + origin)
+                Button {
+                    reconnectFailure = nil
+                    do { try owner.reconnectRemembered(expectedOrigin: origin) }
+                    catch {
+                        reconnectFailure = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                    }
+                } label: {
+                    Label("Reconnect", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityHint("Sends the remembered session token only to the exact origin shown. It reads your updates and does not start AI.")
+                if let reconnectFailure {
+                    Text(reconnectFailure).font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Other connection options") { showConnection = true }
+                    .buttonStyle(SecondaryButtonStyle())
+            case .connect:
+                Button {
+                    showConnection = true
+                } label: {
+                    Label("Connect", systemImage: "lock.open")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityHint("Opens the verified connection sheet")
+            }
+            // Fallbacks that need no connection.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { fallbacks }
+                VStack(alignment: .leading, spacing: 10) { fallbacks }
+            }
+        }
+        .onChange(of: owner.rememberedConnectionOrigin) { _, _ in reconnectFailure = nil }
+    }
+
+    @ViewBuilder private var fallbacks: some View {
+        Button { router.companies = []; router.show(.companies) } label: {
+            Label("Browse companies", systemImage: "list.bullet")
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        Button("Open Private desk") { workspace = .desk }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityHint("Saved private research stays readable without a connection")
     }
 
     private var researchSection: some View {
@@ -378,3 +452,32 @@ private struct UpdatesPrivateBriefs: View {
         }
     }
 }
+
+// BEGIN FOUNDATION UPDATES RECONNECT
+/// What disconnected Updates offers. Pure, so every connection state can be checked off-device.
+enum UpdatesReconnect {
+    enum Action: Equatable {
+        /// One tap reconnects to exactly this remembered origin.
+        case reconnect(String)
+        /// Open the verified connection sheet.
+        case connect
+    }
+
+    struct State: Equatable {
+        let action: Action
+        let failure: String?
+        let warning: String?
+    }
+
+    static func state(connection: OwnerResearchStore.Connection, canRemember: Bool,
+                      rememberedOrigin: String?, rememberedWarning: String?) -> State {
+        let failure: String? = if case .failed(let message) = connection { message } else { nil }
+        // Reconnect only where remembering is supported, an origin was read and nothing is wrong
+        // with the remembered item; otherwise the sheet handles forget, replace or a new file.
+        if canRemember, rememberedWarning == nil, let origin = rememberedOrigin, !origin.isEmpty {
+            return State(action: .reconnect(origin), failure: failure, warning: nil)
+        }
+        return State(action: .connect, failure: failure, warning: canRemember ? rememberedWarning : nil)
+    }
+}
+// END FOUNDATION UPDATES RECONNECT
