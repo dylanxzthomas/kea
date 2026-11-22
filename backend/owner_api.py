@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
+from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -88,7 +89,7 @@ class DatabaseOwnerReader:
 
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
-                 quarter_report=None):
+                 quarter_report=None, annual_report=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -98,9 +99,12 @@ class OwnerResearchService:
             raise ValueError("An explicit bounded financial-history capability is required.")
         if quarter_report is not None and not isinstance(quarter_report, OwnerQuarterReport):
             raise ValueError("An explicit bounded quarter-report capability is required.")
+        if annual_report is not None and not isinstance(annual_report, OwnerAnnualReport):
+            raise ValueError("An explicit bounded annual-report capability is required.")
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
+        self.annual_report_reader = annual_report
 
     def companies(self):
         return {"schema_version": "owner-companies-v1", "companies": [dict(company) for company in COMPANIES]}
@@ -132,6 +136,11 @@ class OwnerResearchService:
         if self.quarter_report_reader is None:
             raise QuarterReportUnavailable()
         return self.quarter_report_reader.report()
+
+    def annual_report(self):
+        if self.annual_report_reader is None:
+            raise AnnualReportError()
+        return self.annual_report_reader.report()
 
 
 def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0):
@@ -165,7 +174,8 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 if target.scheme or target.netloc or target.fragment:
                     raise ValueError()
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
-                                       "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report"}:
+                                       "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",
+                                       "/owner/v1/annual-report"}:
                     self.send_json(404, {"error": "Endpoint not found."})
                     return
                 if target.path == "/owner/v1/companies":
@@ -208,6 +218,14 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(503, {"error": "The quarter report is loading. Try again shortly."}, retry_after=1)
                     except Exception:
                         self.send_json(503, {"error": "The SEC quarter report is temporarily unavailable."})
+                    return
+                if target.path == "/owner/v1/annual-report":
+                    if values != {"symbol": ["ANT"]}:
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.annual_report())
+                    except Exception:
+                        self.send_json(503, {"error": "The SEC annual prospectus report could not be verified."})
                     return
                 required = {"symbol"} if target.path.endswith("/drafts") else {"symbol", "version_id"}
                 if set(values) != required or any(len(value) != 1 for value in values.values()) or values["symbol"][0] not in COMPANY_BY_SYMBOL:
@@ -254,6 +272,8 @@ def main(argv=None):
                         help="Read public SEC Company Facts using server-side SEC_USER_AGENT")
     parser.add_argument("--enable-quarter-report", action="store_true",
                         help="Read the public TSM interim statement using server-side SEC_USER_AGENT")
+    parser.add_argument("--annual-report-directory", type=Path,
+                        help="Read an explicitly prepared ANT receipt from this canonical private directory")
     args = parser.parse_args(argv)
     if not args.owner_inspection or not 1 <= args.port <= 65535:
         parser.error("Explicit --owner-inspection and a valid loopback port are required.")
@@ -285,14 +305,17 @@ def main(argv=None):
         if args.enable_quarter_report:
             from .documents import DocumentClient
             quarter_report = OwnerQuarterReport(sec_client, DocumentClient(contact, throttle=sec_client.throttle))
+    annual_report = None if args.annual_report_directory is None else OwnerAnnualReport(args.annual_report_directory)
     service = OwnerResearchService(DatabaseOwnerReader(args.database), owner_inspection=True,
-                                  filing_checker=checker, financial_history=financial_history, quarter_report=quarter_report)
+                                  filing_checker=checker, financial_history=financial_history,
+                                  quarter_report=quarter_report, annual_report=annual_report)
     server = make_server((args.host, args.port), service, token=token, request_policy=policy)
     access = "private HTTPS proxy origin required" if policy else "loopback origin required"
     print(f"Private owner inspection listening on http://{args.host}:{args.port} ({access}); "
           f"filing checks {'enabled' if checker else 'disabled'}, "
           f"financial history {'enabled' if financial_history else 'disabled'}, "
-          f"quarter report {'enabled' if quarter_report else 'disabled'}, no generation or publication.", flush=True)
+          f"quarter report {'enabled' if quarter_report else 'disabled'}, "
+          f"annual report {'enabled' if annual_report else 'disabled'}, no generation or publication.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
