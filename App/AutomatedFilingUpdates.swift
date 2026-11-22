@@ -184,8 +184,20 @@ struct AutomatedFilingUpdates: View {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(item.symbol) · \(filingTitle(item.form))")
-                        .font(.headline).foregroundStyle(Palette.ink)
+                    Button { router.push(.company(item.symbol), in: .updates) } label: {
+                        HStack(spacing: 8) {
+                            Text("\(item.symbol) · \(filingTitle(item.form))")
+                                .font(.headline).foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                .foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the company Overview")
                     note("\(item.form) · Filed \(ownerClock(item.publishedAt)) · \(label(for: item.status))")
                     if item.status == .ready { briefButton(item) }
                     originalLink(item)
