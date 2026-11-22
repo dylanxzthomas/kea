@@ -177,10 +177,10 @@ struct AutomatedFilingUpdates: View {
                 reportedPeriod("Current period", figure.current, currency: figure.currency)
                 reportedPeriod("Prior-year period", figure.prior, currency: figure.currency)
                 if figure.currentSource == figure.priorSource {
-                    figureSource("SEC source for both periods", url: figure.currentSource)
+                    CompactSECFilingLink(title: "SEC source for both periods", url: figure.currentSource)
                 } else {
-                    figureSource("Current period SEC source", url: figure.currentSource)
-                    figureSource("Prior period SEC source", url: figure.priorSource)
+                    CompactSECFilingLink(title: "Current period SEC source", url: figure.currentSource)
+                    CompactSECFilingLink(title: "Prior period SEC source", url: figure.priorSource)
                 }
             }
             .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
@@ -219,7 +219,7 @@ struct AutomatedFilingUpdates: View {
                 note("vs. \(millions(revenue.prior.amountMillions, currency: revenue.currency))")
             }
             .accessibilityElement(children: .combine)
-            figureSource("Earnings release exhibit on SEC", url: revenue.exhibit)
+            CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: revenue.exhibit)
         }
     }
 
@@ -240,7 +240,7 @@ struct AutomatedFilingUpdates: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Reported revenue \(percent) year over year, quarter ended \(ResearchDate.display(revenue.current.periodEnd)) versus \(ResearchDate.display(revenue.prior.periodEnd))")
-            figureSource("Earnings release exhibit", url: revenue.exhibit)
+            CompactSECFilingLink(title: "Earnings release exhibit", url: revenue.exhibit)
         }
     }
 
@@ -252,14 +252,6 @@ struct AutomatedFilingUpdates: View {
         }
         .padding(.top, 6)
         .accessibilityElement(children: .combine)
-    }
-
-    private func figureSource(_ title: String, url: URL) -> some View {
-        Link(destination: url) {
-            Label(title, systemImage: "arrow.up.right")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
-                .frame(minHeight: 44, alignment: .leading)
-        }
     }
 
     @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch, excluding featuredID: String?) -> some View {
@@ -304,12 +296,8 @@ struct AutomatedFilingUpdates: View {
 
     @ViewBuilder private func originalLink(_ item: OwnerFilingWatch.Item) -> some View {
         if let url = URL(string: item.sourceUrl) {
-            Link(destination: url) {
-                Label("Original filing", systemImage: "arrow.up.right")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-            .accessibilityHint("Opens the SEC filing for \(item.symbol)")
+            CompactSECFilingLink(title: "Original filing", url: url)
+                .accessibilityHint("Opens the SEC filing for \(item.symbol)")
         }
     }
 

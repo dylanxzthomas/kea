@@ -183,10 +183,16 @@ struct SafariLinkButton: View {
     var prominent = true
     @State private var presented = false
     var body: some View {
-        Button { presented = true } label: {
+        let link = Button { presented = true } label: {
             Label(title, systemImage: "safari")
         }
-        .buttonStyle(LinkButtonStyle(prominent: prominent))
+        return Group {
+            if prominent {
+                link.buttonStyle(PrimaryButtonStyle())
+            } else {
+                link.buttonStyle(SecondaryButtonStyle())
+            }
+        }
         .fullScreenCover(isPresented: $presented) {
             SafariView(url: url).ignoresSafeArea()
         }
@@ -204,10 +210,24 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
-private struct LinkButtonStyle: ButtonStyle {
-    let prominent: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        if prominent { PrimaryButtonStyle().makeBody(configuration: configuration) }
-        else { SecondaryButtonStyle().makeBody(configuration: configuration) }
+/// Read an original from the private watch or company figures, then return to that exact view.
+struct CompactSECFilingLink: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var showingSource = false
+    let title: String
+    let url: URL
+
+    var body: some View {
+        Button { showingSource = true } label: {
+            Label(title, systemImage: "arrow.up.right")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the original SEC document")
+        .fullScreenCover(isPresented: $showingSource) { SafariView(url: url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in showingSource = false }
+        .onChange(of: url) { _, _ in showingSource = false }
     }
 }
