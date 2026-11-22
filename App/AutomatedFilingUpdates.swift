@@ -311,7 +311,7 @@ struct AutomatedFilingUpdates: View {
             case .directorOrOfficerNotice: return "Director or officer notice"
             }
         }
-        switch item.form {
+        return switch item.form {
         case "10-Q": "Quarterly report"
         case "10-Q/A": "Amended quarterly report"
         case "10-K", "20-F": "Annual report"
