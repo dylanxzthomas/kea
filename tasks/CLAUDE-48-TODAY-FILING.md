@@ -1,0 +1,7 @@
+# Recent filing on Today
+
+Use the native SwiftUI app and your isolated Claude worktree. Keep included allowance only through 7 PM Mexico City. Use a dedicated simulator and temporary fixture or dependency-injected data for tests. Do not touch the physical iPhone, the private runtime, credentials, model calls, or quote/news feeds.
+
+Make the latest useful automatic SEC update discoverable from Today in one tap. Reuse the verified `OwnerFilingWatch` lead and the established safe session/read route. Show the real company and event date, a compact reported change when verified, or the existing exact brief title if already available. A recent filing must retain its original date and source; never render sample, stale-session, or invented events. The action should open the current Updates root or exact filing in the Updates tab, preserving Today navigation and saved items. Use existing Kea typography and surfaces with restrained motion and accessible sizes. First-run/disconnected Today and direct Browse and Continue behavior should stay clear. Avoid repeat HTTP reads while the screen is unchanged.
+
+Check genuine gestures on the current simulator and the no-result, session change, connection loss and large text cases that matter. Use controlled temporary data for unusual source conditions and never ship it. Scope production edits to Today and minimal related presentation or navigation helpers. Report and commit the exact implementation, tests and any unverified flow.
