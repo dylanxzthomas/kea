@@ -170,11 +170,17 @@ struct InvestorDigestView: View {
                 if let digest {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
-                        Text("No retained events for this date.").font(.headline)
+                        Text(watched.isEmpty ? "Your watchlist is empty" : "No retained events for this date.").font(.headline)
                         if let earlier = digest.earlier(than: selectedDay) {
                             dayButton("Previous filing day", earlier)
                         } else if let newest = digest.days.first, newest != selectedDay {
                             dayButton("Most recent filing day", newest)
+                        } else if !isSample && watched.isEmpty {
+                            Button("Open Today watchlist") { router.today = []; router.show(.today) }
+                                .buttonStyle(SecondaryButtonStyle())
+                        } else {
+                            Button("Open earnings calendar") { router.push(.earningsCalendar, in: .updates) }
+                                .buttonStyle(SecondaryButtonStyle())
                         }
                     } else {
                         Text("\(groups.reduce(0) { $0 + $1.entries.count }) events · \(groups.count) \(groups.count == 1 ? "company" : "companies")")
@@ -195,6 +201,8 @@ struct InvestorDigestView: View {
                 } else if !owner.isConnected {
                     Text("Connect your private desk to read its filing digest.").foregroundStyle(Palette.muted)
                     Button("Connection settings") { router.showSettings = true }
+                    Button("Browse earnings dates") { router.push(.earningsCalendar, in: .updates) }
+                        .buttonStyle(SecondaryButtonStyle())
                 } else if failed || load?.session == owner.sessionID {
                     Text("The filing monitor is unavailable.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }

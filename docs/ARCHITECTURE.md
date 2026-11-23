@@ -56,7 +56,7 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
-    Directory --> Portfolio["Portfolio · local positions and cost basis"]
+    Directory --> Portfolio["Portfolio · named local accounts and cost basis"]
     Directory --> Hub["Company overview · company switcher"]
     Portfolio --> Hub
     Watch --> Hub
@@ -64,6 +64,7 @@ flowchart TD
     Hub --> Financials
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
+    Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
@@ -104,7 +105,7 @@ flowchart TD
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates where covered | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and a separate fictional calendar |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
 | SavedCompanyScreen and CompanyScorecardView | Screen thresholds, reporting period, sort order, and inspectable operating metrics | Locally saved screen and the same validated company history used by Financials |
-| PortfolioPositions | Shares, cost per share, cost basis by currency, and attributed value where a compatible quote is available | Local holdings and optional market adapter. Sample positions stay in memory |
+| PortfolioPositions | Named portfolios, share quantities, average cost, cost basis by currency and attributed value where quotes are available | Local holdings and optional market adapter. Sample positions stay in memory |
 | CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
 | MarketNewsDesk and IssuerDisclosureNews | Published disclosure events, original documents, available Kea briefs and matching alert rules | Existing private filing monitor and local rule persistence. Bundled fictional articles serve sample mode |

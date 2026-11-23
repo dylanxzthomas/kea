@@ -187,6 +187,8 @@ struct CompanyHub: View {
     @State private var evidenceShown = false
     @State private var companyPickerShown = false
     @State private var nextCompany: ResearchCompany?
+    @State private var comparisonShown = false
+    @State private var comparedFinancials: (ticker: String, period: FinancialHistorySelection.Period)?
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
@@ -239,6 +241,13 @@ struct CompanyHub: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { companySwitcher } }
         .sheet(isPresented: $companyPickerShown, onDismiss: finishCompanySwitch) {
             companyPicker
+        }
+        .sheet(isPresented: $comparisonShown, onDismiss: openComparedFinancials) {
+            CompanyComparisonDesk(initialTicker: company.symbol, initialPeriod: comparisonPeriod) { ticker, period in
+                comparedFinancials = (ticker, period)
+                comparisonShown = false
+            }
+            .id("\(owner.sessionID)-\(owner.isConnected)-\(isDemo)")
         }
         .sheet(item: Binding(get: { metric.map { MetricBox(metric: $0) } }, set: { metric = $0?.metric })) { box in
             MetricSheet(metric: box.metric, comparison: comparison)
@@ -693,6 +702,23 @@ struct CompanyHub: View {
 
     // MARK: Financials
 
+    private var comparisonPeriod: FinancialHistorySelection.Period {
+        if isDemo { return comparison == .year ? .annual : .quarterly }
+        return financialSelection.period
+    }
+
+    private func openComparedFinancials() {
+        guard let route = comparedFinancials else { return }
+        comparedFinancials = nil
+        let selection = FinancialHistorySelection(period: route.period, metric: .revenue)
+        if route.ticker == company.symbol {
+            financialSelection = selection
+            comparison = route.period == .annual ? .year : .quarter
+        } else {
+            router.push(.companyFinancials(symbol: route.ticker, selection: selection), in: originTab)
+        }
+    }
+
     @ViewBuilder private var financials: some View {
         CompanyValuationEntry(company: company, isSample: isDemo)
         Hairline()
@@ -700,6 +726,8 @@ struct CompanyHub: View {
             CompanyScorecardView(company: company)
         }
         Hairline()
+        Button("Compare \(company.symbol) with peers") { comparisonShown = true }
+            .buttonStyle(SecondaryButtonStyle())
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
             VStack(alignment: .leading, spacing: 16) {
@@ -1259,11 +1287,12 @@ private struct CompanyComparisonDesk: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.dismiss) private var dismiss
-    let openFinancials: (String, Period) -> Void
+    private let openFinancials: (String, Period) -> Void
+    private let comparisonLimit = 4
 
-    @State private var period = Period.annual
+    @State private var period: Period
     @State private var filter = ComparisonFilter.all
-    @State private var selections: [String] = []
+    @State private var selections: [String]
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
     @State private var finished = false
     @State private var attempt = 0
@@ -1272,9 +1301,22 @@ private struct CompanyComparisonDesk: View {
     @State private var editingScreen = false
     @State private var screenDraft = SavedCompanyScreen()
     @AppStorage("kea.comparison.savedScreen") private var screenData = Data()
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+
+    init(initialTicker: String? = nil, initialPeriod: Period = .annual, openFinancials: @escaping (String, Period) -> Void) {
+        self.openFinancials = openFinancials
+        _period = State(initialValue: initialPeriod)
+        _selections = State(initialValue: initialTicker.map { [$0] } ?? [])
+    }
+
     private var savedScreen: SavedCompanyScreen? { try? JSONDecoder().decode(SavedCompanyScreen.self, from: screenData) }
     private var demo: Bool { store.mode == .demo || samplePreview }
-    private var companies: [ResearchCompany] { demo ? store.companies : owner.priorityCompanies }
+    private var companies: [ResearchCompany] {
+        if demo { return store.companies }
+        let favorites = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+        var seen = Set<String>()
+        return (favorites + owner.companies).filter { seen.insert($0.symbol).inserted }
+    }
     private func figures(_ ticker: String) -> ComparisonFigures? {
         if demo {
             let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
@@ -1410,7 +1452,7 @@ private struct CompanyComparisonDesk: View {
                 if chosen { selections.removeAll { $0 == company.symbol } }
                 else { selections.append(company.symbol) }
             }.font(.footnote.weight(.semibold))
-                .disabled(!chosen && (selections.count >= 2 || data == nil))
+                .disabled(!chosen && (selections.count >= comparisonLimit || data == nil))
                 .accessibilityLabel("\(chosen ? "Remove" : "Compare") \(company.symbol)")
         }.frame(minHeight: 48)
     }
@@ -1422,11 +1464,18 @@ private struct CompanyComparisonDesk: View {
     private var comparisonTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.headline)
+            if selections.count == comparisonLimit {
+                Text("\(comparisonLimit) companies selected").font(.footnote).foregroundStyle(Palette.muted)
+            }
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                     GridRow {
                         Text("Company").font(.caption)
-                        ForEach(selections, id: \.self) { Text($0).font(.headline) }
+                        ForEach(selections, id: \.self) { ticker in
+                            Button { selections.removeAll { $0 == ticker } } label: {
+                                Label(ticker, systemImage: "xmark").font(.subheadline.weight(.semibold))
+                            }.accessibilityLabel("Remove \(ticker) from comparison")
+                        }
                     }
                     valueRow("Period ending") { demo ? $0.period : ResearchDate.display($0.period) }
                     valueRow("Revenue") { "\($0.currency) \($0.revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2))))" }
@@ -1467,27 +1516,38 @@ private struct CompanyComparisonDesk: View {
         finished = false
         let session = owner.sessionID
         await withTaskGroup(of: (String, [Period: ComparisonFigures]).self) { group in
-            for company in companies {
-                group.addTask { @MainActor in
-                    let history = try? await owner.readFinancialHistory(for: company)
-                    var result: [Period: ComparisonFigures] = [:]
-                    for period in Period.allCases {
-                        result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly) }
-                    }
-                    if let supplemental = await owner.supplementalReport(for: company) {
-                        let period: Period = supplemental.quarterly ? .quarterly : .annual
-                        if supplemental.current.end > (result[period]?.period ?? "") {
-                            result[period] = ComparisonFigures(report: supplemental)
-                        }
-                    }
-                    return (company.symbol, result)
+            var pending = companies.makeIterator()
+            for _ in 0..<2 {
+                if let company = pending.next() {
+                    group.addTask { @MainActor in (company.symbol, await comparisonReports(for: company)) }
                 }
             }
             for await (ticker, series) in group {
-                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else {
+                    group.cancelAll()
+                    return
+                }
                 reports[ticker] = series
+                if let next = pending.next() {
+                    group.addTask { @MainActor in (next.symbol, await comparisonReports(for: next)) }
+                }
             }
         }
         if !Task.isCancelled { finished = true }
+    }
+
+    @MainActor private func comparisonReports(for company: ResearchCompany) async -> [Period: ComparisonFigures] {
+        let history = try? await owner.readFinancialHistory(for: company)
+        var result: [Period: ComparisonFigures] = [:]
+        for period in Period.allCases {
+            result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly) }
+        }
+        if let supplemental = await owner.supplementalReport(for: company) {
+            let period: Period = supplemental.quarterly ? .quarterly : .annual
+            if supplemental.current.end > (result[period]?.period ?? "") {
+                result[period] = ComparisonFigures(report: supplemental)
+            }
+        }
+        return result
     }
 }
