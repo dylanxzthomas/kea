@@ -1,0 +1,53 @@
+import Foundation
+
+@main struct EarningsCalendarCheck {
+    static func main() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-11-23T15:00:00Z")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let records = ResearchCompany.initial
+        let company = records.first { $0.symbol == "AAPL" }!
+        let examples = EarningsCalendarEvent.examples(companies: [company], today: now, calendar: calendar)
+        let scheduled = EarningsCalendarEvent.inMonth(examples, month: now, symbol: "AAPL", upcoming: true, calendar: calendar)
+        precondition(scheduled.count == 1 && calendar.component(.day, from: scheduled[0].date) == 25)
+        precondition(scheduled[0].source == nil)
+        precondition(EarningsCalendarEvent.inMonth(examples, month: now, symbol: "NVDA", upcoming: true, calendar: calendar).isEmpty)
+        let past = EarningsCalendarEvent.inMonth(examples, month: now, symbol: nil, upcoming: false, calendar: calendar)
+        precondition(past.count == 1 && calendar.component(.day, from: past[0].date) == 20)
+        let next = calendar.date(byAdding: .month, value: 1, to: now)!
+        precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
+        let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
+        precondition(schedule.count == 2 && schedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
+        precondition(EarningsCalendarEvent.inMonth(schedule, month: next, symbol: "TSM", upcoming: true, calendar: calendar).count == 1)
+        precondition(EarningsCalendarEvent.issuerSchedule(companies: [company], now: now).isEmpty)
+        let afterDecember = ISO8601DateFormatter().date(from: "2026-12-11T00:00:00Z")!
+        precondition(EarningsCalendarEvent.issuerSchedule(companies: records, now: afterDecember).count == 1)
+
+        let accession = "0000320193-26-000001"
+        let identity = "sec:\(company.cik):\(accession)"
+        let url = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/report.htm"
+        let timestamp = "2026-11-19T20:30:00Z"
+        let data: [String: Any] = [
+            "schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": timestamp,
+            "issuers": [["cik": company.cik, "symbols": [company.symbol], "state": "quiet", "checked_at": timestamp]],
+            "items": [
+                ["symbol": company.symbol, "event_id": identity, "form": "8-K", "published_at": timestamp,
+                 "source_url": url, "status": "filing_available", "notice_kind": "earnings_release"],
+                ["symbol": company.symbol, "event_id": "sec:\(company.cik):0000320193-26-000002", "form": "8-K",
+                 "published_at": timestamp, "source_url": url.replacingOccurrences(of: "000032019326000001", with: "000032019326000002"),
+                 "status": "filing_available", "notice_kind": "acquisition_or_disposition"],
+            ],
+        ]
+        let watch = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: data))
+        try watch.validate(companies: records, now: now)
+        let releases = EarningsCalendarEvent.releases(watch, companies: [company], now: now)
+        precondition(releases.count == 1 && releases[0].id == identity && releases[0].kind == .release)
+        precondition(releases[0].source?.absoluteString == url)
+        precondition(EarningsCalendarEvent.releases(watch, companies: records.filter { $0 != company }, now: now).isEmpty)
+
+        let duplicate = EarningsCalendarEvent(id: identity, symbol: "AAPL", date: now, kind: .filing, periodEnd: nil, source: nil)
+        let combined = EarningsCalendarEvent.merge(releases: releases, filings: [duplicate])
+        precondition(combined.count == 1 && combined.first?.kind == .release)
+        print("Earnings calendar passed coverage, attribution, filtering, navigation dates and duplicate handling.")
+    }
+}

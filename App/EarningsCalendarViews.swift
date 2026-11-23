@@ -1,0 +1,288 @@
+import Foundation
+
+struct EarningsCalendarEvent: Identifiable {
+    enum Kind: String {
+        case scheduled = "Scheduled", monthlySales = "Monthly sales release"
+        case release = "Earnings release", filing = "Results filed"
+
+        var isUpcoming: Bool { self == .scheduled || self == .monthlySales }
+    }
+
+    let id: String
+    let symbol: String
+    let date: Date
+    let kind: Kind
+    let periodEnd: String?
+    let source: URL?
+
+    /// Dates published in TSMC's investor-relations calendar and checked November 23, 2026.
+    /// The source remains available from the event because the issuer can move the schedule.
+    static func issuerSchedule(companies: [ResearchCompany], now: Date) -> [Self] {
+        guard companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }),
+              let source = URL(string: "https://investor.tsmc.com/english/financial-calendar") else { return [] }
+        let published = ["2026-12-10T13:30:00+08:00", "2027-01-08T13:30:00+08:00"]
+        return published.compactMap { timestamp in
+            guard let date = ResearchDate.parse(timestamp), date >= now else { return nil }
+            return Self(id: "tsm-sales-\(timestamp)", symbol: "TSM", date: date, kind: .monthlySales,
+                        periodEnd: nil, source: source)
+        }
+    }
+
+    /// The filing monitor is already validated against the connected directory.
+    static func releases(_ watch: OwnerFilingWatch?, companies: [ResearchCompany], now: Date) -> [Self] {
+        let companiesBySymbol = Dictionary(uniqueKeysWithValues: companies.map { ($0.symbol, $0.cik) })
+        return watch?.items.compactMap { item in
+            guard let cik = companiesBySymbol[item.symbol], item.eventId.hasPrefix("sec:\(cik):"),
+                  let date = ResearchDate.parse(item.publishedAt), date <= now else { return nil }
+            let report = item.verifiedRevenue(now: now)
+            guard report != nil || item.noticeKind == .earningsRelease,
+                  let url = report?.exhibit ?? URL(string: item.sourceUrl), url.scheme == "https", url.host == "www.sec.gov" else {
+                return nil
+            }
+            return Self(id: item.eventId, symbol: item.symbol, date: date, kind: .release,
+                        periodEnd: report?.current.periodEnd, source: url)
+        } ?? []
+    }
+
+    /// Each reporting date is the actual SEC filing date. A 10-Q does not imply a call or release.
+    static func filings(_ history: OwnerFinancialHistory, for company: ResearchCompany) -> [Self] {
+        guard history.symbol == company.symbol, history.cik == company.cik,
+              let metric = history.metrics.first(where: { $0.id == .revenue && $0.status == .available }) else { return [] }
+        return (metric.annual + metric.quarterly).compactMap { point in
+            guard let date = ResearchDate.parse(point.filedAt), let url = URL(string: point.filingUrl) else { return nil }
+            return Self(id: "sec:\(company.cik):\(point.accession)", symbol: company.symbol, date: date, kind: .filing,
+                        periodEnd: point.periodEnd, source: url)
+        }
+    }
+
+    static func filedResults(_ filing: OwnerTSMQuarterReport?) -> [Self] {
+        guard let filing, let report = filing.report, let date = ResearchDate.parse(report.filedAt),
+              let source = URL(string: report.exhibitUrl) else { return [] }
+        return [Self(id: "sec:\(filing.cik):\(report.accession)", symbol: filing.symbol, date: date,
+                     kind: .filing, periodEnd: report.current.periodEnd, source: source)]
+    }
+
+    static func merge(releases: [Self], filings: [Self]) -> [Self] {
+        var seen = Set<String>()
+        return (releases + filings).filter { seen.insert($0.id).inserted }.sorted { lhs, rhs in
+            lhs.date == rhs.date ? lhs.id < rhs.id : lhs.date > rhs.date
+        }
+    }
+
+    static func inMonth(_ events: [Self], month: Date, symbol: String?, upcoming: Bool, calendar: Calendar) -> [Self] {
+        events.filter {
+            $0.kind.isUpcoming == upcoming && (symbol == nil || $0.symbol == symbol)
+                && calendar.isDate($0.date, equalTo: month, toGranularity: .month)
+        }.sorted { lhs, rhs in
+            if lhs.date == rhs.date { return (lhs.symbol, lhs.id) < (rhs.symbol, rhs.id) }
+            return upcoming ? lhs.date < rhs.date : lhs.date > rhs.date
+        }
+    }
+
+    static func examples(companies: [ResearchCompany], today: Date, calendar: Calendar) -> [Self] {
+        companies.prefix(8).enumerated().flatMap { index, company in
+            [2 + index * 4, -3 - index * 6].compactMap { day in
+                guard let date = calendar.date(byAdding: .day, value: day, to: calendar.startOfDay(for: today)) else { return nil }
+                return Self(id: "sample-\(company.symbol)-\(day)", symbol: company.symbol, date: date,
+                            kind: day > 0 ? .scheduled : .release, periodEnd: nil, source: nil)
+            }
+        }
+    }
+}
+
+#if canImport(UIKit)
+import SwiftUI
+
+struct EarningsCalendarView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: ResearchStore
+    @Environment(\.calendar) private var calendar
+    @State private var today = Date()
+    @State private var month = Date()
+    @State private var upcoming = false
+    @State private var symbol: String?
+    @State private var preview = false
+    @State private var initializedForSample: Bool?
+    @State private var attempt = 0
+    @State private var report: Report?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let companies: [ResearchCompany]
+        let attempt: Int
+    }
+    private struct Report {
+        let request: Request
+        let events: [EarningsCalendarEvent]
+        let unavailable: Bool
+    }
+
+    private var sample: Bool { preview || store.mode == .demo }
+    private var companies: [ResearchCompany] {
+        if sample { return Array(store.companies.prefix(8)) }
+        if owner.isConnected { return owner.priorityCompanies }
+        return OwnerResearchStore.prioritySymbols.compactMap { symbol in store.company(symbol) }
+    }
+    private var request: Request? {
+        guard owner.isConnected, !sample else { return nil }
+        return Request(session: owner.sessionID, companies: companies, attempt: attempt)
+    }
+    private var currentReport: Report? {
+        guard let request, report?.request == request else { return nil }
+        return report
+    }
+    private var events: [EarningsCalendarEvent] {
+        if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
+        return EarningsCalendarEvent.issuerSchedule(companies: companies, now: today) + (currentReport?.events ?? [])
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if sample {
+                    SampleBanner(text: "Fictional reporting dates. Usable for exploring the calendar.")
+                    if preview && store.mode != .demo { Button("Return to reported dates") { preview = false } }
+                } else if !owner.isConnected {
+                    Text("Connect your private desk for dates from original SEC filings.")
+                        .foregroundStyle(Palette.muted)
+                }
+                Picker("Earnings period", selection: $upcoming) {
+                    Text("Upcoming").tag(true)
+                    Text("Reported").tag(false)
+                }
+                .pickerStyle(.segmented)
+                HStack {
+                    Button { move(-1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Previous month")
+                    Spacer()
+                    Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
+                    Spacer()
+                    Button { move(1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Next month")
+                }
+                Picker("Company", selection: $symbol) {
+                    Text("All companies").tag(nil as String?)
+                    ForEach(companies) { company in Text(company.symbol).tag(company.symbol as String?) }
+                }.pickerStyle(.menu)
+                let visible = EarningsCalendarEvent.inMonth(events, month: month, symbol: symbol, upcoming: upcoming, calendar: calendar)
+                if visible.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(visible) { event in
+                        Hairline()
+                        eventRow(event)
+                    }
+                }
+                if !sample { Button("Explore sample calendar") { preview = true }.buttonStyle(SecondaryButtonStyle()) }
+            }.padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Earnings calendar")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: sample, initial: true) { _, current in
+            guard initializedForSample != current else { return }
+            initializedForSample = current
+            symbol = nil
+            month = today
+            upcoming = current || !owner.isConnected
+        }
+        .task(id: request) { await load(request) }
+        .refreshable {
+            guard let request else { return }
+            await load(request)
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if !sample && !upcoming && request != nil && currentReport == nil {
+            ProgressView("Reading earnings dates")
+        } else if !upcoming && currentReport?.unavailable == true {
+            Text("Earnings dates couldn't load.").foregroundStyle(Palette.muted)
+            Button("Try again") { attempt += 1 }
+        } else {
+            Text(!sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
+                .foregroundStyle(Palette.muted)
+            if let date = events.first(where: { event in
+                event.kind.isUpcoming == upcoming && (symbol == nil || event.symbol == symbol)
+            })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
+                Button("Go to available events") { month = date }
+            }
+        }
+    }
+
+    private func eventRow(_ event: EarningsCalendarEvent) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !sample || store.mode == .demo {
+                Button {
+                    router.push(.companySection(symbol: event.symbol, section: .research), in: .updates)
+                } label: {
+                    HStack {
+                        eventLabel(event)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }.buttonStyle(RowPressStyle())
+                .accessibilityHint("Open company research")
+            } else {
+                eventLabel(event)
+            }
+            if let source = event.source {
+                if event.kind == .monthlySales {
+                    SafariLinkButton(title: "TSMC investor calendar", url: source, prominent: false)
+                } else {
+                    CompactSECFilingLink(title: "Original SEC document", url: source)
+                }
+            }
+        }
+    }
+
+    private func eventLabel(_ event: EarningsCalendarEvent) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let date = event.kind == .monthlySales
+                ? event.date.formatted(date: .abbreviated, time: .shortened)
+                : event.date.formatted(.dateTime.weekday(.abbreviated).day().month())
+            Text(date)
+                .font(.caption).foregroundStyle(Palette.muted)
+            Text("\(event.symbol) · \(event.kind.rawValue)")
+                .font(.headline).foregroundStyle(Palette.ink)
+            if let end = event.periodEnd {
+                Text("Period ended \(ResearchDate.display(end))")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func move(_ months: Int) {
+        if let next = calendar.date(byAdding: .month, value: months, to: month) { month = next }
+    }
+
+    @MainActor private func load(_ current: Request?) async {
+        guard let current, current == request else { return }
+        async let watch = try? owner.readFilingWatch()
+        async let tsm = try? owner.readTSMQuarterReport()
+        let filed = await withTaskGroup(of: [EarningsCalendarEvent]?.self) { group in
+            for company in current.companies {
+                group.addTask { @MainActor in
+                    guard let history = try? await owner.readFinancialHistory(for: company) else { return nil }
+                    return EarningsCalendarEvent.filings(history, for: company)
+                }
+            }
+            return await group.reduce(into: [[EarningsCalendarEvent]]()) { results, next in
+                if let next { results.append(next) }
+            }
+        }
+        let watchData = await watch
+        let releases = EarningsCalendarEvent.releases(watchData, companies: current.companies, now: Date())
+        let tsmResults = await EarningsCalendarEvent.filedResults(tsm)
+        let combined = EarningsCalendarEvent.merge(releases: releases, filings: tsmResults + filed.flatMap { $0 })
+        guard !Task.isCancelled, current == request else { return }
+        report = Report(request: current, events: combined,
+                        unavailable: watchData == nil && filed.isEmpty && tsmResults.isEmpty)
+    }
+}
+#endif

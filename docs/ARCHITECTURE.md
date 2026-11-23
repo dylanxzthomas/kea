@@ -1,6 +1,6 @@
 # Kea: canonical engineering architecture
 
-Decision record: November 18, updated November 20, 2026 for the private personal-assistant pilot. The main checkout is `/Users/dylanszeto/Projects/kea`; overnight integration is isolated on `gpt/product-focus-08`. The old AI Investment Analyst is a separate project and is not an application dependency. This document specifies our system; it does not describe Seeking Alpha's private backend.
+The November 23, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.
 
@@ -25,16 +25,16 @@ For the private phone pilot, preserve one owning process and its durable researc
 
 ## Current implementation versus targets
 
-This table describes the observed checkout, not planned work that has already passed verification.
+The implemented column describes the current development checkout. Device and service verification are tracked in [BUILD-STATUS.md](BUILD-STATUS.md).
 
 | Component | Implemented now | Planned target / limitation |
 |---|---|---|
 | Public v1 reader | Original directory/feed, fictional samples, SEC metadata and local reading state | Metadata is not completed research; unpublished owner drafts never enter the public feed. |
 | Private native research | Company desk, immutable source-backed drafts, typed prepared comparisons, evidence sheets and exact-version save/resume | Real private drafts exist for the five priority tickers. Depth and quality vary; no complete company overview, valuation or earnings-call library is implied. |
-| Private assistant | Closed capability/question/research/job endpoints; explicit native filing actions and question sheets | Real loopback question and prepared research jobs plus current Swift HTTP decoding passed. The complete new UI gesture walkthrough remains separate. Questions use exact acquired excerpts, not broad web search. |
+| Private assistant | Authenticated capability, question, research and job endpoints, connected to native filing actions and question sheets | The installed pilot demonstrated a cited question and exact saved brief recovery. Questions use the acquired source excerpts. |
 | Source-to-brief pipeline | Exact SEC metadata, bounded primary/exhibit acquisition, provenance, model synthesis, deterministic validation and private projection | Optional curated layouts can select complete bounded passages without old character offsets. Unknown layouts refuse selection. Current live coverage is recorded in BUILD-STATUS, not inferred from a registry entry or passing fixture. |
-| Return continuity | Original saved snapshots plus local origin/issuer/version read markers and distinct new-draft/new-filing indicators | Return markers are not standing monitoring, thesis-change detection, push alerts or cloud sync. A new draft can use unchanged source material. |
-| Endpoint/device readiness | Default local connection; explicit reviewed HTTPS session import; Local Network purpose string; unsigned native builds | No reachable private TLS endpoint, available physical iPhone, eligible profile installation or App Store distribution is established. |
+| Return continuity | Original saved snapshots, local origin and version read markers, and new-filing indicators | Push delivery and cloud sync remain separate development work. |
+| Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 7 installed on the pilot iPhone | The current development checkout has broader functionality pending phone verification. The development profile expires November 27, 2026. |
 | Verification | Offline contracts/state tests, actual source/model evaluations and macOS native HTTP round trips | Each proves its own scope. Generic builds and transport tests do not establish physical-device gestures, broad investment quality, retention or payment. |
 | Broader connectors | SEC submissions/EDGAR and explicitly configured OpenAI Responses are in the private pipeline | Quotes, broker holdings, licensed news, earnings-call/transcript services and automatic alert delivery are not connected. Add the minimum permitted sources needed for the supported investor question. |
 
@@ -69,6 +69,7 @@ flowchart TD
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
+    Updates --> Calendar["Earnings calendar · reporting dates by month and company"]
     Updates --> News
     Events --> Desk["Private desk · versioned brief"]
     Saved --> Article
@@ -82,6 +83,8 @@ flowchart TD
     Financials --> Evidence
     Calls --> Evidence
     Estimates --> Evidence
+    Calendar --> Research
+    Calendar --> Evidence
     Valuation --> Evidence
     Factors --> Evidence
     News --> Evidence
@@ -93,6 +96,7 @@ flowchart TD
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
+| EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates where covered | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and a separate fictional calendar |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
 | SavedCompanyScreen and CompanyScorecardView | Screen thresholds, reporting period, sort order, and inspectable operating metrics | Locally saved screen and the same validated company history used by Financials |
 | PortfolioPositions | Shares, cost per share, cost basis by currency, and attributed value where a compatible quote is available | Local holdings and optional market adapter. Sample positions stay in memory |
@@ -102,6 +106,8 @@ flowchart TD
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
+
+The first two upcoming calendar entries use publication times TSMC posted for its monthly sales releases. The November 23 snapshot retains the issuer link and excludes elapsed dates. The reported calendar uses SEC publication dates. [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
 
 ## Information flow and ownership boundary
 
@@ -207,9 +213,9 @@ Job uniqueness is `(task_type, company, source_packet_hash, pipeline_policy_vers
 
 During the target pilot, use one worker with concurrency one. A persistent per-provider next-request slot serializes SEC request starts conservatively to at most one per second across workers; all deployment processes must share that limit. This extends the current prototype's **per-process** throttle. Separate API reads from source polling so opening a feed does not block for eight sequential network calls. Reader requests return cached published records plus current coverage status.
 
-Initial monitoring policy is hourly source discovery for enabled pilot companies, subject to source permissions, configured daily limits and provider availability. This is a scheduler target, not a one-hour service guarantee. Show the actual last successful check and outages. Generate/review research only for a new eligible packet, a needed correction or an explicitly allowed stale-overview refresh; do not regenerate all reports every hour. Company overview sections update when their relevant evidence changes. Until a scheduler is deployed, the app says manually refreshed.
+The private Mac service checks the five enrolled issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. The public feed refreshes independently.
 
-Alerts follow only after event identity, relevance and failure visibility are tested. Start with an opted-in daily digest; higher-frequency event alerts need a separate acceptance gate and user setting. A push opens a stable brief/version and explains the selected company/condition that triggered it. No active alert claims during metadata-only/manual-refresh development. Optional prediction-market monitoring is a later independent adapter; missing commercial permission keeps it absent.
+News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Daily digests and remote push delivery require a separate delivery service and verification.
 
 Model/provider keys stay server-side and are explicitly configured. No model identifier or paid data subscription is guessed from a developer's machine. Bound each call and each day's total spend; unknown timeout charges remain reserved until reconciled. Cost, latency, extraction/validation failures, oldest queued job and last successful source checks are operational measurements, not promotional quality scores.
 

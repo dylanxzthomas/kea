@@ -28,6 +28,21 @@ struct UpdatesView: View {
                     researchSection
                 }
                 Hairline()
+                Button { router.push(.earningsCalendar, in: .updates) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Earnings calendar").font(.headline).foregroundStyle(Palette.ink)
+                            Text("Browse reporting dates by company")
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
                 MarketNewsEntry()
             }
             .padding(.horizontal, 20)
