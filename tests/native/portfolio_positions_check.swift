@@ -82,6 +82,47 @@ import Foundation
         do { try restored.create("Stale"); fatalError("External corruption overwritten") } catch { }
         let afterFailure = try Data(contentsOf: file)
         precondition(afterFailure == corrupted)
+        try verifyCSV(at: dir)
         print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
     }
+    private static func verifyCSV(at directory: URL) throws {
+        let registry = ResearchCompany.initial
+        let apple = PortfolioPosition(symbol: "AAPL", shares: Decimal(string: "1.00000001")!, averageCost: Decimal(string: "123.12345678")!, currency: "USD")
+        let tsm = PortfolioPosition(symbol: "TSM", shares: Decimal(string: "0.125")!, averageCost: 105, currency: "TWD")
+        let nvidia = PortfolioPosition(symbol: "NVDA", shares: 1, averageCost: 2, currency: "JPY")
+        let input = try PositionsCSV.encode([tsm, apple])
+        precondition(String(decoding: input, as: UTF8.self) == "symbol,shares,average_cost,currency\r\nAAPL,1.00000001,123.12345678,USD\r\nTSM,0.125,105,TWD\r\n")
+        let roundTrip = try PositionsCSV.decode(input, directory: registry)
+        precondition(roundTrip == [apple, tsm])
+        let quoted = Data("\u{FEFF}\"symbol\",shares,average_cost,currency\r\n\"NVDA\",1,2.00,\"JPY\"\r\n".utf8)
+        let quotedRows = try PositionsCSV.decode(quoted, directory: registry)
+        precondition(quotedRows == [nvidia])
+        for bad in ["TSM,1.2,3,TWD\nTSM,9,0,USD", "=AAPL,1,2,USD", "AAPL,=1+1,3,USD", "BAD,1,2,USD", "TSM,1,3,INVALID", "AAPL,1e2,3,USD",
+                    "AAPL,0,1,USD", "AAPL,3,-1,USD", "AAPL,1.99999999999999999999999999999999999999999,3,USD", "TSM,1,2,3,TWD"] {
+            do { _ = try PositionsCSV.decode(Data((PositionsCSV.header + "\n" + bad).utf8), directory: registry); preconditionFailure("Accepted invalid CSV") }
+            catch let failure as PositionsCSV.Issue { precondition(failure.message.contains("Row ")) }
+        }
+        do { _ = try PositionsCSV.decode(Data(repeating: 32, count: PositionsCSV.limit + 1), directory: registry); preconditionFailure("Large file accepted") } catch is PositionsCSV.Issue {}
+        do { _ = try PositionsCSV.encode([.init(symbol: "=1+2", shares: 1, averageCost: 1, currency: "USD")]); preconditionFailure("Formula export") } catch is PositionsCSV.Issue {}
+        let files = ResearchFileStore(directory: directory.appendingPathComponent("csv"))
+        var book = PositionBook(files: files)
+        try book.rename("Long term")
+        try book.replace(with: [nvidia, .init(symbol: "TSM", shares: 2, averageCost: 22, currency: "USD")])
+        let original = book.positions
+        let review = try book.review(input, directory: registry)
+        precondition(review.adds == 1 && review.portfolioName == "Long term" && review.previous["TSM"]?.currency == "USD")
+        precondition(book.positions == original && PositionBook(files: files).positions == original)
+        try book.confirm(review)
+        precondition(book.positions == [apple, nvidia, tsm] && PositionBook(files: files).positions == book.positions)
+        let stale = try book.review(input, directory: registry)
+        var other = PositionBook(files: files)
+        try other.rename("New name")
+        do { try book.confirm(stale); preconditionFailure("Replaced external edit") } catch PositionBook.Failure.changed {}
+        let outdated = try other.review(input, directory: registry)
+        try other.create("Another portfolio")
+        do { try other.confirm(outdated); preconditionFailure("Wrong target updated") } catch PositionBook.Failure.changed {}
+        precondition(PositionBook(files: files).positions.isEmpty)
+        print("Local CSV verified exact fictional multicurrency round trip, review/cancel, bounded input, atomic merge and stale target handling.")
+    }
+
 }

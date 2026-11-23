@@ -81,6 +81,81 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     }
 }
 
+enum PositionsCSV {
+    static let header = "symbol,shares,average_cost,currency"
+    static let limit = 128 * 1024
+    struct Issue: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+    private static let posix = Locale(identifier: "en_US_POSIX")
+    fileprivate static func canonical(_ value: Decimal) -> String {
+        var number = value
+        return NSDecimalString(&number, posix)
+    }
+    private static func safeSymbol(_ symbol: String) -> Bool {
+        symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil
+    }
+    static func encode(_ positions: [PortfolioPosition]) throws -> Data {
+        var lines = [header]
+        for position in positions.sorted(by: { $0.symbol < $1.symbol }) {
+            guard position.valid, safeSymbol(position.symbol) else {
+                throw Issue(message: "A saved position has an unsupported ticker or value.")
+            }
+            lines.append([position.symbol, canonical(position.shares), canonical(position.averageCost), position.currency].joined(separator: ","))
+        }
+        let data = Data((lines.joined(separator: "\r\n") + "\r\n").utf8)
+        guard data.count <= limit else { throw Issue(message: "This portfolio exceeds the 128 KB file limit.") }
+        return data
+    }
+
+    private static func number(_ text: String) -> Decimal? {
+        guard text.range(of: #"\A(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,128})?\z"#, options: .regularExpression) != nil,
+              let value = Decimal(string: text, locale: posix) else { return nil }
+        var normalized = text
+        if normalized.contains(".") {
+            while normalized.last == "0" { normalized.removeLast() }
+            if normalized.last == "." { normalized.removeLast() }
+        }
+        return canonical(value) == normalized ? value : nil
+    }
+    static func decode(_ data: Data, directory: [ResearchCompany]) throws -> [PortfolioPosition] {
+        guard data.count <= limit else { throw Issue(message: "Choose a CSV file no larger than 128 KB.") }
+        guard var text = String(data: data, encoding: .utf8) else { throw Issue(message: "Save the CSV as UTF-8 text.") }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        var lines = text.components(separatedBy: "\n")
+        if lines.last == "" { lines.removeLast() }
+        // Every accepted value is comma-free. A spreadsheet may enclose any of the four fields in quotes.
+        func fields(_ line: String) -> [String] {
+            line.components(separatedBy: ",").map { field in
+                guard field.count >= 2, field.first == "\"", field.last == "\"" else { return field }
+                return String(field.dropFirst().dropLast())
+            }
+        }
+        guard let first = lines.first, fields(first) == fields(header) else { throw Issue(message: "Row 1 must contain \(header).") }
+        guard lines.count > 1 else { throw Issue(message: "Add at least one holding below the header.") }
+        let valid = Set(directory.map(\.symbol))
+        var seen = Set<String>()
+        return try lines.dropFirst().enumerated().map { offset, line in
+            let row = offset + 2
+            let cells = fields(line)
+            guard cells.count == 4 else { throw Issue(message: "Row \(row) needs exactly four columns.") }
+            let symbol = cells[0]
+            guard safeSymbol(symbol), valid.contains(symbol) else { throw Issue(message: "Row \(row) needs an exact ticker from Kea’s company list.") }
+            guard seen.insert(symbol).inserted else { throw Issue(message: "Row \(row) repeats \(symbol). Keep one row per ticker.") }
+            guard let shares = number(cells[1]), shares > 0, shares <= 1_000_000_000 else {
+                throw Issue(message: "Row \(row) needs a positive share count up to one billion. Use a decimal point.")
+            }
+            guard let cost = number(cells[2]), cost <= 1_000_000_000 else {
+                throw Issue(message: "Row \(row) needs an average cost from zero to one billion. Use a decimal point.")
+            }
+            guard PortfolioPosition.currencies.contains(cells[3]) else { throw Issue(message: "Row \(row) needs a supported currency code.") }
+            return PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: cells[3])
+        }
+    }
+}
+
 struct NamedPortfolio: Codable, Equatable, Identifiable {
     let id: String
     var name: String
@@ -172,6 +247,26 @@ struct PositionBook {
         next.portfolios[index].positions = rows.sorted { $0.symbol < $1.symbol }
         try write(next)
     }
+    struct ImportReview: Identifiable {
+        let id = UUID()
+        let portfolioID: String
+        let portfolioName: String
+        fileprivate let revision: Data?
+        let rows: [PortfolioPosition]
+        let previous: [String: PortfolioPosition]
+        var adds: Int { rows.filter { previous[$0.symbol] == nil }.count }
+    }
+    func review(_ bytes: Data, directory: [ResearchCompany]) throws -> ImportReview {
+        guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
+        let rows = try PositionsCSV.decode(bytes, directory: directory)
+        return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
+                            previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }))
+    }
+    mutating func confirm(_ review: ImportReview) throws {
+        guard activeID == review.portfolioID, revision == review.revision else { throw Failure.changed }
+        let incoming = Set(review.rows.map(\.symbol))
+        try replace(with: positions.filter { !incoming.contains($0.symbol) } + review.rows)
+    }
     mutating func select(_ id: String) throws {
         var next = data
         next.active = id
@@ -194,6 +289,19 @@ struct PositionBook {
 }
 
 #if os(iOS)
+import UniformTypeIdentifiers
+
+private struct PositionsCSVDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.commaSeparatedText]
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents, data.count <= PositionsCSV.limit else { throw CocoaError(.fileReadTooLarge) }
+        self.data = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { .init(regularFileWithContents: data) }
+}
+
 struct PortfolioPositionsView: View {
     var openCompany: ((String) -> Void)? = nil
     @EnvironmentObject private var store: ResearchStore
@@ -207,6 +315,13 @@ struct PortfolioPositionsView: View {
     private enum NameAction: String, Identifiable { case create, rename; var id: Self { self } }
     @State private var nameAction: NameAction?
     @State private var proposedName = ""
+    @State private var csvTarget: PositionBook?
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var exportDocument: PositionsCSVDocument?
+    @State private var importReview: PositionBook.ImportReview?
+    @State private var formatVisible = false
+    @State private var transferMessage: String?
     @State private var deleting: PortfolioPosition?
     @State private var quotes: [String: MarketSnapshot] = [:]
     @State private var quotedSession: String?
@@ -250,6 +365,7 @@ struct PortfolioPositionsView: View {
                                 .accessibilityIdentifier("portfolio.add")
                         }
                     }
+                    if let transferMessage, !isSample { Text(transferMessage).font(.footnote).foregroundStyle(Palette.muted) }
                     if let error {
                         Text(error).font(.footnote).foregroundStyle(Palette.muted)
                         Button("Reload portfolios") { book = PositionBook(); self.error = nil }
@@ -264,6 +380,62 @@ struct PortfolioPositionsView: View {
                     if save(rows) { editor = nil }
                     else { throw CocoaError(.fileWriteUnknown) }
                 }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { response in
+                defer { csvTarget = nil }
+                guard !isSample, let csvTarget else { return }
+                do {
+                    let url = try response.get()
+                    let bytes = try readCSV(url)
+                    importReview = try csvTarget.review(bytes, directory: store.companies)
+                    transferMessage = nil
+                } catch let failure as PositionsCSV.Issue { transferMessage = failure.message }
+                catch let failure as CocoaError where failure.code == .userCancelled { }
+                catch { transferMessage = "Couldn’t open the CSV file. Choose a readable CSV in Files." }
+            }
+            .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
+                          defaultFilename: "Kea-positions.csv") { result in
+                exportDocument = nil
+                if case let .failure(failure) = result, (failure as NSError).code != NSUserCancelledError {
+                    transferMessage = "Couldn’t export positions. Choose another location in Files."
+                }
+            }
+            .sheet(item: $importReview) { review in
+                NavigationStack {
+                    List {
+                        Section {
+                            Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
+                            Text("Other positions stay in this portfolio.").font(.footnote).foregroundStyle(Palette.muted)
+                        } header: { Text(review.portfolioName) }
+                        ForEach(review.rows) { row in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.headline)
+                                if let old = review.previous[row.symbol] {
+                                    Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.footnote)
+                                }
+                                Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.footnote)
+                            }
+                        }
+                    }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { importReview = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Confirm import") {
+                                guard !isSample else { importReview = nil; return }
+                                do {
+                                    try book.confirm(review)
+                                    transferMessage = "Imported \(review.rows.count) positions into \(review.portfolioName)."
+                                } catch { self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again." }
+                                importReview = nil
+                            }
+                        }
+                    }
+                }
+            }
+            .alert("Positions CSV format", isPresented: $formatVisible) {
+                Button("OK") {}
+            } message: {
+                Text("Use this header in a UTF-8 CSV file:\n\(PositionsCSV.header)\n\nExample: AAPL,2.5,125.40,USD\nUse one row per supported ticker, uppercase currency codes, and decimal points. Maximum file size is 128 KB.")
             }
             .sheet(item: $nameAction) { action in
                 NavigationStack {
@@ -300,6 +472,22 @@ struct PortfolioPositionsView: View {
         }
     }
 
+    private func readCSV(_ url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else { throw PositionsCSV.Issue(message: "Choose a regular CSV file.") }
+        guard (values.fileSize ?? 0) <= PositionsCSV.limit else { throw PositionsCSV.Issue(message: "Choose a CSV file no larger than 128 KB.") }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var data = Data()
+        while let part = try handle.read(upToCount: PositionsCSV.limit + 1 - data.count), !part.isEmpty {
+            data.append(part)
+            guard data.count <= PositionsCSV.limit else { throw PositionsCSV.Issue(message: "Choose a CSV file no larger than 128 KB.") }
+        }
+        return data
+    }
+
     private var portfolioSelector: some View {
         HStack {
             Menu {
@@ -320,6 +508,16 @@ struct PortfolioPositionsView: View {
             }
             Spacer()
             Menu("Manage portfolios") {
+                Button("Import positions from CSV") { csvTarget = book; transferMessage = nil; importing = true }
+                Button("Export positions to CSV") {
+                    do {
+                        exportDocument = .init(data: try PositionsCSV.encode(book.positions))
+                        transferMessage = nil
+                        exporting = true
+                    } catch { transferMessage = error.localizedDescription }
+                }.disabled(book.positions.isEmpty)
+                Button("CSV format") { formatVisible = true }
+                Divider()
                 Button("New portfolio") { proposedName = ""; nameAction = .create }
                 Button("Rename current portfolio") {
                     proposedName = book.portfolios.first { $0.id == book.activeID }?.name ?? ""
