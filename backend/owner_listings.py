@@ -408,11 +408,11 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def stock_screen(self, metric, period):
+    def stock_screen(self, metric, period, *, expanded=False):
         catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
         if catalog is None or self._history_archive is None:
             raise ResearchError("The reported screen cannot verify SEC listings and history.")
-        return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now())
+        return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now(), expanded=expanded)
 
     def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False):
         cik = listing["cik"]

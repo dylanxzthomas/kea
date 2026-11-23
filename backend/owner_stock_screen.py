@@ -6,20 +6,27 @@ from decimal import Decimal, localcontext
 import re
 import sqlite3
 
-from .financial_history import METRICS, _BASIS, _filed_comparison, _latest_points
+from .financial_history import METRICS, _BASIS, _CASH_FLOW_TAGS, _filed_comparison, _latest_points
 from .research_api import COMPANIES, ResearchError
 
 
 STOCK_SCREEN_ROUTE = "/owner/v1/stock-screen"
 SCREEN_FIELDS = {"revenue_growth", "operating_margin"}
+CASH_SCREEN_FIELDS = {"cash_flow_margin", "free_cash_flow_margin"}
 SCREEN_PERIODS = {"quarterly": 185, "annual": 540}
 _ISSUER_LIMIT = 150
+_WIDE_ISSUER_LIMIT = 350
 _RESULT_LIMIT = 50
 _REVENUE = next(item for item in METRICS if item.identifier == "revenue")
 _OPERATING_INCOME = next(item for item in METRICS if item.identifier == "operating_income")
 _REVENUE_TAGS = {"us-gaap": _REVENUE.us_gaap, "ifrs-full": _REVENUE.ifrs}
 _OPERATING_TAGS = {"us-gaap": _OPERATING_INCOME.us_gaap, "ifrs-full": _OPERATING_INCOME.ifrs}
-_CONCEPTS = sorted({name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in group.values() for name in tags})
+_OPERATING_CASH_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "operating")
+                        for taxonomy, tags in _CASH_FLOW_TAGS.items()}
+_CAPEX_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "capital_expenditure")
+               for taxonomy, tags in _CASH_FLOW_TAGS.items()}
+_CONCEPTS = {name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in group.values() for name in tags}
+_CASH_CONCEPTS = {name for group in (_OPERATING_CASH_TAGS, _CAPEX_TAGS) for tags in group.values() for name in tags}
 _SYMBOL_RANK = {company["symbol"]: index for index, company in enumerate(COMPANIES)}
 _CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 
@@ -64,9 +71,9 @@ def _current_revenue(groups, cik, period, as_of, cutoff):
     return key, current
 
 
-def _matching_operating_amount(groups, key, current):
+def _matching_amount(groups, key, current, tags):
     taxonomy, _, unit = key
-    for concept in _OPERATING_TAGS[taxonomy]:
+    for concept in tags[taxonomy]:
         rows = groups.get((taxonomy, concept, unit), ())
         amounts = {row["val"] for row in rows if (row["accn"], row["start"], row["end"], row["form"], row["filed"]) == (
             current["accession"], current["period_start"], current["period_end"], current["form"], current["filed_at"],
@@ -92,6 +99,7 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
     if current_value <= 0:
         return None
     previous = None
+    inputs = {}
     observed = _observation_clock(groups[key], current, current_value)
     if metric == "revenue_growth":
         previous = _filed_comparison(current, groups[key], period, cik, as_of)
@@ -100,13 +108,32 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
         denominator = Decimal(previous["value"])
         other_clock = _observation_clock(groups[key], previous, denominator)
         numerator = current_value
-    else:
-        operating = _matching_operating_amount(groups, key, current)
+    elif metric == "operating_margin":
+        operating = _matching_amount(groups, key, current, _OPERATING_TAGS)
         if operating is None:
             return None
         numerator, other_rows = operating
         denominator = current_value
         other_clock = _observation_clock(other_rows, current, numerator)
+    else:
+        operating_cash = _matching_amount(groups, key, current, _OPERATING_CASH_TAGS)
+        if operating_cash is None:
+            return None
+        cash, other_rows = operating_cash
+        numerator, denominator = cash, current_value
+        other_clock = _observation_clock(other_rows, current, cash)
+        inputs["operating_cash_flow"] = format(cash, "f")
+        if metric == "free_cash_flow_margin":
+            invested = _matching_amount(groups, key, current, _CAPEX_TAGS)
+            if invested is None or invested[0] < 0:
+                return None
+            capex, capex_rows = invested
+            with localcontext() as calculation:
+                calculation.prec = 46
+                numerator = cash - capex
+            inputs["capital_expenditure"] = format(capex, "f")
+            inputs["free_cash_flow"] = format(numerator, "f")
+            other_clock = max(other_clock, _observation_clock(capex_rows, current, capex))
     with localcontext() as calculation:
         calculation.prec = 46
         ratio = (numerator - denominator) / denominator if previous else numerator / denominator
@@ -115,26 +142,33 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
             score = abs(score)
     return score, {
         "listing": listing, "basis": _BASIS[key[0]], "unit": key[2], "percent": format(score, "f"),
-        "revenue": current["value"], "operating_income": None if previous else format(numerator, "f"),
+        "revenue": current["value"], "operating_income": format(numerator, "f") if metric == "operating_margin" else None,
         "previous_revenue": previous["value"] if previous else None,
         "previous_start": previous["period_start"] if previous else None,
         "previous_end": previous["period_end"] if previous else None,
         "period_start": current["period_start"], "period_end": current["period_end"],
         "form": current["form"], "accession": current["accession"], "filed_at": current["filed_at"],
         "source_url": current["filing_url"], "observed_at": max(observed, other_clock),
+        **inputs,
     }
 
 
-def read_reported_screen(archive, catalog, *, metric, period, now):
-    if metric not in SCREEN_FIELDS or period not in SCREEN_PERIODS:
+def supported_screen(metric, period, *, expanded=False):
+    return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and period == "annual" and metric in CASH_SCREEN_FIELDS))
+
+
+def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False):
+    if not supported_screen(metric, period, expanded=expanded):
         raise ValueError("Choose a supported reported metric and fiscal period.")
     captured_at, records = catalog
     as_of = date.fromisoformat(now[:10])
     cutoff = (as_of - timedelta(days=SCREEN_PERIODS[period])).isoformat()
     # Include enough history for an exact comparison inside the original filing.
     start = (as_of - timedelta(days=SCREEN_PERIODS[period] + 390)).isoformat()
+    concepts = sorted(_CONCEPTS | _CASH_CONCEPTS if metric in CASH_SCREEN_FIELDS else _CONCEPTS)
+    limit = _WIDE_ISSUER_LIMIT if expanded else _ISSUER_LIMIT
     try:
-        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=_CONCEPTS, limit=_ISSUER_LIMIT)
+        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=concepts, limit=limit)
     except sqlite3.Error as error:
         raise ResearchError("The reported archive could not be read.") from error
     primary_listings = _primary_listings(records)
@@ -148,7 +182,7 @@ def read_reported_screen(archive, catalog, *, metric, period, now):
         if signal is not None:
             rows.append(signal)
     rows.sort(key=lambda item: (-item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
-    return {"schema_version": "sec-reported-screen-v1", "metric": metric, "period": period,
+    return {"schema_version": "sec-reported-screen-v2" if expanded else "sec-reported-screen-v1", "metric": metric, "period": period,
             "catalog_retrieved_at": captured_at, "as_of": now, "oldest_period_end": cutoff,
-            "archived_issuers": universe, "considered_issuers": min(universe, _ISSUER_LIMIT), "evaluated_listed": len(coverage),
+            "archived_issuers": universe, "considered_issuers": min(universe, limit), "evaluated_listed": len(coverage),
             "matched": len(rows), "results": [row for _, row in rows[:_RESULT_LIMIT]]}

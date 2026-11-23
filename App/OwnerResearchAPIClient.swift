@@ -209,11 +209,16 @@ final class OwnerResearchAPIClient {
     }
 
     func reportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt? {
-        let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: [
-            .init(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue),
-        ])
-        try receipt?.validate(metric: metric, period: period, now: Date())
-        return receipt
+        guard !metric.annualOnly || period == .annual else { throw OwnerResearchError.invalidResponse }
+        do {
+            let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: [
+                .init(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue),
+            ], headers: ["Kea-Stock-Screen": "2"])
+            try receipt?.validate(metric: metric, period: period, now: Date())
+            return receipt
+        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly {
+            return nil
+        }
     }
 
     func heldSECFilings(_ listings: [HeldSECListing]) async throws -> HeldSECFilingReceipt? {

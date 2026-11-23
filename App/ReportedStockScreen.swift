@@ -25,8 +25,10 @@ struct ReportedStockScreenView: View {
     }
 
     private var request: Request {
-        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: period, retry: retry)
+        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod, retry: retry)
     }
+
+    private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
 
     var body: some View {
         ScrollView {
@@ -34,13 +36,15 @@ struct ReportedStockScreenView: View {
                 Picker("Rank by", selection: $metric) {
                     ForEach(ReportedScreenMetric.allCases) { item in Text(item.label).tag(item) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .accessibilityIdentifier("screen.metric")
-                Picker("Fiscal period", selection: $period) {
-                    ForEach(ReportedScreenPeriod.allCases) { item in Text(item.label).tag(item) }
+                if !metric.annualOnly {
+                    Picker("Fiscal period", selection: $period) {
+                        ForEach(ReportedScreenPeriod.allCases) { item in Text(item.label).tag(item) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("screen.period")
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("screen.period")
                 Text(metric.explanation).font(.footnote).foregroundStyle(Palette.muted)
                 if !owner.isConnected {
                     SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
@@ -49,7 +53,7 @@ struct ReportedStockScreenView: View {
                     switch shown.1 {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
-                        SectionHeader(title: "Stock screening unavailable", detail: "This connection does not have the SEC stock screen.")
+                        SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -71,7 +75,7 @@ struct ReportedStockScreenView: View {
     @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt) -> some View {
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
-        Text("Periods vary by company. Latest eligible \(period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
+        Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
             .font(.caption).foregroundStyle(Palette.muted)
         if receipt.consideredIssuers < receipt.archivedIssuers {
             Text("The screen checked the \(receipt.consideredIssuers) most recently archived companies.")
@@ -103,8 +107,12 @@ struct ReportedStockScreenView: View {
                         figure("Revenue", row.reportedRevenue, unit: row.unit)
                         if let before = row.previousEnd {
                             figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
-                        } else {
+                        } else if row.reportedOperatingIncome != nil {
                             figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        } else {
+                            figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
+                            figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
+                            figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
                         }
                         Text("\(ResearchDate.display(row.periodStart)) to \(ResearchDate.display(row.periodEnd)) · Filed \(ResearchDate.display(row.filedAt))")
                             .font(.caption).foregroundStyle(Palette.muted)

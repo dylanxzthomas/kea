@@ -40,6 +40,22 @@ import Foundation
         let negative = try read(snapshot(metric: .operatingMargin, rowChange: ["operating_income": "-90000000", "percent": "-5.000000"]), metric: .operatingMargin)
         precondition(negative.results[0].signedRate == -5)
 
+        let annual: [String: Any] = ["schema_version": "sec-reported-screen-v2", "period": "annual",
+                                     "oldest_period_end": "2025-06-01", "archived_issuers": 390, "considered_issuers": 350]
+        let cash: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "10-K",
+                                    "filed_at": "2026-02-28", "operating_cash_flow": "450000000", "percent": "25.000000"]
+        let operatingCash = try read(snapshot(metric: .cashFlowMargin, change: annual, rowChange: cash), metric: .cashFlowMargin, period: .annual)
+        precondition(operatingCash.results[0].reportedOperatingCashFlow == 450_000_000 && operatingCash.consideredIssuers == 350)
+        let freeRow = cash.merging(["capital_expenditure": "180000000", "free_cash_flow": "270000000", "percent": "15.000000"]) { _, new in new }
+        let free = try read(snapshot(metric: .freeCashFlowMargin, change: annual, rowChange: freeRow), metric: .freeCashFlowMargin, period: .annual)
+        precondition(free.results[0].reportedFreeCashFlow == 270_000_000 && free.results[0].signedRate == 15)
+        for changed in [["free_cash_flow": "200000000"], ["capital_expenditure": "-1"], ["operating_income": "1000"], ["percent": "0.0"]] {
+            let malformed = snapshot(metric: .freeCashFlowMargin, change: annual, rowChange: freeRow.merging(changed) { _, new in new })
+            precondition((try? read(malformed, metric: .freeCashFlowMargin, period: .annual)) == nil)
+        }
+        let oldAnnual = annual.merging(["schema_version": "sec-reported-screen-v1", "considered_issuers": 150]) { _, new in new }
+        precondition((try? read(snapshot(metric: .cashFlowMargin, change: oldAnnual, rowChange: cash), metric: .cashFlowMargin, period: .annual)) == nil)
+
         for changed in [
             ["percent": "98.000000"], ["priorRevenue": NSNull(), "previous_revenue": "0"],
             ["previous_start": "2025-01-01"], ["unit": "USD/shares"], ["form": "8-K"], ["operating_income": "1000"],

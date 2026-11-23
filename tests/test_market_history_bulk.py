@@ -1,5 +1,6 @@
 """Test authored SEC ZIP range receipts without contacting the public endpoint."""
 
+from contextlib import closing
 from io import BytesIO
 import json
 from pathlib import Path
@@ -85,7 +86,7 @@ class BulkRangeTests(unittest.TestCase):
         self.assertLess(result["transferred_bytes"], len(self.raw))
         self.assertEqual(remote.archive_etag, self.tag)
         self.assertEqual(self.history.coverage()[0][:2], (CIK, 1))
-        with sqlite3.connect(self.history.database) as database:
+        with closing(sqlite3.connect(self.history.database)) as database:
             receipt = database.execute("SELECT archive_etag,archive_bytes,cik,snapshot_sha256 FROM sec_partial_bulk_fact_receipt").fetchone()
         self.assertEqual(receipt, (self.tag, len(self.raw), CIK, self.history.latest_snapshot(CIK, NOW)[0]["raw_sha256"]))
         before = len(self.reads)

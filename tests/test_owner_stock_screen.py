@@ -9,10 +9,10 @@ from unittest.mock import Mock
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_listings import LISTINGS_SOURCE, OwnerSECListings
-from backend.owner_stock_screen import STOCK_SCREEN_ROUTE
+from backend.owner_stock_screen import STOCK_SCREEN_ROUTE, read_reported_screen
 from backend.research_api import SECClient
 from tests.test_financial_history import REVENUE, payload
-from tests.test_owner_api import request
+from tests.test_owner_api import TOKEN, request
 
 
 NOW = "2026-11-23T15:00:00Z"
@@ -103,3 +103,36 @@ class ReportedStockScreenTests(unittest.TestCase):
         for metric in ("revenue_growth", "operating_margin"):
             result = request(self.owner, self._route(metric))[1]
             self.assertEqual((result["evaluated_listed"], result["matched"], result["results"]), (2, 0, []))
+
+    def test_annual_cash_margins_bind_all_operands_to_the_same_original_filing(self):
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 2"]
+        annual = {"start": "2025-01-01", "end": "2025-12-31", "form": "10-K", "filed": "2026-02-25"}
+        operating_tag = "NetCashProvidedByUsedInOperatingActivities"
+        investment_tag = "PaymentsToAcquirePropertyPlantAndEquipment"
+        base = observation(PLTR, 100, **annual)
+        self._retain(PLTR, us_gaap={REVENUE: {"units": {"USD": [base]}},
+                                  operating_tag: {"units": {"USD": [{**base, "val": 38}]}},
+                                  investment_tag: {"units": {"USD": [{**base, "val": 15}]}}})
+        base = observation(BRK, 200, **annual)
+        self._retain(BRK, us_gaap={REVENUE: {"units": {"USD": [base]}},
+                                 operating_tag: {"units": {"USD": [{**base, "val": -6}]}},
+                                 investment_tag: {"units": {"USD": [{**base, "val": 8, "accn": BRK + "-26-000002"}]}}})
+        self.assertEqual(request(self.owner, self._route("free_cash_flow_margin", "annual"))[0], 400)
+        self.assertEqual(request(self.owner, self._route("cash_flow_margin"), headers=headers)[0], 400)
+        reply = request(self.owner, self._route("cash_flow_margin", "annual"), headers=headers)[1]
+        self.assertEqual(reply["schema_version"], "sec-reported-screen-v2")
+        self.assertEqual([(row["percent"], row["operating_cash_flow"]) for row in reply["results"]],
+                         [("38.000000", "38"), ("-3.000000", "-6")])
+        fcf = request(self.owner, self._route("free_cash_flow_margin", "annual"), headers=headers)[1]
+        row, = fcf["results"]
+        self.assertEqual((row["listing"]["symbol"], row["percent"], row["free_cash_flow"], row["capital_expenditure"]),
+                         ("PLTR", "23.000000", "23", "15"))
+        self.assertIsNone(row["operating_income"])
+
+    def test_wider_archive_explicitly_negotiates_its_issuer_limit(self):
+        source = Mock()
+        source.screen_inputs.return_value = (400, [])
+        for expanded, limit in ((False, 150), (True, 350)):
+            result = read_reported_screen(source, (NOW, {}), metric="revenue_growth", period="quarterly", now=NOW, expanded=expanded)
+            self.assertEqual(result["considered_issuers"], limit)
+            self.assertEqual(source.screen_inputs.call_args.kwargs["limit"], limit)

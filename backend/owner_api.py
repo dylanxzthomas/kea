@@ -28,7 +28,7 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_stock_screen import STOCK_SCREEN_ROUTE, SCREEN_FIELDS, SCREEN_PERIODS
+from .owner_stock_screen import STOCK_SCREEN_ROUTE, supported_screen
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
                            OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
@@ -367,12 +367,13 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != {"metric", "period"} or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
                     metric, period = values["metric"][0], values["period"][0]
-                    if metric not in SCREEN_FIELDS or period not in SCREEN_PERIODS:
+                    expanded = self.headers.get_all("Kea-Stock-Screen", []) == ["2"]
+                    if not supported_screen(metric, period, expanded=expanded):
                         raise ValueError()
                     try:
                         if service.listings is None:
                             raise ResearchError("The SEC stock screen requires an archive.")
-                        self.send_json(200, service.listings.stock_screen(metric, period))
+                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded))
                     except ResearchError:
                         self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
                     return
