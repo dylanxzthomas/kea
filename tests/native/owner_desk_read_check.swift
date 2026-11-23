@@ -3,10 +3,12 @@ import Foundation
 @MainActor private final class DeskReader {
     var catalogs:[CheckedContinuation<[ResearchCompany],Error>] = []
     var details:[(String,String,CheckedContinuation<OwnerDraft,Error>)] = []
+    var monitor:[CheckedContinuation<OwnerFilingWatch?,Error>] = []
     var loaders:OwnerResearchLoaders {
         OwnerResearchLoaders(companies:{try await withCheckedThrowingContinuation {self.catalogs.append($0)}},
             drafts:{_ in throw OwnerResearchError.invalidResponse},
-            draft:{symbol,id in try await withCheckedThrowingContinuation {self.details.append((symbol,id,$0))}})
+            draft:{symbol,id in try await withCheckedThrowingContinuation {self.details.append((symbol,id,$0))}},
+            filingWatch:{try await withCheckedThrowingContinuation {self.monitor.append($0)}})
     }
 }
 
@@ -91,6 +93,36 @@ import Foundation
         check(owner.selectedDraft == nil && owner.requestedDraftID == nil && owner.detailPhase == .idle,"Late old-session success/error leaves new foreground state untouched")
         owner.disconnect()
         do {_ = try await owner.readDraftForDesk(symbol:first.company.symbol,versionID:first.versionId);preconditionFailure("Disconnected desk read accepted")} catch is CancellationError {checks += 1}
+
+        try owner.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "a", count: 64))
+        try await waitFor { reader.catalogs.count == 3 }
+        reader.catalogs[2].resume(returning: [first.company.researchCompany])
+        try await waitFor { owner.isConnected }
+        var observedSessions: [UUID] = []
+        owner.didReadFilingWatch = { _, session in observedSessions.append(session) }
+        func receipt(schema: String) throws -> OwnerFilingWatch {
+            let json: [String: Any] = ["schema_version": schema, "status": "active", "issuers": [], "items": [],
+                "last_checked_at": ISO8601DateFormatter().string(from: .now)]
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let currentWatch = try receipt(schema: "owner-filing-watch-v1")
+        let accepted = Task { try await owner.readFilingWatch() }
+        try await waitFor { reader.monitor.count == 1 }
+        reader.monitor[0].resume(returning: currentWatch)
+        _ = try await accepted.value
+        check(observedSessions == [owner.sessionID], "Only a validated monitor receipt triggers the observer")
+        let invalid = Task { try await owner.readFilingWatch() }
+        try await waitFor { reader.monitor.count == 2 }
+        reader.monitor[1].resume(returning: try receipt(schema: "unrecognized"))
+        do { _ = try await invalid.value; preconditionFailure("Unrecognized monitor accepted") }
+        catch OwnerResearchError.invalidResponse { checks += 1 }
+        let interrupted = Task { try await owner.readFilingWatch() }
+        try await waitFor { reader.monitor.count == 3 }
+        owner.disconnect()
+        reader.monitor[2].resume(returning: currentWatch)
+        do { _ = try await interrupted.value; preconditionFailure("Old session monitor accepted") }
+        catch is CancellationError { checks += 1 }
+        check(observedSessions.count == 1, "Invalid and disconnected receipts never reach the observer")
 
         // No selected/saved draft exists: desk-only deadlines still publish access changes.
         let deadline = Date().addingTimeInterval(1.4)

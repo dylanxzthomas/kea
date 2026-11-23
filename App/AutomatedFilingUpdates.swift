@@ -4,7 +4,6 @@ struct FilingUpdatePage: View {
     let symbol: String
     let eventID: String
     @EnvironmentObject private var owner: OwnerResearchStore
-    @EnvironmentObject private var router: AppRouter
     @State private var workspace: OwnerWorkspaceStart?
 
     var body: some View {
@@ -15,10 +14,7 @@ struct FilingUpdatePage: View {
                         workspace = .init(route: $0)
                     }.id(owner.sessionID)
                 } else {
-                    Text("Connect your private desk to open this filing.")
-                        .foregroundStyle(Palette.muted)
-                    Button("Connection settings") { router.showSettings = true }
-                        .buttonStyle(SecondaryButtonStyle())
+                    UpdatesConnectionPrompt(filingSymbol: symbol)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }

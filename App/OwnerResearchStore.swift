@@ -96,6 +96,8 @@ final class OwnerResearchStore: ObservableObject {
     /// Metadata only. Credential bytes never enter published state, defaults or reading files.
     @Published private(set) var rememberedConnectionOrigin: String?
     @Published private(set) var rememberedConnectionWarning: String?
+    /// Receives validated monitor reads for the active private session.
+    var didReadFilingWatch: ((OwnerFilingWatch, UUID) -> Void)?
 
     private let files: ResearchFileStore
     private let connectionVault: OwnerConnectionVault
@@ -520,6 +522,7 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try response?.validate(companies: registry, now: now())
+        if let response { didReadFilingWatch?(response, capturedSession) }
         return response
     }
 
