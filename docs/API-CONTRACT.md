@@ -25,3 +25,11 @@ Claims must reference existing evidence IDs. Facts and interpretations have sepa
 Demo mode is synthetic, clearly labeled in app and payload, and never silently substituted after a live failure. Live source errors are warnings with empty or partial actual items. Display both publication and retrieval dates; neither implies continuous monitoring. No market-price data, trade execution or prediction-market connection in this version.
 
 The local prototype server is HTTP on 127.0.0.1:8787 by default; native URL is configurable and HTTPS required outside loopback. SEC_USER_AGENT must be explicitly configured with a real operator contact before live requests. No invented contact identity.
+
+## Private company analyst data
+
+`GET /owner/v1/analyst?symbol=AAPL` uses the private owner bearer and an exact curated ticker. The response `analyst-snapshot-v1` carries `symbol`, `cik`, `status`, `provider`, `estimates_retrieved_at`, `ratings_retrieved_at`, `annual_estimates` and `rating_actions`. Status is `available`, `not_configured`, `unsupported` or `unavailable`. Each source section has an independent UTC retrieval time. An empty array and a retrieval time record a completed read without qualifying entries. A null retrieval time means that section is unavailable.
+
+`provider` is null when unconfigured or unsupported, or an object with `name`, `estimates_reference` and `ratings_reference`. An annual estimate carries `period_end`, `eps` and `revenue`. Each metric is null or a range with `low`, `average` and `high` as decimal strings and an integer `contributors`. The response provides up to five upcoming annual period ends. The source does not provide a currency, period start, estimate vintage or EPS accounting basis per record. The app can show the figures in the provider's reported currency but cannot compute a historical earnings surprise from them.
+
+Up to twelve rating actions carry `date`, `firm`, `new_grade`, `action` and nullable `previous_grade`. Each date belongs to the provider's rating action. The provider's retrieval date stays separate. Use the provider's exact wording and source attribution. [Financial estimates](https://site.financialmodelingprep.com/developer/docs/stable/financial-estimates) · [Stock grades](https://site.financialmodelingprep.com/developer/docs/stable/grades)

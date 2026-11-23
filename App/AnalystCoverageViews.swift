@@ -362,6 +362,7 @@ struct AnalystCoverageView: View {
     @State private var preview = false
     @State private var retry = 0
     @State private var selectedQuarter: String?
+    @State private var selectedForecast: String?
     @State private var loaded: Loaded?
 
     private struct Loaded {
@@ -370,6 +371,8 @@ struct AnalystCoverageView: View {
         let actuals: [CoverageEarningsPoint]
         let exhibit: CoveredEPSExhibit?
         let coverage: AnalystCoverage?
+        let attributed: AnalystWireSnapshot?
+        let loadingAnalysts: Bool
         let error: Bool
     }
 
@@ -404,14 +407,16 @@ struct AnalystCoverageView: View {
                 } else { ProgressView("Reading earnings data") }
             }.padding(20).readableWidth()
         }.canvasBackground().navigationTitle("Earnings & estimates").navigationBarTitleDisplayMode(.inline)
+        .refreshable { retry += 1 }
         .task(id: request) {
             let key = request
             if key.sample {
                 loaded = .init(request: key, scorecard: nil, actuals: SampleAnalystCoverage.actuals(), exhibit: nil,
-                               coverage: SampleAnalystCoverage.example(for: company), error: false)
+                               coverage: SampleAnalystCoverage.example(for: company), attributed: nil, loadingAnalysts: false, error: false)
                 return
             }
             async let analyst = provider?.coverage(for: company)
+            async let attributed = key.connected ? owner.readAnalystSnapshot(for: key.company) : nil
             async let exhibit = readExhibit(connected: key.connected)
             var history: OwnerFinancialHistory?
             var failed = false
@@ -419,17 +424,25 @@ struct AnalystCoverageView: View {
                 do { history = try await owner.readFinancialHistory(for: company) }
                 catch { failed = true }
             }
+            let release = await exhibit
+            guard !Task.isCancelled, key == request else { return }
+            let scorecard = ReportedEarningsScorecard.make(from: history, for: company)
+            let actuals = CoverageEarningsPoint.reported(in: history, for: company)
+            if scorecard?.quarters.contains(where: { $0.id == selectedQuarter }) != true { selectedQuarter = scorecard?.quarters.first?.id }
+            loaded = .init(request: key, scorecard: scorecard, actuals: actuals, exhibit: release,
+                           coverage: nil, attributed: nil, loadingAnalysts: key.connected || provider != nil, error: failed)
+
             var coverage: AnalystCoverage?
             do {
                 if let value = try await analyst, value.symbol == company.symbol, value.cik == company.cik, !value.isSample { coverage = value }
             } catch { failed = true }
-            let release = await exhibit
+            var receipt: AnalystWireSnapshot?
+            do { receipt = try await attributed }
+            catch { failed = true }
             guard !Task.isCancelled, key == request else { return }
-            // One validated history read feeds both the scorecard and the estimate comparison.
-            let scorecard = ReportedEarningsScorecard.make(from: history, for: company)
-            if scorecard?.quarters.contains(where: { $0.id == selectedQuarter }) != true { selectedQuarter = scorecard?.quarters.first?.id }
-            loaded = .init(request: key, scorecard: scorecard, actuals: CoverageEarningsPoint.reported(in: history, for: company),
-                           exhibit: release, coverage: coverage, error: failed)
+            if receipt?.annualEstimates.contains(where: { $0.id == selectedForecast }) != true { selectedForecast = nil }
+            loaded = .init(request: key, scorecard: scorecard, actuals: actuals, exhibit: release,
+                           coverage: coverage, attributed: receipt, loadingAnalysts: false, error: failed)
         }
     }
 
@@ -602,13 +615,80 @@ struct AnalystCoverageView: View {
                 Hairline()
             }
         }
-        if loaded.coverage == nil {
-            SectionHeader(title: "Analyst estimates")
-            Text(provider == nil ? "An analyst estimates source has yet to be connected. Reported results above come only from SEC filings."
-                                 : "Analyst coverage is unavailable for this company.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Button("Explore example estimates and ratings") { preview = true }.buttonStyle(SecondaryButtonStyle())
+        if loaded.loadingAnalysts {
+            ProgressView("Reading analyst estimates")
+        } else if loaded.coverage == nil {
+            if let snapshot = loaded.attributed, let source = snapshot.provider, snapshot.status == .available {
+                attributedAnalysts(snapshot, source: source)
+            } else {
+                SectionHeader(title: "Analyst estimates")
+                let missing = loaded.attributed?.status == .notConfigured || (loaded.attributed == nil && !loaded.error && provider == nil)
+                Text(missing ? "Connect an analyst data source to see forecasts and rating changes."
+                             : "Analyst coverage is unavailable for this company.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if loaded.attributed?.status == .unavailable { Button("Retry analyst source") { retry += 1 } }
+                Button("Explore example estimates and ratings") { preview = true }.buttonStyle(SecondaryButtonStyle())
+            }
         }
+    }
+
+    @ViewBuilder private func attributedAnalysts(_ snapshot: AnalystWireSnapshot, source: AnalystWireSnapshot.Provider) -> some View {
+        SectionHeader(title: "Analyst estimates", detail: "Annual consensus · \(source.name)")
+        if let checked = snapshot.estimatesRetrievedAt {
+            Text("Read \(ResearchDate.displayWithTimeZone(checked)) · Source reporting currency")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            let periods = snapshot.annualEstimates.sorted { $0.periodEnd < $1.periodEnd }
+            if let selected = periods.first(where: { $0.id == selectedForecast }) ?? periods.first {
+                Picker("Fiscal year end", selection: Binding(get: { selected.id }, set: { selectedForecast = $0 })) {
+                    ForEach(periods) { Text(ResearchDate.display($0.periodEnd)).tag($0.id) }
+                }.pickerStyle(.menu)
+                if let revenue = selected.revenue { estimateRange(revenue, title: "Revenue") }
+                if let eps = selected.eps {
+                    estimateRange(eps, title: "Earnings per share")
+                    Text("EPS accounting basis unavailable from this source.").font(.footnote).foregroundStyle(Palette.muted)
+                }
+            } else {
+                Text("No upcoming annual estimates were returned.").font(.footnote)
+            }
+            if let link = URL(string: source.estimatesReference) { Link("About the estimates source", destination: link).font(.footnote) }
+        } else {
+            Text("Estimates unavailable.").font(.footnote)
+        }
+
+        Hairline()
+        SectionHeader(title: "Analyst rating changes", detail: source.name)
+        if let checked = snapshot.ratingsRetrievedAt {
+            Text("Read \(ResearchDate.displayWithTimeZone(checked))").font(.footnote).foregroundStyle(Palette.muted)
+            if snapshot.ratingActions.isEmpty { Text("No rating changes were returned.").font(.footnote) }
+            ForEach(snapshot.ratingActions, id: \.self) { change in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(change.firm).font(.headline)
+                    Text(change.previousGrade.map { "\($0) → \(change.newGrade)" } ?? change.newGrade).font(.subheadline)
+                    Text("\(ResearchDate.display(change.date)) · \(change.action)").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Hairline()
+            }
+            if let link = URL(string: source.ratingsReference) { Link("About the ratings source", destination: link).font(.footnote) }
+        } else {
+            Text("Rating changes unavailable.").font(.footnote)
+        }
+    }
+
+    private func estimateRange(_ range: AnalystWireSnapshot.EstimateRange, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(estimateAmount(range.average)).font(.display(.title2)).monospacedDigit()
+            Text("Low \(estimateAmount(range.low)) · High \(estimateAmount(range.high)) · \(range.contributors) estimates")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func estimateAmount(_ raw: String) -> String {
+        guard let number = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
+        if abs(number) >= 1_000_000 {
+            return number.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+        }
+        return number.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
     }
 
     private func readExhibit(connected: Bool) async -> CoveredEPSExhibit? {

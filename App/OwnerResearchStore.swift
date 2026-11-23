@@ -14,6 +14,7 @@ struct OwnerResearchLoaders {
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
+    var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
@@ -33,6 +34,7 @@ struct OwnerResearchLoaders {
         market = { try await client.market(symbol: $0, range: $1) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
+        analystSnapshot = { try await client.analystSnapshot(for: $0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
@@ -55,6 +57,7 @@ struct OwnerResearchLoaders {
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
+         analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
@@ -62,6 +65,7 @@ struct OwnerResearchLoaders {
         self.market = market
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
+        self.analystSnapshot = analystSnapshot
         self.brokeragePortfolio = brokeragePortfolio
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
@@ -591,6 +595,18 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate(expected: listing, now: now())
+        return result
+    }
+
+    func readAnalystSnapshot(for company: ResearchCompany) async throws -> AnalystWireSnapshot? {
+        try Task.checkCancellation()
+        guard isConnected, companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
+              let loader = loaders?.analystSnapshot else { return nil }
+        let session = sessionID
+        let result = try await loader(company)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try result?.validate(expected: company, now: now())
         return result
     }
 

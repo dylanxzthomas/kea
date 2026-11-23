@@ -74,6 +74,18 @@ class RuntimeTests(unittest.TestCase):
     def tree(self):
         return {str(p.relative_to(self.root)): (p.stat().st_mode, p.read_bytes()) for p in self.root.rglob("*") if p.is_file()}
 
+    def test_analyst_is_opt_in_and_uses_a_distinct_key(self):
+        self.assertIsNone(self.load().analyst_key_env)
+        config = {"provider": "financial_modeling_prep", "key_env": "KEA_ANALYST_KEY", "private_display_permitted": True}
+        self.value["analyst_data"] = config
+        self.assertEqual(self.load().analyst_key_env, "KEA_ANALYST_KEY")
+        config["private_display_permitted"] = False
+        with self.assertRaises(runtime.RuntimeConfigurationError):
+            self.load()
+        config.update(private_display_permitted=True, key_env="OWNER_RESEARCH_TOKEN")
+        with self.assertRaises(runtime.RuntimeConfigurationError):
+            self.load()
+
     def test_dryrun_config_and_paths_only_no_env_key_database_network_or_artifact_mutation(self):
         self.load()
         before = self.tree()

@@ -322,6 +322,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
         try await checkSECListings(api, clock: clock, token: token)
         try await checkBrokerage(api, clock: clock, token: token)
+        try await checkAnalysts(api, clock: clock, token: token)
         let delegate = OwnerResearchTransport()
         let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
         let task = session.dataTask(with: target)
@@ -375,6 +376,37 @@ private final class OwnerOfflineHTTP: URLProtocol {
             OwnerOfflineHTTP.status = code
             let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
         }
+        OwnerOfflineHTTP.status = 200
+    }
+
+    private static func checkAnalysts(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let company = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let stamp = ISO8601DateFormatter().string(from: clock)
+        let provider = ["name":"Financial Modeling Prep",
+                        "estimates_reference":"https://site.financialmodelingprep.com/developer/docs/stable/financial-estimates",
+                        "ratings_reference":"https://site.financialmodelingprep.com/developer/docs/stable/grades"]
+        let range: [String:Any] = ["low":"-1.25", "average":"-1", "high":"1", "contributors":4]
+        let future = ISO8601DateFormatter().string(from: clock.addingTimeInterval(3600 * 24 * 365)).prefix(10)
+        let estimates: [[String:Any]] = [["period_end":String(future), "eps":range, "revenue":NSNull()]]
+        let body: [String:Any] = ["schema_version":"analyst-snapshot-v1", "symbol":company.symbol, "cik":company.cik,
+                                  "status":"available", "provider":provider, "estimates_retrieved_at":stamp, "ratings_retrieved_at":NSNull(),
+                                  "annual_estimates":estimates, "rating_actions":[]]
+        func set(_ fixture: [String:Any]) throws { OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: fixture) }
+        try set(body)
+        let result = try await api.analystSnapshot(for: company)
+        precondition(result?.annualEstimates.first?.eps?.average == "-1" && result?.ratingsRetrievedAt == nil)
+        let request = OwnerOfflineHTTP.captured.last!
+        precondition(request.httpMethod == "GET" && request.url?.path == "/owner/v1/analyst" && request.url?.query == "symbol=AAPL")
+        precondition(request.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
+        for change in [["cik":"0000789019"], ["annual_estimates":estimates + estimates],
+                       ["estimates_retrieved_at":NSNull()], ["provider":provider.merging(["ratings_reference":"https://unverified.invalid"]) { _, x in x }]] as [[String:Any]] {
+            try set(body.merging(change) { _, x in x })
+            do { _ = try await api.analystSnapshot(for: company); preconditionFailure("Malformatted analyst receipt accepted") }
+            catch OwnerResearchError.invalidResponse { }
+        }
+        OwnerOfflineHTTP.status = 404
+        let missing = try await api.analystSnapshot(for: company)
+        precondition(missing == nil)
         OwnerOfflineHTTP.status = 200
     }
 

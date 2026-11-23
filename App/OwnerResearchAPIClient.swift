@@ -137,21 +137,27 @@ final class OwnerResearchAPIClient {
 
     func searchSECListings(query: String) async throws -> SECListingSearchReceipt? {
         guard SECListing.validQuery(query) else { throw OwnerResearchError.invalidResponse }
-        let receipt: SECListingSearchReceipt? = try await optionalListingRead(path: "owner/v1/listings", query: [.init(name: "q", value: query)])
+        let receipt: SECListingSearchReceipt? = try await optionalOwnerRead(path: "owner/v1/listings", query: [.init(name: "q", value: query)])
         try receipt?.validate(now: Date())
         return receipt
     }
 
     func secListingDetail(_ listing: SECListing) async throws -> SECListingDetailReceipt? {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
-        let receipt: SECListingDetailReceipt? = try await optionalListingRead(path: "owner/v1/listing", query: [
+        let receipt: SECListingDetailReceipt? = try await optionalOwnerRead(path: "owner/v1/listing", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange)
         ])
         try receipt?.validate(expected: listing, now: Date())
         return receipt
     }
 
-    private func optionalListingRead<T: Decodable>(path: String, query: [URLQueryItem]) async throws -> T? {
+    func analystSnapshot(for company: ResearchCompany) async throws -> AnalystWireSnapshot? {
+        let receipt: AnalystWireSnapshot? = try await optionalOwnerRead(path: "owner/v1/analyst", query: [.init(name: "symbol", value: company.symbol)])
+        try receipt?.validate(expected: company, now: Date())
+        return receipt
+    }
+
+    private func optionalOwnerRead<T: Decodable>(path: String, query: [URLQueryItem]) async throws -> T? {
         do { let receipt: T = try await get(path: path, query: query); return receipt }
         catch OwnerResearchError.draftUnavailable { return nil }
         catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }

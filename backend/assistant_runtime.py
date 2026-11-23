@@ -30,6 +30,7 @@ from .issuer_news import IssuerNewsProvider
 from .market_history import MarketHistory
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
+from .owner_analyst import OwnerAnalystCoverage
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
 from .owner_brokerage import OwnerBrokerage, SnapTradePersonalReader
 from .owner_listings import OwnerSECListings
@@ -195,6 +196,7 @@ class RuntimeConfig:
     open_ended: bool = False
     market_settings: MarketSettings | None = None
     brokerage_settings: BrokerageSettings | None = None
+    analyst_key_env: str | None = None
 
     def __post_init__(self):
         if (_stamp(self.period_start) >= _stamp(self.period_end)
@@ -227,6 +229,15 @@ class RuntimeConfig:
             if (not isinstance(self.brokerage_settings, BrokerageSettings)
                     or set(self.brokerage_settings.credential_names).intersection((self.api_key_env, *market_names))):
                 raise RuntimeConfigurationError("Brokerage reads require credentials distinct from research and market data.")
+        if self.analyst_key_env is not None:
+            reserved = {self.api_key_env, "OWNER_RESEARCH_TOKEN"}
+            if self.market_settings is not None:
+                reserved.update((self.market_settings.key_id_env, self.market_settings.secret_key_env))
+            if self.brokerage_settings is not None:
+                reserved.update(self.brokerage_settings.credential_names)
+            if (not isinstance(self.analyst_key_env, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", self.analyst_key_env)
+                    or self.analyst_key_env in reserved):
+                raise RuntimeConfigurationError("Analyst coverage requires a dedicated provider credential.")
         if type(self.https_origins) is not tuple:
             raise RuntimeConfigurationError("HTTPS origins must be an immutable explicit tuple.")
         if self.https_origins:
@@ -344,7 +355,7 @@ def load_runtime_config(path):
     value = json.loads(raw, object_pairs_hook=_pairs,
                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
     _shape(value, {"schema", "research_db", "cost_db", "job_db", "sec_cache_dir", "budget", "sec", "questions", "plans", "credentials"},
-           {"https_origins", "port", "auto_policies", "filing_watch_enabled", "market_data", "brokerage"})
+           {"https_origins", "port", "auto_policies", "filing_watch_enabled", "market_data", "brokerage", "analyst_data"})
     if value["schema"] != SCHEMA:
         raise RuntimeConfigurationError("Unsupported private runtime configuration version.")
     base = path.parent
@@ -375,6 +386,12 @@ def load_runtime_config(path):
     origins = value.get("https_origins", [])
     if type(origins) is not list:
         raise RuntimeConfigurationError("Supply an explicit list of canonical HTTPS origins.")
+    analyst_key_env = None
+    if "analyst_data" in value:
+        analyst = _shape(value["analyst_data"], {"provider", "key_env", "private_display_permitted"})
+        if analyst["provider"] != "financial_modeling_prep" or analyst["private_display_permitted"] is not True or analyst["key_env"] is None:
+            raise RuntimeConfigurationError("Analyst data requires Financial Modeling Prep permission for the intended display.")
+        analyst_key_env = analyst["key_env"]
     return RuntimeConfig(*(_path(value[key], base) for key in ("research_db", "cost_db", "job_db", "sec_cache_dir")),
                          budget["period_start"], budget["period_end"], _money(budget["cap_usd"]), _money(budget["authorized_remaining_usd"]),
                          sec["user_agent"], sec["source_basis"], questions, tuple(plans),
@@ -384,7 +401,8 @@ def load_runtime_config(path):
                          filing_watch_enabled=value.get("filing_watch_enabled", False),
                          open_ended=budget.get("open_ended", False),
                          market_settings=_market_settings(value["market_data"]) if "market_data" in value else None,
-                         brokerage_settings=_brokerage_settings(value["brokerage"]) if "brokerage" in value else None)
+                         brokerage_settings=_brokerage_settings(value["brokerage"]) if "brokerage" in value else None,
+                         analyst_key_env=analyst_key_env)
 
 
 def _active_period(config, at):
@@ -583,15 +601,24 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                                now=utc_now)
     market_data = None
     brokerage = None
+    analyst = None
     market_environment = os.environ if market_environment is None else market_environment
+    market_names = () if config.market_settings is None else (config.market_settings.key_id_env, config.market_settings.secret_key_env)
+    market_credentials = tuple(market_environment.get(name) for name in market_names)
     if config.market_settings is not None:
         market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
     if config.brokerage_settings is not None:
-        market_credentials = () if config.market_settings is None else (
-            market_environment.get(config.market_settings.key_id_env), market_environment.get(config.market_settings.secret_key_env),
-        )
         brokerage = config.brokerage_settings.owner_brokerage(market_environment,
                                                               other_credentials=(api_key, token, *market_credentials))
+    if config.analyst_key_env is not None:
+        brokerage_names = () if config.brokerage_settings is None else config.brokerage_settings.credential_names
+        other_credentials = (api_key, token, *market_credentials, *(market_environment.get(name) for name in brokerage_names))
+        key = market_environment.get(config.analyst_key_env, "")
+        if key not in other_credentials:
+            try:
+                analyst = OwnerAnalystCoverage(key)
+            except ValueError:
+                pass
     issuer_news = IssuerNewsProvider()
     issuer_calendar = IssuerCalendar()
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
@@ -600,7 +627,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
                                 issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage,
-                                listings=OwnerSECListings(sec, history_archive=market_history))
+                                listings=OwnerSECListings(sec, history_archive=market_history), analyst=analyst)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,

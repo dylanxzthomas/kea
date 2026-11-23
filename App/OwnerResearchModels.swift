@@ -114,6 +114,92 @@ struct SECListingDetailReceipt: Decodable {
 
 
 /// A read-only brokerage snapshot. Only the open Linked accounts screen retains this response.
+struct AnalystWireSnapshot: Decodable {
+    enum Status: String, Decodable { case available, notConfigured = "not_configured", unsupported, unavailable }
+    struct Provider: Decodable {
+        let name: String
+        let estimatesReference: String
+        let ratingsReference: String
+    }
+    struct EstimateRange: Decodable {
+        let low: String
+        let average: String
+        let high: String
+        let contributors: Int
+
+        var valid: Bool {
+            let values = [low, average, high].compactMap { value -> Decimal? in
+                guard value.range(of: #"\A-?[0-9]{1,26}(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+                return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
+            }
+            return values.count == 3 && values[0] <= values[1] && values[1] <= values[2] && (1...500).contains(contributors)
+        }
+    }
+    struct Estimate: Decodable, Identifiable {
+        let periodEnd: String
+        let revenue: EstimateRange?
+        let eps: EstimateRange?
+        var id: String { periodEnd }
+    }
+    struct Rating: Decodable, Hashable {
+        let date: String
+        let firm: String
+        let newGrade: String
+        let previousGrade: String?
+        let action: String
+    }
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: Status
+    let provider: Provider?
+    let estimatesRetrievedAt: String?
+    let ratingsRetrievedAt: String?
+    let annualEstimates: [Estimate]
+    let ratingActions: [Rating]
+
+    func validate(expected: ResearchCompany, now: Date) throws {
+        func validStamp(_ value: String?) -> Bool {
+            guard let value else { return true }
+            return OwnerFilingCheckValidator.timestamp(value).map { $0 <= now.addingTimeInterval(300) } ?? false
+        }
+        func validDay(_ value: String) -> Bool {
+            value.count == 10 && OwnerFilingCheckValidator.timestamp(value, dateAllowed: true) != nil
+        }
+        func readable(_ value: String, max: Int) -> Bool {
+            !value.isEmpty && value.count <= max && value == value.trimmingCharacters(in: .whitespacesAndNewlines)
+                && value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        }
+
+        guard schemaVersion == "analyst-snapshot-v1", symbol == expected.symbol, cik == expected.cik,
+              validStamp(estimatesRetrievedAt), validStamp(ratingsRetrievedAt),
+              (estimatesRetrievedAt != nil || annualEstimates.isEmpty), (ratingsRetrievedAt != nil || ratingActions.isEmpty),
+              annualEstimates.count <= 5, Set(annualEstimates.map(\.id)).count == annualEstimates.count,
+              ratingActions.count <= 12, Set(ratingActions).count == ratingActions.count else { throw OwnerResearchError.invalidResponse }
+        let hasRead = estimatesRetrievedAt != nil || ratingsRetrievedAt != nil
+        switch status {
+        case .notConfigured, .unsupported:
+            guard provider == nil && !hasRead else { throw OwnerResearchError.invalidResponse }
+        case .available, .unavailable:
+            guard let provider, provider.name == "Financial Modeling Prep",
+                  provider.estimatesReference == "https://site.financialmodelingprep.com/developer/docs/stable/financial-estimates",
+                  provider.ratingsReference == "https://site.financialmodelingprep.com/developer/docs/stable/grades",
+                  (status == .available) == hasRead else { throw OwnerResearchError.invalidResponse }
+        }
+        for estimate in annualEstimates {
+            guard let estimatesRetrievedAt, validDay(estimate.periodEnd), estimate.periodEnd >= String(estimatesRetrievedAt.prefix(10)),
+                  estimate.revenue != nil || estimate.eps != nil, estimate.revenue?.valid ?? true, estimate.eps?.valid ?? true,
+                  estimate.revenue.map({ Decimal(string: $0.low, locale: Locale(identifier: "en_US_POSIX")).map { $0 >= 0 } ?? false }) ?? true
+            else { throw OwnerResearchError.invalidResponse }
+        }
+        for rating in ratingActions {
+            guard let ratingsRetrievedAt, validDay(rating.date), rating.date <= String(ratingsRetrievedAt.prefix(10)),
+                  readable(rating.firm, max: 120), readable(rating.newGrade, max: 48), readable(rating.action, max: 32),
+                  rating.previousGrade.map({ readable($0, max: 48) }) ?? true else { throw OwnerResearchError.invalidResponse }
+        }
+    }
+}
+
 struct BrokeragePortfolioReceipt: Decodable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
     struct Account: Decodable, Identifiable {
@@ -196,7 +282,7 @@ struct BrokeragePortfolioReceipt: Decodable {
         }
         guard source == "SnapTrade", retrievedAt != nil else { throw OwnerResearchError.invalidResponse }
         for account in accounts {
-            guard matches(account.id, #"\A[0-9a-f]{64}\z"#), readable(account.name), account.unsupportedPositions >= 0,
+            guard matches(account.id, #"\A[0-9a-f]{64}\z"#), readable(account.name), (0...1_000_000).contains(account.unsupportedPositions),
                   validTime(account.positionsAsOf), validTime(account.cashAsOf) else { throw OwnerResearchError.invalidResponse }
             let positions = account.positions ?? []
             guard Set(positions.map { $0.id.lowercased() }).count == positions.count else { throw OwnerResearchError.invalidResponse }

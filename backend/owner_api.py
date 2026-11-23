@@ -18,6 +18,7 @@ from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
+from .owner_analyst import ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, brokerage_response
 from .owner_listings import DETAIL_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings, listing_search_response
@@ -96,7 +97,7 @@ class DatabaseOwnerReader:
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
                  quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None,
-                 brokerage=None, listings=None):
+                 brokerage=None, listings=None, analyst=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -118,11 +119,14 @@ class OwnerResearchService:
             raise ValueError("An explicit read-only brokerage capability is required.")
         if listings is not None and not isinstance(listings, OwnerSECListings):
             raise ValueError("An explicit SEC listing capability is required.")
+        if analyst is not None and not isinstance(analyst, OwnerAnalystCoverage):
+            raise ValueError("An explicit analyst data capability is required.")
         self.market_data = market_data
         self.issuer_news = issuer_news
         self.issuer_calendar = issuer_calendar
         self.brokerage = brokerage
         self.listings = listings
+        self.analyst = analyst
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
@@ -222,6 +226,16 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if target.query:
                         raise ValueError()
                     self.send_json(200, service.brokerage_portfolio())
+                    return
+                if target.path == ANALYST_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                    if set(values) != {"symbol"} or len(values["symbol"]) != 1:
+                        raise ValueError()
+                    symbol = values["symbol"][0]
+                    if symbol not in COMPANY_BY_SYMBOL:
+                        raise ValueError()
+                    cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+                    self.send_json(200, analyst_snapshot(symbol, cik) if service.analyst is None else service.analyst.read(symbol, cik))
                     return
                 if target.path in {SEARCH_ROUTE, DETAIL_ROUTE}:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
