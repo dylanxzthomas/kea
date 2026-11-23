@@ -6,7 +6,7 @@ Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.
 
 ## Product and engineering decisions
 
-The product is a company research destination: discovery or a followed-company update leads to a company overview, financial evidence, investment arguments and original sources. A saved question and later alert preserve that context. The feed is one entrance, not the entire research product. The target interface follows Today → Companies → Saved and the reading/evidence continuity defined in WORKFLOWS.md. No new valuation-completion gate is required to read a useful company update.
+The product is a company research destination: discovery or a followed-company update leads to a company overview, financial evidence, investment arguments and original sources. A saved question and later alert preserve that context. The feed is one entrance, not the entire research product. The target interface follows Today, Companies, Updates and Saved and the reading/evidence continuity defined in WORKFLOWS.md. No new valuation-completion gate is required to read a useful company update.
 
 | Decision | Selected approach | Reason and boundary |
 |---|---|---|
@@ -39,6 +39,51 @@ This table describes the observed checkout, not planned work that has already pa
 | Broader connectors | SEC submissions/EDGAR and explicitly configured OpenAI Responses are in the private pipeline | Quotes, broker holdings, licensed news, earnings-call/transcript services and automatic alert delivery are not connected. Add the minimum permitted sources needed for the supported investor question. |
 
 No code from the old analyst is imported. Small provenance or deterministic-math patterns can be reimplemented with local tests if useful. Historical analyst datasets, reports, budget ledgers and incomplete valuation machinery do not become startup requirements.
+
+## Native app routes and data sources
+
+The iPhone app has four tabs. Each keeps its own navigation history. Company routes carry the ticker, and a Financials link can also select the metric and period. A brief opened from Saved resolves the version the reader kept.
+
+```mermaid
+flowchart TD
+    Root["ResearchRootView · AppRouter"] --> Today["Today"]
+    Root --> Directory["Companies"]
+    Root --> Updates["Updates"]
+    Root --> Saved["Saved"]
+    Root --> Settings["Settings · source and private connection"]
+    Today --> Watch["Watched companies · reported revenue and YoY"]
+    Today --> Article["Research brief"]
+    Directory --> Compare["Screen and compare · annual or quarterly"]
+    Directory --> Hub["Company overview · company switcher"]
+    Watch --> Hub
+    Compare --> Financials["Company Financials · metric and period"]
+    Hub --> Financials
+    Hub --> Quotes["Market chart · range and trade time"]
+    Hub --> Research["Company Research · briefs and follow-up"]
+    Hub --> Sources["Company Sources"]
+    Updates --> Events["Automatic SEC filing changes"]
+    Events --> Desk["Private desk · versioned brief"]
+    Saved --> Article
+    Saved --> Desk
+    Article --> Evidence["Evidence and original documents"]
+    Desk --> Evidence
+    Desk --> Ask["Cited follow-up"]
+    Research --> Desk
+    Sources --> Evidence
+    Watch --> Evidence
+    Financials --> Evidence
+```
+
+| Component | Reads or writes | Connection or storage |
+|---|---|---|
+| ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
+| OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
+| Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
+| Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
+| CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
+| OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
+
+The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
 
 ## Information flow and ownership boundary
 
