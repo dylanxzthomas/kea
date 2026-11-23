@@ -1181,6 +1181,17 @@ private struct LinkedBrokerageAccounts: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .accessibilityHint("Open company research")
+        } else if let exchange = secExchange(for: position) {
+            NavigationLink {
+                BrokerageListingResearch(ticker: position.ticker, exchange: exchange).id(owner.sessionID)
+            } label: {
+                HStack {
+                    Text(caption).font(.headline).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityHint("Find SEC research for this holding")
         } else {
             Text(caption).font(.headline)
         }
@@ -1208,8 +1219,65 @@ private struct LinkedBrokerageAccounts: View {
         stamp.map { "As of " + displayTime($0) } ?? "As-of time unavailable"
     }
 
+    private func secExchange(for position: BrokeragePortfolioReceipt.Position) -> String? {
+        guard position.currency == "USD", position.kind != .etf else { return nil }
+        switch position.exchange {
+        case "XNAS", "XNGS", "XNMS", "XNCM": return "Nasdaq"
+        case "XNYS": return "NYSE"
+        case "XASE": return "NYSE American"
+        default: return nil
+        }
+    }
+
     private func displayTime(_ stamp: String) -> String {
         ResearchDate.displayWithTimeZone(stamp)
+    }
+}
+
+private struct BrokerageListingResearch: View {
+    let ticker: String
+    let exchange: String
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var listing: SECListing?
+    @State private var status: Status = .loading
+    @State private var attempt = 0
+
+    private enum Status { case loading, unavailable, unmatched }
+
+    var body: some View {
+        Group {
+            if let listing, owner.isConnected {
+                SECListingView(listing: listing)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch status {
+                    case .loading: ProgressView("Finding SEC records")
+                    case .unavailable:
+                        Text("The SEC listing could not be checked.")
+                        if owner.isConnected { Button("Try again") { attempt += 1 } }
+                    case .unmatched: Text("Kea couldn’t confirm this ticker and exchange in SEC records.")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(20).readableWidth().canvasBackground()
+                .navigationTitle(ticker).navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .task(id: attempt) {
+            status = .loading
+            do {
+                let receipt = try await owner.searchSECListings(ticker)
+                try Task.checkCancellation()
+                guard let receipt, receipt.status == .available else { status = .unavailable; return }
+                let normalizedTicker = ticker.replacingOccurrences(of: ".", with: "-")
+                let matches = receipt.listings.filter {
+                    $0.exchange == exchange && $0.symbol.replacingOccurrences(of: ".", with: "-") == normalizedTicker
+                }
+                guard matches.count == 1 else { status = .unmatched; return }
+                listing = matches.first
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { status = .unavailable } }
+        }
     }
 }
 #endif

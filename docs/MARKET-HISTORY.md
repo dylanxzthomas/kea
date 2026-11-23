@@ -19,6 +19,8 @@ Queries can use an as-filed cutoff with an additional acquisition cutoff for fac
 
 The private financial refresh loop indexes retained snapshots after its public-source refresh. The Financials reader uses the current receipt first and can revalidate an archived original if that receipt is unavailable. The private service accepts up to forty quarterly points for updated clients. A live private HTTPS check verified NVIDIA, Apple, Alphabet and TSMC history, the earlier client limit and the existing filing monitor. Physical iPhone verification remains pending.
 
+Companies search can read the official SEC listing catalog for Nasdaq, NYSE and NYSE American, with 7,611 listings for 6,022 issuer IDs in the verified November 23 snapshot. Opening an exact match reads that issuer’s recent filing links and up to five annual USD periods per supported figure on demand. This lookup has its own scope. The seeded history remains indexed for 11 issuers. [SEC ticker and exchange data](https://www.sec.gov/edgar/search-filings/accessing-edgar-data)
+
 ```mermaid
 flowchart LR
     SEC["SEC Company Facts"] --> Receipts["Verified issuer snapshots"]

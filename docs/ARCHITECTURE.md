@@ -66,8 +66,11 @@ flowchart TD
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     LinkedAccounts --> Hub
+    LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
     LinkedAccounts --> HoldingsDigest
     Directory --> Hub["Company overview · company switcher"]
+    Directory --> SearchSEC
+    SearchSEC --> SECCompany["Verified SEC listing · annual financials and original filings"]
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
     Portfolio --> Hub
@@ -149,6 +152,7 @@ flowchart TD
 |---|---|---|
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
+| SEC listing search and reader | Find a listing by symbol or company name. Recheck exact ticker, exchange and SEC issuer before opening published filings and up to five annual periods per available metric | Authenticated `/owner/v1/listings` and `/owner/v1/listing`; official SEC ticker associations, Submissions and Company Facts. Brokerage lookup sends the held ticker and matches the reported MIC to the SEC exchange |
 | Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Company filing browser | Filter an issuer’s recent SEC filings by category or form, sort by date, and open the original document or filing index | Retained private monitor data and an explicit single-company SEC check |
@@ -300,6 +304,6 @@ Test the branding/reading hypothesis against the tasks and same accessible infor
 
 ## Later authorized holdings connection
 
-The first release uses manual company follows. A later read-only brokerage connection can distinguish owned positions from followed companies and prioritize research by holdings. No linking SDK, account access, token or actual portfolio is configured now.
+Manual follows and device-local portfolios work independently. The development app also has a read-only SnapTrade Personal adapter for positions and cash, with digest scoping by selected account. Actual accounts require the owner to authorize a brokerage through SnapTrade and supply private server credentials. Market data and its entitlements are configured separately.
 
 [Plaid Investments](https://plaid.com/docs/investments/) documents consent through Link, server-side token exchange, holdings retrieval and update webhooks. Its documented cadence is periodic, commonly detecting changes after market hours, rather than continuous real-time completeness. Evaluate supported brokers, commercial access and costs before choosing a provider. Keep provider tokens server-side; request only the actual feature scope. Show each account's last successful sync, stale/relink state, disconnection and consent revocation. Do not infer ownership from a follow or represent a disconnected account as current. Accounts, deletion/retention, consent and secure token lifecycle are additional product work, not a prerequisite for reading research.

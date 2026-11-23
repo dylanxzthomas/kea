@@ -320,6 +320,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.companies(); preconditionFailure("HTML accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
         OwnerOfflineHTTP.mime = "application/json"; OwnerOfflineHTTP.data = Data(repeating:120, count:2_000_001)
         do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
+        try await checkSECListings(api, clock: clock, token: token)
         try await checkBrokerage(api, clock: clock, token: token)
         let delegate = OwnerResearchTransport()
         let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
@@ -375,6 +376,51 @@ private final class OwnerOfflineHTTP: URLProtocol {
             let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
         }
         OwnerOfflineHTTP.status = 200
+    }
+
+    private static func checkSECListings(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let stamp = ISO8601DateFormatter().string(from: clock)
+        let identity = ["symbol":"TEST-B", "name":"Example SEC Issuer", "cik":"0000001234", "exchange":"NYSE"]
+        let expected = SECListing(symbol:"TEST-B", name:"Example SEC Issuer", cik:"0000001234", exchange:"NYSE")
+        let accession = "0000004444-25-000002"
+        let base = "https://www.sec.gov/Archives/edgar/data/1234/000000444425000002/"
+        let point = ["period_start":"2024-01-01","period_end":"2024-12-31","value":"90.125","form":"10-K",
+                     "filed_at":"2025-02-21","accession":accession,"filing_url":base+accession+"-index.html"]
+        let filing = ["form":"10-K","accession":accession,"filed_at":"2025-02-21","document_url":base+"annual.htm"]
+        let metric: [String:Any] = ["id":"revenue","label":"Revenue","unit":"USD","accounting_basis":"US GAAP","points":[point]]
+        let detail: [String:Any] = ["listing":identity,"schema_version":"sec-listing-detail-v1","filings_retrieved_at":stamp,
+                                    "financials_retrieved_at":stamp,"annual_metrics":[metric],"filings":[filing]]
+        func set(_ body: [String:Any]) throws { OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: body) }
+        OwnerOfflineHTTP.status=200
+        OwnerOfflineHTTP.mime="application/json"
+        OwnerOfflineHTTP.responseURL=nil
+        try set(["schema_version":"sec-listing-search-v1","status":"available","retrieved_at":stamp,"listings":[identity]])
+        let matches = try await api.searchSECListings(query:"TEST.B")
+        precondition(matches?.listings == [expected])
+        let request = OwnerOfflineHTTP.captured.last!
+        precondition(request.httpMethod == "GET" && request.url?.path == "/owner/v1/listings" && request.url?.query == "q=TEST.B")
+        precondition(request.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
+        try set(detail)
+        let loaded = try await api.secListingDetail(expected)
+        precondition(loaded?.filings[0].documentUrl == base+"annual.htm" && loaded?.annualMetrics[0].points[0].value == "90.125")
+        let params = URLComponents(url:OwnerOfflineHTTP.captured.last!.url!,resolvingAgainstBaseURL:false)!.queryItems!
+        precondition(params == [.init(name:"symbol",value:"TEST-B"),.init(name:"cik",value:"0000001234"),.init(name:"exchange",value:"NYSE")])
+        for spec in [detail.merging(["listing":identity.merging(["exchange":"Nasdaq"]) { _,x in x }]) { _,x in x },
+                     detail.merging(["filings_retrieved_at":NSNull()]) { _,x in x },
+                     detail.merging(["annual_metrics":[metric.merging(["unit":"USD/shares"]) { _,x in x }]]) { _,x in x },
+                     detail.merging(["filings":[filing.merging(["document_url":base+"../annual.htm"]) { _,x in x }]]) { _,x in x },
+                     detail.merging(["annual_metrics":[metric.merging(["points":[point.merging(["filing_url":base.replacingOccurrences(of:"/1234/",with:"/1235/")+"annual.htm"]) { _,x in x }]]) { _,x in x }]]) { _,x in x }] {
+            try set(spec)
+            do { _ = try await api.secListingDetail(expected); preconditionFailure("Inconsistent SEC detail accepted") }
+            catch OwnerResearchError.invalidResponse {}
+        }
+        try set(detail.merging(["annual_metrics":[],"filings":[],"financials_retrieved_at":NSNull()]) { _,x in x })
+        let partial = try await api.secListingDetail(expected)
+        precondition(partial?.financialsRetrievedAt == nil && partial?.filingsRetrievedAt != nil)
+        OwnerOfflineHTTP.status=404
+        let oldSearch = try await api.searchSECListings(query:"Test"); let oldDetail = try await api.secListingDetail(expected)
+        precondition(oldSearch == nil && oldDetail == nil)
+        OwnerOfflineHTTP.status=200
     }
 
 }

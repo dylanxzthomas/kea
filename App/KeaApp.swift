@@ -107,6 +107,7 @@ enum Route: Hashable, Codable {
     case priceAlerts(symbol: String?)
     case companyNotebook(symbol: String)
     case notebook
+    case secListing(SECListing)
     case company(String)
     case companySection(symbol: String, section: HubTab)
     case companyFinancials(symbol: String, selection: FinancialHistorySelection)
@@ -275,6 +276,7 @@ extension View {
             case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
             case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)
             case .notebook: CompanyNotebookIndexView()
+            case .secListing(let listing): SECListingView(listing: listing).id(listing)
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .companySection(let symbol, let section):
                 CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)

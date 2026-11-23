@@ -17,6 +17,8 @@ struct CompaniesView: View {
     private var watchlist = CompanyFollowing()
 
     var body: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searchesSEC = !query.isEmpty && watchlist.usesPrivateDesk
         let selected = watchlist.followedSymbols
         let matches = watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
         let following = matches.filter { selected.contains($0.symbol) }
@@ -33,7 +35,7 @@ struct CompaniesView: View {
                         .accessibilityIdentifier("companies.compare")
                 }
 
-                if following.isEmpty && others.isEmpty {
+                if following.isEmpty && others.isEmpty && !searchesSEC {
                     TodayEmptyState(symbol: "magnifyingglass", title: "No supported match for “\(search)”",
                                     message: "Search Kea's covered companies by ticker or name.",
                                     primary: ("Clear search", { search = "" }))
@@ -50,13 +52,17 @@ struct CompaniesView: View {
                         if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
                     }
                 }
+                if searchesSEC {
+                    SECListingSearchSection(query: query, curated: watchlist.directory)
+                        .id(SECListingSearchSection.Key(session: owner.sessionID, query: query))
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 28)
             .readableWidth()
         }
         .canvasBackground()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search supported companies")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: watchlist.usesPrivateDesk ? "Search ticker or company name" : "Search supported companies")
         .sheet(isPresented: $showsPortfolio, onDismiss: {
             if let selectedHolding { router.push(.company(selectedHolding), in: .companies) }
             selectedHolding = nil
@@ -103,6 +109,201 @@ struct CompaniesView: View {
                 NoticeView(text: "Showing the built-in list. \(message)", symbol: "exclamationmark.triangle", tone: .caution)
                 Button("Retry") { store.loadDirectory() }.font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
             }
+        }
+    }
+}
+
+private struct SECListingSearchSection: View {
+    struct Key: Hashable { let session: UUID; let query: String }
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    let query: String
+    let curated: [ResearchCompany]
+    @State private var state: SearchState = .searching
+    @State private var attempt = 0
+
+    private enum SearchState { case searching, unsupported, unavailable, found([SECListing]) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if SECListing.validQuery(query) {
+                switch state {
+                case .searching:
+                    ProgressView("Searching SEC listings")
+                case .unsupported:
+                    Text("SEC listing search is unavailable on this private desk.")
+                case .unavailable:
+                    Text("The SEC listing directory couldn’t be read.")
+                    Button("Retry SEC search") { attempt += 1 }
+                case .found(let listings):
+                    let extra = listings.filter { listing in
+                        !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
+                    }
+                    if !extra.isEmpty {
+                        SectionHeader(title: "SEC listings")
+                        ForEach(extra) { listing in
+                            Button {
+                                // An SEC legal name can match even when the curated display name did not.
+                                if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
+                                    router.push(.company(local.symbol), in: .companies)
+                                } else {
+                                    router.push(.secListing(listing), in: .companies)
+                                }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(listing.symbol).font(.headline)
+                                        Text(listing.name).font(.subheadline)
+                                        Text(listing.exchange).font(.caption).foregroundStyle(Palette.muted)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(RowPressStyle())
+                            .accessibilityIdentifier("companies.sec." + listing.id)
+                            Hairline()
+                        }
+                    } else if listings.isEmpty && !curated.contains(where: { $0.matchesDirectoryQuery(query) }) {
+                        Text("No SEC listings match “\(query)”. Try another ticker or company name.")
+                    }
+                }
+            } else {
+                Text("Search by ticker or company name using up to 96 characters.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .task(id: attempt) {
+            guard SECListing.validQuery(query) else { return }
+            state = .searching
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+                let result = try await owner.searchSECListings(query)
+                try Task.checkCancellation()
+                if let result {
+                    state = result.status == .available ? .found(result.listings) : .unavailable
+                } else { state = .unsupported }
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { state = .unavailable } }
+        }
+    }
+}
+
+struct SECListingView: View {
+    let listing: SECListing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var store: ResearchStore
+
+    var body: some View {
+        if listing.valid && store.mode != .demo && owner.isConnected {
+            SECListingReader(listing: listing).id(owner.sessionID)
+        } else {
+            RouteUnavailableView(title: "SEC listing unavailable",
+                                 message: "Return to Companies to find a listing on your connected private desk.")
+        }
+    }
+}
+
+private struct SECListingReader: View {
+    let listing: SECListing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var state: StateOfRead = .loading
+    @State private var pass = 0
+
+    private enum StateOfRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                switch state {
+                case .loading: ProgressView("Reading SEC records")
+                case .missing:
+                    Text("This private desk couldn’t confirm the listing. Return to Companies to search again.")
+                case .failed:
+                    Text("The SEC records couldn’t be read.")
+                    Button("Retry") { pass += 1 }
+                case .loaded(let receipt):
+                    figures(receipt)
+                    filings(receipt)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle(listing.symbol).navigationBarTitleDisplayMode(.inline)
+        .task(id: pass) {
+            state = .loading
+            do {
+                let result = try await owner.readSECListing(listing)
+                try Task.checkCancellation()
+                state = result.map(StateOfRead.loaded) ?? .missing
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { state = .failed } }
+        }
+    }
+
+    @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
+        SectionHeader(title: "Annual financials", detail: "Up to five fiscal years from SEC Company Facts.")
+        if let time = receipt.financialsRetrievedAt {
+            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
+            if receipt.annualMetrics.isEmpty { Text("No comparable annual figures were found in the checked SEC facts.") }
+            ForEach(receipt.annualMetrics) { metric in
+                let points = metric.points.sorted { $0.periodEnd > $1.periodEnd }
+                if let latest = points.first {
+                    DisclosureGroup {
+                        ForEach(points) { point in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))").font(.caption)
+                                Text(metric.unit == "USD/shares" ? "USD \(point.value) per diluted share" : "USD \(point.value)")
+                                    .font(.subheadline).monospacedDigit()
+                                if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
+                                    CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(metric.label).font(.headline)
+                            if let value = latest.decimal {
+                                let amount = metric.unit == "USD/shares" ? value.formatted(.number.precision(.fractionLength(2...8))) + " per share"
+                                    : value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
+                                Text("USD " + amount).font(.headline).monospacedDigit()
+                            }
+                            Text("Year ended \(ResearchDate.display(latest.periodEnd)) · \(metric.accountingBasis)")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("Annual SEC financials are unavailable.")
+            Button("Retry financials") { pass += 1 }
+        }
+        Hairline()
+    }
+
+    @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {
+        SectionHeader(title: "Recent SEC filings", detail: "Up to 12 annual, interim and current reports, including amendments.")
+        if let time = receipt.filingsRetrievedAt {
+            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
+            if receipt.filings.isEmpty { Text("No filings of these forms were found in the checked submissions.") }
+            ForEach(receipt.filings.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }) { filing in
+                if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        CompactSECFilingLink(title: "\(filing.form) · Filed \(ResearchDate.display(filing.filedAt))", url: url)
+                        Text(filing.accession).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Hairline()
+                }
+            }
+        } else {
+            Text("Recent SEC filings are unavailable.")
+            Button("Retry filings") { pass += 1 }
         }
     }
 }

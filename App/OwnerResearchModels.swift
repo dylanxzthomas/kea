@@ -1,5 +1,118 @@
 import Foundation
 
+/// Routing stores a listing identity, never a caller-supplied filing link.
+struct SECListing: Codable, Hashable, Identifiable {
+    let symbol: String
+    let name: String
+    let cik: String
+    let exchange: String
+    var id: String { "\(cik):\(symbol):\(exchange)" }
+
+    var valid: Bool {
+        symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil
+        && cik.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil && (UInt64(cik) ?? 0) > 0
+        && ["NYSE", "Nasdaq", "NYSE American"].contains(exchange)
+        && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 200
+        && !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    }
+
+    static func validQuery(_ query: String) -> Bool {
+        query.count <= 96 && query.contains(where: { $0.isLetter || $0.isNumber }) && query == query.trimmingCharacters(in: .whitespacesAndNewlines)
+            && !query.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    }
+
+    /// SEC accessions can have a submitting agent's prefix. The archive directory must still
+    /// belong to this exact issuer, and its second component must be this exact accession.
+    func originalURL(_ text: String, accession: String) -> URL? {
+        guard valid, accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+              let issuer = UInt64(cik) else { return nil }
+        let prefix = "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/"
+        guard text.hasPrefix(prefix) else { return nil }
+        let file = String(text.dropFirst(prefix.count))
+        guard file != ".", file != "..", file.range(of: #"\A[A-Za-z0-9_.-]{1,200}\z"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: text)
+    }
+}
+
+struct SECListingSearchReceipt: Decodable {
+    enum Status: String, Decodable { case available, unavailable }
+    let schemaVersion: String
+    let status: Status
+    let retrievedAt: String?
+    let listings: [SECListing]
+
+    func validate(now: Date) throws {
+        guard schemaVersion == "sec-listing-search-v1", listings.count <= 12,
+              listings.allSatisfy(\.valid), Set(listings.map(\.id)).count == listings.count,
+              retrievedAt.map({ OwnerFilingCheckValidator.timestamp($0).map { $0 <= now.addingTimeInterval(300) } == true }) ?? true,
+              status == .available ? retrievedAt != nil : listings.isEmpty else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
+struct SECListingDetailReceipt: Decodable {
+    struct Filing: Decodable, Identifiable {
+        let form: String
+        let accession: String
+        let filedAt: String
+        let documentUrl: String
+        var id: String { accession }
+    }
+    struct Metric: Decodable, Identifiable {
+        let id: String
+        let label: String
+        let unit: String
+        let accountingBasis: String
+        let points: [OwnerFinancialHistory.Point]
+    }
+    let schemaVersion: String
+    let listing: SECListing
+    let filingsRetrievedAt: String?
+    let financialsRetrievedAt: String?
+    let filings: [Filing]
+    let annualMetrics: [Metric]
+
+    func validate(expected: SECListing, now: Date) throws {
+        func date(_ text: String) -> Date? {
+            guard text.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
+        }
+        func clock(_ raw: String?) throws -> Date? {
+            guard let raw else { return nil }
+            guard let observed = OwnerFilingCheckValidator.timestamp(raw), observed <= now.addingTimeInterval(300) else {
+                throw OwnerResearchError.invalidResponse
+            }
+            return observed
+        }
+        let filingClock = try clock(filingsRetrievedAt), figureClock = try clock(financialsRetrievedAt)
+        guard schemaVersion == "sec-listing-detail-v1", listing.valid, listing == expected,
+              filings.count <= 12, annualMetrics.count <= 5, Set(filings.map(\.id)).count == filings.count,
+              Set(annualMetrics.map(\.id)).count == annualMetrics.count else { throw OwnerResearchError.invalidResponse }
+        for filing in filings {
+            guard let filingClock, let filed = date(filing.filedAt), filed <= filingClock,
+                  ["10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "8-K", "8-K/A", "6-K", "6-K/A"].contains(filing.form),
+                  listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
+        }
+        let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
+        for metric in annualMetrics {
+            guard let figureClock, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
+                  metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
+                  !metric.points.isEmpty, metric.points.count <= 5, Set(metric.points.map(\.periodEnd)).count == metric.points.count else {
+                throw OwnerResearchError.invalidResponse
+            }
+            for point in metric.points {
+                guard let start = date(point.periodStart), let end = date(point.periodEnd), let filed = date(point.filedAt),
+                      (350...380).contains(Int(end.timeIntervalSince(start) / 86400) + 1), end <= filed, filed <= figureClock,
+                      ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"].contains(point.form),
+                      point.value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil,
+                      point.decimal != nil, listing.originalURL(point.filingUrl, accession: point.accession) != nil else {
+                    throw OwnerResearchError.invalidResponse
+                }
+            }
+        }
+    }
+}
+
+
 /// A read-only brokerage snapshot. Only the open Linked accounts screen retains this response.
 struct BrokeragePortfolioReceipt: Decodable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
