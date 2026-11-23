@@ -17,6 +17,7 @@ _NEXT = {
     "20-F": re.compile(r"(?im)^[ \t]*item[ \t]+5[. :\-]*\s*operating and financial review\b"),
 }
 _WITHHELD = re.compile(r"\b(?:table of contents|forward-looking statements|fiscal year ended|see also|item 1a)\b", re.I)
+_COMPANY_ALIASES = re.compile(r"^[^()]{1,70}\(([^()]{1,170})\)[, ]*(.*)$")
 _MONEY = re.compile(
     r"\b(?:derive\w*|generat\w*|earn\w*|consist\w*|primarily|substantially all)\b.{0,95}\b(?:revenue\w*|fees|subscriptions)\b"
     r"|\brevenue\w*\b.{0,95}\b(?:derived|generated|fees|subscriptions|sales of|consists)\b", re.I,
@@ -25,6 +26,7 @@ _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z", re.ASCII)
 _RAW_HASH = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MAX_WORDS = 25
+_PARSER = "sec-business-passages/3"
 
 
 def _lines(text, form):
@@ -53,9 +55,20 @@ def business_passages(text, form):
     lines = _lines(text, form)
     if not lines:
         return {}
-    result = {"business": _excerpt(lines[0])}
+    opening = lines[0]
+    aliases = _COMPANY_ALIASES.fullmatch(opening)
+    definitions = re.sub(r'''["'“”‘’]''', "", aliases[1].casefold()) if aliases is not None else ""
+    if (aliases is not None and len(aliases[2].split()) >= 10
+            and any(label in definitions for label in ("the company", "the firm", "registrant"))):
+        opening = aliases[2]
+    result = {"business": _excerpt(opening)}
     for line in lines[1:]:
-        passage = _excerpt(line)
+        match = _MONEY.search(line)
+        if match is None:
+            continue
+        sentence_start = line.rfind(". ", 0, match.start())
+        targeted = line[sentence_start + 2:] if sentence_start >= 0 else line
+        passage = _excerpt(targeted)
         if _MONEY.search(passage["text"]):
             result["revenue"] = passage
             break
@@ -84,7 +97,8 @@ class ListedBusinessSources:
             record = json.loads(raw)
             obtained = record["retrieved_at"]
             passages = record["passages"]
-            if (record["schema_version"] != "sec-business-passages-v1" or record["cik"] != cik or record["report"] != report
+            if (record["schema_version"] != "sec-business-passages-v1" or record["parser_version"] != _PARSER
+                    or record["cik"] != cik or record["report"] != report
                     or not _RAW_HASH.fullmatch(record["source_sha256"]) or not valid_iso_timestamp(obtained)
                     or not report["filed_at"] <= obtained[:10] or obtained > now
                     or not isinstance(passages, dict) or not passages or not set(passages) <= {"business", "revenue"}):
@@ -105,7 +119,7 @@ class ListedBusinessSources:
         passages = business_passages(text, report["form"])
         if not passages:
             return None
-        record = {"schema_version": "sec-business-passages-v1", "cik": cik, "report": report,
+        record = {"schema_version": "sec-business-passages-v1", "parser_version": _PARSER, "cik": cik, "report": report,
                   "retrieved_at": retrieved_at, "source_sha256": digest, "passages": passages}
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         stage = None

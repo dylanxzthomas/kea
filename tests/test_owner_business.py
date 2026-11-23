@@ -33,6 +33,14 @@ class OwnerBusinessTests(TestCase):
         self.assertEqual(business_passages("\n".join(SECTIONS[:5]), "10-K"), {})
         self.assertEqual(business_passages("\n".join(SECTIONS), "8-K"), {})
 
+    def test_legal_aliases_and_a_preceding_sentence_do_not_crowd_out_the_business(self):
+        description = "develops rail routing software and sells support to independent logistics providers worldwide."
+        renamed = [f'Fixture Company, Inc. ("Fixture" or the "Company") {description}' if row == OPENING else
+                   f"We operate as one segment. {REVENUE}" if row == REVENUE else row for row in SECTIONS]
+        result = business_passages("\n".join(renamed), "10-K")
+        self.assertEqual(result["business"]["text"], description)
+        self.assertEqual(result["revenue"]["text"], REVENUE)
+
     def test_retained_passages_stay_bound_to_the_exact_original_report(self):
         with TemporaryDirectory() as directory:
             store = ListedBusinessSources(Path(directory))
