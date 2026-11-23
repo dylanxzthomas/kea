@@ -196,6 +196,78 @@ struct CompanyFilingIndex: Equatable {
     }
 }
 
+/// Local search over the checked list: an SEC accession (formatted, compact, or inside a pasted
+/// filing ID or archive URL), an ISO filing date, month or year, or words matched against the form,
+/// filing or notice kind. Searches only the retained verified entries; never fetches.
+extension CompanyFilingIndex {
+    enum Query: Equatable {
+        case empty
+        /// Canonical `##########-##-######`.
+        case accession(String)
+        /// `YYYY-MM-DD`, `YYYY-MM` or `YYYY`, matched against the filing date.
+        case filed(String)
+        case words([String])
+    }
+
+    static func parse(_ text: String) -> Query {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .empty }
+        if let accession = accession(in: trimmed) { return .accession(accession) }
+        if trimmed.range(of: #"\A[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?\z"#, options: .regularExpression) != nil, validDatePrefix(trimmed) {
+            return .filed(trimmed)
+        }
+        let tokens = words(trimmed)
+        return tokens.isEmpty ? .empty : .words(tokens)
+    }
+
+    /// An accession typed or pasted on its own, compact (18 digits), formatted, or inside a filing ID
+    /// (`sec:<CIK>:<accession>`) or SEC archive URL folder.
+    static func accession(in text: String) -> String? {
+        if let match = text.range(of: #"(?<![0-9])[0-9]{10}-[0-9]{2}-[0-9]{6}(?![0-9])"#, options: .regularExpression) {
+            return String(text[match])
+        }
+        let compact = text.range(of: #"\A[0-9]{18}\z"#, options: .regularExpression) != nil ? text
+            : text.range(of: #"(?<=/)[0-9]{18}(?=/)"#, options: .regularExpression).map { String(text[$0]) }
+        guard let digits = compact else { return nil }
+        let characters = Array(digits)
+        return String(characters[0..<10]) + "-" + String(characters[10..<12]) + "-" + String(characters[12..<18])
+    }
+
+    private static func validDatePrefix(_ value: String) -> Bool {
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard let year = parts.first, (1990...2100).contains(year) else { return false }
+        if parts.count >= 2 && !(1...12).contains(parts[1]) { return false }
+        if parts.count == 3 { return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true) != nil }
+        return true
+    }
+
+    /// Case-, accent- and width-insensitive words; punctuation separates words ("10-Q" → "10", "q").
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    static func matches(_ entry: Entry, _ query: Query) -> Bool {
+        switch query {
+        case .empty: return true
+        case .accession(let accession): return entry.accession == accession
+        case .filed(let prefix): return entry.published.hasPrefix(prefix)
+        case .words(let tokens):
+            // The form and its filing or notice kind; categories are chosen with the chips instead.
+            let vocabulary = words(entry.form) + words(entry.kind)
+            let compactForm = words(entry.form).joined()   // "10q", "s1a", "424b4", "6k"
+            return tokens.allSatisfy { token in vocabulary.contains { $0.hasPrefix(token) } || compactForm.hasPrefix(token) }
+        }
+    }
+
+    /// The current category, form and order, then the query.
+    func search(_ text: String, category: Category, form: String? = nil, order: Order = .newest) -> [Entry] {
+        let query = Self.parse(text)
+        return filtered(category, form: form, order: order).filter { Self.matches($0, query) }
+    }
+}
+
 /// Session-bound browser state. A result belongs to the private session, ticker and issuer that
 /// requested it; anything else is discarded, and a failed refresh keeps the last verified list.
 struct CompanyFilingBrowserState {
@@ -260,6 +332,8 @@ struct CompanyFilingBrowserView: View {
     @State private var category = CompanyFilingIndex.Category.all
     @State private var form: String?
     @State private var order = CompanyFilingIndex.Order.newest
+    /// Local search text. Opening and dismissing a filing (a full-screen sheet) leaves it in place.
+    @State private var query = ""
     @State private var checking = false
 
     private var key: CompanyFilingBrowserState.Key? {
@@ -285,6 +359,7 @@ struct CompanyFilingBrowserView: View {
             .readableWidth()
         }
         .canvasBackground()
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Accession, form or filing date")
         .navigationTitle("SEC filings")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
@@ -327,11 +402,19 @@ struct CompanyFilingBrowserView: View {
                               message: "The monitor hasn't listed a supported filing for \(company.symbol). Check SEC now, or open the full SEC index below.")
         } else {
             filters(index)
-            let rows = index.filtered(category, form: form, order: order)
-            if rows.isEmpty {
+            let rows = index.search(query, category: category, form: form, order: order)
+            let parsed = CompanyFilingIndex.parse(query)
+            if rows.isEmpty, parsed != .empty {
+                noMatch(index, parsed: parsed)
+            } else if rows.isEmpty {
                 SectionStatusView(status: .empty, title: "No \(category.emptyName) in this list",
                                   message: "This list covers the filings your private desk has checked. Older filings are on the full SEC index.")
             } else {
+                if parsed != .empty {
+                    Text("\(rows.count) \(rows.count == 1 ? "match" : "matches")\(searchScope)")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("company.filingBrowser.matches")
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { entry in
                         row(entry)
@@ -341,6 +424,32 @@ struct CompanyFilingBrowserView: View {
                 .accessibilityIdentifier("company.filingBrowser.list")
             }
         }
+    }
+
+    private var searchScope: String {
+        var parts: [String] = []
+        if category != .all { parts.append(category.title.lowercased()) }
+        if let form { parts.append("Form \(form)") }
+        return parts.isEmpty ? "" : " in " + parts.joined(separator: ", ")
+    }
+
+    /// Zero results: say what was searched, then offer the ways forward.
+    @ViewBuilder private func noMatch(_ index: CompanyFilingIndex, parsed: CompanyFilingIndex.Query) -> some View {
+        let elsewhere = (category != .all || form != nil) && !index.search(query, category: .all).isEmpty
+        let what: String = switch parsed {
+        case .accession(let accession): "accession \(accession)"
+        case .filed(let date): "filings dated \(date)"
+        default: "“\(query.trimmingCharacters(in: .whitespacesAndNewlines))”"
+        }
+        SectionStatusView(status: .empty, title: "No checked filings match \(what)\(searchScope)",
+                          message: elsewhere ? "Other filing types match. Search all types, or clear the search."
+                              : "Search covers the filings your private desk has checked for \(company.symbol). Older filings are on the full SEC index below.")
+        HStack(spacing: 16) {
+            if elsewhere { Button("Search all types") { category = .all; form = nil } }
+            Button("Clear search") { query = "" }
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.borderless)
     }
 
     private func status(_ index: CompanyFilingIndex) -> some View {

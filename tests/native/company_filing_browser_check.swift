@@ -194,6 +194,49 @@ import Foundation
         state.reset(to: keyA)
         precondition(state.visible(for: keyA)?.entries.count == 4)
 
-        print("Company filing browser: TSM 6-K and Anthropic prospectus filters, ordering, exact ticker/issuer identity, canonical deduplication with withheld conflicts, SEC archive URL rules and session-bound stale-result handling passed.")
+        // MARK: CLAUDE-74 local search
+        typealias Q = CompanyFilingIndex.Query
+        // Accession: formatted, compact, inside a filing ID or an archive URL, with spaces around it.
+        precondition(CompanyFilingIndex.parse("0001046179-26-000041") == Q.accession("0001046179-26-000041"))
+        precondition(CompanyFilingIndex.parse(" 000104617926000041 ") == Q.accession("0001046179-26-000041"))
+        precondition(CompanyFilingIndex.parse("sec:0001046179:0001046179-26-000041") == Q.accession("0001046179-26-000041"))
+        precondition(CompanyFilingIndex.parse("https://www.sec.gov/Archives/edgar/data/1046179/000104617926000041/tsm-revenue20261110.htm")
+                     == Q.accession("0001046179-26-000041"))
+        precondition(CompanyFilingIndex.parse("00010461792600004") != Q.accession("0001046179-26-000041"), "17 digits isn't an accession")
+        // Dates, months and years against the filing date; invalid ones fall back to words.
+        precondition(CompanyFilingIndex.parse("2026-10-16") == Q.filed("2026-10-16") && CompanyFilingIndex.parse("2026-10") == Q.filed("2026-10")
+                     && CompanyFilingIndex.parse("2026") == Q.filed("2026"))
+        precondition(CompanyFilingIndex.parse("2026-02-30") == Q.words(["2026", "02", "30"]) && CompanyFilingIndex.parse("2026-13") == Q.words(["2026", "13"]))
+        precondition(CompanyFilingIndex.parse("   ") == Q.empty && CompanyFilingIndex.parse("—") == Q.empty)
+
+        // Exact accession opens exactly one filing, with its original document and index.
+        let exact = merged.search("000104617926000041", category: .all)
+        precondition(exact.count == 1 && exact[0].id == "sec:0001046179:0001046179-26-000041")
+        precondition(exact[0].document.lastPathComponent == "primary.htm" && exact[0].index.lastPathComponent == "0001046179-26-000041-index.htm")
+        precondition(merged.search("0001046179-26-000040", category: .all).isEmpty, "a withheld (conflicting) filing is never searchable")
+        precondition(merged.search("0002130357-26-000009", category: .all).isEmpty, "another issuer's accession never matches here")
+        // Dates.
+        precondition(tsmIndex.search("2026-10-16", category: .all).map(\.accession) == ["0001046179-26-000040", "0001046179-26-000039"])
+        precondition(tsmIndex.search("2026-04", category: .all).map(\.form) == ["20-F"] && tsmIndex.search("2026", category: .all).count == 4)
+        precondition(tsmIndex.search("2025", category: .all).isEmpty)
+        precondition(tsmIndex.search("2026-10", category: .all).map(\.accession) == ["0001046179-26-000040", "0001046179-26-000039"],
+                     "a month matches the filing date's month, not a day of 10 (2026-11-10)")
+        // Form and notice words: hyphenated, compact, case- and accent-insensitive, combined words.
+        precondition(tsmIndex.search("6-K", category: .all).count == 3 && tsmIndex.search("6k", category: .all).count == 3)
+        precondition(tsmIndex.search("20-f", category: .all).map(\.form) == ["20-F"] && tsmIndex.search("annual", category: .all).count == 1)
+        precondition(tsmIndex.search("foreign issuer", category: .all).count == 3 && tsmIndex.search("Fóreign", category: .all).count == 3)
+        precondition(antIndex.search("424b4", category: .all).map(\.title) == ["Final prospectus · Form 424B4"])
+        precondition(antIndex.search("prospectus", category: .all).map(\.form).sorted() == ["424B4", "FWP"])
+        precondition(antIndex.search("S-1", category: .all).map(\.form).sorted() == ["S-1", "S-1/A"] && antIndex.search("s1a", category: .all).map(\.form) == ["S-1/A"])
+        precondition(antIndex.search("earnings", category: .all).map(\.form) == ["8-K"] && antIndex.search("earnings release", category: .all).count == 1)
+        precondition(antIndex.search("quarterly", category: .all).isEmpty)
+        // Works with the existing category, form and order filters.
+        precondition(antIndex.search("prospectus", category: .current).isEmpty && antIndex.search("prospectus", category: .offerings).count == 2)
+        precondition(antIndex.search("prospectus", category: .offerings, form: "FWP").map(\.form) == ["FWP"])
+        precondition(tsmIndex.search("6-K", category: .current, order: .oldest).map(\.accession).first == "0001046179-26-000039")
+        // An empty query is the unsearched list.
+        precondition(tsmIndex.search("", category: .current) == tsmIndex.filtered(.current))
+
+        print("Company filing browser: TSM 6-K and Anthropic prospectus filters, ordering, exact ticker/issuer identity, canonical deduplication with withheld conflicts, SEC archive URL rules, session-bound stale-result handling and local accession, date and form search passed.")
     }
 }
