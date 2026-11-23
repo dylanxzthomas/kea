@@ -17,8 +17,9 @@ Kea has four primary tabs. Each retains its own navigation history. Settings is 
 | Compare or screen stocks | Companies → Screen and compare stocks, or a company’s Financials → Compare with peers | Up to four peers, retained reporting period, named filter rules, linked filings and a CSV with the exact comparison values. |
 | See what changed | Updates → Watchlist digest, Earnings calendar, or News & alerts | Dated filing events, reporting dates for watched or covered companies, publisher stories, and matching alerts with local unread state. |
 | Remember a reporting date | Updates → Earnings calendar → Upcoming → Remind me | Pick a local reminder for a confirmed date. The notification opens the exact listed event and its issuer schedule. |
+| Get a notification for a new followed filing | Updates → News & alerts → In-app alerts → Filing notifications | Opt in, then let Kea check the private monitor while open. The first verified read establishes a baseline. Later qualifying items open the exact filing when tapped. |
 | Check a share-price target | Updates → Price alerts, or a company’s Overview → Price alerts | Saved, pausable targets and an explicit comparison with a verified USD quote when available. Sample mode lets the user run the same check using fictional prices. |
-| Reopen an exact piece of research | Saved → a brief | Retained version and original evidence, including offline saved research. |
+| Reopen an exact piece of research | Saved → search by ticker, company or title → a brief | Retained version and original evidence, including offline saves with available access. Private research and Company notes remain available above the results. |
 | Keep my own notes | Company Research → Company notes, or Saved → Company notes | Local thesis, original evidence links, decision criteria and questions. Notes use the exact stock and issuer and can be searched offline. |
 
 ### Route identity and return behavior
@@ -36,6 +37,7 @@ These are logical route names, **not registered URL schemes, shipped universal l
 | `saved` | Local saved item/version | Open saved snapshot even if the latest service version is unavailable. |
 | `earningsCalendar` | Local month, company and reporting-period selection | Opens from Updates and keeps the selected month and filter on return from a company. |
 | `reportingEvent(symbol, eventID)` | Exact symbol and verified issuer event identity from the app’s notification | Opens the dated event, its original schedule and company research. If the issuer schedule changes, the event page leads back to the current calendar. |
+| `filingUpdate(symbol, eventID)` | Exact ticker and filing event identity from a followed-company update or local notification | Opens that filing in Updates. If disconnected, reconnect from this page and keep the requested filing. |
 | `investorDigest` | Private watchlist and reviewed date | Opens dated disclosure and issuer-news receipts with original-source or exact-brief actions. |
 | `priceAlerts(symbol?)` | Optional directory ticker | Opens the general or company-specific rule list and preserves the originating stack. |
 | `companyNotebook(symbol)` and `notebook` | Directory ticker for a company page, or the local archive | Opens company notes or the search index. A return to research checks that the current ticker still names the same issuer. |

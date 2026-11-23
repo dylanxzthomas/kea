@@ -86,12 +86,17 @@ flowchart TD
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
     ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]
     ReportingEvent --> Research
+    News --> FilingAlert["Opt-in filing notifications · new followed disclosures on foreground check"]
+    FilingAlert --> FilingUpdate
     Updates --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
     Updates --> News
     Updates --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]
     FilingUpdate --> Desk
     FilingUpdate --> Evidence
+    Saved --> SavedSearch["On-device search · ticker, company and permitted titles"]
+    SavedSearch --> Article
+    SavedSearch --> Desk
     Saved --> Article
     Saved --> Desk
     Saved --> Notebook["Company notes archive · search and reopen"]
@@ -128,9 +133,10 @@ flowchart TD
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, dated TSMC and Broadcom investor calendars, and separate sample and real calendar state |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
+| FilingAlertDelivery and ReportingNotificationDelegate | Track previously seen eligible filing IDs per private origin and deliver new followed filings from validated foreground reads after the user opts in | Local preferences and iOS notifications. A notification opens the exact filing route with a reconnect action when needed |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
-| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. The annual operating cash flow chart includes compatible figures from that 20-F. Interim cash flow keeps the filed interval |
+| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |
 | CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
@@ -139,6 +145,7 @@ flowchart TD
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | PriceAlertsView | Pausable USD targets evaluated by an explicit check against a compatible timestamped trade | Local rules and optional market adapter. Fictional quotes and rules remain separate |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
+| SavedView and SavedResearchSearch | Search device-local public, sample and available private saves, then open the exact stored version | Local reading stores. The existing private access policy controls whether a saved title can be searched or a version opened |
 | CompanyNotebookView and CompanyNotebookIndexView | Create or edit a thesis and links, inspect questions and decision criteria, and search notes | Device files separated by mode. Notes retain exact ticker and SEC issuer identity |
 
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
@@ -253,7 +260,7 @@ During the target pilot, use one worker with concurrency one. A persistent per-p
 
 The private Mac service checks the five enrolled issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. The public feed refreshes independently.
 
-News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Daily digests and remote push delivery require a separate delivery service and verification.
+News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Filing notifications additionally use the device’s notification permission and run when Kea reads the private monitor in the foreground. The first successful read establishes a quiet baseline. Daily delivery while Kea is closed needs remote push infrastructure.
 
 Model/provider keys stay server-side and are explicitly configured. No model identifier or paid data subscription is guessed from a developer's machine. Bound each call and each day's total spend; unknown timeout charges remain reserved until reconciled. Cost, latency, extraction/validation failures, oldest queued job and last successful source checks are operational measurements, not promotional quality scores.
 
