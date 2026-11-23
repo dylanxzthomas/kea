@@ -17,6 +17,7 @@ from .annual_revenue_mix import EXPANDED_MIX_SYMBOLS
 from .earnings_headline import PEER_EARNINGS_SYMBOLS
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
+from .insider_history import INSIDER_ROUTE
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
@@ -338,6 +339,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(404, {"error": "The SEC did not confirm this listing's exact analyst identity."})
                     except ResearchError:
                         self.send_json(503, {"error": "SEC analyst listing identity is temporarily unavailable."})
+                    return
+                if target.path == INSIDER_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    required = ("symbol", "cik", "exchange")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    if service.listings is None:
+                        self.send_json(404, {"error": "SEC ownership history is not configured."})
+                        return
+                    try:
+                        self.send_json(200, service.listings.insider_history(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "The SEC did not confirm this listing's issuer."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC listing identity is temporarily unavailable."})
                     return
                 if target.path == HOLDINGS_FILINGS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)

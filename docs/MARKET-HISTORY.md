@@ -71,3 +71,20 @@ python3 -m backend.market_history \
 2. **Backfill a broader U.S. stock universe.** Validate batches of the SEC’s official Company Facts and Submissions bulk archives, then refresh changed issuers from SEC updates. Preserve filing identities, share-class aliases, amendments and corrections. Move the shared catalog and indexed facts to Postgres when the corpus needs a hosted multi-reader service. Keep originals in object storage once they outgrow the local archive. The source documents stay recoverable and the indexed views remain rebuildable. [EDGAR bulk archives](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) · [SEC as-filed datasets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets)
 3. **Join missing datasets by company and security.** Add adjusted prices and corporate actions from a market-data source with appropriate rights; then licensed consensus, transcripts and broader news where they materially close an investor question. Keep provider, permissions, freshness and date cutoffs on those records. SEC Company Facts contains tagged whole-issuer financial statements. It does not supply these other datasets.
 4. **Use the history in the daily workflow.** A followed-company earnings event should open its latest reported figures against the comparable prior period and a relevant peer. A cited brief should explain which numbers, guidance or risks changed. The assistant can explain or take a follow-up over the same evidence and reopen the exact version later. The first usability gate is whether a reader can see what changed, understand its significance and verify it from Today without entering a prompt.
+
+## SEC ownership history
+
+`insider-history.sqlite3` sits beside the financial history archive in the private SEC cache. The ownership index joins the official quarterly submission, reporting-owner and non-derivative transaction tables by accession. It retains issuer, reported price and share quantities, reporting roles, reporting date, amendment metadata, retained source hash and the original filing link. Address fields stay out of the index. A repeat archive leaves existing receipts intact and a malformed replacement rolls back the previous quarter's rows. This database is shared issuer research. [SEC quarterly source archives](https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets) · [SEC table definitions](https://www.sec.gov/files/insider_transactions_readme.pdf)
+
+The read path uses the exact listing's issuer CIK and serves the latest 40 matching `P` and `S` records from up to 12 imported quarters. It preserves as-filed prices and source share classes. Form 4 amendments and original records can both appear. The archived release is quarterly and its rows arrive after filings. The original EDGAR index supplies the full footnotes and any reported currency.
+
+To add a released archive, save its official ZIP and run the importer with its actual UTC retrieval time. Keep the source ZIP outside Git.
+
+```sh
+python3 -m backend.insider_history \
+  --database <private-sec-cache>/insider-history.sqlite3 \
+  --archive <downloaded-zip> \
+  --quarter 2026q3 \
+  --source https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/2026q3_form345.zip \
+  --retrieved-at <UTC-acquisition-time>
+```

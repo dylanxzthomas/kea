@@ -14,6 +14,7 @@ import threading
 from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, METRICS, SUPPLEMENTAL_METRICS,
                                 _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _filed_comparison,
                                 _metric_history, _point)
+from .insider_history import InsiderHistory
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
 from .owner_report_context import ListedReportContext
@@ -329,6 +330,7 @@ class OwnerSECListings:
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._business = ListedBusinessSources(sec_client.cache_dir)
         self._management = ListedReportContext(sec_client.cache_dir)
+        self._insider = InsiderHistory(Path(sec_client.cache_dir) / "insider-history.sqlite3")
         self._lock = threading.Lock()
         self._cached = None
 
@@ -464,6 +466,9 @@ class OwnerSECListings:
 
     def confirmed_market_listing(self, symbol, cik, exchange):
         return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS, market=True)
+
+    def insider_history(self, symbol, cik, exchange):
+        return self._insider.read(self.confirmed_listing(symbol, cik, exchange))
 
     def watched_filings(self, symbol, cik, exchange):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
