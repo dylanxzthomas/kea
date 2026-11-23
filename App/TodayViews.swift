@@ -653,13 +653,15 @@ private struct TodayFilingSection: View {
     }
 }
 
-private struct TodayFilingCard: View {
+/// One verified filing highlight. Also used by Portfolio's holdings preview with its own label.
+struct TodayFilingCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let filing: TodayFiling
     let briefTitle: String?
     let notRefreshed: Bool
     var compact = false
+    var eyebrow = "Watchlist filing"
     let open: () -> Void
 
     private struct Reported {
@@ -732,7 +734,7 @@ private struct TodayFilingCard: View {
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     if !compact {
-                        Text("Watchlist filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        Text(eyebrow).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                     }
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)

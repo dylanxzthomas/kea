@@ -370,6 +370,191 @@ struct PositionQuickAdd: Equatable {
 }
 
 #if os(iOS)
+// BEGIN FOUNDATION PORTFOLIO CHANGES
+/// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
+/// selected accounts or the open manual portfolio only. Only tickers, exchanges and issuer CIKs: never an
+/// account ID, quantity, cost or balance.
+struct PortfolioChangesScope: Equatable, Hashable {
+    let companies: [ResearchCompany]
+    let listings: [HeldSECListing]
+    /// Exact issuer CIK expected for a wider listing, when the holding carried its SEC identity.
+    let expectedIssuers: [String: String]
+
+    var isEmpty: Bool { companies.isEmpty && listings.isEmpty }
+
+    /// Directory companies and eligible wider listings held in exactly these accounts.
+    static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Self {
+        let held = accounts.flatMap { $0.positions ?? [] }
+        let symbols = Set(held.compactMap { $0.researchCompany(in: directory)?.symbol })
+        return .init(companies: directory.filter { symbols.contains($0.symbol) },
+                     listings: LinkedAccountPricing.listings(in: accounts, directory: directory), expectedIssuers: [:])
+    }
+}
+
+/// One disclosure in the preview: a verified filing-watch item for a directory issuer (opens the exact
+/// filing route), or a wider listing's original filing (opens the SEC source).
+struct PortfolioChange: Identifiable, Equatable {
+    enum Source: Equatable {
+        case watch(TodayFiling)
+        case listing(SECListing, SECListingDetailReceipt.Filing)
+    }
+    let source: Source
+    let issuer: String
+    let day: String
+
+    var id: String {
+        switch source {
+        case .watch(let filing): "watch|\(filing.item.id)"
+        case .listing(let listing, let filing): "listing|\(listing.id)|\(filing.accession)"
+        }
+    }
+
+    /// A verified reported figure or a ready brief, ahead of a plain filing notice.
+    var isVerified: Bool {
+        guard case .watch(let filing) = source else { return false }
+        return filing.figure != nil || filing.item.status == .ready
+    }
+}
+
+enum PortfolioChanges {
+    static let limit = 3
+    /// A wider listing's original filing counts as recent for this many days.
+    static let listingWindowDays = 30
+
+    /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
+    /// Verified changes and ready briefs lead, then original notices from either source, newest first.
+    static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
+                       listed: [HeldSECFilingReceipt.Entry], session: UUID, readAt: Date) -> [PortfolioChange] {
+        let highlights = watch.map {
+            TodayFiling.highlights(from: $0, companies: directory, followed: scope.companies, session: session, readAt: readAt)
+        } ?? []
+        let watchChanges = highlights.map {
+            PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
+        }
+        let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
+        let requested = Set(scope.listings.map(\.id))
+        let listingChanges = listed.compactMap { entry -> PortfolioChange? in
+            guard entry.status == .available, requested.contains(entry.id), let listing = entry.listing,
+                  scope.expectedIssuers[entry.id].map({ $0 == listing.cik }) ?? true,
+                  let latest = entry.filings.max(by: { ($0.filedAt, $0.accession) < ($1.filedAt, $1.accession) }),
+                  let filed = OwnerFilingCheckValidator.timestamp(latest.filedAt, dateAllowed: true), filed >= earliest,
+                  listing.originalURL(latest.documentUrl, accession: latest.accession) != nil else { return nil }
+            return PortfolioChange(source: .listing(listing, latest), issuer: listing.cik, day: latest.filedAt)
+        }
+        let verified = watchChanges.filter(\.isVerified)
+        let notices = (watchChanges.filter { !$0.isVerified } + listingChanges).sorted { ($0.day, $0.id) > ($1.day, $1.id) }
+        var seen = Set<String>()
+        return Array((verified + notices).filter { seen.insert($0.issuer).inserted }.prefix(limit))
+    }
+}
+// END FOUNDATION PORTFOLIO CHANGES
+
+/// "What changed" for the holdings in view: up to three disclosures, one per issuer. It reads the private
+/// filing watch and exact held-listing filings for this session and scope when the Portfolio root is on
+/// screen, then at most every two minutes, on its own schedule apart from price polling.
+struct PortfolioChangesSection: View {
+    let scope: PortfolioChangesScope
+    var unreadableAccounts = 0
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var result: (key: Key, changes: [PortfolioChange], partial: Bool)?
+    @State private var policy = TodayFilingReadPolicy()
+
+    private struct Key: Equatable, Hashable {
+        let session: UUID
+        let scope: PortfolioChangesScope
+    }
+
+    private struct Trigger: Equatable, Hashable {
+        let key: Key
+        let visible: Bool
+    }
+
+    private var key: Key { .init(session: owner.sessionID, scope: scope) }
+    private var visible: Bool { router.tab == .portfolio && router.portfolio.isEmpty && scenePhase == .active }
+
+    var body: some View {
+        Group {
+            if owner.isConnected, !scope.isEmpty, let result, result.key == key {
+                VStack(alignment: .leading, spacing: 8) {
+                    if result.changes.isEmpty {
+                        Text("No recent filings from these holdings.").font(.footnote).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("portfolio.changes.quiet")
+                    } else {
+                        SectionHeader(title: "What changed")
+                        ForEach(Array(result.changes.enumerated()), id: \.element.id) { index, change in
+                            row(change, compact: index > 0)
+                        }
+                    }
+                    if unreadableAccounts > 0 {
+                        Text(unreadableAccounts == 1 ? "1 account couldn’t be read, so its holdings aren’t included."
+                                                     : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included.")
+                            .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if result.partial {
+                        Text("Some filing checks couldn’t be read, so this may be incomplete.")
+                            .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityIdentifier("portfolio.changes")
+            }
+        }
+        .task(id: Trigger(key: key, visible: visible)) { await read() }
+    }
+
+    @ViewBuilder private func row(_ change: PortfolioChange, compact: Bool) -> some View {
+        switch change.source {
+        case .watch(let filing):
+            TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact, eyebrow: "Holding filing") {
+                router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: .portfolio)
+            }
+        case .listing(let listing, let filing):
+            VStack(alignment: .leading, spacing: 3) {
+                if !compact {
+                    Text("Holding filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                }
+                Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())").font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · Form \(filing.form) · Filed \(ResearchDate.display(filing.filedAt))")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
+                    CompactSECFilingLink(title: "Original \(filing.form)", url: url)
+                }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    /// Only while the Portfolio root is visible and connected; a new session or scope always reads once.
+    @MainActor private func read() async {
+        let requested = key
+        guard visible, owner.isConnected, !scope.isEmpty else { return }
+        let newScope = result?.key != requested
+        guard newScope || policy.shouldRead(visible: true, connected: true, session: requested.session, now: Date()) else { return }
+        policy.began(session: requested.session, at: Date())
+        var watch: OwnerFilingWatch?
+        var listed: [HeldSECFilingReceipt.Entry] = []
+        var partial = false
+        if !requested.scope.companies.isEmpty {
+            do { watch = try await owner.readFilingWatch() }
+            catch is CancellationError { return }
+            catch { partial = true }
+        }
+        for batch in LinkedAccountPricing.batches(requested.scope.listings) {
+            do { listed += try await owner.readHeldSECFilings(batch)?.results ?? [] }
+            catch is CancellationError { return }
+            catch { partial = true }
+        }
+        guard !Task.isCancelled, owner.isConnected, requested == key else { return }
+        let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
+                                              listed: listed, session: requested.session, readAt: Date())
+        result = (requested, changes, partial)
+    }
+}
+
 import UniformTypeIdentifiers
 
 private struct PositionsCSVDocument: FileDocument {
@@ -554,6 +739,11 @@ struct PortfolioPositionsView: View {
                     Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                 } else {
                     if !isSample { portfolioSelector }
+                    if !isSample && owner.isConnected {
+                        let listed = listedPortfolioScope(positions.compactMap(\.listing))
+                        PortfolioChangesSection(scope: .init(companies: owner.companies.filter { quoteSymbols.contains($0.symbol) },
+                                                             listings: listed.holdings, expectedIssuers: listed.issuers))
+                    }
                     NavigationLink {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
                         let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample,
@@ -1173,6 +1363,7 @@ private struct PortfolioPriceChangesOverview: View {
 /// Only lives inside the explicitly opened private Portfolio destination.
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.companyMarketSource) private var market
     @Environment(\.scenePhase) private var scenePhase
     var embedded = false
@@ -1249,6 +1440,7 @@ private struct LinkedBrokerageAccounts: View {
                     case .notConfigured:
                         Text("No brokerage connection has been set up.")
                         setupHelp
+                        watchlistRoute
                     case .failed:
                         Text("Linked accounts couldn’t be read.")
                         Button("Try again") { pass += 1 }
@@ -1298,6 +1490,14 @@ private struct LinkedBrokerageAccounts: View {
             guard scenePhase == .active, let request = listedQuoteRequest else { return }
             await trackPrices { await readListedQuotes(for: request) }
         }
+    }
+
+    /// With no linked accounts, something real to do now: the watchlist's own filings on Today.
+    private var watchlistRoute: some View {
+        Button { router.show(.today) } label: {
+            Label("See what changed in your watchlist", systemImage: "list.bullet").frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("portfolio.watchlistRoute")
     }
 
     private var setupHelp: some View {
@@ -1400,6 +1600,7 @@ private struct LinkedBrokerageAccounts: View {
             Text("No brokerage accounts are linked.")
             connectSection(title: "Connect a brokerage", dashboard: false)
             setupHelp
+            watchlistRoute
         } else {
             Picker("Account", selection: $scope) {
                 Text("All accounts").tag("all")
@@ -1416,6 +1617,9 @@ private struct LinkedBrokerageAccounts: View {
                 Button("Show all accounts") { scope = "all" }
             }
             marketSummary(selected)
+            // Only the selected accounts' issuers, read on its own schedule apart from prices.
+            PortfolioChangesSection(scope: .linked(selected, directory: owner.companies),
+                                    unreadableAccounts: selected.filter { $0.positions == nil }.count)
             // Confirmed accounts only; one series per reported currency, never a conversion.
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {

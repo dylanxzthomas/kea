@@ -1,0 +1,145 @@
+// Portfolio → What changed (CLAUDE-90): holdings scope from the selected accounts or manual portfolio,
+// up to three disclosures with one per issuer, verified changes first, exact wider listings, quiet and
+// disconnected states, and the exact navigation target. Authored fictional values only; no network.
+@main struct PortfolioChangesCheck {
+    static func main() throws {
+        var passed = 0
+        func check(_ condition: Bool, _ name: String) { precondition(condition, "FAIL: \(name)"); passed += 1 }
+        let now = ISO8601DateFormatter().date(from: "2026-11-01T12:00:00Z")!
+        let session = UUID()
+        let directory = ResearchCompany.initial
+        func company(_ symbol: String) -> ResearchCompany { directory.first { $0.symbol == symbol }! }
+        let apple = company("AAPL"), nvidia = company("NVDA"), goog = company("GOOG"), googl = company("GOOGL")
+
+        func item(_ symbol: String, _ cik: String, _ seq: String, form: String = "8-K", published: String, status: String,
+                  revenue: Bool = false, ready: Bool = false) -> [String: Any] {
+            let accession = "\(cik)-26-\(seq)", path = accession.replacingOccurrences(of: "-", with: "")
+            var value: [String: Any] = ["symbol": symbol, "event_id": "sec:\(cik):\(accession)", "form": form, "published_at": published,
+                                        "source_url": "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(path)/\(accession)-index.htm",
+                                        "status": status, "version_id": ready ? "research:" + String(repeating: String(seq.suffix(1)), count: 64) : NSNull()]
+            if revenue {
+                value["reported_revenue"] = ["schema_version": "sec-earnings-revenue-v1",
+                                             "exhibit_url": "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(path)/ex991.htm",
+                                             "source_sha256": String(repeating: "ab", count: 32), "retrieved_at": "2026-10-31T00:00:00Z", "currency": "USD",
+                                             "current": ["period_end": "2026-09-27", "amount_millions": "102466"],
+                                             "prior": ["period_end": "2025-09-27", "amount_millions": "94930"]]
+            }
+            return value
+        }
+        let issuers: [[String: Any]] = [
+            ["cik": apple.cik, "symbols": ["AAPL"], "state": "watching", "checked_at": NSNull()],
+            ["cik": nvidia.cik, "symbols": ["NVDA"], "state": "watching", "checked_at": NSNull()],
+            ["cik": goog.cik, "symbols": ["GOOG", "GOOGL"], "state": "watching", "checked_at": NSNull()],
+            ["cik": company("TSLA").cik, "symbols": ["TSLA"], "state": "watching", "checked_at": NSNull()],
+        ]
+        func watch(_ items: [[String: Any]]) throws -> OwnerFilingWatch {
+            let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-01T11:00:00Z", "next_check_at": NSNull(),
+                                         "status": "active", "budget_status": NSNull(), "issuers": issuers, "items": items]
+            let value = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: object))
+            try value.validate(companies: directory, now: now)
+            return value
+        }
+        let release = item("AAPL", apple.cik, "000101", published: "2026-10-30T20:30:00Z", status: "queued", revenue: true)
+        let ready = item("NVDA", nvidia.cik, "000011", form: "10-Q", published: "2026-10-20T20:00:00Z", status: "ready", ready: true)
+        let googNotice = item("GOOG", goog.cik, "000201", form: "10-Q", published: "2026-10-31T21:00:00Z", status: "filing_available")
+        let receipt = try watch([release, ready, googNotice])
+
+        // MARK: Scope from exactly the selected linked accounts.
+        func position(_ ticker: String, mic: String = "XNAS", kind: String = "stock") -> [String: Any] {
+            ["id": UUID().uuidString.lowercased(), "kind": kind, "ticker": ticker, "name": ticker, "exchange": mic,
+             "quantity": "10", "average_cost": "20", "currency": "USD"]
+        }
+        func accounts(_ groups: [[[String: Any]]]) throws -> [BrokeragePortfolioReceipt.Account] {
+            let rows = groups.enumerated().map { index, positions -> [String: Any] in
+                ["id": String(repeating: String(index), count: 64), "name": "Account \(index)", "positions_as_of": "2026-11-01T10:00:00Z",
+                 "cash_as_of": NSNull(), "positions": positions, "cash": NSNull(), "unsupported_positions": 0]
+            }
+            let portfolio = try ResearchJSON.decoder.decode(BrokeragePortfolioReceipt.self, from: JSONSerialization.data(withJSONObject:
+                ["schema_version": "brokerage-portfolio-v1", "status": "available", "source": "SnapTrade",
+                 "retrieved_at": "2026-11-01T10:00:00Z", "accounts": rows]))
+            try portfolio.validate(now: now)
+            return portfolio.accounts
+        }
+        let linked = try accounts([[position("AAPL"), position("GOOGL"), position("PLTR")], [position("NVDA"), position("GOOG")]])
+        let firstOnly = PortfolioChangesScope.linked([linked[0]], directory: directory)
+        let secondOnly = PortfolioChangesScope.linked([linked[1]], directory: directory)
+        let all = PortfolioChangesScope.linked(linked, directory: directory)
+        check(firstOnly.companies.map(\.symbol) == ["AAPL", "GOOGL"] && firstOnly.listings.map(\.id) == ["PLTR@Nasdaq"], "only the selected account's holdings")
+        check(secondOnly.companies.map(\.symbol).sorted() == ["GOOG", "NVDA"] && secondOnly.listings.isEmpty, "another account's holdings")
+        check(Mirror(reflecting: all).children.map(\.label) == ["companies", "listings", "expectedIssuers"],
+              "the research scope carries tickers and issuers only, never account IDs, quantities or balances")
+
+        func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = []) -> [PortfolioChange] {
+            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, session: session, readAt: now)
+        }
+        func symbols(_ changes: [PortfolioChange]) -> [String] {
+            changes.map {
+                switch $0.source {
+                case .watch(let filing): filing.item.symbol
+                case .listing(let listing, _): listing.symbol
+                }
+            }
+        }
+
+        // MARK: Filtered accounts, verified first, one per issuer.
+        check(symbols(select(secondOnly)) == ["NVDA", "GOOG"], "the second account: its ready brief, then its notice; no Apple")
+        check(symbols(select(firstOnly)) == ["AAPL", "GOOG"], "holding GOOGL surfaces the issuer's GOOG filing once")
+        let both = select(all)
+        check(symbols(both) == ["AAPL", "NVDA", "GOOG"] && both.map(\.isVerified) == [true, true, false], "verified change and ready brief lead the notice")
+        check(Set(both.map(\.issuer)).count == both.count, "one disclosure per issuer")
+        let classes = PortfolioChangesScope(companies: [goog, googl], listings: [], expectedIssuers: [:])
+        check(select(classes).count == 1, "two classes of one issuer count once")
+
+        // MARK: Exact wider listings, newest notice first, within the window.
+        let pltr = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
+        func entry(_ listing: SECListing?, requested: String = "PLTR", exchange: String = "Nasdaq", status: String = "available",
+                   filed: String = "2026-10-28", accession: String = "0001321655-26-000088") throws -> HeldSECFilingReceipt.Entry {
+            var filings: [[String: Any]] = []
+            if status == "available", let listing {
+                filings = [["form": "8-K", "accession": accession, "filed_at": filed, "notice_kind": "earnings_release",
+                            "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(listing.cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/release.htm"]]
+            }
+            let object: [String: Any] = ["requested_symbol": requested, "exchange": exchange, "status": status,
+                                         "listing": listing.map { ["symbol": $0.symbol, "name": $0.name, "cik": $0.cik, "exchange": $0.exchange] } ?? NSNull(),
+                                         "filings_retrieved_at": status == "available" ? "2026-11-01T09:00:00Z" : NSNull(), "filings": filings]
+            return try ResearchJSON.decoder.decode(HeldSECFilingReceipt.Entry.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let listedChanges = select(firstOnly, listed: [try entry(pltr)])
+        check(symbols(listedChanges) == ["AAPL", "GOOG", "PLTR"], "verified first, then notices newest first across both sources")
+        if case .listing(let listing, let filing)? = listedChanges.last?.source {
+            check(listing == pltr && listing.originalURL(filing.documentUrl, accession: filing.accession) != nil, "exact ticker, issuer, venue and original source")
+        } else { check(false, "a wider listing's original filing") }
+        check(select(firstOnly, watch: nil, listed: [try entry(pltr, filed: "2026-09-01")]).isEmpty, "an old filing is not news")
+        check(select(secondOnly, watch: nil, listed: [try entry(pltr)]).isEmpty, "a listing outside the selected scope is ignored")
+        check(select(firstOnly, watch: nil, listed: [try entry(nil, status: "unconfirmed")]).isEmpty, "an unconfirmed listing shows nothing")
+        let manual = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")],
+                                           expectedIssuers: ["PLTR@Nasdaq": "0000000001"])
+        check(select(manual, watch: nil, listed: [try entry(pltr)]).isEmpty, "a manual holding's saved issuer must match")
+        let brkA = SECListing(symbol: "BRK-A", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
+        let brkB = SECListing(symbol: "BRK-B", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
+        let berkshire = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "BRK-A", exchange: "NYSE"), HeldSECListing(symbol: "BRK-B", exchange: "NYSE")], expectedIssuers: [:])
+        let sameIssuer = select(berkshire, watch: nil, listed: [try entry(brkA, requested: "BRK-A", exchange: "NYSE", accession: "0001067983-26-000010"),
+                                                                try entry(brkB, requested: "BRK-B", exchange: "NYSE", accession: "0001067983-26-000010")])
+        check(sameIssuer.count == 1, "two listed classes of one issuer count once")
+        let crossing = try entry(SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq"),
+                                 accession: "0001321655-26-000088")
+        check(select(firstOnly, watch: nil, listed: [crossing]).count == 1, "a bound original source is kept")
+
+        // MARK: Limit, quiet, disconnected or older server.
+        let wide = PortfolioChangesScope(companies: all.companies, listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")], expectedIssuers: [:])
+        check(select(wide, listed: [try entry(pltr)]).count == 3, "four candidate issuers, never more than three shown")
+        let quiet = try watch([item("TSLA", company("TSLA").cik, "000301", published: "2026-10-31T20:00:00Z", status: "filing_available")])
+        check(select(all, watch: quiet).isEmpty, "a filing for a company not held leaves the quiet state")
+        check(select(all, watch: nil, listed: []).isEmpty, "disconnected or an older server: nothing invented")
+        check(select(PortfolioChangesScope(companies: [], listings: [], expectedIssuers: [:])).isEmpty, "no holdings, no preview")
+
+        // MARK: Navigation target is the exact retained filing.
+        if case .watch(let filing)? = both.first?.source {
+            check(receipt.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id, now: now)?.id == filing.item.id,
+                  "opens the exact filing route for its own ticker and event")
+            check(filing.item.publishedAt == "2026-10-30T20:30:00Z" && filing.session == session, "keeps the filing date and session")
+        } else { check(false, "the first change opens a filing route") }
+
+        print("Portfolio changes: \(passed) checks passed (filtered accounts, same-issuer classes, verified-first order, exact wider listings, limit, quiet, disconnected and navigation target).")
+    }
+}
