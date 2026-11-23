@@ -8,11 +8,14 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     let shares: Decimal
     let averageCost: Decimal
     let currency: String
+    var listing: SECListing? = nil
     var id: String { symbol }
+    var quoteID: String { listing?.id ?? symbol }
     var cost: Decimal { shares * averageCost }
 
     var valid: Bool {
-        !symbol.isEmpty && symbol.count <= 15 && symbol == symbol.uppercased()
+        !symbol.isEmpty && symbol.count <= (listing == nil ? 15 : 20) && symbol == symbol.uppercased()
+            && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
             && shares > 0 && shares <= 1_000_000_000 && averageCost >= 0 && averageCost <= 1_000_000_000
             && Self.currencies.contains(currency)
     }
@@ -63,7 +66,7 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
             var total: Decimal = 0
             for position in group {
-                guard let quote = quotes[position.symbol], let result = position.valuation(price: quote.price, currency: quote.currency) else { return nil }
+                guard let quote = quotes[position.quoteID], let result = position.valuation(price: quote.price, currency: quote.currency) else { return nil }
                 total += result.change
             }
             return total
@@ -94,7 +97,7 @@ enum PositionsCSV {
         return NSDecimalString(&number, posix)
     }
     fileprivate static func safeSymbol(_ symbol: String) -> Bool {
-        symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil
+        symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil
     }
     static func encode(_ positions: [PortfolioPosition]) throws -> Data {
         var lines = [header]
@@ -258,7 +261,13 @@ struct PositionBook {
     }
     func review(_ bytes: Data, directory: [ResearchCompany]) throws -> ImportReview {
         guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
-        let rows = try PositionsCSV.decode(bytes, directory: directory)
+        let retained = Dictionary(uniqueKeysWithValues: portfolio.positions.compactMap { row in row.listing.map { (row.symbol, $0) } })
+        let known = directory + retained.values.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
+        let rows = try PositionsCSV.decode(bytes, directory: known).map { row in
+            var value = row
+            value.listing = retained[row.symbol]
+            return value
+        }
         return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
                             previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }))
     }
@@ -299,6 +308,7 @@ struct PositionBook {
         guard !loadError, position.valid, let index = data.portfolios.firstIndex(where: { $0.id == portfolioID }),
               replacing.map({ $0.symbol == position.symbol }) ?? true else { throw Failure.invalid }
         guard self.position(position.symbol, in: portfolioID) == replacing else { throw Failure.changed }
+        if let existing = replacing?.listing, existing.id != position.listing?.id { throw Failure.invalid }
         var next = data
         next.active = portfolioID
         next.portfolios[index].positions = (next.portfolios[index].positions.filter { $0.symbol != position.symbol } + [position])
@@ -324,6 +334,7 @@ struct PositionQuickAdd: Equatable {
     let company: ResearchCompany
     /// Identifies the directory source (mode and server) that authorized the company.
     let connection: String
+    var listing: SECListing? = nil
 
     static func connection(mode: FeedMode?, server: String) -> String { "\(mode?.rawValue ?? "none")|\(server)" }
 
@@ -341,9 +352,19 @@ struct PositionQuickAdd: Equatable {
         return .success(.init(company: company, connection: connection))
     }
 
+    static func open(_ listing: SECListing, connection: String) -> Result<Self, Problem> {
+        guard listing.valid else { return .failure(.issuerMismatch) }
+        return .success(.init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                              connection: connection, listing: listing))
+    }
+
     /// Re-checked at save: a different connection or directory never retargets the selected issuer.
     func problem(directory: [ResearchCompany], connection current: String) -> Problem? {
         guard current == connection else { return .connectionChanged }
+        if let listing {
+            guard listing.valid, listing.symbol == company.symbol, listing.cik == company.cik else { return .issuerMismatch }
+            return nil
+        }
         return Self.check(company, in: directory)
     }
 }
@@ -405,6 +426,7 @@ struct PortfolioHomeView: View {
 struct PortfolioPositionsView: View {
     /// A company page's quick-add: opens the position editor with this exact company, once, after a directory check.
     let addingCompany: ResearchCompany?
+    let addingListing: SECListing?
     var openCompany: ((String) -> Void)? = nil
     let embedded: Bool
     @EnvironmentObject private var store: ResearchStore
@@ -434,20 +456,25 @@ struct PortfolioPositionsView: View {
     @State private var quickAddMessage: String?
     @AppStorage("portfolio.showAll") private var showAll = false
     private struct Editor: Identifiable { let id = UUID(); let existing: PortfolioPosition?; var placement: PositionQuickAdd? = nil }
-    private var showsAll: Bool { showAll && !isSample && addingCompany == nil && book.portfolios.count > 1 }
+    private var showsAll: Bool { showAll && !isSample && addingCompany == nil && addingListing == nil && book.portfolios.count > 1 }
     private var portfolioName: String { book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio" }
     private var positions: [PortfolioPosition] {
         if isSample { return samplePositions }
         return showsAll ? book.portfolios.flatMap(\.positions) : book.positions
     }
-    private var quoteSymbols: [String] { Set(positions.map(\.symbol)).sorted() }
+    private var quoteSymbols: [String] { Set(positions.filter { $0.listing == nil }.map(\.symbol)).sorted() }
+    private var quoteListings: [SECListing] {
+        var seen = Set<String>()
+        return positions.filter { $0.currency == "USD" }.compactMap(\.listing).filter { seen.insert($0.id).inserted }.sorted { $0.id < $1.id }
+    }
     private var scopeName: String {
         if isSample { return "Sample portfolio" }
         return showsAll ? "All portfolios" : portfolioName
     }
 
-    init(addingCompany: ResearchCompany? = nil, embedded: Bool = false, openCompany: ((String) -> Void)? = nil) {
+    init(addingCompany: ResearchCompany? = nil, addingListing: SECListing? = nil, embedded: Bool = false, openCompany: ((String) -> Void)? = nil) {
         self.addingCompany = addingCompany
+        self.addingListing = addingListing
         self.openCompany = openCompany
         self.embedded = embedded
     }
@@ -463,11 +490,18 @@ struct PortfolioPositionsView: View {
 
     /// Never writes: a cancelled quick-add leaves the saved file and the active portfolio as they were.
     private func openQuickAdd() {
-        guard !quickAddOpened, let addingCompany else { return }
+        guard !quickAddOpened, addingCompany != nil || addingListing != nil else { return }
         quickAddOpened = true
         isSample = false
         guard !book.loadError else { return }
-        switch PositionQuickAdd.open(addingCompany, directory: quickAddDirectory, connection: connection) {
+        let opened: Result<PositionQuickAdd, PositionQuickAdd.Problem>
+        if let addingListing {
+            guard owner.isConnected && store.mode != .demo else { quickAddMessage = "Connect your private desk to add this verified stock."; return }
+            opened = PositionQuickAdd.open(addingListing, connection: connection)
+        } else if let addingCompany {
+            opened = PositionQuickAdd.open(addingCompany, directory: quickAddDirectory, connection: connection)
+        } else { return }
+        switch opened {
         case .success(let request): editor = Editor(existing: nil, placement: request)
         case .failure(let problem): quickAddMessage = problem.message
         }
@@ -479,7 +513,7 @@ struct PortfolioPositionsView: View {
             quickAddMessage = problem.message
             throw problem
         }
-        guard position.symbol == request.company.symbol else { throw PositionQuickAdd.Problem.issuerMismatch }
+        guard position.symbol == request.company.symbol, position.listing?.id == request.listing?.id else { throw PositionQuickAdd.Problem.issuerMismatch }
         do { try book.record(position, in: portfolioID, replacing: replacing) }
         catch {
             self.error = "Couldn’t save this position. Reload portfolios to see the latest saved version."
@@ -521,7 +555,9 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     NavigationLink {
-                        let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample)
+                        let listed = listedPortfolioScope(positions.compactMap(\.listing))
+                        let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample,
+                                                         extraListings: listed.holdings, expectedListedIssuers: listed.issuers)
                         InvestorDigestView(portfolio: scope, openHolding: openCompany)
                     } label: {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
@@ -622,7 +658,7 @@ struct PortfolioPositionsView: View {
         .alert("Positions CSV format", isPresented: $formatVisible) {
             Button("OK") {}
         } message: {
-            Text("Use this header in a UTF-8 CSV file:\n\(PositionsCSV.header)\n\nExample: AAPL,2.5,125.40,USD\nUse one row per supported ticker, uppercase currency codes, and decimal points. Maximum file size is 128 KB.")
+            Text("Use this header in a UTF-8 CSV file:\n\(PositionsCSV.header)\n\nExample: AAPL,2.5,125.40,USD\nAdd a stock from SEC search before updating its position by CSV. Use one row per ticker, uppercase currency codes, and decimal points. Maximum file size is 128 KB.")
         }
         .sheet(item: $nameAction) { action in
             NavigationStack {
@@ -659,7 +695,7 @@ struct PortfolioPositionsView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: quoteSymbols, refresh: refresh)) { await fetchQuotes() }
+        .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: quoteSymbols, listings: quoteListings, refresh: refresh)) { await fetchQuotes() }
         .refreshable { refresh += 1 }
     }
 
@@ -860,7 +896,7 @@ struct PortfolioPositionsView: View {
 
     private func quote(_ position: PortfolioPosition) -> (price: Decimal, currency: String, attribution: String)? {
         let expected = isSample ? "sample" : market?.id
-        guard let expected, quotedSession == expected, let snapshot = quotes[position.symbol],
+        guard let expected, quotedSession == expected, let snapshot = quotes[position.quoteID],
               let price = snapshot.price?.value, let feed = snapshot.feed, let date = snapshot.asOf else { return nil }
         return (price, snapshot.currency, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
     }
@@ -868,7 +904,17 @@ struct PortfolioPositionsView: View {
     private func positionRow(_ position: PortfolioPosition, canEdit: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                if let openCompany, store.company(position.symbol) != nil {
+                if let listing = position.listing {
+                    NavigationLink {
+                        SECListingView(listing: listing)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(position.symbol).font(.headline)
+                            Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityLabel("Open \(position.symbol) research")
+                } else if let openCompany, store.company(position.symbol) != nil {
                     Button { openCompany(position.symbol) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(position.symbol).font(.headline)
@@ -900,7 +946,13 @@ struct PortfolioPositionsView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private struct QuoteRequest: Hashable { let sample: Bool; let session: String?; let symbols: [String]; let refresh: Int }
+    private struct QuoteRequest: Hashable {
+        let sample: Bool
+        let session: String?
+        let symbols: [String]
+        let listings: [SECListing]
+        let refresh: Int
+    }
 
     @MainActor private func fetchQuotes() async {
         quotes = [:]
@@ -920,6 +972,26 @@ struct PortfolioPositionsView: View {
                 quotes[symbol] = snapshot
             }
         }
+        let listed = quoteListings
+        let expected = Set(listed.map(\.id))
+        for batch in LinkedAccountPricing.batches(listedPortfolioScope(listed).holdings) {
+            let returned = try? await owner.readListingQuotes(batch)
+            guard !Task.isCancelled, quotedSession == market.id else { return }
+            guard let returned else { continue }
+            for response in returned.values where expected.contains(response.listing.id) && response.snapshot.availability == .available {
+                quotes[response.listing.id] = response.snapshot
+            }
+        }
+    }
+
+    private func listedPortfolioScope(_ listings: [SECListing]) -> (holdings: [HeldSECListing], issuers: [String: String]) {
+        let groups = Dictionary(grouping: listings, by: { HeldSECListing(symbol: $0.symbol, exchange: $0.exchange).id })
+        let matches = groups.compactMapValues { rows -> SECListing? in
+            guard Set(rows.map(\.cik)).count == 1 else { return nil }
+            return rows.min { $0.id < $1.id }
+        }
+        let holdings = matches.values.map { HeldSECListing(symbol: $0.symbol, exchange: $0.exchange) }.sorted { $0.id < $1.id }
+        return (holdings, matches.mapValues(\.cik))
     }
 }
 
@@ -946,7 +1018,8 @@ private struct PositionEditor: View {
     private var result: PortfolioPosition? {
         guard let units = PortfolioPosition.input(shares, locale: locale),
               let cost = PortfolioPosition.input(price, locale: locale) else { return nil }
-        let position = PortfolioPosition(symbol: ticker, shares: units, averageCost: cost, currency: currency)
+        let position = PortfolioPosition(symbol: ticker, shares: units, averageCost: cost, currency: currency,
+                                         listing: placement?.listing ?? existing?.listing)
         return position.valid ? position : nil
     }
 
@@ -956,6 +1029,10 @@ private struct PositionEditor: View {
         return portfolios.first { $0.id == portfolioID }?.positions.first { $0.symbol == placement.company.symbol }
     }
     private var blocked: Bool { saved != nil && !editingSaved }
+    private var savedDifferentListing: Bool {
+        guard let retained = saved?.listing, let placement else { return false }
+        return retained.id != placement.listing?.id
+    }
     private var title: String {
         if placement != nil { return editingSaved ? "Edit position" : "Add to portfolio" }
         return existing == nil ? "Add position" : "Edit position"
@@ -985,7 +1062,11 @@ private struct PositionEditor: View {
                         Section("Already in this portfolio") {
                             Text("\(saved.symbol) · \(saved.shares.formatted()) shares at \(saved.currency) \(saved.averageCost.formatted()) average cost")
                             Text("Cost basis \(saved.currency) \(saved.cost.formatted())").foregroundStyle(Palette.muted)
-                            Button("Edit this position") { load(saved); editingSaved = true }
+                            if savedDifferentListing {
+                                Text("This ticker is saved under a different listing. Choose another portfolio.").foregroundStyle(Palette.muted)
+                            } else {
+                                Button("Edit this position") { load(saved); editingSaved = true }
+                            }
                         }
                     }
                 } else if let existing { LabeledContent("Stock", value: existing.symbol) }

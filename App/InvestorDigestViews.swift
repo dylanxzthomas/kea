@@ -5,6 +5,7 @@ struct PortfolioDigestScope {
     let symbols: Set<String>
     let isSample: Bool
     var extraListings: [HeldSECListing] = []
+    var expectedListedIssuers: [String: String] = [:]
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -611,12 +612,16 @@ struct InvestorDigestView: View {
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
     @State private var requested: CheckScope?
-    private struct ListedScope: Equatable { let session: UUID; let listings: [HeldSECListing] }
+    private struct ListedScope: Equatable {
+        let session: UUID
+        let listings: [HeldSECListing]
+        let expectedIssuers: [String: String]
+    }
     @State private var listedLookup: (scope: ListedScope, results: [HeldSECFilingReceipt.Entry])?
     @State private var listedRequestID = UUID()
     private var listedScope: ListedScope? {
         guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
-        return .init(session: owner.sessionID, listings: listings)
+        return .init(session: owner.sessionID, listings: listings, expectedIssuers: portfolio?.expectedListedIssuers ?? [:])
     }
     private var listed: [HeldSECFilingReceipt.Entry]? {
         guard let listedScope, listedLookup?.scope == listedScope else { return nil }
@@ -849,7 +854,11 @@ struct InvestorDigestView: View {
         for start in stride(from: 0, to: scope.listings.count, by: 10) {
             guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
             let batch = Array(scope.listings[start..<min(start + 10, scope.listings.count)])
-            if let response = try? await owner.readHeldSECFilings(batch) { entries += response.results }
+            if let response = try? await owner.readHeldSECFilings(batch) {
+                entries += response.results.filter { result in
+                    scope.expectedIssuers[result.requested.id].map { result.listing?.cik == $0 } ?? true
+                }
+            }
         }
         guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
         listedLookup = (scope, entries)
@@ -879,7 +888,10 @@ struct InvestorDigestView: View {
 
     /// The scope and day a briefing belongs to.
     private var speechKey: String {
-        "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listedScope?.listings.map(\.id).joined(separator: ",") ?? "")|\(selectedDay)"
+        let listed = listedScope?.listings.map { listing in
+            listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
+        }.joined(separator: ",") ?? ""
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)"
     }
 
     private var scopeName: String {

@@ -1224,6 +1224,13 @@ private struct SECListingReader: View {
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
                 case .loaded(let receipt):
+                    NavigationLink {
+                        PortfolioPositionsView(addingListing: listing, embedded: true)
+                    } label: {
+                        Label("Add to portfolio", systemImage: "plus")
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                    }
+                    .accessibilityIdentifier("sec.listing.addPosition")
                     SECReportedChangesSection(receipt: receipt)
                     about(receipt)
                     // The detailed sections stay one tap away.

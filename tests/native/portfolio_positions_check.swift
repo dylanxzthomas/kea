@@ -88,7 +88,33 @@ import Foundation
         precondition(afterFailure == corrupted)
         try verifyCSV(at: dir)
         try verifyQuickAdd(at: dir)
+        try verifyListedPosition(at: dir)
         print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyListedPosition(at directory: URL) throws {
+        let listing = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
+        let replacement = SECListing(symbol: "PLTR", name: "Different retained issuer", cik: "0000000001", exchange: "Nasdaq")
+        let live = PositionQuickAdd.connection(mode: .live, server: "http://127.0.0.1:8787")
+        guard case .success(let request) = PositionQuickAdd.open(listing, connection: live) else { preconditionFailure() }
+        precondition(request.listing == listing && request.problem(directory: [], connection: live) == nil)
+        precondition(request.problem(directory: [], connection: "different") == .connectionChanged)
+
+        let files = ResearchFileStore(directory: directory.appendingPathComponent("listed"))
+        var book = PositionBook(files: files)
+        let originalID = book.activeID
+        try book.create("New listings")
+        let position = PortfolioPosition(symbol: listing.symbol, shares: 4, averageCost: 25, currency: "USD", listing: listing)
+        try book.record(position, in: book.activeID, replacing: nil)
+        precondition(PositionBook(files: files).positions == [position] && book.portfolios.first { $0.id == originalID }?.positions.isEmpty == true)
+        precondition(PortfolioPosition.gains([position], quotes: ["PLTR": (30,"USD")]).isEmpty)
+        precondition(PortfolioPosition.gains([position], quotes: [listing.id: (30,"USD")]) == ["USD":20])
+        let wrong = PortfolioPosition(symbol: listing.symbol, shares: 5, averageCost: 30, currency: "USD", listing: replacement)
+        do { try book.record(wrong, in: book.activeID, replacing: position); preconditionFailure("Reused ticker retargeted its position") }
+        catch PositionBook.Failure.invalid { }
+        let updated = try book.review(Data((PositionsCSV.header + "\nPLTR,5,30,USD").utf8), directory: [])
+        try book.confirm(updated)
+        precondition(PositionBook(files: files).positions.first?.listing == listing && book.positions.first?.shares == 5)
     }
     private static func verifyCSV(at directory: URL) throws {
         let registry = ResearchCompany.initial
