@@ -64,6 +64,7 @@ struct TodayView: View {
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
                     statusArea
+                    MarketNewsEntry()
                 }
                 .padding(.bottom, 8)
                 // Only a filing arriving, changing or clearing animates here: a short fade, nothing with Reduce Motion.
