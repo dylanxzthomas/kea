@@ -50,7 +50,7 @@ struct SampleMarketNews: MarketNewsProvider {
 
     func stories() async throws -> [MarketStory] {
         let calendar = Calendar(identifier: .gregorian)
-        let base = Date(timeIntervalSince1970: 1_798_500_000)
+        let base = Date(timeIntervalSince1970: 1_795_021_200) // November 18, 2026, 17:00 UTC
         let articles: [(String, MarketNewsTopic, String, String)] = [
             ("NVDA", .earnings, "What to look for in a data-center earnings release",
              "In this fictional release, a chipmaker reports higher data-center sales and a lower gross margin. The two measures tell different parts of the story. A reader can compare sales with the same quarter a year earlier, then check whether the margin reflects a change in product mix or a temporary launch cost."),
