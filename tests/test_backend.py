@@ -228,7 +228,10 @@ class BackendTests(unittest.TestCase):
             headers, body = bytes(socket.output).split(b"\r\n\r\n", 1)
             return int(headers.split(b" ", 2)[1]), json.loads(body)
         self.assertEqual(get("/health"), (200, {"status": "ok"}))
-        self.assertEqual(len(get("/v1/companies")[1]["companies"]), 11)
+        companies = get("/v1/companies")[1]["companies"]
+        self.assertEqual(len(companies), 13)
+        self.assertEqual({row["symbol"]: row["cik"] for row in companies if row["symbol"] in {"AMD", "AVGO"}},
+                         {"AMD": "0000002488", "AVGO": "0001730168"})
         self.assertTrue(get("/v1/feed?symbols=NVDA&mode=demo")[1]["items"][0]["is_demo"])
         status, live = get("/v1/feed?symbols=NVDA&mode=live")
         self.assertEqual(status, 200)

@@ -76,6 +76,22 @@ struct CompanyAboutProfile {
             report: "Tesla FY2025 annual report",
             filingURL: "https://www.sec.gov/Archives/edgar/data/1318605/000162828026003952/tsla-20251231.htm"
         ),
+        "AMD": .init(
+            cik: "0000002488",
+            summary: "AMD designs processors, graphics chips and accelerators for data centers, personal computers, gaming systems and embedded applications.",
+            facts: [("Reporting segments", "Data Center, Client and Gaming, and Embedded"),
+                    ("U.S. listing", "Nasdaq common stock")],
+            report: "AMD quarterly report · September 2026",
+            filingURL: "https://www.sec.gov/Archives/edgar/data/2488/000000248826000191/amd-20260926.htm"
+        ),
+        "AVGO": .init(
+            cik: "0001730168",
+            summary: "Broadcom designs semiconductors and networking products and sells software for enterprise infrastructure.",
+            facts: [("Reporting segments", "Semiconductor Solutions and Infrastructure Software"),
+                    ("Software", "Private cloud, mainframe and cybersecurity products")],
+            report: "Broadcom quarterly report · August 2026",
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1730168/000173016826000080/avgo-20260802.htm"
+        ),
         "COST": .init(
             cik: "0000909832",
             summary: "Costco operates membership warehouses and online stores, selling a limited assortment of branded and private-label goods.",

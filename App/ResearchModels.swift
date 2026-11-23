@@ -26,7 +26,9 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
         .init(symbol: "AMZN", name: "Amazon", cik: "0001018724"),
         .init(symbol: "GOOGL", name: "Alphabet", cik: "0001652044"),
         .init(symbol: "META", name: "Meta Platforms", cik: "0001326801"),
-        .init(symbol: "TSLA", name: "Tesla", cik: "0001318605")
+        .init(symbol: "TSLA", name: "Tesla", cik: "0001318605"),
+        .init(symbol: "AMD", name: "Advanced Micro Devices", cik: "0000002488"),
+        .init(symbol: "AVGO", name: "Broadcom", cik: "0001730168")
     ]
 
     /// Official SEC EDGAR filing index for this issuer. This is an original-document

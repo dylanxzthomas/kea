@@ -30,6 +30,8 @@ The current checkout adds original TSMC FY2025 to FY2023 statements to annual Fi
 
 Upcoming earnings-calendar events support device-local reminders. The simulator granted notification permission, scheduled a TSMC monthly-sales reminder, retained it across relaunch and removed it. The sample calendar did not offer a reminder. Actual notification delivery and opening from the notification are still unverified. The calendar also routes verified monthly sales results to the original filing when the monitored period matches. [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
 
+Build 13 includes the original TSMC annual statements, long-term dividend history, local reporting reminders and monthly sales results in the calendar. A generic iPhone release compiled and is staged at `.cache/device-builds/Kea-build-13-unsigned-5kg185_5/Kea.app` from `df8f399`. The paired phone remains unavailable and the earlier signing request is pending.
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.

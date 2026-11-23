@@ -65,6 +65,19 @@ private final class OfflineHTTP: URLProtocol {
         precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil }, "No Cookie header appears on the stubbed requests")
         precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil }, "No Authorization header appears on the stubbed requests")
         precondition(requests.allSatisfy { $0.url?.path == "/api/v1/feed" && $0.url?.query?.contains("symbols=") == true }, "Existing endpoint and explicit symbol scope survive the transport change")
-        print("PASS: \(policyChecks) shipping transport-policy checks and 5 in-memory API checks; normal HTTP cookie/cache processing and device traffic were not tested.")
+
+        let page = ResearchFeedResponse(mode: .live, generatedAt: fixture.payload.generatedAt, items: [], warnings: ["Coverage notice"])
+        OfflineHTTP.prepare(try encoder.encode(page))
+        let followed = ResearchCompany.initial.map(\.symbol) + ["BENCH", "NVDA"]
+        let combined = try await api.feed(symbols: followed, mode: .live)
+        let batches = OfflineHTTP.requests().map { request -> Set<String> in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+            return Set((query?.first { $0.name == "symbols" }?.value ?? "").split(separator: ",").map(String.init))
+        }
+        precondition(batches.count == 2 && batches.allSatisfy { !$0.isEmpty && $0.count <= 8 })
+        precondition(batches.reduce(into: Set<String>()) { $0.formUnion($1) } == Set(followed))
+        precondition(batches.contains { $0.contains("GOOG") && $0.contains("GOOGL") })
+        precondition(combined.warnings == page.warnings && combined.generatedAt == page.generatedAt && combined.items.isEmpty)
+        print("PASS: \(policyChecks) shipping transport-policy checks and in-memory single/batched feed checks; normal HTTP cookie/cache processing and device traffic were not tested.")
     }
 }

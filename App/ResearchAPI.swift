@@ -62,8 +62,43 @@ struct ResearchAPI {
     }
 
     func feed(symbols: [String], mode: FeedMode) async throws -> ResearchFeedResponse {
+        let requested = Set(symbols)
+        guard requested.count <= 100 else { throw ResearchAPIError.invalidResponse }
+        if requested.count <= 8 { return try await feedBatch(symbols: requested.sorted(), mode: mode) }
+
+        // Keep share classes in one request so the server can return one filing per issuer.
+        let issuers = Dictionary(uniqueKeysWithValues: ResearchCompany.initial.map { ($0.symbol, $0.cik) })
+        let groups = Dictionary(grouping: requested.sorted()) { issuers[$0] ?? $0 }
+        var batches: [[String]] = [[]]
+        for group in groups.values.sorted(by: { $0[0] < $1[0] }) {
+            if batches[batches.count - 1].count + group.count > 8 { batches.append([]) }
+            batches[batches.count - 1].append(contentsOf: group)
+        }
+
+        var items: [ResearchBrief] = []
+        var warnings: [String] = []
+        var seenWarnings = Set<String>()
+        var newest: (text: String, date: Date)?
+        for batch in batches {
+            try Task.checkCancellation()
+            let page = try await feedBatch(symbols: batch.sorted(), mode: mode)
+            guard let generated = ResearchDate.parse(page.generatedAt) else { throw ResearchAPIError.invalidResponse }
+            if newest.map({ generated > $0.date }) ?? true { newest = (page.generatedAt, generated) }
+            items.append(contentsOf: page.items)
+            warnings.append(contentsOf: page.warnings.filter { seenWarnings.insert($0).inserted })
+        }
+        guard let newest else { throw ResearchAPIError.invalidResponse }
+        if mode == .live {
+            items.sort { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
+        }
+        let response = ResearchFeedResponse(mode: mode, generatedAt: newest.text, items: items, warnings: warnings)
+        try ResearchFeedValidator.validate(response, requestedMode: mode, requestedSymbols: requested)
+        return response
+    }
+
+    private func feedBatch(symbols: [String], mode: FeedMode) async throws -> ResearchFeedResponse {
         let response: ResearchFeedResponse = try await get(path: "v1/feed", query: [
-            URLQueryItem(name: "symbols", value: symbols.sorted().joined(separator: ",")),
+            URLQueryItem(name: "symbols", value: symbols.joined(separator: ",")),
             URLQueryItem(name: "mode", value: mode.rawValue)
         ])
         try ResearchFeedValidator.validate(response, requestedMode: mode, requestedSymbols: Set(symbols))
@@ -164,8 +199,7 @@ enum ResearchFeedValidator {
         if brief.comparisons.isEmpty { return true }
         // This bounded slice follows the server's curated issuer universe; a
         // matching-looking URL alone cannot attach another issuer to a ticker.
-        let issuers = ["NVDA": "0001045810", "MSFT": "0000789019", "AAPL": "0000320193", "AMZN": "0001018724", "GOOGL": "0001652044", "GOOG": "0001652044", "ANT": "0002130357", "TSM": "0001046179", "META": "0001326801", "TSLA": "0001318605", "COST": "0000909832"]
-        guard let issuer = issuers[brief.symbol] else { return false }
+        guard let issuer = ResearchCompany.initial.first(where: { $0.symbol == brief.symbol })?.cik else { return false }
         let sources = Dictionary(uniqueKeysWithValues: brief.sources.map { ($0.id, $0) })
         var figures: [Data: Data] = [:]
         let encoder = JSONEncoder()

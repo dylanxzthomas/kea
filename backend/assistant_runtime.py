@@ -47,8 +47,10 @@ AUTO_SCHEMA = "curated-auto-policies-v1"
 MAX_CONFIG_BYTES = 16_000
 FINANCIAL_REFRESH_SECONDS = 4 * 60 * 60
 _WATCHED_CIKS = {COMPANY_BY_SYMBOL[symbol]["cik"] for symbol in WATCH_SYMBOLS}
+# These additions have on-demand coverage without additional recurring SEC requests.
+_ON_DEMAND_FINANCIALS = frozenset({"AMD", "AVGO"})
 _OTHER_FINANCIAL_ISSUERS = {company["cik"]: symbol for symbol, company in COMPANY_BY_SYMBOL.items()
-                            if company["cik"] not in _WATCHED_CIKS}
+                            if company["cik"] not in _WATCHED_CIKS and symbol not in _ON_DEMAND_FINANCIALS}
 FINANCIAL_REFRESH_SYMBOLS = (*WATCH_SYMBOLS, *_OTHER_FINANCIAL_ISSUERS.values())
 
 

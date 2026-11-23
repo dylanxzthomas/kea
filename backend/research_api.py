@@ -34,6 +34,8 @@ COMPANIES = (
     {"symbol": "COST", "name": "Costco", "cik": "0000909832"},
     {"symbol": "TSM", "name": "Taiwan Semiconductor Manufacturing Company Limited", "cik": "0001046179"},
     {"symbol": "ANT", "name": "Anthropic, PBC", "cik": "0002130357"},
+    {"symbol": "AMD", "name": "Advanced Micro Devices", "cik": "0000002488"},
+    {"symbol": "AVGO", "name": "Broadcom", "cik": "0001730168"},
 )
 COMPANY_BY_SYMBOL = {company["symbol"]: company for company in COMPANIES}
 # Share classes retain their requested symbol but share issuer-level SEC filings.

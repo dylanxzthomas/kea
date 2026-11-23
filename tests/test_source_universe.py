@@ -42,7 +42,9 @@ class SourceUniverseTests(unittest.TestCase):
         self.assertIsInstance(aliases, tuple)
         self.assertEqual([item["symbol"] for item in aliases], ["GOOGL", "GOOG"])
         self.assertEqual(api.CANONICAL_COMPANY_BY_CIK["0001652044"], aliases[0])
-        self.assertEqual(len(api.CANONICAL_COMPANY_BY_CIK), 10)
+        self.assertEqual(len(api.CANONICAL_COMPANY_BY_CIK), 12)
+        self.assertEqual(api.CANONICAL_COMPANY_BY_CIK["0000002488"]["symbol"], "AMD")
+        self.assertEqual(api.CANONICAL_COMPANY_BY_CIK["0001730168"]["symbol"], "AVGO")
         validate_response({"companies": list(api.COMPANIES)})
         self.assertEqual(api.parse_feed_query("symbols=NVDA,AAPL,TSM,GOOG,ANT&mode=live"),
                          (["NVDA", "AAPL", "TSM", "GOOG", "ANT"], "live"))
