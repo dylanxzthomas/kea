@@ -130,7 +130,7 @@
       ]
     },
     "avgo_earnings": {
-      "rule_id": "avgo-release",
+      "rule_id": "avgo-earnings-gaap-operating-results-v2",
       "document_scope": "index_bound_ex99_1",
       "forms": [
         "8-K"
@@ -139,7 +139,10 @@
         {
           "role": "current",
           "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS \u2014 UNAUDITED",
-          "end_heading": "Stock-based compensation expense:",
+          "end_heading": [
+            "Net income per share:",
+            "Basic income per share:"
+          ],
           "period_literals": [
             "Fiscal Quarter Ended"
           ],
@@ -149,8 +152,7 @@
           "required_literals": [
             "Net revenue",
             "Operating income",
-            "Net income",
-            "Weighted-average shares used in per share calculations:"
+            "Net income"
           ],
           "forbidden_literals": [
             "Table of Contents",
@@ -234,6 +236,18 @@
       "rule": "avgo_earnings",
       "accession": "0001193125-26-434271",
       "expected": "needs_exhibit_selection"
+    },
+    {
+      "symbol": "AMD",
+      "accession": "0000002488-26-000014",
+      "rule": "amd_earnings",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AVGO",
+      "accession": "0001730168-25-000116",
+      "rule": "avgo_earnings",
+      "expected": "ready"
     }
   ]
 }
