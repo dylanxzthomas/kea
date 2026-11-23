@@ -252,11 +252,12 @@ def _quarter_headers(groups, periods, *, apple):
     return label, ends, count
 
 
-def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS, number_pattern=_AMOUNT):
+def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS,
+             number_pattern=_AMOUNT, label_start=0):
     offsets = [column[0] for column in period_columns[:count]]
     symbols = {(offset, offset + 1): "$" for offset in offsets} if dollars else {}
     columns = [(offset + int(dollars), offset + 2) for offset in offsets]
-    expected = {(0, period_columns[0][0]): label, **symbols}
+    expected = {(label_start, period_columns[0][0]): label, **symbols}
     if (row.width != width or set(row.cells) != (set(expected) | set(columns))
             or any(row.cells[coord] != text for coord, text in expected.items())):
         raise _UnprovedHeadline("The statement values do not occupy the exact reported columns.")
@@ -354,6 +355,17 @@ def _extract_nvidia_table(parser):
 _PER_SHARE_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\Z", re.ASCII)
 
 
+def _confirmed_eps(ends, diluted, net_millions, diluted_shares, currency, *, current_index, shares_per_million=1):
+    # Allow half a displayed unit for both net income and shares, and half a cent for EPS.
+    for eps, net, shares in zip(diluted, net_millions, diluted_shares):
+        bound = shares * Decimal("0.005") + Decimal(shares_per_million) / 2 + eps / 2
+        if shares <= 0 or abs(eps * shares - net * shares_per_million) > bound:
+            return None
+    prior_index = 1 - current_index
+    return ReportedDilutedEPS(ReportedQuarterEPS(ends[current_index], diluted[current_index]),
+                              ReportedQuarterEPS(ends[prior_index], diluted[prior_index]), currency)
+
+
 def _apple_diluted_eps(parser, currency):
     """Read the diluted row inside EPS, distinct from basic EPS and share counts.
 
@@ -377,11 +389,53 @@ def _apple_diluted_eps(parser, currency):
         shares_thousands = _amounts(rows[i + 5], "Diluted", count, dollars=False)
     except _UnprovedHeadline:
         return None
-    for eps, net, shares in zip(diluted, net_millions, shares_thousands):
-        # Net income is rounded to millions, shares to thousands and EPS to cents.
-        if shares <= 0 or abs(eps * shares - net * 1000) > shares * Decimal("0.005") + 500 + eps / 2:
+    return _confirmed_eps(ends, diluted, net_millions, shares_thousands, currency, current_index=0, shares_per_million=1000)
+
+
+def _nvidia_diluted_eps(parser, currency):
+    rows = [row for row in parser.rows if row.cells]
+    headers = [i for i, row in enumerate(rows) if row.cells == {(0, 9): "Net income per share:"}]
+    if len(headers) != 1 or not 1 <= headers[0] < len(rows) - 5:
+        return None
+    i = headers[0]
+    if sum(row.cells.get((3, 9)) == "Diluted" for row in rows) != 2:
+        return None
+    try:
+        _, ends, count = _nvidia_periods(*rows[:3])
+        shares_header = {(0, 18 if count == 2 else 30): "Weighted average shares used in per share computation:"}
+        if rows[i + 3].cells != shares_header:
             return None
-    return ReportedDilutedEPS(ReportedQuarterEPS(ends[0], diluted[0]), ReportedQuarterEPS(ends[1], diluted[1]), currency)
+        geometry = {"width": _NVIDIA_TABLE_WIDTH, "period_columns": _NVIDIA_PERIOD_COLUMNS}
+        net = _amounts(rows[i - 1], "Net income", count, dollars=True, **geometry)
+        _amounts(rows[i + 1], "Basic", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT, label_start=3, **geometry)
+        diluted = _amounts(rows[i + 2], "Diluted", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT, label_start=3, **geometry)
+        _amounts(rows[i + 4], "Basic", count, dollars=False, label_start=3, **geometry)
+        shares = _amounts(rows[i + 5], "Diluted", count, dollars=False, label_start=3, **geometry)
+    except _UnprovedHeadline:
+        return None
+    return _confirmed_eps(ends, diluted, net, shares, currency, current_index=0)
+
+
+def _alphabet_diluted_eps(parser, currency):
+    rows = [row for row in parser.rows if row.cells]
+    labels = {"Diluted net income per share", "Diluted net income per common share"}
+    matches = [i for i, row in enumerate(rows) if row.cells.get((0, 3)) in labels]
+    if len(matches) != 1 or not 2 <= matches[0] < len(rows) - 2:
+        return None
+    i = matches[0]
+    suffix = "common share" if rows[i].cells[(0, 3)].endswith("common share") else "share"
+    net_label = "Net income available to common stockholders" if suffix == "common share" else "Net income"
+    try:
+        _, ends, count = _quarter_headers(rows[0], rows[1], apple=False)
+        net = _amounts(rows[i - 2], net_label, count, dollars=True)
+        _amounts(rows[i - 1], f"Basic net income per {suffix}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        diluted = _amounts(rows[i], f"Diluted net income per {suffix}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        _amounts(rows[i + 1], f"Number of shares used in basic net income per {suffix} calculation", count, dollars=False)
+        shares = _amounts(rows[i + 2], f"Number of shares used in diluted net income per {suffix} calculation", count, dollars=False)
+    except _UnprovedHeadline:
+        return None
+    # The receipt contains only the two standalone quarter columns.
+    return _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], currency, current_index=1)
 
 
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
@@ -402,7 +456,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
-        eps = _apple_diluted_eps(parser, currency) if source.filing.cik == _APPLE else None
+        eps_reader = {_APPLE: _apple_diluted_eps, _ALPHABET: _alphabet_diluted_eps, _NVIDIA: _nvidia_diluted_eps}[source.filing.cik]
+        eps = eps_reader(parser, currency)
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
                                 label, current, prior, 1_000_000, currency, parser.unit_label, eps)
     except ValueError:

@@ -12,7 +12,7 @@ from backend.assistant_api import PrivateAssistantService
 from backend.documents import DocumentError
 from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
-from backend.owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
+from backend.owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp, _verified_eps
 from backend.owner_jobs import MAX_QUEUED, JobStore
 from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
@@ -45,6 +45,25 @@ class OwnerFilingWatchTests(unittest.TestCase):
 
     def now(self):
         return _stamp(self.clock)
+
+    def test_diluted_eps_must_keep_the_supported_issuer_and_exact_exhibit(self):
+        for symbol in ("NVDA", "GOOG", "AAPL", "AMD"):
+            with self.subTest(symbol=symbol):
+                cik = COMPANY_BY_SYMBOL[symbol]["cik"]
+                parent = FilingIdentity(cik, f"{cik}-26-000009", "8-K", "cover.htm", "2026-11-17")
+                row = {"symbol": symbol, "form": "8-K", "event_id": parent.filing_id,
+                       "source_url": parent.document_url(parent.primary_filename), "published_at": parent.published_at}
+                common = {"exhibit_url": parent.document_url("release.htm"), "source_sha256": "a" * 64,
+                          "retrieved_at": self.now(), "currency": None}
+                revenue = {"schema_version": "sec-earnings-revenue-v1", **common}
+                eps = {"schema_version": "sec-earnings-diluted-eps-v1", "unit_label": "reported dollars per diluted share", **common}
+                for label, end in (("current", "2026-10-25"), ("prior", "2025-10-26")):
+                    revenue[label] = {"period_end": end, "amount_millions": "100"}
+                    eps[label] = {"period_end": end, "amount_per_share": "1.20"}
+                self.assertEqual(_verified_eps(row, revenue, eps, self.clock), None if symbol == "AMD" else eps)
+                other = dict(row, event_id=filing_id(NVDA if symbol != "NVDA" else AAPL, 9))
+                self.assertIsNone(_verified_eps(other, revenue, eps, self.clock))
+                self.assertIsNone(_verified_eps(row, revenue, dict(eps, exhibit_url=row["source_url"]), self.clock))
 
     def tick_at(self, minutes, rows, *, acquisition="network"):
         self.clock += timedelta(minutes=minutes)

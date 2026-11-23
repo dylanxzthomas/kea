@@ -44,8 +44,8 @@ def _row(*cells, width=24):
     return "<tr>" + "".join(parts) + "</tr>"
 
 
-def _amount_row(label, values, *, dollars, first_column=3, width=24):
-    cells = [(0, first_column, label)]
+def _amount_row(label, values, *, dollars, first_column=3, width=24, label_start=0):
+    cells = [(label_start, first_column, label)]
     for column, amount in zip(range(first_column, width, 6), values):
         if dollars:
             cells.append((column, column + 1, "$"))
@@ -101,6 +101,52 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_nvidia_eps_requires_diluted_values_from_the_consolidated_share_rows(self):
+        source = _source(_NVIDIA)
+        geometry = {"first_column": 9, "width": 30}
+        values = ("2.70", "1.30", "7.55", "3.14")
+        shares = ("24,186", "24,483", "24,287", "24,542")
+        net = ("65,287", "31,910", "183,297", "77,107")
+        eps_row = _amount_row("Diluted", values, dollars=True, label_start=3, **geometry)
+        extra = "".join((_amount_row("Net income", net, dollars=True, **geometry),
+                         _row((0, 9, "Net income per share:"), width=30),
+                         _amount_row("Basic", values, dollars=True, label_start=3, **geometry), eps_row,
+                         _row((0, 30, "Weighted average shares used in per share computation:"), width=30),
+                         _amount_row("Basic", shares, dollars=False, label_start=3, **geometry),
+                         _amount_row("Diluted", shares, dollars=False, label_start=3, **geometry)))
+        for rows, valid in ((extra, True), (extra.replace(eps_row, ""), False), (extra.replace(eps_row, eps_row * 2), False),
+                            (extra.replace("Net income per share:", "Adjusted net income per share:"), False),
+                            (extra.replace(eps_row, eps_row.replace("2.70", "7.55")), False),
+                            (extra.replace(eps_row, eps_row.replace("2.70", "2.7")), False)):
+            with self.subTest(valid=valid, length=len(rows)):
+                report = extract_earnings_headline(source, _response(source, _nvidia_statement().replace("</table>", rows + "</table>")),
+                                                 retrieved_at=_ACQUIRED)
+                self.assertEqual(report.current.amount, 12000)
+                if valid:
+                    self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount), (Decimal("2.70"), Decimal("1.30")))
+                else:
+                    self.assertIsNone(report.diluted_eps)
+
+    def test_alphabet_eps_uses_the_standalone_quarters_and_net_income_available_to_common(self):
+        source = _source(_ALPHABET)
+        shares = ("12,203", "12,368", "12,230", "12,324")
+        amounts = ("2.87", "2.12", "7.99", "16.33")
+        net = _amount_row("Net income available to common stockholders", ("34,979", "26,170", "97,715", "200,855"), dollars=True)
+        eps_row = _amount_row("Diluted net income per common share", amounts, dollars=True)
+        text = "".join((net, _amount_row("Basic net income per common share", amounts, dollars=True), eps_row,
+                        _amount_row("Number of shares used in basic net income per common share calculation", shares, dollars=False),
+                        _amount_row("Number of shares used in diluted net income per common share calculation", shares, dollars=False)))
+        for rows, valid in ((text, True), (text.replace("available to common stockholders", "available"), False),
+                            (text.replace(eps_row, eps_row.replace("2.12", "16.33")), False), (text.replace(eps_row, ""), False)):
+            with self.subTest(valid=valid, length=len(rows)):
+                report = extract_earnings_headline(source, _response(source, _alphabet_statement().replace("</table>", rows + "</table>")),
+                                                 retrieved_at=_ACQUIRED)
+                self.assertEqual(report.current.amount, 12000)
+                if valid:
+                    self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount), (Decimal("2.12"), Decimal("2.87")))
+                else:
+                    self.assertIsNone(report.diluted_eps)
+
     def test_quarter_amounts_small_numeric_scope_and_exact_binding(self):
         for cik, statement, label, current, prior in (
             (_APPLE, _apple_statement(), "Three Months Ended", date(2026, 9, 26), date(2025, 9, 27)),
@@ -292,7 +338,15 @@ class EarningsHeadlineTests(unittest.TestCase):
                 expected_eps = {"0000320193-26-000005": ("2.84", "2.40"),
                                 "0000320193-26-000011": ("2.01", "1.65"),
                                 "0000320193-26-000018": ("2.02", "1.57"),
-                                "0000320193-26-000024": ("2.10", "1.85")}
+                                "0000320193-26-000024": ("2.10", "1.85"),
+                                "0001045810-26-000019": ("1.76", "0.89"),
+                                "0001045810-26-000051": ("2.39", "0.76"),
+                                "0001045810-26-000073": ("2.46", "1.08"),
+                                "0001045810-26-000088": ("2.70", "1.30"),
+                                "0001652044-26-000012": ("2.82", "2.15"),
+                                "0001652044-26-000043": ("5.11", "2.81"),
+                                "0001652044-26-000066": ("9.11", "2.31"),
+                                "0001652044-26-000080": ("2.12", "2.87")}
                 if accession in expected_eps:
                     eps = proof.diluted_eps
                     self.assertIsNotNone(eps)

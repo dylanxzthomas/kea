@@ -148,6 +148,7 @@ struct AutomatedFilingUpdates: View {
         let company = owner.ownerCompany(item.symbol)
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
+        let release = item.verifiedRevenue(now: receiptReadAt)
         let description = monthly == nil ? item.filingTitle : "Form 6-K"
         return VStack(alignment: .leading, spacing: 9) {
             note("\(item.symbol) · \(description) · Filed \(ownerClock(item.publishedAt))")
@@ -172,20 +173,26 @@ struct AutomatedFilingUpdates: View {
                 }
                 if let reportedFigure, figureRequest == reportedFigure.request {
                     reportedRevenue(reportedFigure.value, version: readable.versionId)
-                } else if readable.comparisons.isEmpty, let revenue = item.verifiedRevenue(now: receiptReadAt) {
-                    releaseRevenue(revenue, item: item)
+                } else if readable.comparisons.isEmpty, let release {
+                    releaseRevenue(release, item: item)
                 }
             } else if item.status == .ready {
                 Text("\(company?.name ?? item.symbol) filing brief")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
-                if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
+                if let release { releaseRevenue(release, item: item) }
             } else {
                 let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
                 Text("\(company?.displayName ?? item.symbol) \(kind)")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
                 note(label(for: item.status))
-                if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
+                if let release { releaseRevenue(release, item: item) }
+            }
+            if let release {
+                if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
+                    releaseEPS(eps, item: item, sourceHash: release.sourceSHA256, showPeriods: true)
+                }
+                CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: release.exhibit)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -266,8 +273,27 @@ struct AutomatedFilingUpdates: View {
                 note("vs. \(millions(revenue.prior.amountMillions, currency: revenue.currency))")
             }
             .accessibilityElement(children: .combine)
-            CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: revenue.exhibit)
         }
+    }
+
+    private func releaseEPS(_ eps: OwnerFilingWatch.VerifiedEPS, item: OwnerFilingWatch.Item, sourceHash: String,
+                            showPeriods: Bool) -> some View {
+        let format = Decimal.FormatStyle.number.precision(.fractionLength(2...8)).locale(locale)
+        let unit = eps.currency ?? "reported dollars"
+        let current = eps.current.amount.formatted(format)
+        let prior = eps.prior.amount.formatted(format)
+        return VStack(alignment: .leading, spacing: 4) {
+            note("Diluted EPS · \(unit) per share")
+            FinancialNumberText(text: "\(current) vs. \(prior) year over year", value: eps.current.amount,
+                                contextID: "\(item.eventId)|release-eps|\(sourceHash)|\(eps.current.end)|\(eps.prior.end)")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if showPeriods {
+                note("Quarter ended \(ResearchDate.display(eps.current.end)) vs. quarter ended \(ResearchDate.display(eps.prior.end))")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("updates.release.dilutedEPS")
     }
 
     @ViewBuilder private func compactRevenueParts(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item, percent: String) -> some View {
@@ -287,6 +313,9 @@ struct AutomatedFilingUpdates: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Reported revenue \(percent) year over year, quarter ended \(ResearchDate.display(revenue.current.periodEnd)) versus \(ResearchDate.display(revenue.prior.periodEnd))")
+            if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
+                releaseEPS(eps, item: item, sourceHash: revenue.sourceSHA256, showPeriods: false).padding(.top, 5)
+            }
             CompactSECFilingLink(title: "Earnings release exhibit", url: revenue.exhibit)
         }
     }

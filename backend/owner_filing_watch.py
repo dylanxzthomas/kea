@@ -47,8 +47,9 @@ def _admission_priority(item):
 
 
 def _verified_eps(item, revenue, eps, read_at):
-    """Project EPS only from the exact Apple quarter exhibit supporting its sibling revenue."""
-    if (item.get("symbol") != "AAPL" or item.get("form") != "8-K"
+    """Project EPS only from the exact quarter exhibit supporting its sibling revenue."""
+    symbol = item.get("symbol")
+    if (symbol not in {"AAPL", "GOOG", "NVDA"} or item.get("form") != "8-K"
             or not isinstance(revenue, dict) or not isinstance(eps, dict)
             or set(eps) != {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency",
                             "unit_label", "current", "prior"}
@@ -58,7 +59,7 @@ def _verified_eps(item, revenue, eps, read_at):
             or any(eps[k] != revenue.get(k) for k in ("exhibit_url", "source_sha256", "retrieved_at", "currency"))):
         return None
     event = item["event_id"]
-    cik = COMPANY_BY_SYMBOL["AAPL"]["cik"]
+    cik = COMPANY_BY_SYMBOL[symbol]["cik"]
     if not re.fullmatch(r"sec:" + cik + r":[0-9]{10}-[0-9]{2}-[0-9]{6}", event):
         return None
     directory = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{event[-20:].replace('-', '')}/"
