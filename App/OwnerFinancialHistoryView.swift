@@ -497,6 +497,11 @@ struct RevenueMixSection: View {
                     Text("NVIDIA’s current platform categories. Amounts are rounded to $100 million.")
                         .font(.caption).foregroundStyle(Palette.muted)
                 }
+                if let note = report.kind.basisNote {
+                    Text(note).font(.caption).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("financials.revenueMix.basis")
+                }
                 ForEach(report.kind.components) { component in
                     if let value = period.value(component) {
                         Hairline()

@@ -93,12 +93,17 @@ final class OwnerResearchAPIClient {
         return response
     }
 
+    /// Financials capabilities. `Kea-Revenue-Breakdown: 2` stays for older servers; `Kea-Company-Revenue-Mix: 3`
+    /// also accepts the Amazon, Meta and Microsoft breakdowns, which this app validates by exact filing.
+    static let financialsHeaders = ["Kea-Earnings-Archive": "2", "Kea-Revenue-Breakdown": "2",
+                                    "Kea-Company-Revenue-Mix": "3", "Kea-Financial-History": "2"]
+
     func financialHistory(company: ResearchCompany, depth: FinancialHistoryDepth = .recent) async throws -> OwnerFinancialHistory {
         guard ResearchCompanyValidator.validSymbol(company.symbol) else { throw OwnerResearchError.invalidResponse }
         var query = [URLQueryItem(name: "symbol", value: company.symbol)]
         if depth == .extended { query.append(.init(name: "history", value: depth.rawValue)) }
         let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: query,
-                                                         headers: ["Kea-Earnings-Archive": "2", "Kea-Revenue-Breakdown": "2", "Kea-Financial-History": "2"])
+                                                         headers: OwnerResearchAPIClient.financialsHeaders)
         try value.validate(for: company, depth: depth)
         return value
     }

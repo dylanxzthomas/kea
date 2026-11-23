@@ -112,11 +112,12 @@ struct CompanyAboutProfile {
         "MSFT": .init(
             cik: "0000789019",
             whatItDoes: "Microsoft sells cloud, productivity and computing products, including Azure, Microsoft 365, Windows and Xbox.",
-            howItMakesMoney: ["Reports revenue in three segments: Productivity and Business Processes, Intelligent Cloud, and More Personal Computing."],
+            howItMakesMoney: ["Reports revenue in two segments: Agents and Infra, and Devices and Consumer.",
+                              "These replaced the three segments in its previous annual report, so the two structures aren’t compared."],
             operations: [.init(label: "Azure", value: "Cloud infrastructure and platform services")],
             listing: [],
-            report: "Microsoft FY2026 annual report", source: .annual(periodEnd: "2026-06-30"),
-            filingURL: "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm"
+            report: "Microsoft Q1 FY2027 quarterly report", source: .quarterly(periodEnd: "2026-09-30"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm"
         ),
         "AMZN": .init(
             cik: "0001018724",

@@ -124,6 +124,13 @@ struct OwnerFinancialHistory: Decodable {
             case iphone, mac, ipad, wearables = "wearables_home_accessories", services
             case googleServices = "google_services", googleCloud = "google_cloud", otherBets = "other_bets", hedging
             case hpc, smartphone, iot, consumerElectronics = "consumer_electronics", otherPlatforms = "other_platforms"
+            case onlineStores = "online_stores", physicalStores = "physical_stores", sellerServices = "seller_services"
+            case advertisingServices = "advertising_services", subscriptionServices = "subscription_services", aws
+            case otherSales = "other_sales"
+            case familyOfApps = "family_of_apps", realityLabs = "reality_labs"
+            case productivityAndBusinessProcesses = "productivity_and_business_processes", intelligentCloud = "intelligent_cloud"
+            case morePersonalComputing = "more_personal_computing"
+            case agentsAndInfra = "agents_and_infra", devicesAndConsumer = "devices_and_consumer"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -152,6 +159,20 @@ struct OwnerFinancialHistory: Decodable {
                 case .iot: "Internet of Things"
                 case .consumerElectronics: "Digital Consumer Electronics"
                 case .otherPlatforms: "Other platforms"
+                case .onlineStores: "Online stores"
+                case .physicalStores: "Physical stores"
+                case .sellerServices: "Third-party seller services"
+                case .advertisingServices: "Advertising services"
+                case .subscriptionServices: "Subscription services"
+                case .aws: "Amazon Web Services (AWS)"
+                case .otherSales: "Other"
+                case .familyOfApps: "Family of Apps"
+                case .realityLabs: "Reality Labs"
+                case .productivityAndBusinessProcesses: "Productivity and Business Processes"
+                case .intelligentCloud: "Intelligent Cloud"
+                case .morePersonalComputing: "More Personal Computing"
+                case .agentsAndInfra: "Agents and Infra"
+                case .devicesAndConsumer: "Devices and Consumer"
                 }
             }
         }
@@ -160,6 +181,10 @@ struct OwnerFinancialHistory: Decodable {
             case endMarkets = "end_markets", marketPlatforms = "market_platforms"
             case products = "products_and_services", businesses = "business_segments"
             case salesPlatforms = "sales_platforms"
+            case amazonCategories = "amazon_sales_categories", metaSegments = "meta_business_segments"
+            /// Microsoft's two filed segment structures never share a view: FY2026 annual from its 10-K,
+            /// and the FY2027 structure from its Q1 FY2027 10-Q (both quarters, prior year restated).
+            case microsoftFY2026 = "microsoft_fy2026_segments", microsoftFY2027 = "microsoft_fy2027_segments"
 
             var title: String {
                 switch self {
@@ -168,6 +193,19 @@ struct OwnerFinancialHistory: Decodable {
                 case .products: "Net sales by category"
                 case .businesses: "Revenue by business"
                 case .salesPlatforms: "Net revenue by platform"
+                case .amazonCategories: "Net sales by category"
+                case .metaSegments, .microsoftFY2026, .microsoftFY2027: "Revenue by segment"
+                }
+            }
+
+            /// A compact note on the filed basis, where a reader could otherwise compare across structures.
+            var basisNote: String? {
+                switch self {
+                case .microsoftFY2026:
+                    "Microsoft’s three FY2026 segments as filed in its 10-K. From fiscal 2027 Microsoft reports two different segments, so these aren’t comparable with its quarterly view."
+                case .microsoftFY2027:
+                    "Microsoft’s FY2027 segments as filed in its Q1 FY2027 10-Q, which restates the prior-year quarter on the same basis. They aren’t comparable with the FY2026 annual segments."
+                default: nil
                 }
             }
 
@@ -178,6 +216,10 @@ struct OwnerFinancialHistory: Decodable {
                 case .products: [.iphone, .mac, .ipad, .wearables, .services]
                 case .businesses: [.googleServices, .googleCloud, .otherBets, .hedging]
                 case .salesPlatforms: [.hpc, .smartphone, .iot, .automotive, .consumerElectronics, .otherPlatforms]
+                case .amazonCategories: [.onlineStores, .physicalStores, .sellerServices, .advertisingServices, .subscriptionServices, .aws, .otherSales]
+                case .metaSegments: [.familyOfApps, .realityLabs]
+                case .microsoftFY2026: [.productivityAndBusinessProcesses, .intelligentCloud, .morePersonalComputing]
+                case .microsoftFY2027: [.agentsAndInfra, .devicesAndConsumer]
                 }
             }
         }
@@ -255,6 +297,12 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2026, "2025-09-28", "2026-09-26"), (2025, "2024-09-29", "2025-09-27"), (2024, "2023-10-01", "2024-09-28")]),
             "0001652044": .init(kind: .businesses, accession: "0001652044-26-000018", filename: "goog-20251231.htm", filedAt: "2026-02-05",
                                 periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0001018724": .init(kind: .amazonCategories, accession: "0001018724-26-000004", filename: "amzn-20251231.htm", filedAt: "2026-02-06",
+                                periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0001326801": .init(kind: .metaSegments, accession: "0001628280-26-003942", filename: "meta-20251231.htm", filedAt: "2026-01-29",
+                                periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0000789019": .init(kind: .microsoftFY2026, accession: "0001193125-26-323660", filename: "msft-20260630.htm", filedAt: "2026-07-29",
+                                periods: [(2026, "2025-07-01", "2026-06-30"), (2025, "2024-07-01", "2025-06-30"), (2024, "2023-07-01", "2024-06-30")]),
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
@@ -266,6 +314,12 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
             "0001046179": .init(kind: .salesPlatforms, accession: "0001046179-26-000801", filename: "a2026q3consolidatedreport-.htm", filedAt: "2026-11-13",
                                 periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3, unit: "TWD"),
+            "0001018724": .init(kind: .amazonCategories, accession: "0001018724-26-000040", filename: "amzn-20260930.htm", filedAt: "2026-10-30",
+                                periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0001326801": .init(kind: .metaSegments, accession: "0001628280-26-066773", filename: "meta-20260930.htm", filedAt: "2026-10-22",
+                                periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0000789019": .init(kind: .microsoftFY2027, accession: "0001193125-26-436133", filename: "msft-20260930.htm", filedAt: "2026-10-28",
+                                periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 1),
         ]
 
         static func supports(cik: String) -> Bool { filings[cik] != nil || quarterlyFilings[cik] != nil }

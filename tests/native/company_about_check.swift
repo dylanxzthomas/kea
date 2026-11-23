@@ -65,6 +65,14 @@ import Foundation
         let tsm = CompanyAboutProfile.lookup(directory.first { $0.symbol == "TSM" }!)!
         precondition(tsm.listing.map(\.label) == ["U.S. listing"] && !tsm.operations.contains { $0.value.contains("ADS") })
 
+        // Microsoft (CLAUDE-86): current FY2027 segments from its original Q1 10-Q, never the older annual structure.
+        let msft = CompanyAboutProfile.lookup(directory.first { $0.symbol == "MSFT" }!)!
+        precondition(msft.howItMakesMoney.first == "Reports revenue in two segments: Agents and Infra, and Devices and Consumer.")
+        precondition(!msft.howItMakesMoney.joined().contains("Intelligent Cloud"), "the restructured segments only")
+        precondition(msft.report == "Microsoft Q1 FY2027 quarterly report" && msft.source == .quarterly(periodEnd: "2026-09-30")
+                     && msft.filingURL == "https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm")
+        precondition(msft.attribution(locale: Locale(identifier: "en_US")) == "From the Microsoft Q1 FY2027 quarterly report, quarter ended Sep 30, 2026.")
+
         print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }
 }
