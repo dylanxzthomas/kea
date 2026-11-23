@@ -278,7 +278,7 @@ struct OwnerFinancialHistory: Decodable {
         for report in reports {
             guard possibleEnds.contains(report.periodEnd), report.periodStart == "\(report.periodEnd.prefix(4))-01-01",
                   report.accession == accession, report.form == "20-F", report.filedAt == "2026-04-16",
-                  report.filingUrl == directory + "\(accession)-index.html",
+                  report.filingUrl == directory + "\(accession)-index.htm",
                   report.documentUrl == directory + "tsm-20251231.htm", report.retrievedAt == retrieved,
                   report.unit == "TWD", report.accountingBasis == "IFRS",
                   report.amount(.operating) != nil, report.amount(.investing) != nil, report.amount(.financing) != nil,

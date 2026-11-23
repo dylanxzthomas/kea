@@ -162,7 +162,7 @@ import Foundation
         let directory = "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/"
         let report: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "20-F",
                                      "filed_at": "2026-04-16", "accession": accession, "unit": "TWD", "accounting_basis": "IFRS",
-                                     "filing_url": directory + "\(accession)-index.html", "document_url": directory + "tsm-20251231.htm",
+                                     "filing_url": directory + "\(accession)-index.htm", "document_url": directory + "tsm-20251231.htm",
                                      "retrieved_at": "2026-05-01T12:30:00Z",
                                      "values": ["operating": "110.25", "investing": "-12", "financing": "-9", "capital_expenditure": "44"]]
         let prior = report.merging(["period_start": "2024-01-01", "period_end": "2024-12-31"]) { _, new in new }
@@ -186,6 +186,7 @@ import Foundation
         precondition(later.cashFlows(for: .annual, depth: .recent)[1].documentUrl == nil)
 
         for (key, value): (String, Any) in [("document_url", "https://example.com/report.htm"), ("unit", "USD"),
+            ("filing_url", directory + "\(accession)-index.html"),
             ("retrieved_at", "2026-09-01T12:30:00Z"), ("period_start", "2025-02-01"),
             ("values", ["operating": "1", "investing": "2", "financing": "3", "repurchases": "4"])] {
             object["filed_cash_flow_statements"] = [report.merging([key: value]) { _, new in new }]
