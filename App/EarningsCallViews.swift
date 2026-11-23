@@ -1,7 +1,80 @@
+import Foundation
+
+/// Links to quarter-specific issuer publications checked on November 23, 2026.
+struct IssuerEarningsPeriod: Identifiable {
+    struct Document: Identifiable {
+        let title: String
+        let url: URL
+        var id: URL { url }
+    }
+
+    let name: String
+    let eventDate: String
+    let documents: [Document]
+    var id: String { name }
+
+    private init(_ name: String, date: String, origin: String, paths: [(String, String)]) {
+        self.name = name
+        eventDate = date
+        documents = paths.compactMap { title, path in
+            guard let url = URL(string: "https://\(origin)/\(path)"), url.host == origin else { return nil }
+            return Document(title: title, url: url)
+        }
+    }
+
+    static func forCompany(_ company: ResearchCompany) -> [Self] {
+        switch (company.symbol, company.cik) {
+        case ("NVDA", "0001045810"):
+            return [
+                .init("Fiscal 2027 Q3", date: "2026-11-17", origin: "investor.nvidia.com", paths: [
+                    ("Earnings release", "news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2027/"),
+                    ("Quarterly presentation", "files/doc_financials/2027/Q327/NVDA-F3Q27-Quarterly-Presentation.pdf"),
+                ]),
+                .init("Fiscal 2027 Q2", date: "2026-08-26", origin: "investor.nvidia.com", paths: [
+                    ("Earnings release", "news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Second-Quarter-Fiscal-2027/"),
+                    ("Call transcript", "files/content_files/TRANSCRIPT_-NVIDIA-Corp-NVDA-US-Q2-2027-Earnings-Call-26-August-2026-5_00-PM-ET.pdf"),
+                ]),
+            ]
+        case ("GOOG", "0001652044"), ("GOOGL", "0001652044"):
+            return [
+                .init("2026 Q3", date: "2026-10-28", origin: "abc.xyz", paths: [
+                    ("Call transcript and webcast", "investor/events/event-details/2026/2026-Q3-Earnings-Call-2026-Ujou16CTw9/"),
+                    ("Earnings release", "investor/news/news-details/2026/Alphabet-Announces-Third-Quarter-2026-Results-2026-FCcqxfIfmh/default.aspx"),
+                ]),
+                .init("2026 Q2", date: "2026-07-22", origin: "abc.xyz", paths: [
+                    ("Call transcript and webcast", "investor/events/event-details/2026/2026-Q2-Earnings-Call-2026-GgTAq7Is0z/"),
+                    ("Earnings release", "investor/news/news-details/2026/Alphabet-Announces-Second-Quarter-2026-Results-2026-Y3uQ6H4ZJa/default.aspx"),
+                ]),
+            ]
+        case ("AAPL", "0000320193"):
+            return [
+                .init("Fiscal 2026 Q4", date: "2026-11-02", origin: "www.apple.com", paths: [
+                    ("Earnings release", "newsroom/2026/11/apple-reports-fourth-quarter-results/"),
+                    ("Financial statements", "newsroom/pdfs/fy2026q4/FY26_Q4_Consolidated_Financial_Statements.pdf"),
+                ]),
+                .init("Fiscal 2026 Q3", date: "2026-07-30", origin: "www.apple.com", paths: [
+                    ("Earnings release", "newsroom/2026/07/apple-reports-third-quarter-results/"),
+                ]),
+            ]
+        case ("TSM", "0001046179"):
+            return [
+                .init("2026 Q3", date: "2026-10-15", origin: "investor.tsmc.com", paths: [
+                    ("Quarterly results, transcript and replay", "english/quarterly-results/2026/q3"),
+                ]),
+                .init("2026 Q2", date: "2026-07-16", origin: "investor.tsmc.com", paths: [
+                    ("Quarterly results, transcript and replay", "english/quarterly-results/2026/q2"),
+                ]),
+            ]
+        default:
+            return []
+        }
+    }
+}
+
+#if canImport(UIKit)
 import SwiftUI
 
-/// Company Research opens an on-device example in Sample mode. The connected path points
-/// readers to issuer filings while the licensed transcript provider is unconfigured.
+/// Company Research offers original issuer publications and a separate fictional example.
 struct EarningsCallEntry: View {
     let company: ResearchCompany
     let isSample: Bool
@@ -21,7 +94,8 @@ struct EarningsCallEntry: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Text("Call transcripts are unavailable. Earnings releases may be included in company filings.")
+                let hasIssuerReports = !IssuerEarningsPeriod.forCompany(company).isEmpty
+                Text(hasIssuerReports ? "Browse recent quarters on investor relations." : "Check original filings for available earnings materials.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 Button("View earnings documents") { reading = true }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
@@ -45,27 +119,39 @@ private struct EarningsDocumentReader: View {
     @Environment(\.dismiss) private var dismiss
     @State private var release: (session: UUID, result: OwnerFilingWatch.VerifiedRevenue)?
     @State private var loading = false
+    @State private var selection: String?
+
+    private var periods: [IssuerEarningsPeriod] { IssuerEarningsPeriod.forCompany(company) }
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                if owner.isConnected, let release, release.session == owner.sessionID {
-                    Text("Quarter ended \(ResearchDate.display(release.result.current.periodEnd))")
-                        .font(.headline)
-                    CompactSECFilingLink(title: "Read the earnings release", url: release.result.exhibit)
-                } else if loading {
-                    ProgressView("Checking earnings documents")
-                } else {
-                    Text("Browse this issuer’s filings to find its earnings releases.")
-                        .foregroundStyle(Palette.muted)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let period = periods.first(where: { $0.id == selection }) ?? periods.first {
+                        SectionHeader(title: "Investor relations")
+                        Picker("Fiscal quarter", selection: Binding(get: { period.id }, set: { selection = $0 })) {
+                            ForEach(periods) { entry in Text(entry.name).tag(entry.id) }
+                        }.pickerStyle(.segmented)
+                        Text("Released \(ResearchDate.display(period.eventDate))")
+                            .font(.subheadline).foregroundStyle(Palette.muted)
+                        ForEach(period.documents) { document in
+                            SafariLinkButton(title: document.title, url: document.url, prominent: false)
+                        }
+                        Hairline()
+                    }
+                    if owner.isConnected, let release, release.session == owner.sessionID {
+                        SectionHeader(title: "Latest monitored SEC release",
+                                      detail: "Quarter ended \(ResearchDate.display(release.result.current.periodEnd))")
+                        CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: release.result.exhibit)
+                    } else if loading {
+                        ProgressView("Checking SEC releases")
+                    }
+                    if let index = company.edgarURL {
+                        SafariLinkButton(title: "Browse \(company.symbol) filings on EDGAR", url: index, prominent: false)
+                    }
                 }
-                if let index = company.edgarURL {
-                    Link("Browse \(company.symbol) filings on EDGAR", destination: index)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
-                }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
             .canvasBackground()
             .navigationTitle("\(company.symbol) earnings documents")
             .navigationBarTitleDisplayMode(.inline)
@@ -178,3 +264,4 @@ private struct SampleCallReader: View {
         }
     }
 }
+#endif

@@ -45,6 +45,32 @@ import Foundation
         let good = try verified(try receipt(item: revenue()))
         check(good?.current.amountMillions == Decimal(string: "102466") && good?.prior.amountMillions == Decimal(string: "94930"), "exact amounts")
         check(good?.currency == "USD" && good?.exhibit.absoluteString == goodExhibit, "currency and exhibit kept")
+        let eps: [String: Any] = [
+            "schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": goodExhibit,
+            "source_sha256": String(repeating: "a1", count: 32), "retrieved_at": "2026-10-30T21:05:00Z",
+            "unit_label": "reported dollars per diluted share", "currency": "USD",
+            "current": ["period_end": "2026-09-27", "amount_per_share": "2.10"],
+            "prior": ["period_end": "2025-09-27", "amount_per_share": "-0.50"],
+        ]
+        var withEPS = try JSONSerialization.jsonObject(with: receipt(item: revenue())) as! [String: Any]
+        var items = withEPS["items"] as! [[String: Any]]
+        items[0]["reported_eps"] = eps
+        withEPS["items"] = items
+        let validEPS = try read(JSONSerialization.data(withJSONObject: withEPS)).items[0].verifiedDilutedEPS(now: now)
+        check(validEPS?.current.amount == Decimal(string: "2.10") && validEPS?.prior.amount == Decimal(string: "-0.50"),
+              "exact quarterly diluted EPS and loss")
+        for (key, value) in [
+            ("exhibit_url", goodExhibit + "?other" as Any),
+            ("source_sha256", String(repeating: "b", count: 64) as Any),
+            ("retrieved_at", "2026-10-30T22:00:00Z" as Any),
+            ("current", ["period_end": "2026-06-27", "amount_per_share": "2.10"] as Any),
+            ("currency", "TWD" as Any),
+        ] {
+            items[0]["reported_eps"] = eps.merging([key: value], uniquingKeysWith: { _, new in new })
+            withEPS["items"] = items
+            let item = try read(JSONSerialization.data(withJSONObject: withEPS)).items[0]
+            check(item.verifiedDilutedEPS(now: now) == nil && item.verifiedRevenue(now: now) != nil, "EPS binding rejects \(key) independently")
+        }
         let expected = (Decimal(string: "102466")! - Decimal(string: "94930")!) / Decimal(string: "94930")! * 100
         check(good?.changePercent == expected, "percentage from exact Decimal amounts")
         let us = Locale(identifier: "en_US")

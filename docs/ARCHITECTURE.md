@@ -66,7 +66,7 @@ flowchart TD
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Hub --> Quotes["Market chart · range and trade time"]
     Hub --> Research["Company Research · briefs and follow-up"]
-    Research --> Calls["Earnings documents · source reader and sample calls"]
+    Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
@@ -106,6 +106,7 @@ flowchart TD
 | SavedCompanyScreen and CompanyScorecardView | Screen thresholds, reporting period, sort order, and inspectable operating metrics | Locally saved screen and the same validated company history used by Financials |
 | PortfolioPositions | Shares, cost per share, cost basis by currency, and attributed value where a compatible quote is available | Local holdings and optional market adapter. Sample positions stay in memory |
 | CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
+| Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
 | MarketNewsDesk and IssuerDisclosureNews | Published disclosure events, original documents, available Kea briefs and matching alert rules | Existing private filing monitor and local rule persistence. Bundled fictional articles serve sample mode |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
@@ -113,6 +114,8 @@ flowchart TD
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
 
 The first two upcoming calendar entries use publication times TSMC posted for its monthly sales releases. The November 23 snapshot retains the issuer link and excludes elapsed dates. The reported calendar uses SEC publication dates. [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
+
+The earnings archive links to quarterly documents from NVIDIA, Apple, Alphabet and TSMC. Apple’s fiscal 2026 fourth-quarter diluted EPS has a dated snapshot from the exact SEC exhibit. Kea keeps that historical figure outside the automatic alert feed. [Apple SEC earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)
 
 ## Information flow and ownership boundary
 

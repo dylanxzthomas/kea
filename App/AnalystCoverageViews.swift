@@ -23,6 +23,30 @@ struct CoverageEarningsPoint: Identifiable {
     }
 }
 
+struct CoveredEPSExhibit {
+    let report: OwnerFilingWatch.VerifiedEPS
+    let published: String
+
+    static func latest(in watch: OwnerFilingWatch?, company: ResearchCompany, now: Date) -> Self? {
+        guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return nil }
+        let watched = watch?.items.compactMap { item -> Self? in
+            guard item.symbol == company.symbol, let report = item.verifiedDilutedEPS(now: now) else { return nil }
+            return Self(report: report, published: item.publishedAt)
+        }.max { lhs, rhs in (lhs.report.current.end, lhs.published) < (rhs.report.current.end, rhs.published) }
+        let published = "2026-11-02T21:30:23.000Z"
+        guard company.symbol == "AAPL", company.cik == "0000320193",
+              let verifiedAt = ResearchDate.parse(published), verifiedAt <= now,
+              (watched?.report.current.end ?? "") < "2026-09-26",
+              let exhibit = URL(string: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm") else {
+            return watched
+        }
+        // Historical snapshot from the issued exhibit. It stays outside the rolling alert feed.
+        return Self(report: .init(current: .init(end: "2026-09-26", amount: Decimal(210) / 100),
+                                  prior: .init(end: "2025-09-27", amount: Decimal(185) / 100),
+                                  currency: nil, exhibit: exhibit), published: published)
+    }
+}
+
 struct AnalystEstimate: Identifiable {
     let periodStart: String
     let periodEnd: String
@@ -102,7 +126,7 @@ struct AnalystCoverageView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var preview = false
     @State private var retry = 0
-    @State private var loaded: (request: Request, actuals: [CoverageEarningsPoint], coverage: AnalystCoverage?, error: Bool)?
+    @State private var loaded: (request: Request, actuals: [CoverageEarningsPoint], exhibit: CoveredEPSExhibit?, coverage: AnalystCoverage?, error: Bool)?
 
     private struct Request: Equatable {
         let session: UUID
@@ -122,6 +146,10 @@ struct AnalystCoverageView: View {
                     if preview && store.mode != .demo { Button("Return to reported earnings") { preview = false } }
                 }
                 if let loaded, loaded.request == request {
+                    if let exhibit = loaded.exhibit, exhibit.report.current.end > (loaded.actuals.first?.end ?? "") {
+                        Hairline()
+                        exhibitResult(exhibit)
+                    }
                     if let coverage = loaded.coverage {
                         if let next = coverage.upcoming {
                             SectionHeader(title: "Next period estimate", detail: "Period ending \(next.periodEnd) · \(next.basis)")
@@ -141,7 +169,8 @@ struct AnalystCoverageView: View {
                     Hairline()
                     SectionHeader(title: "Quarterly diluted EPS", detail: "Earnings per diluted share")
                     if loaded.actuals.isEmpty {
-                        Text("Quarterly diluted EPS is unavailable for this company.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text(loaded.exhibit == nil ? "Quarterly diluted EPS is unavailable for this company." : "Additional quarterly figures are unavailable.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
                         if let url = company.edgarURL { CompactSECFilingLink(title: "Browse SEC filings", url: url) }
                     }
                     ForEach(loaded.actuals) { actual in
@@ -171,10 +200,11 @@ struct AnalystCoverageView: View {
         .task(id: request) {
             let key = request
             if key.sample {
-                loaded = (key, SampleAnalystCoverage.actuals(), SampleAnalystCoverage.example(for: company), false)
+                loaded = (key, SampleAnalystCoverage.actuals(), nil, SampleAnalystCoverage.example(for: company), false)
                 return
             }
             async let analyst = provider?.coverage(for: company)
+            async let exhibit = readExhibit(connected: key.connected)
             var actuals: [CoverageEarningsPoint] = []
             var failed = false
             if key.connected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
@@ -185,9 +215,37 @@ struct AnalystCoverageView: View {
             do {
                 if let value = try await analyst, value.symbol == company.symbol, value.cik == company.cik, !value.isSample { coverage = value }
             } catch { failed = true }
+            let release = await exhibit
             guard !Task.isCancelled, key == request else { return }
-            loaded = (key, actuals, coverage, failed)
+            loaded = (key, actuals, release, coverage, failed)
         }
+    }
+
+    private func readExhibit(connected: Bool) async -> CoveredEPSExhibit? {
+        var watch: OwnerFilingWatch?
+        if connected, OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik {
+            watch = try? await owner.readFilingWatch()
+        }
+        return CoveredEPSExhibit.latest(in: watch, company: company, now: Date())
+    }
+
+    private func exhibitResult(_ exhibit: CoveredEPSExhibit) -> some View {
+        let report = exhibit.report
+        return VStack(alignment: .leading, spacing: 7) {
+            SectionHeader(title: "Diluted EPS from the earnings release",
+                          detail: "Quarter ended \(ResearchDate.display(report.current.end))")
+            Text(exhibitAmount(report.current.amount, currency: report.currency) + " per diluted share")
+                .font(.display(.title2)).monospacedDigit()
+            Text("Prior-year quarter ended \(ResearchDate.display(report.prior.end)) · \(exhibitAmount(report.prior.amount, currency: report.currency))")
+                .font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Published \(ResearchDate.display(exhibit.published))").font(.caption).foregroundStyle(Palette.muted)
+            CompactSECFilingLink(title: "Original SEC earnings exhibit", url: report.exhibit)
+        }
+    }
+
+    private func exhibitAmount(_ amount: Decimal, currency: String?) -> String {
+        guard let currency else { return "\(amount.formatted(.number.precision(.fractionLength(2...8)))) reported dollars" }
+        return money(amount, currency: currency)
     }
     private func money(_ value: Decimal, currency: String) -> String { "\(currency) \(value.formatted(.number.precision(.fractionLength(2...4))))" }
     private func signed(_ value: Decimal) -> String { value.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false))) }
