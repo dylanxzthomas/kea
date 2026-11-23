@@ -11,6 +11,8 @@ from .source_documents import FilingIdentity, _stamp
 
 
 _ISSUER = COMPANY_BY_SYMBOL["TSM"]["cik"]
+TSM_FY2025 = FilingIdentity(_ISSUER, "0001628280-26-025362", "20-F", "tsm-20251231.htm", "2026-04-16")
+TSM_FY2025_URL = TSM_FY2025.document_url(TSM_FY2025.primary_filename)
 _INSTANCE = "http://www.xbrl.org/2003/instance"
 _FIELDS = {
     "ifrs-full:CashFlowsFromUsedInOperatingActivities": "operating",

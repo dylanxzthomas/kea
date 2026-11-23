@@ -95,7 +95,7 @@ struct OwnerFinancialHistorySection: View {
                         Text("The connected service returned recent history.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
-                    content(history)
+                    content(history, depth: recentOnly ? .recent : depth)
                 }
             }
         }
@@ -105,7 +105,7 @@ struct OwnerFinancialHistorySection: View {
         .task(id: request) { if let request { await load(request) } }
     }
 
-    @ViewBuilder private func content(_ history: OwnerFinancialHistory) -> some View {
+    @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
         if history.status == .available {
             let currentID = selection.metric ?? history.metrics.first(where: { $0.status == .available })?.id ?? .revenue
             let metrics = history.allMetrics
@@ -114,10 +114,14 @@ struct OwnerFinancialHistorySection: View {
                 periodPicker
                 balanceSheet(history)
                 statementSummary(history)
-                cashFlowStatement(history)
+                cashFlowStatement(history, depth: depth)
                 series(metric)
             }
         } else {
+            if history.filedCashFlowStatements != nil {
+                periodPicker
+                cashFlowStatement(history, depth: depth)
+            }
             SectionStatusView(status: .empty, title: "SEC Company Facts history unavailable",
                               message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
             originalLink
@@ -192,8 +196,8 @@ struct OwnerFinancialHistorySection: View {
 
     @State private var cashFlowEnd: String?
 
-    @ViewBuilder private func cashFlowStatement(_ history: OwnerFinancialHistory) -> some View {
-        let reports = (period == .annual ? history.cashFlowStatements?.annual : history.cashFlowStatements?.quarterly) ?? []
+    @ViewBuilder private func cashFlowStatement(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
+        let reports = history.cashFlows(for: period, depth: depth)
         if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
             DisclosureGroup("Cash flow statement") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -222,7 +226,11 @@ struct OwnerFinancialHistorySection: View {
                         Text("Operating cash flow less capital expenditure from this filing.")
                             .font(.caption).foregroundStyle(Palette.muted)
                     }
-                    if let url = URL(string: report.filingUrl) {
+                    if let retrieved = report.retrievedAt {
+                        Text("Filed \(ResearchDate.display(report.filedAt)) · Retrieved \(ownerClock(retrieved))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    if let url = URL(string: report.documentUrl ?? report.filingUrl) {
                         CompactSECFilingLink(title: "Original cash flow statement filing", url: url)
                     }
                 }.padding(.vertical, 8)

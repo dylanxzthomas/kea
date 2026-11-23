@@ -19,6 +19,8 @@ from .research_api import (
     CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound,
     company_facts_url, filing_url, utc_now, valid_filing_date, valid_iso_timestamp,
 )
+from .documents import FetchResponse
+from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow
 
 
 SCHEMA = "financial-history-v1"
@@ -35,6 +37,8 @@ _QUARTERLY_FORMS = {"10-Q", "10-Q/A"}
 _BASIS = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 _PRESENTATION_CURRENCY = {"0001046179": "TWD"}
 _RECEIPT_SCHEMA = "sec-company-facts-receipt-v1"
+_TSM_CASH_FLOW_SLOT = "tsm-annual-cash-flow"
+_TSM_CASH_FLOW_SCHEMA = "sec-tsm-annual-cash-flow-receipt-v1"
 _MAX_HEADER_BYTES = 1024
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
@@ -388,10 +392,13 @@ def _receipt_clock(value):
 
 
 def _receipt_header(cik, source_url, retrieved_at, raw_sha256, *, now):
-    if (source_url != company_facts_url(cik) or not isinstance(raw_sha256, str) or not _SHA256.fullmatch(raw_sha256)
+    tsm_filing = cik == _TSM_CASH_FLOW_SLOT
+    expected_url = TSM_FY2025_URL if tsm_filing else company_facts_url(cik)
+    if (source_url != expected_url or not isinstance(raw_sha256, str) or not _SHA256.fullmatch(raw_sha256)
             or _receipt_clock(retrieved_at) > _receipt_clock(now)):
         raise FinancialHistoryUnavailable()
-    return {"schema": _RECEIPT_SCHEMA, "cik": cik, "source_url": source_url,
+    return {"schema": _TSM_CASH_FLOW_SCHEMA if tsm_filing else _RECEIPT_SCHEMA,
+            "cik": TSM_FY2025.cik if tsm_filing else cik, "source_url": source_url,
             "retrieved_at": retrieved_at, "raw_sha256": raw_sha256}
 
 
@@ -405,6 +412,14 @@ def _verified_bytes(cik, raw, header):
     if (type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
             or not hmac.compare_digest(sha256(raw).hexdigest(), header["raw_sha256"])):
         raise FinancialHistoryUnavailable()
+    if cik == _TSM_CASH_FLOW_SLOT:
+        try:
+            reports = extract_tsm_annual_cash_flow(FetchResponse(200, raw, header["source_url"]),
+                                                   filing=TSM_FY2025, fiscal_year=2025,
+                                                   retrieved_at=header["retrieved_at"])
+        except (ResearchError, ValueError, RecursionError) as exc:
+            raise FinancialHistoryUnavailable() from exc
+        return {"retrieved_at": header["retrieved_at"], "reports": reports}
     projected = _projection(cik, raw, header["retrieved_at"], extended=True)
     if projected["status"] != "available":
         raise FinancialHistoryUnavailable()
@@ -438,6 +453,8 @@ class _FinancialReceipts:
 
     @staticmethod
     def _name(cik):
+        if cik == _TSM_CASH_FLOW_SLOT:
+            return f"{cik}.receipt"
         return f"company-facts-{cik}.receipt"
 
     def _memoize(self, cik, identity, record):
@@ -572,11 +589,19 @@ class OwnerFinancialHistory:
         except (OSError, RuntimeError) as exc:
             raise FinancialHistoryUnavailable() from exc
 
+    def _present(self, symbol, record, extended=False):
+        result = _reader_record(symbol, record, extended)
+        if self._receipts is not None and record["cik"] == TSM_FY2025.cik:
+            receipt = self._receipts.read(_TSM_CASH_FLOW_SLOT, self.now())
+            if receipt is not None:
+                result["filed_cash_flow_statements"] = deepcopy(receipt["reports"])
+        return result
+
     def history(self, symbol, *, extended=False):
         cik = COMPANY_BY_SYMBOL[symbol]["cik"]
         fresh = self._fresh(cik)
         if fresh is not None:
-            return _reader_record(symbol, fresh, extended)
+            return self._present(symbol, fresh, extended)
         with self._lock:
             entry = self._cache.get(cik)
         fallback = entry[1] if entry is not None and entry[1]["status"] == "available" else None
@@ -584,7 +609,7 @@ class OwnerFinancialHistory:
             stored = self._receipts.read(cik, self.now())
             if stored is not None or fallback is not None:
                 record = self._remember(cik, stored if stored is not None else fallback)
-                return _reader_record(symbol, record, extended)
+                return self._present(symbol, record, extended)
         try:
             with self._acquisition(cik):
                 record = self._fresh(cik)
@@ -600,7 +625,7 @@ class OwnerFinancialHistory:
             if fallback is None:
                 raise
             record = self._remember(cik, fallback)
-        return _reader_record(symbol, record, extended)
+        return self._present(symbol, record, extended)
 
     def prewarm(self, symbol):
         """Refresh one issuer using the longer public-source deadline."""
@@ -610,7 +635,7 @@ class OwnerFinancialHistory:
             if record["status"] != "available":
                 raise FinancialHistoryUnavailable()
             record = self._remember(cik, self._retain(cik, raw, record))
-            return _reader_record(symbol, record)
+            return self._present(symbol, record)
 
     def import_verified(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
         """Install official SEC bytes from a caller's explicit trusted acquisition."""
@@ -624,4 +649,17 @@ class OwnerFinancialHistory:
             record = self._receipts.retain(cik, raw, header, record, now)
         except (OSError, RuntimeError) as exc:
             raise FinancialHistoryUnavailable() from exc
-        return _reader_record(symbol, self._remember(cik, record))
+        return self._present(symbol, self._remember(cik, record))
+
+    def import_tsm_annual_cash_flow(self, raw, *, source_url, retrieved_at, raw_sha256):
+        """Retain the checked primary 20-F separately from the Company Facts snapshot."""
+        if self._receipts is None:
+            raise FinancialHistoryUnavailable()
+        now = self.now()
+        slot = _TSM_CASH_FLOW_SLOT
+        header = _receipt_header(slot, source_url, retrieved_at, raw_sha256, now=now)
+        record = _verified_bytes(slot, raw, header)
+        try:
+            return deepcopy(self._receipts.retain(slot, raw, header, record, now)["reports"])
+        except (OSError, RuntimeError) as exc:
+            raise FinancialHistoryUnavailable() from exc

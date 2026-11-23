@@ -15,6 +15,7 @@ from backend.research_api import (
     CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
 )
 from tests.test_owner_api import request
+from tests.test_tsm_annual_cash_flow import FILING, RETRIEVED, response as tsm_filing, totals as tsm_totals
 
 
 NVDA = "0001045810"
@@ -38,6 +39,46 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 
 class FinancialHistoryTests(unittest.TestCase):
+    def test_tsm_primary_filing_receipt_is_isolated_and_restored_by_the_private_route(self):
+        raw = tsm_filing(*tsm_totals()).body
+        url = FILING.document_url(FILING.primary_filename)
+        received = "2026-11-23T11:37:00Z"
+        annual = fact(100, form="20-F")
+        public_facts = payload(TSM, ifrs={"Revenue": {"units": {"TWD": [annual]}}})
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            client = Mock(spec=SECClient)
+            client.monotonic = lambda: 1
+            client.company_facts.return_value = public_facts
+            history = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: received)
+            baseline = history.history("TSM")
+            with self.assertRaises(FinancialHistoryUnavailable):
+                history.import_tsm_annual_cash_flow(raw, source_url=url, retrieved_at=RETRIEVED, raw_sha256="0" * 64)
+            with self.assertRaises(FinancialHistoryUnavailable):
+                history.import_tsm_annual_cash_flow(raw, source_url=FILING.index_url, retrieved_at=RETRIEVED,
+                                                   raw_sha256=sha256(raw).hexdigest())
+            reports = history.import_tsm_annual_cash_flow(raw, source_url=url, retrieved_at=RETRIEVED,
+                                                         raw_sha256=sha256(raw).hexdigest())
+            self.assertEqual(reports[0]["retrieved_at"], RETRIEVED)
+            self.assertEqual(reports[0]["values"]["operating"], "2074800000")
+            reports[0]["values"].clear()
+            restored = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: received)
+            service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=restored)
+            for search in ("symbol=TSM", "symbol=TSM&history=extended"):
+                status, record, _ = request(service, f"/owner/v1/financials?{search}")
+                self.assertEqual(status, 200)
+                self.assertEqual(record["metrics"], baseline["metrics"])
+                self.assertEqual(record["retrieved_at"], received)
+                self.assertEqual(record["filed_cash_flow_statements"][0]["document_url"], url)
+                self.assertEqual(record["filed_cash_flow_statements"][0]["values"]["operating"], "2074800000")
+            self.assertEqual(client.company_facts.call_count, 1)
+            receipt = root / "tsm-annual-cash-flow.receipt"
+            receipt.chmod(0o600)
+            with receipt.open("ab") as stream:
+                stream.write(b"changed")
+            receipt.chmod(0o400)
+            self.assertEqual(restored.history("TSM"), baseline)
+
     def test_balance_sheets_anchor_instants_to_current_form_and_date(self):
         annual = fact(100)
         quarter = fact(36, start="2026-01-01", end="2026-03-31", form="10-Q", filed="2026-05-03", suffix="000002")

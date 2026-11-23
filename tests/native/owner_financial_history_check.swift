@@ -48,6 +48,7 @@ import Foundation
         precondition(revenue.yearOverYear(quarterly: true) == nil)
         try verifyBalanceSheets()
         try verifyCashFlowStatements()
+        try verifyOriginalTSMCashFlow()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -153,6 +154,46 @@ import Foundation
         object["supplemental_metrics"] = [gross, gross]
         try mustReject(object)
         object["supplemental_metrics"] = [gross.merging(["unit": "TWD/shares"]) { _, value in value }]
+        try mustReject(object)
+    }
+
+    private static func verifyOriginalTSMCashFlow() throws {
+        let accession = "0001628280-26-025362"
+        let directory = "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/"
+        let report: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "20-F",
+                                     "filed_at": "2026-04-16", "accession": accession, "unit": "TWD", "accounting_basis": "IFRS",
+                                     "filing_url": directory + "\(accession)-index.html", "document_url": directory + "tsm-20251231.htm",
+                                     "retrieved_at": "2026-05-01T12:30:00Z",
+                                     "values": ["operating": "110.25", "investing": "-12", "financing": "-9", "capital_expenditure": "44"]]
+        let prior = report.merging(["period_start": "2024-01-01", "period_end": "2024-12-31"]) { _, new in new }
+        let older = report.merging(["period_start": "2023-01-01", "period_end": "2023-12-31"]) { _, new in new }
+        let viaFacts: [String: Any] = ["period_start": "2024-01-01", "period_end": "2024-12-31", "form": "20-F",
+                                       "filed_at": "2025-04-01", "accession": "0001046179-25-000001", "unit": "TWD",
+                                       "accounting_basis": "IFRS", "values": ["operating": "77"],
+                                       "filing_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617925000001/0001046179-25-000001-index.html"]
+        var object = response()
+        object["filed_cash_flow_statements"] = [report, prior, older]
+        object["cash_flow_statements"] = ["annual": [viaFacts], "quarterly": []]
+        let current = try validated(object)
+        let rows = current.cashFlows(for: .annual, depth: .recent)
+        precondition(rows.map(\.periodEnd) == ["2025-12-31", "2024-12-31", "2023-12-31"])
+        precondition(rows[0].freeCashFlow == Decimal(string: "66.25") && rows[1].documentUrl != nil)
+        precondition(current.cashFlows(for: .quarterly, depth: .recent).isEmpty)
+
+        let laterFacts = viaFacts.merging(["filed_at": "2026-04-27"]) { _, new in new }
+        object["cash_flow_statements"] = ["annual": [laterFacts], "quarterly": []]
+        let later = try validated(object)
+        precondition(later.cashFlows(for: .annual, depth: .recent)[1].documentUrl == nil)
+
+        for (key, value): (String, Any) in [("document_url", "https://example.com/report.htm"), ("unit", "USD"),
+            ("retrieved_at", "2026-09-01T12:30:00Z"), ("period_start", "2025-02-01"),
+            ("values", ["operating": "1", "investing": "2", "financing": "3", "repurchases": "4"])] {
+            object["filed_cash_flow_statements"] = [report.merging([key: value]) { _, new in new }]
+            try mustReject(object)
+        }
+        object["filed_cash_flow_statements"] = [report, prior, prior]
+        try mustReject(object)
+        object["filed_cash_flow_statements"] = [prior]
         try mustReject(object)
     }
 

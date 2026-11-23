@@ -111,6 +111,7 @@ struct OwnerFinancialHistory: Decodable {
 
     var balanceSheets: BalanceSheets? = nil
     var cashFlowStatements: CashFlowStatements? = nil
+    var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
 
     struct CashFlowStatements: Decodable {
         let annual: [Report]
@@ -126,6 +127,8 @@ struct OwnerFinancialHistory: Decodable {
             let unit: String
             let accountingBasis: String
             let values: [String: String]
+            var documentUrl: String? = nil
+            var retrievedAt: String? = nil
 
             enum Field: String, CaseIterable {
                 case operating, investing, financing
@@ -155,6 +158,15 @@ struct OwnerFinancialHistory: Decodable {
                 guard let operating = amount(.operating), let spending = amount(.capitalExpenditure) else { return nil }
                 return operating - spending
             }
+
+            func validCashAmounts(originalTSM: Bool) -> Bool {
+                !values.isEmpty && values.allSatisfy { field, value in
+                    guard let field = Field(rawValue: field),
+                          value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return false }
+                    if !field.isOutlay { return true }
+                    return (accountingBasis == "US GAAP" || (originalTSM && field != .repurchases)) && (amount(field) ?? -1) >= 0
+                }
+            }
         }
 
         func validate(issuer: UInt64, currency: String, acquired: Date, depth: FinancialHistoryDepth) throws {
@@ -176,11 +188,8 @@ struct OwnerFinancialHistory: Decodable {
                           durations.contains(where: { $0.contains(Int(end.timeIntervalSince(start) / 86_400) + 1) }),
                           report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
                           report.filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(path)/\(report.accession)-index.html",
-                          !report.values.isEmpty, report.values.allSatisfy({ field, value in
-                              guard let field = Report.Field(rawValue: field),
-                                    value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return false }
-                              return !field.isOutlay || (report.accountingBasis == "US GAAP" && (report.amount(field) ?? -1) >= 0)
-                          }) else { throw OwnerResearchError.invalidResponse }
+                          report.documentUrl == nil, report.retrievedAt == nil,
+                          report.validCashAmounts(originalTSM: false) else { throw OwnerResearchError.invalidResponse }
                 }
             }
         }
@@ -242,6 +251,41 @@ struct OwnerFinancialHistory: Decodable {
 
     var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
 
+    func cashFlows(for period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth) -> [CashFlowStatements.Report] {
+        if period == .quarterly { return cashFlowStatements?.quarterly ?? [] }
+        var reports = cashFlowStatements?.annual ?? []
+        for report in filedCashFlowStatements ?? [] {
+            if let index = reports.firstIndex(where: { $0.periodEnd == report.periodEnd }) {
+                if reports[index].filedAt <= report.filedAt { reports[index] = report }
+            } else {
+                reports.append(report)
+            }
+        }
+        return Array(reports.sorted { $0.periodEnd > $1.periodEnd }.prefix(depth.limit(quarterly: false)))
+    }
+
+    private func validateFiledCashFlows(_ reports: [CashFlowStatements.Report], now: Date) throws {
+        let accession = "0001628280-26-025362"
+        let directory = "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/"
+        let possibleEnds = ["2025-12-31", "2024-12-31", "2023-12-31"]
+        guard cik == "0001046179", symbol == "TSM", reports.first?.periodEnd == possibleEnds.first,
+              reports.count <= possibleEnds.count, let retrieved = reports.first?.retrievedAt,
+              let acquired = OwnerFilingCheckValidator.timestamp(retrieved), acquired <= now.addingTimeInterval(60),
+              let filed = Self.calendarDay("2026-04-16"), filed <= acquired,
+              zip(reports, reports.dropFirst()).allSatisfy({ $0.periodEnd > $1.periodEnd }) else {
+            throw OwnerResearchError.invalidResponse
+        }
+        for report in reports {
+            guard possibleEnds.contains(report.periodEnd), report.periodStart == "\(report.periodEnd.prefix(4))-01-01",
+                  report.accession == accession, report.form == "20-F", report.filedAt == "2026-04-16",
+                  report.filingUrl == directory + "\(accession)-index.html",
+                  report.documentUrl == directory + "tsm-20251231.htm", report.retrievedAt == retrieved,
+                  report.unit == "TWD", report.accountingBasis == "IFRS",
+                  report.amount(.operating) != nil, report.amount(.investing) != nil, report.amount(.financing) != nil,
+                  report.validCashAmounts(originalTSM: true) else { throw OwnerResearchError.invalidResponse }
+        }
+    }
+
     /// Rows from the same filing and period can share a currency and a common-size denominator.
     struct Statement {
         let revenue: Point
@@ -288,6 +332,7 @@ struct OwnerFinancialHistory: Decodable {
             guard status == .available, let acquired else { throw OwnerResearchError.invalidResponse }
             try cashFlowStatements.validate(issuer: issuer, currency: currency, acquired: acquired, depth: depth)
         }
+        if let filedCashFlowStatements { try validateFiledCashFlows(filedCashFlowStatements, now: now) }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)
