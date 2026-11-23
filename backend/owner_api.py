@@ -135,10 +135,10 @@ class OwnerResearchService:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
-    def financials(self, symbol):
+    def financials(self, symbol, *, extended=False):
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
-        return self.financial_history.history(symbol)
+        return self.financial_history.history(symbol, extended=extended)
 
     def market(self, symbol, period):
         if self.market_data is None:
@@ -231,10 +231,12 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(503, {"error": "Filing metadata could not be checked. Nothing was replaced with research or samples."})
                     return
                 if target.path == "/owner/v1/financials":
-                    if set(values) != {"symbol"} or len(values["symbol"]) != 1 or values["symbol"][0] not in COMPANY_BY_SYMBOL:
+                    if (set(values) not in ({"symbol"}, {"symbol", "history"}) or len(values["symbol"]) != 1
+                            or values["symbol"][0] not in COMPANY_BY_SYMBOL
+                            or ("history" in values and values["history"] != ["extended"])):
                         raise ValueError()
                     try:
-                        self.send_json(200, service.financials(values["symbol"][0]))
+                        self.send_json(200, service.financials(values["symbol"][0], extended="history" in values))
                     except FinancialHistoryBusy:
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)
                     except Exception:

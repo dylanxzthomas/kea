@@ -164,6 +164,43 @@ class FinancialHistoryTests(unittest.TestCase):
         history.history("GOOG")
         self.assertEqual(fetcher.call_count, 2)
 
+    def test_extended_annual_quarterly_windows_share_one_retained_acquisition(self):
+        annual = [fact(year, start=f"{year}-01-01", end=f"{year}-12-31", filed=f"{year+1}-02-01",
+                       suffix=f"{year:06}") for year in range(2012, 2026)]
+        quarter = [fact(100 + number, start=f"{year}-{start}", end=f"{year}-{end}", filed=f"{year}-{filed}",
+                        suffix=f"{year}{number:02}", form="10-Q")
+                   for year in range(2016, 2026)
+                   for number, (start, end, filed) in enumerate([("01-01", "03-31", "05-01"),
+                                                                  ("04-01", "06-30", "08-01"),
+                                                                  ("07-01", "09-30", "11-01")], start=1)]
+        amounts = annual + quarter
+        raw = payload(us_gaap={REVENUE: {"units": {"USD": amounts}},
+                               "GrossProfit": {"units": {"USD": amounts}},
+                               "Assets": {"units": {"USD": [{k: v for k, v in r.items() if k != "start"} for r in amounts]}}})
+        fetch = Mock(return_value=raw)
+        client = SECClient("Test Operator operator@sample.org", fetcher=fetch)
+        with TemporaryDirectory() as scratch:
+            def service():
+                provider = OwnerFinancialHistory(client, receipt_dir=Path(scratch).resolve(), now=lambda: NOW)
+                return OwnerResearchService(Mock(), owner_inspection=True, financial_history=provider)
+            live = service()
+            short_status, brief, _ = request(live, TARGET)
+            long_status, extended, _ = request(live, TARGET + "&history=extended")
+            self.assertEqual((short_status, long_status), (200, 200))
+            self.assertEqual(set(brief), set(extended))
+            windows = [(brief["metrics"][0], extended["metrics"][0]),
+                       (brief["supplemental_metrics"][0], extended["supplemental_metrics"][0]),
+                       (brief["balance_sheets"], extended["balance_sheets"])]
+            for short, full in windows:
+                self.assertEqual((len(full["annual"]), len(full["quarterly"])), (10, 20))
+                self.assertEqual(short["annual"], full["annual"][:5])
+                self.assertEqual(short["quarterly"], full["quarterly"][:8])
+            self.assertEqual(request(service(), TARGET + "&history=extended")[:2], (200, extended))
+            self.assertEqual(request(live, TARGET)[:2], (200, brief))
+            self.assertEqual(fetch.call_count, 1)
+            for history in ("", "long", "extended&history=extended"):
+                self.assertEqual(request(live, TARGET + "&history=" + history)[0], 400)
+
     @patch("backend.financial_history.utc_now", return_value=NOW)
     def test_distinguishes_no_coverage_from_bad_provider_response_and_busy(self, _now):
         client = Mock()
