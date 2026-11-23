@@ -60,6 +60,7 @@ flowchart TD
     Directory --> Hub["Company overview · company switcher"]
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
+    Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
     Watch --> Hub
     Compare --> Financials["Company Financials · metric, period and history range"]
     Compare --> CSV["Comparison CSV · exact values and source links"]
@@ -117,7 +118,7 @@ flowchart TD
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and source links. Comparisons can be saved as a CSV with exact values |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period and sort order, and inspectable operating and free cash flow margins | Local screen preferences and validated company history |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts projections. Interim cash flow keeps the filed interval |
-| PortfolioPositions | Named portfolios, cost basis and attributed valuation by currency, plus a digest for held companies | Holdings stay on the device. Kea filters existing filing and issuer-news receipts locally |
+| PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple and NVIDIA publisher feeds, and local rules and read history. Sample state is separate |
