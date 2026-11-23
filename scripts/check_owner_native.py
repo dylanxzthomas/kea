@@ -15,6 +15,7 @@ SOURCES = (
 )
 CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_financial_history", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_connection_platform", "owner_return", "owner_research_jobs")
 FEATURE_SOURCES = {
+    "cash_flow_comparison": ("App/CashFlowComparisonViews.swift",),
     "company_dividend_history": ("App/CompanyValuationViews.swift",),
     "reporting_reminder": ("App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift"),
 }

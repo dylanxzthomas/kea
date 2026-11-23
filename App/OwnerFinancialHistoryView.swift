@@ -114,7 +114,7 @@ struct OwnerFinancialHistorySection: View {
             periodPicker
             balanceSheet(history)
             statementSummary(history)
-            cashFlowStatement(history, depth: depth)
+            cashFlowSections(history, depth: depth)
             let original = history.filedCashFlowStatements?.first
             let showsOriginal = period == .annual && metric.id == .cashFlow && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
@@ -123,7 +123,7 @@ struct OwnerFinancialHistorySection: View {
         } else {
             if history.filedCashFlowStatements != nil {
                 periodPicker
-                cashFlowStatement(history, depth: depth)
+                cashFlowSections(history, depth: depth)
             }
             SectionStatusView(status: .empty, title: "SEC Company Facts history unavailable",
                               message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
@@ -199,7 +199,7 @@ struct OwnerFinancialHistorySection: View {
 
     @State private var cashFlowEnd: String?
 
-    @ViewBuilder private func cashFlowStatement(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
+    @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
         let reports = history.cashFlows(for: period, depth: depth)
         if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
             DisclosureGroup("Cash flow statement") {
@@ -238,6 +238,7 @@ struct OwnerFinancialHistorySection: View {
                     }
                 }.padding(.vertical, 8)
             }.tint(Palette.focus)
+            CashFlowComparisonSection(reports: reports, period: period).id(owner.sessionID)
         }
     }
 

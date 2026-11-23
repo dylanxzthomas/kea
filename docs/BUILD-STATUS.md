@@ -40,9 +40,11 @@ The subsequent development checkout shows TSMC’s audited annual operating cash
 
 The private HTTPS service now returns 10 attributed AMD Investor Relations headlines alongside 12 Apple and 12 NVIDIA items. It continues to serve the existing SEC filing monitor and the verified Apple, TSMC, AMD and Broadcom financial history. Displaying AMD’s headlines in the app requires the newer development build. [Issuer newsroom interface](ISSUER-NEWS.md)
 
-The Watchlist digest combines original issuer headlines with SEC events and research for the followed companies. Either read can finish first. The digest starts on the newest available day and preserves a day the reader chooses. The focused checks covered exact followed listings, duplicate headlines across share classes and partial publisher outages. The combined simulator walkthrough is pending.
+The Watchlist digest combines original issuer headlines with SEC events and research for the followed companies. Either read can finish first. The digest starts on the newest available day and preserves a day the reader chooses. The focused checks covered exact followed listings, duplicate headlines across share classes and partial publisher outages. The simulator opened a prior-day Apple headline list and its same-day 8-K source from authored receipts.
 
-The Broadcom calendar walkthrough verified the December 9 call time and a day-before reminder option. The announcement button failed to open during that run. The current checkout presents the selected announcement from the calendar itself and is awaiting a retest.
+The Broadcom calendar walkthrough verified the December 9 call time and a day-before reminder option, opened the exact investor announcement and returned to the same December and company filter. No reminder was scheduled in that walkthrough.
+
+Opus’s comparison of two same-company cash flow periods is in Financials. It uses matching reporting intervals and shows the source for each period. The independent Foundation test passed 73 assertions, including unsupported durations, missing amounts, signed changes and exact filing references. The integrated simulator test is pending.
 
 ## November 22 private iPhone build
 

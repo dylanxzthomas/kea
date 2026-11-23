@@ -66,6 +66,7 @@ flowchart TD
     Compare --> CSV["Comparison CSV · exact values and source links"]
     Hub --> Financials
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
+    Statements --> CashPeriodCompare["Compare cash flow periods · same issuer, currency and interval"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
@@ -102,6 +103,7 @@ flowchart TD
     Watch --> Evidence
     Financials --> Evidence
     Statements --> Evidence
+    CashPeriodCompare --> Evidence
     Calls --> Evidence
     Estimates --> Evidence
     Calendar --> Research
@@ -124,6 +126,7 @@ flowchart TD
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period and sort order, and inspectable operating and free cash flow margins | Local screen preferences and validated company history |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. The annual operating cash flow chart includes compatible figures from that 20-F. Interim cash flow keeps the filed interval |
+| CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
