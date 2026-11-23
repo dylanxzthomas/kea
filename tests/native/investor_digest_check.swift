@@ -34,9 +34,13 @@ import Foundation
         precondition(scope.companies(in: directory) == [apple])
         precondition(PortfolioDigestScope(name: "Empty", symbols: [], isSample: false).companies(in: directory).isEmpty)
         let newsURL = URL(string: "https://www.apple.com/au/newsroom/2026/11/example/")!
-        let receipt = IssuerHeadlineReceipt(schemaVersion: "issuer-news-v1", sources: [],
+        let newsSource = IssuerHeadlineReceipt.Source(symbol: "AAPL", publisher: "Apple Newsroom Australia",
+                                                     feedUrl: "https://www.apple.com/au/newsroom/rss-feed.rss",
+                                                     status: .available, retrievedAt: "2026-11-20T02:00:00Z")
+        let receipt = IssuerHeadlineReceipt(schemaVersion: "issuer-news-v1", sources: [newsSource],
                                             items: [.init(symbol: "AAPL", publisher: "Apple Newsroom Australia", title: "Example issuer release",
                                                           url: newsURL, timestamp: "2026-11-20T01:30:00Z", timestampKind: .published)])
+        try receipt.validate(requested: ["AAPL"], now: now)
         let held = scope.companies(in: directory)
         let scoped = try project(held).addingHeadlines(receipt, watched: held, directory: directory)
         precondition(scoped.groups(on: "2026-11-19").count == 1 && scoped.entries.count == 2)
@@ -49,6 +53,26 @@ import Foundation
         precondition(batch.allSatisfy { $0.count <= 5 } && batch.flatMap { $0 }.count == Set(ResearchCompany.initial.map(\.cik)).count)
         let otherClass = ResearchCompany(symbol: "APPL.B", name: "Example class", cik: apple.cik)
         precondition(PortfolioFilingLookup.batches([otherClass, apple]).flatMap { $0 }.count == 1)
+        // Watchlist digest uses the same projection as holdings while preserving the actual selected listing.
+        let withAlias = directory + [otherClass]
+        let selectedAlias = InvestorDigest(entries: []).addingHeadlines(receipt, watched: [otherClass], directory: withAlias)
+        precondition(selectedAlias.entries.map(\.company) == [otherClass])
+        precondition(selectedAlias.entries.first?.detail == "Apple Newsroom Australia · Published")
+        let bothClasses = selectedAlias.addingHeadlines(receipt, watched: [apple, otherClass], directory: withAlias)
+        precondition(bothClasses.entries.count == 1 && bothClasses.groups(on: "2026-11-19").count == 1)
+        let invalidIssuer = ResearchCompany(symbol: otherClass.symbol, name: otherClass.name, cik: "0000000123")
+        precondition(InvestorDigest.publisherListings(watched: [invalidIssuer], directory: withAlias).isEmpty)
+        precondition(InvestorDigest.publisherListings(watched: [otherClass], directory: directory).isEmpty)
+        precondition(InvestorDigest.publisherListings(watched: [], directory: directory).isEmpty)
+        let watchlist = try project(directory).addingHeadlines(receipt, watched: directory, directory: directory)
+        precondition(watchlist.entries.filter { $0.filing != nil }.map(\.id) == result.entries.map(\.id))
+        precondition(watchlist.entries.filter { $0.filing != nil }.map(\.source) == result.entries.map(\.source))
+        precondition(watchlist.groups(on: "2026-11-19").first?.entries.first?.title == "Earnings release")
+        let offlinePublisher = try project(directory).addingHeadlines(nil, watched: directory, directory: directory)
+        precondition(offlinePublisher.entries.map(\.id) == result.entries.map(\.id))
+        let exactPreferred = InvestorDigest(entries: []).addingHeadlines(receipt, watched: [otherClass, apple], directory: withAlias)
+        precondition(exactPreferred.entries.map(\.company) == [apple])
+
         func checkReceipt(_ primary: String) throws -> OwnerFilingCheckReceipt {
             let row = item(apple, "000003", nil)
             let id = row["event_id"] as! String
