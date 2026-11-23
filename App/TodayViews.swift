@@ -59,6 +59,7 @@ struct TodayView: View {
                         .background { TodayFilingReader(model: latestFiling, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     TodayFilingSection(model: latestFiling)
+                    if showsWatchedCompanies { watchedCompanies }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
@@ -139,7 +140,7 @@ struct TodayView: View {
 
     @ViewBuilder private var content: some View {
         if showsWatchedCompanies {
-            watchedCompanies
+            EmptyView()
         } else if store.symbols.isEmpty {
             if showOwnerDesk {
                 VStack(alignment: .leading, spacing: 8) {
@@ -223,24 +224,12 @@ struct TodayView: View {
             let companies = owner.priorityCompanies
             SectionHeader(title: companies.isEmpty ? "Companies" : "Watched companies",
                           trailing: ("Browse all", { router.companies = []; router.show(.companies) }))
+            if !companies.isEmpty {
+                Text("Latest reported revenue").font(.footnote).foregroundStyle(Palette.muted)
+            }
             ForEach(companies) { company in
-                Button { router.push(.company(company.symbol)) } label: {
-                    HStack(spacing: 12) {
-                        Text(company.displayName)
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Image(systemName: "chevron.right").font(.caption.weight(.medium)).foregroundStyle(Palette.faint)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RowPressStyle())
-                .accessibilityLabel("\(company.displayName), ticker \(company.symbol)")
-                .accessibilityHint("Opens company research")
-                .accessibilityIdentifier("today.watch.\(company.symbol)")
+                TodayRevenueRow(company: company, watch: latestFiling.watch(for: owner.sessionID), refresh: filingRefresh)
+                    .id(RevenueIdentity(session: owner.sessionID, company: company))
                 if company.id != companies.last?.id { Hairline() }
             }
         }
@@ -263,6 +252,73 @@ struct TodayView: View {
                 .font(.caption).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+        }
+    }
+}
+
+private struct RevenueIdentity: Hashable {
+    let session: UUID
+    let company: ResearchCompany
+}
+
+private struct TodayRevenueRow: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+    let company: ResearchCompany
+    let watch: OwnerFilingWatch?
+    let refresh: Int
+    @State private var filed: CompanyLatestReport?
+    @State private var attempted = false
+
+    var body: some View {
+        let revenue = WatchlistRevenue.latest(for: company, filed: filed, watch: watch, now: Date())
+        VStack(alignment: .leading, spacing: 0) {
+            Button { router.push(.company(company.symbol)) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(company.displayName).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    }
+                    if let revenue {
+                        Text(revenue.displayAmount(locale: locale)).font(.headline).monospacedDigit()
+                        if let change = revenue.change {
+                            let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                            Text("\(percent) year over year").font(.footnote).monospacedDigit()
+                        }
+                        Text("\(revenue.period.rawValue) \(ResearchDate.display(revenue.end))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    } else if attempted {
+                        Text("Revenue unavailable").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityHint("Opens company research")
+            .accessibilityIdentifier("today.watch.\(company.symbol)")
+            if let revenue {
+                CompactSECFilingLink(title: "SEC filing", url: revenue.source)
+                    .accessibilityLabel("\(company.symbol) original SEC filing")
+            }
+        }
+        .padding(.top, 8)
+        .task(id: refresh) {
+            let session = owner.sessionID
+            async let history = try? owner.readFinancialHistory(for: company)
+            let supplemental = await owner.supplementalReport(for: company)
+            let reported = await history.flatMap { CompanyLatestReport.from($0, for: company) }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            if let supplemental, reported.map({ supplemental.supersedes($0) }) ?? true {
+                filed = supplemental
+            } else {
+                filed = reported
+            }
+            attempted = true
         }
     }
 }
@@ -330,6 +386,10 @@ final class TodayFilingModel: ObservableObject {
     @Published private(set) var filing: TodayFiling?
     /// The newest read failed and `filing` is the same session's earlier result.
     @Published private(set) var notRefreshed = false
+    @Published private var receipt: (session: UUID, watch: OwnerFilingWatch)?
+    func watch(for session: UUID) -> OwnerFilingWatch? {
+        receipt?.session == session ? receipt?.watch : nil
+    }
     private var policy = TodayFilingReadPolicy()
     private var reading: UUID?
     private var seenRefreshToken = 0
@@ -339,9 +399,10 @@ final class TodayFilingModel: ObservableObject {
         seenRefreshToken = refreshToken
         let session = owner.sessionID
         guard owner.isConnected else {
-            filing = nil; notRefreshed = false; policy.reset()
+            filing = nil; receipt = nil; notRefreshed = false; policy.reset()
             return
         }
+        if receipt?.session != session { receipt = nil }
         if let filing, filing.session != session { self.filing = nil; notRefreshed = false }
         guard reading != session,
               policy.shouldRead(visible: visible, connected: true, session: session, now: Date(), explicit: explicit) else { return }
@@ -356,6 +417,7 @@ final class TodayFilingModel: ObservableObject {
             guard let owner, owner.isConnected, owner.sessionID == session else { return }
             switch outcome {
             case .success(let receipt):
+                self.receipt = receipt.map { (session, $0) }
                 let readAt = Date()
                 self.filing = receipt.flatMap { TodayFiling.select(from: $0, companies: owner.companies, session: session, readAt: readAt) }
                 self.notRefreshed = false

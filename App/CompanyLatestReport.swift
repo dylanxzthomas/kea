@@ -87,3 +87,51 @@ struct CompanyLatestReport: Equatable {
         return url
     }
 }
+
+/// One company's newest verifiable revenue disclosure. Period lengths and currencies
+/// travel with each amount so monthly sales and annual revenue can share a watchlist.
+struct WatchlistRevenue: Equatable {
+    enum Period: String { case month = "Month ended", quarter = "Quarter ended", year = "Year ended" }
+
+    let period: Period
+    let end: String
+    let amount: Decimal
+    let currency: String?
+    let change: Decimal?
+    let source: URL
+
+    static func latest(for company: ResearchCompany, filed: CompanyLatestReport?,
+                       watch: OwnerFilingWatch?, now: Date) -> Self? {
+        var latest = filed.map {
+            Self(period: $0.quarterly ? .quarter : .year, end: $0.current.end, amount: $0.current.amount,
+                 currency: $0.currency, change: $0.change, source: $0.current.filingURL)
+        }
+        if let watch, let earnings = CompanyLatestReport.latestEarningsRevenue(in: watch, for: company, now: now),
+           earnings.current.periodEnd > (latest?.end ?? "") {
+            latest = Self(period: .quarter, end: earnings.current.periodEnd, amount: earnings.current.amountMillions * 1_000_000,
+                          currency: earnings.currency, change: earnings.changePercent / 100, source: earnings.exhibit)
+        }
+        if company.symbol == "TSM", company.cik == "0001046179", let month = watch?.latestTSMMonthlyRevenue(now: now),
+           month.currentEnd > (latest?.end ?? "") {
+            latest = Self(period: .month, end: month.currentEnd, amount: month.currentTWD,
+                          currency: "TWD", change: month.change, source: month.filing)
+        }
+        return latest
+    }
+
+    func displayAmount(locale: Locale) -> String {
+        guard let currency else {
+            let millions = (amount / 1_000_000).formatted(.number.locale(locale))
+            return "\(millions) million (as reported)"
+        }
+        let unit: (scale: Decimal, suffix: String)
+        switch amount {
+        case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
+        case 1_000_000_000...: unit = (1_000_000_000, "B")
+        case 1_000_000...: unit = (1_000_000, "M")
+        default: unit = (1, "")
+        }
+        let number = (amount / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        return "\(currency) \(number)\(unit.suffix)"
+    }
+}

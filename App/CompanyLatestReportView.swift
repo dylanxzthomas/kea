@@ -151,7 +151,7 @@ struct CompanyLatestReportSection: View {
         guard current == request else { return }
         async let history: Void = loadHistory(current, for: company)
         async let earnings: Void = loadEarnings(current, for: company)
-        if let report = await supplementalReport(for: company) {
+        if let report = await owner.supplementalReport(for: company) {
             show(report, for: current, exact: true)
         }
         _ = await (history, earnings)
@@ -178,13 +178,16 @@ struct CompanyLatestReportSection: View {
         result = (current, report, exact)
     }
 
-    @MainActor private func supplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
+}
+
+extension OwnerResearchStore {
+    func supplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
         switch (company.symbol, company.cik) {
         case ("TSM", "0001046179"):
-            guard let receipt = try? await owner.readTSMQuarterReport() else { return nil }
+            guard let receipt = try? await readTSMQuarterReport() else { return nil }
             return CompanyLatestReport.from(receipt, for: company)
         case ("ANT", "0002130357"):
-            guard let receipt = try? await owner.readANTAnnualReport() else { return nil }
+            guard let receipt = try? await readANTAnnualReport() else { return nil }
             return CompanyLatestReport.from(receipt, for: company)
         default:
             return nil
