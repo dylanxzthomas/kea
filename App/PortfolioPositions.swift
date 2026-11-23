@@ -34,6 +34,29 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         positions.reduce(into: [:]) { totals, position in totals[position.currency, default: 0] += position.cost }
     }
 
+    struct CostAllocation: Identifiable {
+        let currency: String
+        let total: Decimal
+        let holdings: [PortfolioPosition]
+        var id: String { currency }
+
+        func weight(of holding: PortfolioPosition) -> Decimal? {
+            guard holding.currency == currency, total > 0 else { return nil }
+            return holding.cost / total
+        }
+    }
+
+    static func allocations(_ positions: [Self]) -> [CostAllocation] {
+        let totals = costs(positions)
+        let groups = Dictionary(grouping: positions, by: \.currency)
+        return groups.keys.sorted().map { currency in
+            let holdings = groups[currency, default: []].sorted { lhs, rhs in
+                lhs.cost == rhs.cost ? lhs.symbol < rhs.symbol : lhs.cost > rhs.cost
+            }
+            return CostAllocation(currency: currency, total: totals[currency, default: 0], holdings: holdings)
+        }
+    }
+
     /// A portfolio gain is meaningful per currency only once every holding in that
     /// currency has a usable quote. An unknown return must never become zero.
     static func gains(_ positions: [Self], quotes: [String: (price: Decimal, currency: String)]) -> [String: Decimal] {
@@ -319,13 +342,30 @@ struct PortfolioPositionsView: View {
     private var totals: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Total cost basis").font(.subheadline).foregroundStyle(Palette.muted)
-            let sums = PortfolioPosition.costs(positions)
             let prices = Dictionary(uniqueKeysWithValues: positions.compactMap { position in
                 quote(position).map { (position.symbol, (price: $0.price, currency: $0.currency)) }
             })
             let gains = PortfolioPosition.gains(positions, quotes: prices)
-            ForEach(sums.keys.sorted(), id: \.self) { currency in
-                Text(money(sums[currency] ?? 0, currency)).font(.title2.bold()).monospacedDigit()
+            ForEach(PortfolioPosition.allocations(positions)) { allocation in
+                let currency = allocation.currency
+                Text(money(allocation.total, currency)).font(.title2.bold()).monospacedDigit()
+                NavigationLink {
+                    allocationDetail(allocation)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Allocation by cost basis")
+                            if let largest = allocation.holdings.first, let weight = allocation.weight(of: largest) {
+                                Text("Largest holding · \(largest.symbol) \(weight.formatted(.percent.precision(.fractionLength(0...1))))")
+                                    .font(.caption).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.frame(minHeight: 44)
+                }
+                .accessibilityLabel("View \(currency) allocation by cost basis")
+                .accessibilityIdentifier("portfolio.allocation.\(currency)")
                 if let gain = gains[currency] {
                     Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline)
                 } else {
@@ -333,6 +373,48 @@ struct PortfolioPositionsView: View {
                 }
             }
         }
+    }
+
+    private func allocationDetail(_ allocation: PortfolioPosition.CostAllocation) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(isSample ? "Sample portfolio" : (book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio"))
+                    .font(.headline)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Total \(allocation.currency) cost basis").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text(money(allocation.total, allocation.currency)).font(.largeTitle.bold()).monospacedDigit()
+                }
+                Text(isSample
+                     ? "Based on the sample share counts and average costs."
+                     : "Based on the share counts and average costs you saved on this device.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                if allocation.total == 0 {
+                    Text("All \(allocation.currency) holdings have zero recorded cost. Enter an average cost to see their percentage weights.")
+                        .font(.subheadline)
+                }
+                ForEach(allocation.holdings) { holding in
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(holding.symbol).font(.headline)
+                            Spacer()
+                            if let weight = allocation.weight(of: holding) {
+                                Text(weight.formatted(.percent.precision(.fractionLength(0...1))))
+                                    .font(.headline).monospacedDigit()
+                            }
+                        }
+                        if let weight = allocation.weight(of: holding) {
+                            ProgressView(value: NSDecimalNumber(decimal: weight).doubleValue)
+                                .tint(Palette.focus).accessibilityHidden(true)
+                        }
+                        Text(money(holding.cost, holding.currency)).font(.subheadline).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }.canvasBackground()
+        .navigationTitle("Cost allocation").navigationBarTitleDisplayMode(.inline)
     }
 
     private func money(_ value: Decimal, _ currency: String) -> String {
