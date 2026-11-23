@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import zipfile
 import zlib
 
 from .financial_history import (
@@ -29,6 +30,8 @@ _TAGS = {
 _FORMS = _ANNUAL_FORMS | _QUARTERLY_FORMS
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 SEC_FACTS_BASE = "https://data.sec.gov/api/xbrl/companyfacts/CIK"
+SEC_FACTS_BULK = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
+_BULK_MEMBER = re.compile(r"CIK([0-9]{10})\.json\Z", re.ASCII)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sec_company_snapshot (
     cik TEXT NOT NULL,
@@ -53,6 +56,14 @@ CREATE TABLE IF NOT EXISTS sec_reported_fact (
     observed_at TEXT NOT NULL,
     snapshot_sha256 TEXT NOT NULL,
     PRIMARY KEY (cik, taxonomy, concept, unit, period_end, period_start, filed_at, accession, form, value),
+    FOREIGN KEY (cik, snapshot_sha256) REFERENCES sec_company_snapshot (cik, sha256)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sec_bulk_fact_receipt (
+    archive_sha256 TEXT NOT NULL,
+    cik TEXT NOT NULL,
+    snapshot_sha256 TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256, cik),
     FOREIGN KEY (cik, snapshot_sha256) REFERENCES sec_company_snapshot (cik, sha256)
 ) WITHOUT ROWID;
 """
@@ -112,6 +123,24 @@ def _observations(facts, header):
                         )
 
 
+def _validate_snapshot_clock(retrieved_at, now):
+    if _receipt_clock(retrieved_at) > _receipt_clock(now or utc_now()):
+        raise ValueError("Use the original SEC acquisition timestamp.")
+
+
+def _company_facts(cik, raw, retrieved_at):
+    if (not isinstance(cik, str) or _CIK.fullmatch(cik) is None or int(cik) == 0
+            or type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES):
+        raise ValueError("A bounded SEC Company Facts snapshot is required.")
+    payload = json.loads(raw, parse_float=Decimal)
+    if (type(payload) is not dict or type(payload.get("cik")) is not int
+            or payload["cik"] != int(cik) or type(payload.get("facts")) is not dict):
+        raise ValueError("SEC Company Facts must belong to the requested issuer.")
+    header = {"cik": cik, "raw_sha256": sha256(raw).hexdigest(), "retrieved_at": retrieved_at,
+              "source_url": f"{SEC_FACTS_BASE}{cik}.json"}
+    return header, payload["facts"]
+
+
 class MarketHistory:
     """Retain distinct source versions and index their original financial observations."""
 
@@ -128,11 +157,10 @@ class MarketHistory:
             return False
         if facts is None:
             facts = json.loads(raw, parse_float=Decimal)["facts"]
-        with connection:
-            connection.execute(_SNAPSHOT_UPSERT, (
-                cik, digest, retrieved, header["source_url"], gzip.compress(raw, compresslevel=5, mtime=0),
-            ))
-            connection.executemany(_FACT_UPSERT, _observations(facts, header))
+        connection.execute(_SNAPSHOT_UPSERT, (
+            cik, digest, retrieved, header["source_url"], gzip.compress(raw, compresslevel=5, mtime=0),
+        ))
+        connection.executemany(_FACT_UPSERT, _observations(facts, header))
         return True
 
     def index_receipts(self, directory, *, now=None):
@@ -149,26 +177,64 @@ class MarketHistory:
                     unavailable.append(cik)
                     continue
                 header, raw = snapshot
-                if self._index(connection, header, raw):
-                    imported.append(cik)
+                with connection:
+                    if self._index(connection, header, raw):
+                        imported.append(cik)
         return {"indexed": imported, "without_verified_receipts": unavailable}
 
     def index_company_facts(self, cik, raw, *, retrieved_at, now=None):
         """Retain original verified SEC bytes acquired for a wider-market listing."""
-        if (not isinstance(cik, str) or _CIK.fullmatch(cik) is None or int(cik) == 0
-                or type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
-                or _receipt_clock(retrieved_at) > _receipt_clock(now or utc_now())):
-            raise ValueError("A bounded SEC snapshot and valid acquisition time are required.")
-        payload = json.loads(raw, parse_float=Decimal)
-        if (type(payload) is not dict or type(payload.get("cik")) is not int
-                or payload["cik"] != int(cik) or type(payload.get("facts")) is not dict):
-            raise ValueError("SEC Company Facts must belong to the requested issuer.")
-        header = {"cik": cik, "raw_sha256": sha256(raw).hexdigest(), "retrieved_at": retrieved_at,
-                  "source_url": f"{SEC_FACTS_BASE}{cik}.json"}
+        _validate_snapshot_clock(retrieved_at, now)
+        header, facts = _company_facts(cik, raw, retrieved_at)
         with closing(sqlite3.connect(self.database, timeout=0.25)) as connection:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.executescript(_SCHEMA)
-            return self._index(connection, header, raw, facts=payload["facts"])
+            with connection:
+                return self._index(connection, header, raw, facts=facts)
+
+    def index_bulk_zip(self, source, *, retrieved_at, ciks=None, now=None):
+        """Stream an operator-acquired SEC Company Facts ZIP, one issuer per transaction."""
+        _validate_snapshot_clock(retrieved_at, now)
+        selected = None if ciks is None else frozenset(ciks)
+        if selected is not None and any(not isinstance(cik, str) or _CIK.fullmatch(cik) is None or int(cik) == 0 for cik in selected):
+            raise ValueError("Use ten-digit SEC CIKs to select issuer snapshots.")
+        indexed, present, invalid = [], [], set()
+        with Path(source).open("rb") as stream:
+            digest = sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+            archive_sha = digest.hexdigest()
+            with zipfile.ZipFile(stream) as package, closing(sqlite3.connect(self.database)) as connection:
+                entries = {}
+                for member in package.infolist():
+                    match = _BULK_MEMBER.fullmatch(member.filename)
+                    if match is None or selected is not None and match[1] not in selected:
+                        continue
+                    cik = match[1]
+                    if cik in entries or not 0 < member.file_size <= MAX_COMPANY_FACTS_BYTES:
+                        invalid.add(cik)
+                    entries.setdefault(cik, member)
+
+                connection.execute("PRAGMA foreign_keys = ON")
+                connection.executescript(_SCHEMA)
+                for cik in sorted(entries.keys() - invalid):
+                    try:
+                        with package.open(entries[cik]) as entry:
+                            raw = entry.read(MAX_COMPANY_FACTS_BYTES + 1)
+                        header, facts = _company_facts(cik, raw, retrieved_at)
+                    except (OSError, ValueError, EOFError, RecursionError, RuntimeError, zipfile.BadZipFile, zlib.error):
+                        invalid.add(cik)
+                        continue
+                    with connection:
+                        added = self._index(connection, header, raw, facts=facts)
+                        connection.execute("""
+                            INSERT INTO sec_bulk_fact_receipt VALUES (?, ?, ?, ?)
+                            ON CONFLICT(archive_sha256, cik) DO UPDATE SET retrieved_at = excluded.retrieved_at
+                            WHERE excluded.retrieved_at < sec_bulk_fact_receipt.retrieved_at
+                        """, (archive_sha, cik, header["raw_sha256"], retrieved_at))
+                    (indexed if added else present).append(cik)
+        return {"archive_sha256": archive_sha, "source_url": SEC_FACTS_BULK, "indexed": indexed, "already_indexed": present,
+                "invalid": sorted(invalid), "missing": sorted(selected - entries.keys()) if selected is not None else []}
 
     def coverage(self):
         """Coverage describes indexed observations, including repeated fiscal periods across filings."""
@@ -220,10 +286,21 @@ class MarketHistory:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
-    parser.add_argument("--receipt-directory", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--receipt-directory", type=Path)
+    source.add_argument("--companyfacts-zip", type=Path)
+    parser.add_argument("--retrieved-at", help="Original UTC acquisition time for the SEC bulk download")
+    parser.add_argument("--cik", action="append", help="Limit a bulk import to these SEC issuers")
     args = parser.parse_args(argv)
     archive = MarketHistory(args.database)
-    report = archive.index_receipts(args.receipt_directory.resolve())
+    if args.companyfacts_zip is not None:
+        if args.retrieved_at is None:
+            parser.error("Supply the original bulk archive retrieval time with --retrieved-at.")
+        report = archive.index_bulk_zip(args.companyfacts_zip, retrieved_at=args.retrieved_at, ciks=args.cik)
+    else:
+        if args.retrieved_at is not None or args.cik is not None:
+            parser.error("Select --companyfacts-zip to supply a bulk timestamp or issuer filter.")
+        report = archive.index_receipts(args.receipt_directory.resolve())
     report["coverage"] = [
         {"cik": cik, "observations": count, "first_period": first, "latest_period": latest, "filings": filings}
         for cik, count, first, latest, filings in archive.coverage()

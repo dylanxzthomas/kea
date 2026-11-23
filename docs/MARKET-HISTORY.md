@@ -21,6 +21,8 @@ The private financial refresh loop indexes retained snapshots after its public-s
 
 Companies search can read the official SEC listing catalog for Nasdaq, NYSE and NYSE American, with 7,611 listings for 6,022 issuer IDs in the verified November 23 snapshot. Opening a verified listing reads its recent filing links and up to five annual USD periods per supported figure. It also retains the original Company Facts snapshot and indexes supported annual and quarterly observations by issuer. A subsequent read can reuse a recent snapshot or fall back to a retained one at its original date if the SEC is unavailable. The full catalog identifies listings. History grows from the original 11 issuers as Kea acquires more filings. [SEC ticker and exchange data](https://www.sec.gov/edgar/search-filings/accessing-edgar-data)
 
+The November 23 backfill increased the active archive to **51,310 observations for 22 issuers**. The added issuer reads include Oracle, Netflix, Disney, Uber, JPMorgan, Walmart, Visa and Coinbase. JPMorgan's original SEC filing index contains 26,477 rows. Its native company reader uses the same bounded set of most recent original report links and up to five annual periods as other listings.
+
 ```mermaid
 flowchart LR
     SEC["SEC Company Facts"] --> Receipts["Verified issuer snapshots"]
@@ -42,6 +44,15 @@ Rebuild or update after collecting receipts.
 python3 -m backend.market_history \
   --database /path/to/private/sec-cache/market-history.sqlite3 \
   --receipt-directory /path/to/private/sec-cache
+```
+
+Kea can also stream issuer records from an official `companyfacts.zip` acquired from the SEC. It retains the ZIP checksum, acquisition time and original issuer bytes. The importer processes one issuer per transaction and reports missing, invalid and newly indexed members, so a batch can be retried. Start with selected CIKs or omit the CIK filter to backfill the whole archive. [SEC bulk archive](https://www.sec.gov/search-filings/edgar-application-programming-interfaces#bulk-data)
+
+```sh
+python3 -m backend.market_history \
+  --database /path/to/private/sec-cache/market-history.sqlite3 \
+  --companyfacts-zip /path/to/companyfacts.zip \
+  --retrieved-at 2026-11-23T12:00:00Z --cik 0001321655
 ```
 
 ## Build in this order

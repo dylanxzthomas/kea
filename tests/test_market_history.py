@@ -1,16 +1,52 @@
 """Historical index integrity and as-filed revision checks with authored receipts."""
+from contextlib import closing
 from hashlib import sha256
+import json
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+import warnings
+from zipfile import ZipFile
 
 from backend.financial_history import OwnerFinancialHistory
-from backend.market_history import MarketHistory
+from backend.market_history import MarketHistory, SEC_FACTS_BULK
 from backend.research_api import SECClient, company_facts_url
 from tests.test_financial_history import NVDA, REVENUE, fact, payload
 
 
 class MarketHistoryTests(unittest.TestCase):
+    def test_bulk_import_retains_source_identity_and_replays_without_duplicates(self):
+        clock = "2026-11-23T12:00:00Z"
+        retained, duplicate, mismatch, missing = "0001321655", "0001067983", "0000059478", "0001000000"
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch)
+            archive = MarketHistory(path / "facts.sqlite3")
+            source = path / "companyfacts.zip"
+            raw = json.dumps({"cik": int(retained), "facts": {"us-gaap": {REVENUE: {"units": {"USD": [fact(125)]}}}}}).encode()
+            with ZipFile(source, "w") as package, warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                package.writestr(f"CIK{retained}.json", raw)
+                package.writestr(f"CIK{duplicate}.json", raw)
+                package.writestr(f"CIK{duplicate}.json", raw)
+                package.writestr(f"CIK{mismatch}.json", raw)
+                package.writestr("docs/note.txt", "Unrelated content")
+            report = archive.index_bulk_zip(source, retrieved_at=clock, ciks=[retained, duplicate, mismatch, missing], now=clock)
+            self.assertEqual(report["indexed"], [retained])
+            self.assertEqual(report["invalid"], sorted([duplicate, mismatch]))
+            self.assertEqual(report["missing"], [missing])
+            self.assertEqual(report["source_url"], SEC_FACTS_BULK)
+            self.assertEqual(report["archive_sha256"], sha256(source.read_bytes()).hexdigest())
+            self.assertEqual(archive.latest_snapshot(retained, clock)[1], raw)
+            second = archive.index_bulk_zip(source, retrieved_at=clock, ciks=[retained], now=clock)
+            self.assertEqual(second["indexed"], [])
+            self.assertEqual(second["already_indexed"], [retained])
+            with closing(sqlite3.connect(archive.database)) as connection:
+                proof = connection.execute("SELECT * FROM sec_bulk_fact_receipt").fetchall()
+            self.assertEqual(proof, [(report["archive_sha256"], retained, sha256(raw).hexdigest(), clock)])
+            with self.assertRaises(ValueError):
+                archive.index_bulk_zip(source, retrieved_at="2026-11-24T12:00:00Z", now=clock)
+
     def test_versioned_observations_keep_exact_units_and_source_dates(self):
         first = "2026-03-01T10:00:00Z"
         next_capture = "2026-05-01T10:00:00Z"
