@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import UniformTypeIdentifiers
 
 // MARK: - Directory
@@ -1252,6 +1253,8 @@ private struct ComparisonFigures: ScreenableFigures {
     let cash: CashGeneration
     /// Diluted EPS for exactly this period, or why it's missing.
     let eps: Result<ComparisonEPS, ComparisonEPS.Missing>
+    /// Standalone quarterly growth history from the same receipt (quarterly figures only).
+    var quarterlyGrowth: QuarterlyRevenueGrowth? = nil
     var freeCashMargin: Decimal? { cash.ratio }
 
     /// `company` binds EPS to the displayed listing; the receipt must name it exactly.
@@ -1276,6 +1279,7 @@ private struct ComparisonFigures: ScreenableFigures {
         operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
         cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis, period: selection)
         eps = ComparisonEPS.find(in: history, company: company, interval: (point.periodStart, point.periodEnd), quarterly: quarterly)
+        if quarterly { quarterlyGrowth = QuarterlyRevenueGrowth.make(from: history, company: company) }
     }
 
     /// EPS from a separate validated statement (another accession) keeps its own source link.
@@ -1398,6 +1402,106 @@ struct ComparisonEPS: Equatable {
         }
         guard !conflicting, candidates.count == 1, let match = candidates.values.first else { return nil }
         return Prior(periodEnd: match.0.periodEnd, value: match.1, change: value - match.1, source: match.2)
+    }
+
+    private static func day(_ value: String) -> Date? {
+        guard value.count == 10 else { return nil }
+        return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+    }
+
+    private static func secURL(_ value: String) -> URL? {
+        guard let url = URL(string: value), url.scheme == "https", url.host == "www.sec.gov",
+              url.user == nil, url.password == nil, url.query == nil else { return nil }
+        return url
+    }
+}
+
+/// A company's standalone fiscal-quarter revenue growth versus the comparable quarter a year
+/// earlier, from one validated Financials receipt. Same issuer, same revenue series (so one currency
+/// and basis), exact original periods and filings. Missing or conflicting quarters stay missing.
+struct QuarterlyRevenueGrowth: Equatable {
+    struct Point: Equatable, Identifiable {
+        let start: String
+        let end: String
+        let endDate: Date
+        let revenue: Decimal
+        let filing: URL
+        let priorStart: String
+        let priorEnd: String
+        let priorRevenue: Decimal
+        let priorFiling: URL
+        /// (current − prior) ÷ prior × 100, from a positive prior.
+        let percent: Decimal
+        var id: String { start + "|" + end }
+    }
+
+    enum Trend: Equatable { case accelerated, slowed, unchanged }
+
+    let symbol: String
+    let cik: String
+    let currency: String
+    let basis: String
+    /// Oldest first; at most `limit` of the most recent comparable quarters.
+    let points: [Point]
+
+    static let limit = 8
+
+    static func make(from history: OwnerFinancialHistory, company: ResearchCompany?) -> Self? {
+        if let company, history.symbol != company.symbol || history.cik != company.cik { return nil }
+        guard let sales = history.reportedRevenue(period: .quarterly), sales.status == .available,
+              let currency = sales.unit, let basis = sales.accountingBasis, !basis.isEmpty else { return nil }
+        struct Quarter { let start: String; let end: String; let startDate: Date; let endDate: Date; let value: Decimal; let url: URL }
+        var byInterval: [String: Quarter] = [:], conflicted = Set<String>()
+        for point in sales.quarterly {
+            guard let value = point.decimal, value >= 0, let url = secURL(point.filingUrl),
+                  let start = day(point.periodStart), let end = day(point.periodEnd) else { continue }
+            let days = end.timeIntervalSince(start) / 86_400
+            guard (77...105).contains(days) else { continue }   // standalone quarters only, never year-to-date
+            let key = point.periodStart + "|" + point.periodEnd
+            if let existing = byInterval[key], existing.value != value { conflicted.insert(key) }
+            if byInterval[key] == nil { byInterval[key] = Quarter(start: point.periodStart, end: point.periodEnd, startDate: start, endDate: end, value: value, url: url) }
+        }
+        for key in conflicted { byInterval[key] = nil }
+        let quarters = Array(byInterval.values)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let week: TimeInterval = 7 * 86_400
+        let points: [Point] = quarters.compactMap { current in
+            guard let expected = calendar.date(byAdding: .year, value: -1, to: current.endDate) else { return nil }
+            let length = current.endDate.timeIntervalSince(current.startDate)
+            let priors = quarters.filter {
+                abs($0.endDate.timeIntervalSince(expected)) <= week && abs($0.endDate.timeIntervalSince($0.startDate) - length) <= week
+            }
+            guard priors.count == 1, let prior = priors.first, prior.value > 0 else { return nil }
+            let percent = (current.value - prior.value) / prior.value * 100
+            guard !percent.isNaN else { return nil }
+            return Point(start: current.start, end: current.end, endDate: current.endDate, revenue: current.value, filing: current.url,
+                         priorStart: prior.start, priorEnd: prior.end, priorRevenue: prior.value, priorFiling: prior.url, percent: percent)
+        }
+        let recent = points.sorted { $0.endDate < $1.endDate }.suffix(limit)
+        guard !recent.isEmpty else { return nil }
+        return Self(symbol: history.symbol, cik: history.cik, currency: currency, basis: basis, points: Array(recent))
+    }
+
+    /// Latest quarter's growth against the one immediately before it (consecutive quarters only).
+    var trend: (latest: Point, previous: Point, trend: Trend)? {
+        guard points.count >= 2 else { return nil }
+        let latest = points[points.count - 1], previous = points[points.count - 2]
+        let gap = latest.endDate.timeIntervalSince(previous.endDate) / 86_400
+        guard (77...105).contains(gap) else { return nil }
+        let trend: Trend = latest.percent > previous.percent ? .accelerated : latest.percent < previous.percent ? .slowed : .unchanged
+        return (latest, previous, trend)
+    }
+
+    /// The point whose quarter end is nearest `date`, for touch selection.
+    func point(nearest date: Date) -> Point? {
+        points.min { abs($0.endDate.timeIntervalSince(date)) < abs($1.endDate.timeIntervalSince(date)) }
+    }
+
+    static func percentText(_ value: Decimal, locale: Locale) -> String {
+        let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+        let text = (value / 100).formatted(style)
+        return value > 0 && text != Decimal.zero.formatted(style) ? "+" + text : text
     }
 
     private static func day(_ value: String) -> Date? {
@@ -2311,6 +2415,10 @@ private struct CompanyComparisonDesk: View {
             }
             cashNotes
             epsNotes
+            if period == .quarterly && !demo && selections.count >= 2 {
+                QuarterlyGrowthComparison(rows: selections.map { QuarterlyGrowthComparison.Row(ticker: $0, growth: figures($0)?.quarterlyGrowth) },
+                                          loading: !currentReportsFinished)
+            }
         }
     }
 
@@ -2389,10 +2497,175 @@ private struct CompanyComparisonDesk: View {
         if let supplemental = await owner.supplementalReport(for: company) {
             let period: Period = supplemental.quarterly ? .quarterly : .annual
             if supplemental.current.end > (result[period]?.period ?? "") {
-                result[period] = ComparisonFigures(report: supplemental)
+                var replacement = ComparisonFigures(report: supplemental)
+                // The quarterly history still comes from the same issuer's Financials receipt.
+                replacement.quarterlyGrowth = result[period]?.quarterlyGrowth
+                result[period] = replacement
             }
         }
         return result
+    }
+}
+
+/// Quarterly revenue growth for the compared companies, each on its own real quarter-end dates.
+/// Values come only from each company's validated receipt; nothing is aligned, interpolated or ranked.
+private struct QuarterlyGrowthComparison: View {
+    struct Row: Identifiable, Equatable {
+        let ticker: String
+        let growth: QuarterlyRevenueGrowth?
+        var id: String { ticker }
+    }
+    private struct Selection: Equatable { let ticker: String; let pointID: String }
+    private struct Plotted: Identifiable {
+        let ticker: String
+        let segment: String
+        let point: QuarterlyRevenueGrowth.Point
+        var id: String { ticker + point.id }
+    }
+
+    let rows: [Row]
+    let loading: Bool
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection: Selection?
+    @State private var chartDate: Date?
+
+    private static let colors: [Color] = [Palette.focus, Palette.caution, Palette.ink, Palette.muted]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Quarterly revenue growth").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Each company's standalone fiscal quarter against the same quarter a year earlier, from its own SEC filings. Quarter ends differ by company; gaps are quarters without a comparable figure.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            let plotted = Self.plotted(rows)
+            if !plotted.isEmpty && !typeSize.isAccessibilitySize { chart(plotted) }
+            ForEach(rows) { row in companyLine(row) }
+            if let selection, let row = rows.first(where: { $0.ticker == selection.ticker }),
+               let point = row.growth?.points.first(where: { $0.id == selection.pointID }), let growth = row.growth {
+                detail(ticker: row.ticker, growth: growth, point: point)
+            }
+        }
+        .onChange(of: rows.map(\.ticker)) { _, _ in selection = nil; chartDate = nil }
+    }
+
+    /// Consecutive quarters (77–105 days apart) share a line segment; a missing quarter breaks the line.
+    private static func plotted(_ rows: [Row]) -> [Plotted] {
+        rows.flatMap { row -> [Plotted] in
+            guard let points = row.growth?.points else { return [] }
+            var segment = 0
+            return points.enumerated().map { index, point in
+                if index > 0 {
+                    let gap = point.endDate.timeIntervalSince(points[index - 1].endDate) / 86_400
+                    if !(77...105).contains(gap) { segment += 1 }
+                }
+                return Plotted(ticker: row.ticker, segment: "\(row.ticker)#\(segment)", point: point)
+            }
+        }
+    }
+
+    private func chart(_ plotted: [Plotted]) -> some View {
+        let tickers = rows.filter { $0.growth != nil }.map(\.ticker)
+        return Chart {
+            RuleMark(y: .value("No change", 0)).foregroundStyle(Palette.hairline)
+            ForEach(plotted) { item in
+                let percent = NSDecimalNumber(decimal: item.point.percent).doubleValue
+                LineMark(x: .value("Quarter ended", item.point.endDate), y: .value("Growth", percent), series: .value("Segment", item.segment))
+                    .foregroundStyle(by: .value("Company", item.ticker))
+                PointMark(x: .value("Quarter ended", item.point.endDate), y: .value("Growth", percent))
+                    .foregroundStyle(by: .value("Company", item.ticker))
+                    .symbolSize(selection == Selection(ticker: item.ticker, pointID: item.point.id) ? 90 : 30)
+            }
+            if let chartDate { RuleMark(x: .value("Selected", chartDate)).foregroundStyle(Palette.faint) }
+        }
+        .chartForegroundStyleScale(domain: tickers, range: Array(Self.colors.prefix(max(tickers.count, 1))))
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Palette.hairline)
+                AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits)).foregroundStyle(Palette.muted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine().foregroundStyle(Palette.hairline)
+                AxisValueLabel {
+                    if let amount = value.as(Double.self) { Text("\(amount.formatted(.number.precision(.fractionLength(0))))%") }
+                }.foregroundStyle(Palette.muted)
+            }
+        }
+        .chartLegend(position: .top, alignment: .leading)
+        .chartXSelection(value: $chartDate)
+        .onChange(of: chartDate) { _, date in
+            guard let date else { return }
+            // The nearest actual quarter end across the companies; never an interpolated value.
+            let nearest = plotted.min { abs($0.point.endDate.timeIntervalSince(date)) < abs($1.point.endDate.timeIntervalSince(date)) }
+            if let nearest { selection = Selection(ticker: nearest.ticker, pointID: nearest.point.id) }
+        }
+        .frame(height: 190)
+        // The list below gives every value, date and filing; the chart is a visual summary.
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func companyLine(_ row: Row) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(row.ticker).font(.subheadline.weight(.semibold))
+                if let growth = row.growth { Text("\(growth.currency) · \(growth.basis)").font(.caption).foregroundStyle(Palette.muted) }
+            }
+            if let growth = row.growth {
+                Text(trendText(growth)).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(growth.points.reversed()) { point in
+                            FilterChip(title: "\(ResearchDate.display(point.end)) \(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale))",
+                                       isSelected: selection == Selection(ticker: row.ticker, pointID: point.id)) {
+                                selection = Selection(ticker: row.ticker, pointID: point.id)
+                            }
+                            .accessibilityLabel("\(row.ticker), quarter ended \(ResearchDate.display(point.end)), \(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year")
+                        }
+                    }
+                }
+            } else {
+                Text(loading ? "Reading filings…" : "No comparable standalone quarters in the loaded filings.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func trendText(_ growth: QuarterlyRevenueGrowth) -> String {
+        guard let result = growth.trend else {
+            return growth.points.count < 2 ? "One comparable quarter; not enough to show a trend."
+                : "The latest two comparable quarters aren't consecutive, so no trend is shown."
+        }
+        let from = QuarterlyRevenueGrowth.percentText(result.previous.percent, locale: locale)
+        let to = QuarterlyRevenueGrowth.percentText(result.latest.percent, locale: locale)
+        let word = switch result.trend { case .accelerated: "Accelerated"; case .slowed: "Slowed"; case .unchanged: "Unchanged" }
+        return "\(word): \(from) → \(to) (quarters ended \(ResearchDate.display(result.previous.end)) and \(ResearchDate.display(result.latest.end)))"
+    }
+
+    private func detail(ticker: String, growth: QuarterlyRevenueGrowth, point: QuarterlyRevenueGrowth.Point) -> some View {
+        func amount(_ value: Decimal) -> String {
+            "\(growth.currency) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(ticker) · quarter ended \(ResearchDate.display(point.end))").font(.subheadline.weight(.semibold))
+            Text("\(ResearchDate.display(point.start)) to \(ResearchDate.display(point.end)): \(amount(point.revenue))")
+                .font(.footnote).monospacedDigit()
+            Text("\(ResearchDate.display(point.priorStart)) to \(ResearchDate.display(point.priorEnd)): \(amount(point.priorRevenue))")
+                .font(.footnote).monospacedDigit()
+            Text("\(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year · \(growth.basis)")
+                .font(.footnote.weight(.semibold)).monospacedDigit()
+            if point.filing == point.priorFiling {
+                CompactSECFilingLink(title: "Original filing (both quarters)", url: point.filing)
+            } else {
+                CompactSECFilingLink(title: "Quarter filing", url: point.filing)
+                CompactSECFilingLink(title: "Prior-year quarter filing", url: point.priorFiling)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
 

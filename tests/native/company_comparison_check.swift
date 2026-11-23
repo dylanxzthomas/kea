@@ -54,7 +54,8 @@
         precondition(duplicate.hasDuplicateName(in: screens) && !migrated[0].hasDuplicateName(in: screens))
         precondition(NamedCompanyScreen.library(from: Data()).isEmpty)
         epsChecks()
-        print("Stock screening, saved-screen migration, comparison projection and per-company diluted EPS passed.")
+        growthChecks()
+        print("Stock screening, saved-screen migration, comparison projection, per-company diluted EPS and quarterly revenue growth history passed.")
     }
 
     // MARK: CLAUDE-71 diluted EPS in Compare
@@ -179,5 +180,102 @@
         }
         fields.append(current)
         return fields
+    }
+
+    // MARK: CLAUDE-73 quarterly revenue growth history
+
+    static func quarter(_ value: String, _ start: String, _ end: String, accession: String, url: String? = nil) -> Point {
+        .init(value: value, periodStart: start, periodEnd: end, form: "10-Q", filedAt: end, accession: accession,
+              filingUrl: url ?? "https://www.sec.gov/Archives/edgar/data/1045810/\(accession)/q.htm")
+    }
+
+    static func quarterlyHistory(_ points: [Point], symbol: String = "NVDA", cik: String = "0001045810", unit: String = "USD") -> OwnerFinancialHistory {
+        let sales = OwnerFinancialHistory.Metric(id: .revenue, label: "Revenue", status: .available, accountingBasis: "US GAAP", taxonomy: "us-gaap",
+                                                 concept: "Revenues", unit: unit, annual: [], quarterly: points)
+        return OwnerFinancialHistory(schemaVersion: "financial-history-v2", symbol: symbol, cik: cik, status: .available,
+                                     sourceUrl: "https://data.sec.gov/api/xbrl/companyfacts/CIK\(cik).json", retrievedAt: "2026-11-23T12:00:00Z",
+                                     metrics: [sales])
+    }
+
+    /// Calendar quarters ending Mar/Jun/Sep/Dec; `values[year]` holds four quarterly revenues.
+    static func calendarQuarters(_ values: [Int: [String]]) -> [Point] {
+        let bounds = [("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30"), ("10-01", "12-31")]
+        return values.flatMap { year, amounts in
+            amounts.enumerated().map { index, amount in
+                quarter(amount, "\(year)-\(bounds[index].0)", "\(year)-\(bounds[index].1)", accession: "acc-\(year)-q\(index + 1)")
+            }
+        }.sorted { $0.periodEnd > $1.periodEnd }   // receipts list the newest period first
+    }
+
+    static func growthChecks() {
+        let locale = Locale(identifier: "en_US")
+        let base: [Int: [String]] = [2023: ["90", "95", "100", "105"], 2024: ["100", "110", "120", "130"],
+                                     2025: ["120", "140", "160", "180"], 2026: ["150", "182", "216"]]
+        guard let growth = QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(base)), company: nvda) else { preconditionFailure("growth") }
+        // Most recent eight comparable quarters, oldest first, each with its exact prior-year quarter.
+        precondition(growth.points.count == QuarterlyRevenueGrowth.limit && growth.currency == "USD" && growth.basis == "US GAAP")
+        precondition(growth.points.first?.end == "2024-12-31" && growth.points.last?.end == "2026-09-30")
+        let latest = growth.points.last!
+        precondition(latest.start == "2026-07-01" && latest.priorStart == "2025-07-01" && latest.priorEnd == "2025-09-30")
+        precondition(latest.revenue == 216 && latest.priorRevenue == 160 && latest.percent == 35)
+        precondition(latest.filing.absoluteString.hasSuffix("acc-2026-q3/q.htm") && latest.priorFiling.absoluteString.hasSuffix("acc-2025-q3/q.htm"))
+        // Did growth accelerate? 2026 Q2 +30% → Q3 +35%.
+        guard let trend = growth.trend else { preconditionFailure("trend") }
+        precondition(trend.trend == .accelerated && trend.previous.percent == 30 && trend.latest.percent == 35)
+        precondition(QuarterlyRevenueGrowth.percentText(trend.latest.percent, locale: locale) == "+35.0%")
+        var slower = base; slower[2026] = ["150", "182", "200"]
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(slower)), company: nvda)?.trend?.trend == .slowed)
+        var level = base; level[2026] = ["150", "182", "208"]
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(level)), company: nvda)?.trend?.trend == .unchanged)
+
+        // Missing prior-year quarter: that point is missing and the trend needs consecutive quarters.
+        let gap = calendarQuarters(base).filter { $0.periodEnd != "2025-06-30" }
+        let gapped = QuarterlyRevenueGrowth.make(from: quarterlyHistory(gap), company: nvda)!
+        precondition(!gapped.points.contains { $0.end == "2026-06-30" } && !gapped.points.contains { $0.end == "2025-06-30" })
+        precondition(gapped.trend == nil, "Q3 2026 vs a missing Q2 2026 point: no trend")
+        // Year-to-date (six- and nine-month) facts never count as standalone quarters.
+        // (With prior-year year-to-date facts too, so a mistaken YTD pairing would surface as an extra point.)
+        let ytd = calendarQuarters(base) + [quarter("332", "2026-01-01", "2026-06-30", accession: "ytd"), quarter("548", "2026-01-01", "2026-09-30", accession: "ytd9"),
+                                            quarter("260", "2025-01-01", "2025-06-30", accession: "ytd-prior"), quarter("420", "2025-01-01", "2025-09-30", accession: "ytd9-prior")]
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(ytd), company: nvda) == growth)
+        // Conflicting values for one interval: missing, both as a current quarter and as a prior.
+        let conflict = calendarQuarters(base) + [quarter("161", "2025-07-01", "2025-09-30", accession: "restated")]
+        let conflicted = QuarterlyRevenueGrowth.make(from: quarterlyHistory(conflict), company: nvda)!
+        precondition(!conflicted.points.contains { $0.end == "2025-09-30" || $0.end == "2026-09-30" })
+        let repeated = calendarQuarters(base) + [quarter("160", "2025-07-01", "2025-09-30", accession: "repeat")]
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(repeated), company: nvda)?.points.count == growth.points.count, "identical repeats aren't conflicts")
+        // Two candidate priors (a shifted 52/53-week quarter alongside the calendar one): missing.
+        let ambiguous = calendarQuarters(base) + [quarter("158", "2025-06-28", "2025-09-27", accession: "shifted")]
+        precondition(!QuarterlyRevenueGrowth.make(from: quarterlyHistory(ambiguous), company: nvda)!.points.contains { $0.end == "2026-09-30" })
+        // Zero prior or negative revenue: no percentage.
+        var zero = base; zero[2025] = ["120", "140", "0", "180"]
+        precondition(!QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(zero)), company: nvda)!.points.contains { $0.end == "2026-09-30" })
+        // Exact listing and SEC sources only.
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(base), cik: "0000000001"), company: nvda) == nil)
+        let amd = ResearchCompany(symbol: "AMD", name: "Advanced Micro Devices", cik: "0000002488")
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(calendarQuarters(base)), company: amd) == nil)
+        let offSite = calendarQuarters(base).map { $0.periodEnd == "2026-09-30"
+            ? quarter("216", "2026-07-01", "2026-09-30", accession: "x", url: "https://example.com/q.htm") : $0 }
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory(offSite), company: nvda)?.points.last?.end == "2026-06-30")
+        precondition(QuarterlyRevenueGrowth.make(from: quarterlyHistory([]), company: nvda) == nil)
+
+        // Different fiscal calendars stay on their own real dates; nothing is aligned.
+        let fiscal = [quarter("100", "2025-04-28", "2025-07-27", accession: "f1"), quarter("150", "2026-04-27", "2026-07-26", accession: "f2"),
+                      quarter("120", "2025-07-28", "2025-10-26", accession: "f3"), quarter("180", "2026-07-27", "2026-10-25", accession: "f4")]
+        let other = QuarterlyRevenueGrowth.make(from: quarterlyHistory(fiscal), company: nvda)!
+        precondition(other.points.map(\.end) == ["2026-07-26", "2026-10-25"] && other.points.map(\.percent) == [50, 50] && other.trend?.trend == .unchanged)
+        let selected = other.point(nearest: OwnerFilingCheckValidator.timestamp("2026-10-01", dateAllowed: true)!)
+        precondition(selected?.end == "2026-10-25", "touch selection picks a real quarter end")
+
+        // Wired into the comparison figures: quarterly only, from the same receipt; reports and samples have none.
+        let figures = ComparisonFigures(history: quarterlyHistory(calendarQuarters(base)), quarterly: true, company: nvda)!
+        precondition(figures.quarterlyGrowth == growth && figures.period == "2026-09-30")
+        let annualSales = OwnerFinancialHistory.Metric(id: .revenue, label: "Revenue", status: .available, accountingBasis: "US GAAP", taxonomy: "us-gaap",
+                                                       concept: "Revenues", unit: "USD",
+                                                       annual: [annual("700", start: "2025-01-01", end: "2025-12-31", accession: "a1")], quarterly: calendarQuarters(base))
+        let both = OwnerFinancialHistory(schemaVersion: "financial-history-v2", symbol: "NVDA", cik: "0001045810", status: .available,
+                                         sourceUrl: "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json", retrievedAt: nil, metrics: [annualSales])
+        precondition(ComparisonFigures(history: both, quarterly: false, company: nvda)?.quarterlyGrowth == nil)
+        precondition(ComparisonFigures(sample: SampleCompanyProfile.metrics(.quarter, symbol: "NVDA"), symbol: "NVDA", period: .quarterly)?.quarterlyGrowth == nil)
     }
 }
