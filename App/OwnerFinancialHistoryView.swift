@@ -116,6 +116,7 @@ struct OwnerFinancialHistorySection: View {
             statementSummary(history)
             cashFlowSections(history, depth: depth)
             if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
+            revenueMix(history)
             let original = history.filedCashFlowStatements?.first
             let showsOriginal = period == .annual && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
@@ -132,6 +133,7 @@ struct OwnerFinancialHistorySection: View {
                 cashFlowSections(history, depth: depth)
             }
             if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
+            revenueMix(history)
             SectionStatusView(status: .empty, title: "SEC Company Facts history unavailable",
                               message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
             originalLink
@@ -143,6 +145,14 @@ struct OwnerFinancialHistorySection: View {
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
+        }
+    }
+
+    @ViewBuilder private func revenueMix(_ history: OwnerFinancialHistory) -> some View {
+        if period == .annual, let mix = history.annualRevenueMix {
+            DisclosureGroup("Revenue breakdown") {
+                AnnualRevenueMixSection(report: mix).id(company.symbol)
+            }.tint(Palette.focus)
         }
     }
 
@@ -451,6 +461,106 @@ struct OwnerFinancialHistorySection: View {
             guard current == request, !Task.isCancelled, !(error is CancellationError) else { return }
             result = (current, .failed)
         }
+    }
+}
+
+struct AnnualRevenueMixSection: View {
+    let report: OwnerFinancialHistory.AnnualRevenueMix
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fiscalYear: Int?
+
+    var body: some View {
+        if let period = report.periods.first(where: { $0.fiscalYear == fiscalYear }) ?? report.periods.first,
+           let total = period.revenue {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: report.kind.title, detail: "Fiscal year ended \(ResearchDate.display(period.periodEnd)) · USD")
+                if report.periods.count > 1 {
+                    Picker("Revenue mix fiscal year", selection: Binding(get: { period.fiscalYear }, set: { fiscalYear = $0 })) {
+                        ForEach(report.periods) { year in Text("FY\(String(year.fiscalYear))").tag(year.fiscalYear) }
+                    }.pickerStyle(.menu).tint(Palette.focus)
+                        .accessibilityIdentifier("financials.revenueMix.year")
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Consolidated revenue").font(.caption).foregroundStyle(Palette.muted)
+                    Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
+                }
+                ForEach(report.kind.components) { component in
+                    if let value = period.value(component) {
+                        Hairline()
+                        row(component, value: value, total: total, period: period)
+                    }
+                }
+                if let source = URL(string: report.sourceUrl) {
+                    CompactSECFilingLink(title: "Original 10-K revenue breakdown", url: source)
+                }
+            }
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("financials.revenueMix")
+        }
+    }
+
+    private func row(_ component: OwnerFinancialHistory.AnnualRevenueMix.Component, value: Decimal, total: Decimal,
+                     period: OwnerFinancialHistory.AnnualRevenueMix.Period) -> some View {
+        let share = value / total
+        return VStack(alignment: .leading, spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    label(component)
+                    Spacer(minLength: 4)
+                    figure(value, component, period)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    label(component)
+                    figure(value, component, period)
+                }
+            }
+            if component != .hedging {
+                GeometryReader { geometry in
+                    let fraction = min(1, max(0, NSDecimalNumber(decimal: share).doubleValue))
+                    Capsule()
+                        .fill(Palette.raised)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Palette.focus).frame(width: geometry.size.width * fraction)
+                        }
+                }.frame(height: 4)
+                    .accessibilityHidden(true)
+                    .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: period.fiscalYear)
+                Text("\(percent(share)) of total")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                if let growth = report.growth(for: component, period: period) {
+                    Text("\(percent(growth, signed: true)) year over year")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
+            } else {
+                Text("Consolidated revenue adjustment")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ component: OwnerFinancialHistory.AnnualRevenueMix.Component) -> some View {
+        Text(component.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+    }
+
+    private func figure(_ value: Decimal, _ component: OwnerFinancialHistory.AnnualRevenueMix.Component,
+                        _ period: OwnerFinancialHistory.AnnualRevenueMix.Period) -> some View {
+        FinancialNumberText(text: format(value), value: value,
+                            contextID: "\(report.accession)|\(period.periodEnd)|\(component.rawValue)|\(report.unit)")
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+    }
+
+    private func percent(_ value: Decimal, signed: Bool = false) -> String {
+        let style = Decimal.FormatStyle.Percent().precision(.fractionLength(1)).locale(locale)
+        return signed ? value.formatted(style.sign(strategy: .always(includingZero: false))) : value.formatted(style)
+    }
+
+    private func format(_ value: Decimal) -> String {
+        let inBillions = abs(value) >= 1_000_000_000
+        let scaled = value / (inBillions ? 1_000_000_000 : 1_000_000)
+        let amount = scaled.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        return "\(amount)\(inBillions ? "B" : "M") USD"
     }
 }
 

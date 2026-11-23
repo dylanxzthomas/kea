@@ -21,6 +21,7 @@ FEATURE_SOURCES = {
     "filing_alert_delivery": ("App/FilingAlertDelivery.swift",),
     "company_dividend_history": ("App/CompanyValuationViews.swift",),
     "reporting_reminder": ("App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift"),
+    "reported_earnings_scorecard": ("App/AnalystCoverageViews.swift",),
     "saved_research_search": ("App/SavedResearchSearch.swift",),
 }
 

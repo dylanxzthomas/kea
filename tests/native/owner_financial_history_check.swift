@@ -51,6 +51,7 @@ import Foundation
         try verifyOriginalTSMCashFlow()
         try verifyIssuerCashFlow()
         try verifyEarningsArchive()
+        try verifyAnnualRevenueMix()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -69,6 +70,42 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyAnnualRevenueMix() throws {
+        let alphabet = ResearchCompany(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044")
+        let accession = "0001652044-26-000018"
+        let uri = "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm"
+        let first: [String: Any] = ["fiscal_year": 2025, "period_start": "2025-01-01", "period_end": "2025-12-31", "total": "150",
+                                     "components": ["google_services": "100", "google_cloud": "50", "other_bets": "5", "hedging": "-5"]]
+        let prior: [String: Any] = ["fiscal_year": 2024, "period_start": "2024-01-01", "period_end": "2024-12-31", "total": "100",
+                                     "components": ["google_services": "75", "google_cloud": "20", "other_bets": "5", "hedging": "0"]]
+        let report: [String: Any] = ["kind": "business_segments", "source_url": uri, "accession": accession,
+                                      "filed_at": "2026-02-05", "retrieved_at": attempt, "unit": "USD", "periods": [first, prior]]
+        var object = response()
+        object["symbol"] = alphabet.symbol
+        object["cik"] = alphabet.cik
+        object["source_url"] = "https://data.sec.gov/api/xbrl/companyfacts/CIK\(alphabet.cik).json"
+        object["status"] = "unavailable"
+        object["metrics"] = OwnerFinancialHistory.Metric.ID.core.map { metric in
+            ["id": metric.rawValue, "label": metric.label, "status": "unavailable", "accounting_basis": NSNull(),
+             "taxonomy": NSNull(), "concept": NSNull(), "unit": NSNull(), "annual": [], "quarterly": []] as [String: Any]
+        }
+        object["annual_revenue_mix"] = report
+        let accepted = try validated(object, issuer: alphabet).annualRevenueMix!
+        precondition(accepted.periods.map(\.fiscalYear) == [2025, 2024] && accepted.periods[0].value(.hedging) == -5)
+        precondition(accepted.growth(for: .googleCloud, period: accepted.periods[0]) == Decimal(3) / 2)
+        precondition(accepted.growth(for: .hedging, period: accepted.periods[0]) == nil)
+        precondition(accepted.growth(for: .googleCloud, period: accepted.periods[1]) == nil)
+        for (key, value) in [("source_url", "https://sec.gov.example/false.htm"), ("unit", "TWD"), ("filed_at", "2026-02-04")] {
+            object["annual_revenue_mix"] = report.merging([key: value]) { _, new in new }
+            try mustReject(object, issuer: alphabet)
+        }
+        let wrongTotal = first.merging(["total": "155"]) { _, new in new }
+        object["annual_revenue_mix"] = report.merging(["periods": [wrongTotal, prior]]) { _, new in new }
+        try mustReject(object, issuer: alphabet)
+        object["annual_revenue_mix"] = report.merging(["periods": [prior, first]]) { _, new in new }
+        try mustReject(object, issuer: alphabet)
     }
 
     private static func verifyEarningsArchive() throws {

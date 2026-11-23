@@ -114,6 +114,133 @@ struct OwnerFinancialHistory: Decodable {
     var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
     var issuerFreeCashFlow: [IssuerCashFlow]? = nil
     var earningsReleases: [OwnerFilingWatch.Item]? = nil
+    var annualRevenueMix: AnnualRevenueMix? = nil
+
+    struct AnnualRevenueMix: Decodable {
+        enum Component: String, CaseIterable, Identifiable {
+            case dataCenter = "data_center", gaming, visualization = "professional_visualization", automotive, oem = "oem_and_other"
+            case iphone, mac, ipad, wearables = "wearables_home_accessories", services
+            case googleServices = "google_services", googleCloud = "google_cloud", otherBets = "other_bets", hedging
+
+            var id: Self { self }
+
+            var label: String {
+                switch self {
+                case .dataCenter: "Data Center"
+                case .gaming: "Gaming"
+                case .visualization: "Professional Visualization"
+                case .automotive: "Automotive"
+                case .oem: "OEM and Other"
+                case .iphone: "iPhone"
+                case .mac: "Mac"
+                case .ipad: "iPad"
+                case .wearables: "Wearables, Home and Accessories"
+                case .services: "Services"
+                case .googleServices: "Google Services"
+                case .googleCloud: "Google Cloud"
+                case .otherBets: "Other Bets"
+                case .hedging: "Hedging gains or losses"
+                }
+            }
+        }
+
+        enum Kind: String, Decodable {
+            case endMarkets = "end_markets", products = "products_and_services", businesses = "business_segments"
+
+            var title: String {
+                switch self {
+                case .endMarkets: "Revenue by end market"
+                case .products: "Net sales by category"
+                case .businesses: "Revenue by business"
+                }
+            }
+
+            var components: [Component] {
+                switch self {
+                case .endMarkets: [.dataCenter, .gaming, .visualization, .automotive, .oem]
+                case .products: [.iphone, .mac, .ipad, .wearables, .services]
+                case .businesses: [.googleServices, .googleCloud, .otherBets, .hedging]
+                }
+            }
+        }
+
+        struct Period: Decodable, Identifiable {
+            let fiscalYear: Int
+            let periodStart: String
+            let periodEnd: String
+            let total: String
+            let components: [String: String]
+
+            var id: Int { fiscalYear }
+            var revenue: Decimal? { AnnualRevenueMix.amount(total) }
+            func value(_ component: Component) -> Decimal? { components[component.rawValue].flatMap(AnnualRevenueMix.amount) }
+        }
+
+        let kind: Kind
+        let sourceUrl: String
+        let accession: String
+        let filedAt: String
+        let retrievedAt: String
+        let unit: String
+        let periods: [Period]
+
+        private static func amount(_ raw: String) -> Decimal? {
+            guard raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,19})\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+
+        func growth(for component: Component, period: Period) -> Decimal? {
+            guard component != .hedging, let reported = period.value(component),
+                  let previous = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 })?.value(component),
+                  previous > 0 else { return nil }
+            return (reported - previous) / previous
+        }
+
+        private struct Filing {
+            let kind: Kind
+            let accession: String
+            let filename: String
+            let filedAt: String
+            let periods: [(Int, String, String)]
+        }
+
+        private static let filings: [String: Filing] = [
+            "0001045810": .init(kind: .endMarkets, accession: "0001045810-26-000021", filename: "nvda-20260125.htm", filedAt: "2026-02-25",
+                                periods: [(2026, "2025-01-27", "2026-01-25"), (2025, "2024-01-29", "2025-01-26"), (2024, "2023-01-30", "2024-01-28")]),
+            "0000320193": .init(kind: .products, accession: "0000320193-26-000026", filename: "aapl-20260926.htm", filedAt: "2026-11-03",
+                                periods: [(2026, "2025-09-28", "2026-09-26"), (2025, "2024-09-29", "2025-09-27"), (2024, "2023-10-01", "2024-09-28")]),
+            "0001652044": .init(kind: .businesses, accession: "0001652044-26-000018", filename: "goog-20251231.htm", filedAt: "2026-02-05",
+                                periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+        ]
+
+        static func supports(cik: String) -> Bool { filings[cik] != nil }
+
+        func validate(cik: String, now: Date) throws {
+            guard let proof = Self.filings[cik], let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
+                  filedAt == proof.filedAt, unit == "USD", periods.first?.fiscalYear == proof.periods.first?.0,
+                  (1...proof.periods.count).contains(periods.count),
+                  let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),
+                  let filed = OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true), filed <= acquired else {
+                throw OwnerResearchError.invalidResponse
+            }
+            let directory = accession.replacingOccurrences(of: "-", with: "")
+            guard sourceUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(directory)/\(proof.filename)",
+                  zip(periods, periods.dropFirst()).allSatisfy({ $0.0.fiscalYear > $0.1.fiscalYear }) else {
+                throw OwnerResearchError.invalidResponse
+            }
+            let expected = Set(kind.components.map(\.rawValue))
+            for period in periods {
+                let interval = (period.fiscalYear, period.periodStart, period.periodEnd)
+                let amounts = kind.components.compactMap { period.value($0) }
+                let unsigned = kind.components.filter { $0 != .hedging }.compactMap { period.value($0) }
+                guard proof.periods.contains(where: { $0 == interval }), Set(period.components.keys) == expected,
+                      let total = period.revenue, total > 0, amounts.count == expected.count,
+                      unsigned.allSatisfy({ $0 >= 0 }), amounts.reduce(Decimal.zero, +) == total else {
+                    throw OwnerResearchError.invalidResponse
+                }
+            }
+        }
+    }
 
     struct IssuerCashFlow: Decodable, Identifiable {
         enum Line: String, CaseIterable {
@@ -465,6 +592,7 @@ struct OwnerFinancialHistory: Decodable {
         if let filedCashFlowStatements { try validateFiledCashFlows(filedCashFlowStatements, now: now) }
         if let issuerFreeCashFlow { try validateIssuerCashFlow(issuerFreeCashFlow, now: now) }
         if let earningsReleases { try validateEarningsReleases(earningsReleases, now: now) }
+        if let annualRevenueMix { try annualRevenueMix.validate(cik: cik, now: now) }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)

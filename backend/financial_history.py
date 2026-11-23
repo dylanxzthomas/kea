@@ -15,6 +15,7 @@ import secrets
 import stat
 import threading
 
+from .annual_revenue_mix import REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix
 from .research_api import (
     CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound,
     company_facts_url, filing_url, utc_now, valid_filing_date, valid_iso_timestamp,
@@ -41,9 +42,20 @@ _PRESENTATION_CURRENCY = {"0001046179": "TWD"}
 _RECEIPT_SCHEMA = "sec-company-facts-receipt-v1"
 _TSM_CASH_FLOW_SLOT = "tsm-annual-cash-flow"
 _NVDA_CASH_FLOW_SLOT = "nvda-fy2026-cash-generation"
-_FILED_CASH_FLOW = {
+_AAPL_REVENUE_MIX_SLOT = "aapl-fy2026-revenue-mix"
+_GOOG_REVENUE_MIX_SLOT = "goog-fy2025-revenue-mix"
+_REVENUE_MIX_SYMBOLS = {_AAPL_REVENUE_MIX_SLOT: "AAPL", _GOOG_REVENUE_MIX_SLOT: "GOOG"}
+_FILED_FINANCIALS = {
     _TSM_CASH_FLOW_SLOT: (TSM_FY2025.cik, TSM_FY2025_URL, "sec-tsm-annual-cash-flow-receipt-v1"),
     _NVDA_CASH_FLOW_SLOT: (NVDA_FY2026.cik, NVDA_FY2026_URL, "sec-nvda-fy2026-cash-generation-receipt-v1"),
+    **{slot: (REVENUE_MIX_LAYOUTS[symbol].filing.cik, REVENUE_MIX_LAYOUTS[symbol].source_url, "sec-annual-revenue-mix-receipt-v1")
+       for slot, symbol in _REVENUE_MIX_SYMBOLS.items()},
+}
+_FILED_FIELDS = {
+    TSM_FY2025.cik: (_TSM_CASH_FLOW_SLOT, {"filed_cash_flow_statements": "reports"}),
+    NVDA_FY2026.cik: (_NVDA_CASH_FLOW_SLOT, {"issuer_free_cash_flow": "reports", "annual_revenue_mix": "revenue_mix"}),
+    **{REVENUE_MIX_LAYOUTS[symbol].filing.cik: (slot, {"annual_revenue_mix": "revenue_mix"})
+       for slot, symbol in _REVENUE_MIX_SYMBOLS.items()},
 }
 _MAX_HEADER_BYTES = 1024
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
@@ -398,7 +410,7 @@ def _receipt_clock(value):
 
 
 def _receipt_header(cik, source_url, retrieved_at, raw_sha256, *, now):
-    filing = _FILED_CASH_FLOW.get(cik)
+    filing = _FILED_FINANCIALS.get(cik)
     issuer, expected_url, schema = filing if filing else (cik, company_facts_url(cik), _RECEIPT_SCHEMA)
     if (source_url != expected_url or not isinstance(raw_sha256, str) or not _SHA256.fullmatch(raw_sha256)
             or _receipt_clock(retrieved_at) > _receipt_clock(now)):
@@ -417,17 +429,24 @@ def _verified_bytes(cik, raw, header):
     if (type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
             or not hmac.compare_digest(sha256(raw).hexdigest(), header["raw_sha256"])):
         raise FinancialHistoryUnavailable()
-    if cik in _FILED_CASH_FLOW:
+    if cik in _FILED_FINANCIALS:
         response = FetchResponse(200, raw, header["source_url"])
         when = header["retrieved_at"]
+        record = {"retrieved_at": when}
         try:
             if cik == _TSM_CASH_FLOW_SLOT:
-                reports = extract_tsm_annual_cash_flow(response, filing=TSM_FY2025, fiscal_year=2025, retrieved_at=when)
+                record["reports"] = extract_tsm_annual_cash_flow(response, filing=TSM_FY2025, fiscal_year=2025, retrieved_at=when)
+            elif cik == _NVDA_CASH_FLOW_SLOT:
+                record["reports"] = extract_nvda_annual_cash_generation(response, retrieved_at=when)
+                try:
+                    record["revenue_mix"] = extract_annual_revenue_mix("NVDA", response, retrieved_at=when)
+                except ValueError:
+                    pass  # The two parts of the original filing have independent coverage.
             else:
-                reports = extract_nvda_annual_cash_generation(response, retrieved_at=when)
+                record["revenue_mix"] = extract_annual_revenue_mix(_REVENUE_MIX_SYMBOLS[cik], response, retrieved_at=when)
         except (ResearchError, ValueError, RecursionError) as exc:
             raise FinancialHistoryUnavailable() from exc
-        return {"retrieved_at": header["retrieved_at"], "reports": reports}
+        return record
     projected = _projection(cik, raw, header["retrieved_at"], extended=True)
     if projected["status"] != "available":
         raise FinancialHistoryUnavailable()
@@ -461,7 +480,7 @@ class _FinancialReceipts:
 
     @staticmethod
     def _name(cik):
-        if cik in _FILED_CASH_FLOW:
+        if cik in _FILED_FINANCIALS:
             return f"{cik}.receipt"
         return f"company-facts-{cik}.receipt"
 
@@ -600,15 +619,12 @@ class OwnerFinancialHistory:
 
     def _present(self, symbol, record, extended=False):
         result = _reader_record(symbol, record, extended)
-        extra = {
-            TSM_FY2025.cik: (_TSM_CASH_FLOW_SLOT, "filed_cash_flow_statements"),
-            NVDA_FY2026.cik: (_NVDA_CASH_FLOW_SLOT, "issuer_free_cash_flow"),
-        }.get(record["cik"])
+        extra = _FILED_FIELDS.get(record["cik"])
         if self._receipts is not None and extra is not None:
-            slot, field = extra
+            slot, fields = extra
             receipt = self._receipts.read(slot, self.now())
             if receipt is not None:
-                result[field] = deepcopy(receipt["reports"])
+                result.update({field: deepcopy(receipt[key]) for field, key in fields.items() if key in receipt})
         if self.earnings_archive is not None:
             releases = self.earnings_archive.releases(record["cik"])
             if releases:
@@ -671,19 +687,32 @@ class OwnerFinancialHistory:
 
     def import_tsm_annual_cash_flow(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the checked primary 20-F separately from the Company Facts snapshot."""
-        return self._import_filed_cash_flow(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)
+        return self._import_filed_statement(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)["reports"]
 
     def import_nvda_annual_cash_generation(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the original 10-K inputs for NVIDIA's separate non-GAAP measure."""
-        return self._import_filed_cash_flow(_NVDA_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)
+        return self._import_filed_statement(_NVDA_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)["reports"]
 
-    def _import_filed_cash_flow(self, slot, raw, source_url, retrieved_at, raw_sha256):
+    def import_annual_revenue_mix(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
+        """Retain a bound original 10-K with a supported revenue breakdown."""
+        if symbol not in REVENUE_MIX_LAYOUTS:
+            raise FinancialHistoryUnavailable()
+        slot = _FILED_FIELDS[REVENUE_MIX_LAYOUTS[symbol].filing.cik][0]
+        record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
+        return record["revenue_mix"]
+
+    def _import_filed_statement(self, slot, raw, source_url, retrieved_at, raw_sha256, *, required="reports"):
         if self._receipts is None:
             raise FinancialHistoryUnavailable()
         now = self.now()
         header = _receipt_header(slot, source_url, retrieved_at, raw_sha256, now=now)
         record = _verified_bytes(slot, raw, header)
+        if required not in record:
+            raise FinancialHistoryUnavailable()
         try:
-            return deepcopy(self._receipts.retain(slot, raw, header, record, now)["reports"])
+            retained = self._receipts.retain(slot, raw, header, record, now)
+            if required not in retained:
+                raise FinancialHistoryUnavailable()
+            return deepcopy(retained)
         except (OSError, RuntimeError) as exc:
             raise FinancialHistoryUnavailable() from exc

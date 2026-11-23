@@ -1,4 +1,4 @@
-"""Read direct monetary facts from undimensioned inline XBRL duration contexts."""
+"""Read direct inline XBRL monetary facts from exact duration and optional segment contexts."""
 
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -9,6 +9,7 @@ from .research_api import valid_filing_date
 
 
 INSTANCE = "http://www.xbrl.org/2003/instance"
+DIMENSIONS = "http://xbrl.org/2006/xbrldi"
 _CONTEXT = re.compile(r"<xbrli:context\b[^>]*>.*?</xbrli:context\s*>", re.DOTALL)
 _UNIT = re.compile(r"<xbrli:unit\b[^>]*>.*?</xbrli:unit\s*>", re.DOTALL)
 _NUMBER = re.compile(r"(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})(?:\.[0-9]{1,6})?\Z", re.ASCII)
@@ -19,7 +20,9 @@ def _instance_elements(html, pattern, label):
     seen = set()
     for match in pattern.finditer(html):
         try:
-            node = ElementTree.fromstring(f'<root xmlns:xbrli="{INSTANCE}">{match[0]}</root>')[0]
+            node = ElementTree.fromstring(
+                f'<root xmlns:xbrli="{INSTANCE}" xmlns:xbrldi="{DIMENSIONS}">{match[0]}</root>'
+            )[0]
         except ElementTree.ParseError:
             continue  # Dimensions using other namespaces cannot establish whole-issuer scope.
         identifier = node.get("id")
@@ -36,33 +39,47 @@ def _child_names(node):
     return [child.tag[len(namespace):] if child.tag.startswith(namespace) else "" for child in node]
 
 
-def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=()):
+def _dimension_member(entity, axis):
+    names = _child_names(entity)
+    if names == ["identifier"]:
+        return None
+    if axis is None or names != ["identifier", "segment"] or len(entity[1]) != 1:
+        return False
+    member = entity[1][0]
+    if member.tag != f"{{{DIMENSIONS}}}explicitMember" or member.get("dimension") != axis or len(member):
+        return False
+    return member.text or False
+
+
+def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=(), dimension_axis=None):
     contexts = {}
     for identifier, node in _instance_elements(html, _CONTEXT, "context"):
         if _child_names(node) != ["entity", "period"]:
             continue
         entity, period = node
-        if (_child_names(entity) != ["identifier"] or entity[0].text != issuer
+        member = _dimension_member(entity, dimension_axis)
+        if (member is False or entity[0].text != issuer
                 or entity[0].get("scheme") != "http://www.sec.gov/CIK"
                 or _child_names(period) != ["startDate", "endDate"]):
             continue
         start, end = (child.text for child in period)
         if valid_filing_date(start) and valid_filing_date(end) and (start, end) in periods:
-            contexts[identifier] = (start, end)
+            contexts[identifier] = ((start, end), member)
 
     units = {identifier for identifier, node in _instance_elements(html, _UNIT, "unit")
              if _child_names(node) == ["measure"] and node[0].text == f"iso4217:{currency}"}
-    parser = _DirectFacts(contexts, units, fields, outlays, scales, plain_fields)
+    parser = _DirectFacts(contexts, units, fields, outlays, scales, plain_fields, dimension_axis is not None)
     parser.feed(html)
     parser.close()
     return parser.amounts
 
 
 class _DirectFacts(HTMLParser):
-    def __init__(self, contexts, units, fields, outlays, scales, plain_fields):
+    def __init__(self, contexts, units, fields, outlays, scales, plain_fields, scoped):
         super().__init__(convert_charrefs=True)
         self.contexts, self.units, self.fields = contexts, units, fields
         self.outlays, self.scales, self.plain_fields = outlays, scales, plain_fields
+        self.scoped = scoped
         self.amounts = {}
         self.candidate = None
 
@@ -72,9 +89,13 @@ class _DirectFacts(HTMLParser):
         if tag != "ix:nonfraction":
             return
         attrs = dict(attributes)
-        field = self.fields.get(attrs.get("name"))
-        period = self.contexts.get(attrs.get("contextref"))
-        if (len(attrs) != len(attributes) or not field or not period or attrs.get("unitref") not in self.units
+        context = self.contexts.get(attrs.get("contextref"))
+        if context is None:
+            return
+        period, member = context
+        concept = attrs.get("name")
+        field = self.fields.get((concept, member) if self.scoped else concept)
+        if (len(attrs) != len(attributes) or not field or attrs.get("unitref") not in self.units
                 or attrs.get("scale") not in self.scales or attrs.get("sign") not in (None, "-")
                 or "xsi:nil" in attrs or (field in self.outlays and attrs.get("sign") == "-")):
             return

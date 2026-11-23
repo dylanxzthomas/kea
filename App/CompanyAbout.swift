@@ -114,6 +114,7 @@ struct CompanyAboutProfile {
 
 struct CompanyAboutSection: View {
     let company: ResearchCompany
+    @State private var showRevenueMix = false
 
     var body: some View {
         if let profile = CompanyAboutProfile.lookup(company) {
@@ -130,6 +131,11 @@ struct CompanyAboutSection: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                if OwnerFinancialHistory.AnnualRevenueMix.supports(cik: company.cik) {
+                    Button("Revenue breakdown") { showRevenueMix = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("company.about.revenueMix")
+                }
                 if let url = URL(string: profile.filingURL) {
                     Link(destination: url) {
                         Label(profile.report, systemImage: "arrow.up.right")
@@ -139,6 +145,59 @@ struct CompanyAboutSection: View {
                     }
                     .accessibilityHint("Opens the original filing")
                 }
+            }
+            .sheet(isPresented: $showRevenueMix) { CompanyRevenueMixReader(company: company, profile: profile) }
+            .onChange(of: company.symbol) { _, _ in showRevenueMix = false }
+        }
+    }
+}
+
+private struct CompanyRevenueMixReader: View {
+    let company: ResearchCompany
+    let profile: CompanyAboutProfile
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var result: (session: UUID, report: OwnerFinancialHistory.AnnualRevenueMix?)?
+    @State private var retry = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(company.displayName).font(.headline).foregroundStyle(Palette.ink)
+                    if !owner.isConnected {
+                        Text("Connect to your private desk to see the revenue breakdown.")
+                            .font(.subheadline).foregroundStyle(Palette.muted)
+                    } else if let result, result.session == owner.sessionID {
+                        if let report = result.report {
+                            AnnualRevenueMixSection(report: report)
+                        } else {
+                            Text("Kea couldn’t load the reported revenue breakdown.")
+                                .font(.subheadline).foregroundStyle(Palette.muted)
+                            Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                        }
+                    } else {
+                        ProgressView("Reading reported figures")
+                    }
+                    if result?.report == nil || result?.session != owner.sessionID || !owner.isConnected,
+                       let url = URL(string: profile.filingURL) {
+                        CompactSECFilingLink(title: profile.report, url: url)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20).readableWidth()
+            }
+            .canvasBackground()
+            .navigationTitle("Revenue breakdown")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task(id: "\(owner.sessionID)|\(retry)") {
+                let session = owner.sessionID
+                result = nil
+                guard owner.isConnected else { return }
+                let report = try? await owner.readFinancialHistory(for: company).annualRevenueMix
+                guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
+                result = (session, report)
             }
         }
     }

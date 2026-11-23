@@ -52,6 +52,12 @@ The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year.
 
 The background financial refresh can inspect one newly published item 2.02 filing per supported issuer. It uses the existing SEC throttle, binds the exhibit through the original index and retains only verified numerical fields and their provenance. The archive remains after filings leave Updates. Reading or refreshing these figures spends no inference budget.
 
+## Annual revenue breakdown
+
+`annual_revenue_mix` is optional. It represents NVIDIA's end markets, Apple's reported net sales categories, or Alphabet's businesses with its hedging adjustment. It carries `kind`, `source_url`, `accession`, `filed_at`, `retrieved_at`, `unit` and `periods`. Periods are ordered newest first and each has `fiscal_year`, `period_start`, `period_end`, `total` and `components`. The totals and components are decimal strings in full USD. Both Alphabet listings share the issuer breakdown.
+
+The source is one retained original 10-K per issuer, with up to three years in the filing's comparable presentation. Eligible facts must match its issuer, annual dates, currency, taxonomy, and exact dimension and member. The disaggregated lines including any reconciliation must add to consolidated revenue. Alphabet's hedging line can be negative and appears as a reconciliation item. Kea calculates growth from the adjacent year if both values are available. The original filing links and retrieval time are independent of Company Facts. [NVIDIA 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm) · [Apple 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) · [Alphabet 10-K](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm)
+
 ## Availability and operation
 
 - `200` with `status: unavailable` means the SEC returned no Company Facts file or no compatible observations. For a verified file containing no compatible observations, `retrieved_at` identifies the acquisition.
