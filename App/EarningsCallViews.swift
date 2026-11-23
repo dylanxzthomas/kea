@@ -1,6 +1,6 @@
 import Foundation
 
-/// Links to quarter-specific issuer publications checked on November 23, 2026.
+/// Links to original earnings materials and filings checked on November 23, 2026.
 struct IssuerEarningsPeriod: Identifiable {
     struct Document: Identifiable {
         let title: String
@@ -11,10 +11,12 @@ struct IssuerEarningsPeriod: Identifiable {
     let name: String
     let eventDate: String
     let documents: [Document]
+    let isFiling: Bool
     var id: String { name }
 
-    private init(_ name: String, date: String, origin: String, paths: [(String, String)]) {
+    private init(_ name: String, date: String, origin: String, isFiling: Bool = false, paths: [(String, String)]) {
         self.name = name
+        self.isFiling = isFiling
         eventDate = date
         documents = paths.compactMap { title, path in
             guard let url = URL(string: "https://\(origin)/\(path)"), url.host == origin else { return nil }
@@ -28,11 +30,34 @@ struct IssuerEarningsPeriod: Identifiable {
             return [
                 .init("Fiscal 2027 Q3", date: "2026-11-17", origin: "investor.nvidia.com", paths: [
                     ("Earnings release", "news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2027/"),
+                    ("Call webcast", "events-and-presentations/events-and-presentations/event-details/2026/NVIDIA-3rd-Quarter-FY27-Financial-Results/default.aspx"),
                     ("Quarterly presentation", "files/doc_financials/2027/Q327/NVDA-F3Q27-Quarterly-Presentation.pdf"),
                 ]),
                 .init("Fiscal 2027 Q2", date: "2026-08-26", origin: "investor.nvidia.com", paths: [
                     ("Earnings release", "news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Second-Quarter-Fiscal-2027/"),
                     ("Call transcript", "files/content_files/TRANSCRIPT_-NVIDIA-Corp-NVDA-US-Q2-2027-Earnings-Call-26-August-2026-5_00-PM-ET.pdf"),
+                ]),
+            ]
+        case ("AMD", "0000002488"):
+            return [
+                .init("Fiscal 2026 Q3", date: "2026-11-03", origin: "ir.amd.com", paths: [
+                    ("Earnings release", "news-events/press-releases/detail/1303/amd-reports-third-quarter-2026-financial-results"),
+                    ("Webcast and transcript", "news-events/ir-calendar/detail/20261103-amd-fiscal-third-quarter-2026-financial-results"),
+                ]),
+                .init("Fiscal 2026 Q2", date: "2026-08-04", origin: "ir.amd.com", paths: [
+                    ("Earnings release", "news-events/press-releases/detail/1295/amd-reports-second-quarter-2026-financial-results"),
+                    ("Webcast and transcript", "news-events/ir-calendar/detail/20260804-amd-fiscal-second-quarter-2026-financial-results"),
+                ]),
+            ]
+        case ("AVGO", "0001730168"):
+            return [
+                .init("Fiscal 2026 Q3", date: "2026-09-02", origin: "investors.broadcom.com", paths: [
+                    ("Earnings release", "news-releases/news-release-details/broadcom-inc-announces-third-quarter-fiscal-year-2026-financial"),
+                    ("Call webcast", "events/event-details/q3-2026-broadcom-earnings-conference-call"),
+                ]),
+                .init("Fiscal 2026 Q2", date: "2026-06-03", origin: "investors.broadcom.com", paths: [
+                    ("Earnings release (PDF)", "node/64371/pdf"),
+                    ("Call webcast", "events/event-details/q2-2026-broadcom-earnings-conference-call"),
                 ]),
             ]
         case ("GOOG", "0001652044"), ("GOOGL", "0001652044"):
@@ -65,6 +90,10 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Quarterly results, transcript and replay", "english/quarterly-results/2026/q2"),
                 ]),
             ]
+        case ("ANT", "0002130357"):
+            return [.init("IPO prospectus", date: "2026-11-19", origin: "www.sec.gov", isFiling: true, paths: [
+                ("Final prospectus · financial disclosures through September 2026", "Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"),
+            ])]
         default:
             return []
         }
@@ -94,8 +123,8 @@ struct EarningsCallEntry: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                let hasIssuerReports = !IssuerEarningsPeriod.forCompany(company).isEmpty
-                Text(hasIssuerReports ? "Browse recent quarters on investor relations." : "Check original filings for available earnings materials.")
+                let periods = IssuerEarningsPeriod.forCompany(company)
+                Text(periods.first?.isFiling == false ? "Browse recent quarters on investor relations." : "Read available financial disclosures in the original filings.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 Button("View earnings documents") { reading = true }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
@@ -127,12 +156,27 @@ private struct EarningsDocumentReader: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let nextCall = EarningsCalendarEvent.issuerSchedule(companies: [company], now: .now)
+                        .first(where: { $0.kind == .earningsCall }) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionHeader(title: "Next earnings call", detail: nextCall.fiscalPeriod)
+                            Text(nextCall.date.formatted(date: .abbreviated, time: .shortened) + " local time")
+                                .font(.subheadline).foregroundStyle(Palette.muted)
+                            if let source = nextCall.source {
+                                SafariLinkButton(title: "Read the issuer announcement", url: source, prominent: false)
+                            }
+                            ReportingReminderControl(event: nextCall, sample: false, showsSource: false)
+                        }
+                        Hairline()
+                    }
                     if let period = periods.first(where: { $0.id == selection }) ?? periods.first {
-                        SectionHeader(title: "Investor relations")
-                        Picker("Fiscal quarter", selection: Binding(get: { period.id }, set: { selection = $0 })) {
-                            ForEach(periods) { entry in Text(entry.name).tag(entry.id) }
-                        }.pickerStyle(.segmented)
-                        Text("Released \(ResearchDate.display(period.eventDate))")
+                        SectionHeader(title: period.isFiling ? period.name : "Investor relations")
+                        if periods.count > 1 {
+                            Picker("Fiscal quarter", selection: Binding(get: { period.id }, set: { selection = $0 })) {
+                                ForEach(periods) { entry in Text(entry.name).tag(entry.id) }
+                            }.pickerStyle(.segmented)
+                        }
+                        Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                         ForEach(period.documents) { document in
                             SafariLinkButton(title: document.title, url: document.url, prominent: false)

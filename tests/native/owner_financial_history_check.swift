@@ -179,6 +179,23 @@ import Foundation
         precondition(rows.map(\.periodEnd) == ["2025-12-31", "2024-12-31", "2023-12-31"])
         precondition(rows[0].freeCashFlow == Decimal(string: "66.25") && rows[1].documentUrl != nil)
         precondition(current.cashFlows(for: .quarterly, depth: .recent).isEmpty)
+        let operating = current.metrics.first { $0.id == .cashFlow }!
+        let chart = current.chartMetric(operating, depth: .extended)
+        precondition(chart.status == .available && chart.unit == "TWD" && chart.accountingBasis == "IFRS")
+        precondition(chart.annual.map(\.periodEnd) == rows.map(\.periodEnd) && chart.quarterly.isEmpty)
+        precondition(chart.annual.first?.filingUrl == directory + "tsm-20251231.htm")
+        precondition(chart.annual.first?.decimal == Decimal(string: "110.25"))
+
+        var metrics = object["metrics"] as! [[String: Any]]
+        let index = metrics.firstIndex { ($0["id"] as? String) == "operating_cash_flow" }!
+        let newer = point("150", start: "2024-01-01", end: "2024-12-31", filed: "2026-04-27", form: "20-F")
+        metrics[index] = metrics[index].merging(["status": "available", "accounting_basis": "IFRS", "taxonomy": "ifrs-full",
+            "unit": "TWD", "concept": "CashFlowsFromUsedInOperatingActivities", "annual": [newer]]) { _, new in new }
+        object["metrics"] = metrics
+        let mergedHistory = try validated(object)
+        let mergedChart = mergedHistory.chartMetric(mergedHistory.metrics[index], depth: .recent)
+        precondition(mergedChart.annual.map(\.periodEnd) == rows.map(\.periodEnd))
+        precondition(mergedChart.annual[1].value == "150" && mergedChart.annual[1].filingUrl == newer["filing_url"])
 
         let laterFacts = viaFacts.merging(["filed_at": "2026-04-27"]) { _, new in new }
         object["cash_flow_statements"] = ["annual": [laterFacts], "quarterly": []]

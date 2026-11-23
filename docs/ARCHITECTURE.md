@@ -73,6 +73,7 @@ flowchart TD
     Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
+    Calls --> ReportingReminder
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
@@ -118,11 +119,11 @@ flowchart TD
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events by day, and links to the original filings | Device preferences and validated filing monitor receipts. Server monitoring coverage is shown separately |
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
-| EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and separate sample and real calendar state |
-| ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. The dated TSMC schedule provides the current eligible events |
+| EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, dated TSMC and Broadcom investor calendars, and separate sample and real calendar state |
+| ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period and sort order, and inspectable operating and free cash flow margins | Local screen preferences and validated company history |
-| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. Interim cash flow keeps the filed interval |
+| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. The annual operating cash flow chart includes compatible figures from that 20-F. Interim cash flow keeps the filed interval |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
@@ -134,9 +135,9 @@ flowchart TD
 
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
 
-The first two upcoming calendar entries use publication times TSMC posted for its monthly sales releases. The November 23 snapshot retains the issuer link and excludes elapsed dates. The reported calendar uses SEC publication dates. [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
+The November 23 snapshot includes Broadcom’s December 9 earnings call and two TSMC monthly sales dates. Upcoming entries show the local time and link to each issuer’s schedule. Elapsed dates leave the upcoming calendar. The reported calendar uses SEC publication dates. [Broadcom announcement](https://investors.broadcom.com/news-releases/news-release-details/broadcom-inc-announce-fourth-quarter-and-fiscal-year-2026) · [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
 
-The earnings archive links to quarterly documents from NVIDIA, Apple, Alphabet and TSMC. Apple’s fiscal 2026 fourth-quarter diluted EPS has a dated snapshot from the exact SEC exhibit. Kea keeps that historical figure outside the automatic alert feed. [Apple SEC earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)
+The earnings archive links to quarterly documents from NVIDIA, Apple, Alphabet, TSMC, AMD and Broadcom, and opens Anthropic’s final IPO prospectus under its filing date. Broadcom’s next call links to the same reminder as the calendar. Apple’s fiscal 2026 fourth-quarter diluted EPS has a dated snapshot from the exact SEC exhibit. Kea keeps that historical figure outside the automatic alert feed. [Apple SEC earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm) · [Anthropic prospectus](https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm)
 
 ## Information flow and ownership boundary
 

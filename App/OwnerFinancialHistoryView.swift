@@ -106,17 +106,20 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
-        if history.status == .available {
-            let currentID = selection.metric ?? history.metrics.first(where: { $0.status == .available })?.id ?? .revenue
-            let metrics = history.allMetrics
-            if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }) {
-                metricPicker(metrics, selected: metric.id)
-                periodPicker
-                balanceSheet(history)
-                statementSummary(history)
-                cashFlowStatement(history, depth: depth)
-                series(metric)
-            }
+        let metrics = history.allMetrics.map { history.chartMetric($0, depth: depth) }
+        let currentID = selection.metric ?? metrics.first(where: { $0.status == .available })?.id ?? .revenue
+        if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
+           metrics.contains(where: { $0.status == .available }) {
+            metricPicker(metrics, selected: metric.id)
+            periodPicker
+            balanceSheet(history)
+            statementSummary(history)
+            cashFlowStatement(history, depth: depth)
+            let original = history.filedCashFlowStatements?.first
+            let showsOriginal = period == .annual && metric.id == .cashFlow && original?.documentUrl.map { url in
+                metric.annual.contains { $0.filingUrl == url }
+            } == true
+            series(metric, originalRetrievedAt: showsOriginal ? original?.retrievedAt : nil)
         } else {
             if history.filedCashFlowStatements != nil {
                 periodPicker
@@ -273,7 +276,7 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
-    @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric) -> some View {
+    @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric, originalRetrievedAt: String?) -> some View {
         let points = period == .annual ? metric.annual : metric.quarterly
         if points.isEmpty, period == .quarterly, metric.id == .revenue, company.symbol == "TSM" {
             OwnerTSMFiledQuarterView().id(owner.sessionID)
@@ -286,6 +289,10 @@ struct OwnerFinancialHistorySection: View {
                 Text("\(period.label) · \(currency) · \(basis)")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
+                if let originalRetrievedAt {
+                    Text("Original 20-F retrieved \(ownerClock(originalRetrievedAt))")
+                        .font(.caption).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                }
                 if let newest = points.first, let oldest = points.last, points.count > 1 {
                     Text("\(points.count) reported periods · \(ResearchDate.display(oldest.periodEnd)) to \(ResearchDate.display(newest.periodEnd))")
                         .font(.caption).foregroundStyle(Palette.muted).padding(.bottom, 8)

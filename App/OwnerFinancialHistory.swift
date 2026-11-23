@@ -251,6 +251,29 @@ struct OwnerFinancialHistory: Decodable {
 
     var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
 
+    /// The chart and statement should agree on what the original annual filing reported.
+    func chartMetric(_ metric: Metric, depth: FinancialHistoryDepth) -> Metric {
+        let concept = "CashFlowsFromUsedInOperatingActivities"
+        guard metric.id == .cashFlow, let originals = filedCashFlowStatements, !originals.isEmpty,
+              metric.status == .unavailable || (metric.unit == "TWD" && metric.accountingBasis == "IFRS"
+                  && metric.taxonomy == "ifrs-full" && metric.concept == concept) else { return metric }
+        var annual = metric.annual
+        for report in originals {
+            guard let amount = report.values[CashFlowStatements.Report.Field.operating.rawValue], let document = report.documentUrl else { continue }
+            let point = Point(value: amount, periodStart: report.periodStart, periodEnd: report.periodEnd, form: report.form,
+                              filedAt: report.filedAt, accession: report.accession, filingUrl: document)
+            if let index = annual.firstIndex(where: { $0.periodEnd == point.periodEnd }) {
+                if annual[index].filedAt <= point.filedAt { annual[index] = point }
+            } else {
+                annual.append(point)
+            }
+        }
+        guard !annual.isEmpty else { return metric }
+        annual.sort { $0.periodEnd > $1.periodEnd }
+        return Metric(id: metric.id, label: metric.label, status: .available, accountingBasis: "IFRS", taxonomy: "ifrs-full",
+                      concept: concept, unit: "TWD", annual: Array(annual.prefix(depth.limit(quarterly: false))), quarterly: metric.quarterly)
+    }
+
     func cashFlows(for period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth) -> [CashFlowStatements.Report] {
         if period == .quarterly { return cashFlowStatements?.quarterly ?? [] }
         var reports = cashFlowStatements?.annual ?? []
