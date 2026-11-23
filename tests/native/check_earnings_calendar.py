@@ -13,7 +13,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="kea-calendar-") as directory:
         binary = Path(directory) / "calendar-check"
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
-                        "App/PrivateWatchlistViews.swift", "App/CompanyLatestReport.swift", "App/EarningsCalendarViews.swift", "tests/native/earnings_calendar_check.swift", "-o", str(binary)],
+                        "App/PrivateWatchlistViews.swift", "App/CompanyLatestReport.swift", "App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift",
+                        "tests/native/earnings_calendar_check.swift", "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)
         subprocess.run([str(binary)], check=True, timeout=30)
 

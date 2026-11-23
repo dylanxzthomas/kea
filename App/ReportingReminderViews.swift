@@ -44,7 +44,8 @@ enum ReportingReminder {
     static func eligibility(_ event: EarningsCalendarEvent, sample: Bool, now: Date) -> Eligibility {
         if sample || event.id.hasPrefix("sample-") { return .sample }
         guard event.kind.isUpcoming else { return .notUpcoming }
-        guard let source = event.source, source.scheme == "https", let host = source.host, host.contains("."),
+        guard event.scheduleIsCurrent, event.scheduleCheckedAt.map({ now.timeIntervalSince($0) < 31 * 60 }) ?? true,
+              let source = event.source, source.scheme == "https", let host = source.host, host.contains("."),
               source.user == nil, source.password == nil else { return .unverified }
         guard identifier(symbol: event.symbol, eventID: event.id) != nil else { return .invalidIdentity }
         guard !leads(for: event, now: now).isEmpty else { return .past }

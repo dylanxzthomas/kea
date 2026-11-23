@@ -125,6 +125,8 @@ struct EarningsCalendarEvent: Identifiable {
     var monthlyReport: OwnerFilingWatch.VerifiedMonthlyRevenue? = nil
 
     var fiscalPeriod: String? = nil
+    var scheduleIsCurrent = true
+    var scheduleCheckedAt: Date? = nil
     /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
     var result: EarningsCalendarResult? = nil
     /// Two records of this filing carried different verified figures, so none are shown.
@@ -160,6 +162,37 @@ struct EarningsCalendarEvent: Identifiable {
                                periodEnd: nil, source: source, fiscalPeriod: "Fourth quarter and fiscal year 2026"))
         }
         return events.sorted { $0.date < $1.date }
+    }
+
+    static func refreshedSchedule(_ receipt: IssuerCalendarReceipt, companies: [ResearchCompany],
+                                  now: Date, refreshFailed: Bool = false) -> [Self] {
+        let legacy = issuerSchedule(companies: companies, now: .distantPast)
+        return receipt.events.compactMap { event in
+            guard let cik = IssuerCalendarReceipt.issuersBySymbol[event.symbol],
+                  companies.contains(where: { $0.symbol == event.symbol && $0.cik == cik }),
+                  let source = receipt.sources.first(where: { $0.symbol == event.symbol && $0.status != .unavailable }),
+                  let checked = source.checkedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  now.timeIntervalSince(checked) <= 24 * 3600,
+                  let date = OwnerFilingCheckValidator.timestamp(event.startsAt), date >= now else { return nil }
+            let kind: Kind = event.kind == .monthlySales ? .monthlySales : .earningsCall
+            // A reminder scheduled by an older build keeps its identity when an issuer moves its time.
+            let legacyID = kind == .monthlySales ? legacy.first(where: { $0.periodEnd == event.periodEnd })?.id : nil
+            return Self(id: legacyID ?? event.id, symbol: event.symbol, date: date, kind: kind,
+                        periodEnd: event.periodEnd, source: event.sourceUrl, fiscalPeriod: event.fiscalPeriod,
+                        scheduleIsCurrent: source.status == .checked && !refreshFailed && now.timeIntervalSince(checked) < 31 * 60,
+                        scheduleCheckedAt: checked)
+        }
+    }
+
+    static func monthlyPeriod(reminderID: String, company: ResearchCompany) -> String? {
+        guard company.symbol == "TSM", company.cik == IssuerCalendarReceipt.issuersBySymbol["TSM"] else { return nil }
+        if let legacy = issuerSchedule(companies: [company], now: .distantPast).first(where: { $0.id == reminderID }) {
+            return legacy.periodEnd
+        }
+        let prefix = "tsm-sales-"
+        guard reminderID.hasPrefix(prefix) else { return nil }
+        let period = String(reminderID.dropFirst(prefix.count))
+        return period.count == 10 && OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil ? period : nil
     }
 
     static func monthlyResults(_ watch: OwnerFilingWatch?, companies: [ResearchCompany], now: Date) -> [Self] {
@@ -354,6 +387,7 @@ struct EarningsCalendarView: View {
     @State private var preview = false
     @State private var attempt = 0
     @State private var report: Report?
+    @State private var schedule: Schedule?
     @State private var selectedSource: SourceLink?
     @State private var expandedResults: Set<String> = []
     @Environment(\.locale) private var locale
@@ -374,6 +408,11 @@ struct EarningsCalendarView: View {
         let request: Request
         let events: [EarningsCalendarEvent]
         let unavailable: Bool
+    }
+    private struct Schedule {
+        let request: Request
+        let receipt: IssuerCalendarReceipt?
+        let failed: Bool
     }
 
     private var sample: Bool { preview || store.mode == .demo }
@@ -424,9 +463,12 @@ struct EarningsCalendarView: View {
         let loading: Bool = { if case .loading = portfolioRead { return true } else { return false } }()
         return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies, sample: sample)
     }
+    private var scopedCompanies: [ResearchCompany] {
+        portfolioScope?.companies ?? page.companies(covered: companies, following: followed)
+    }
     private var scopedEvents: [EarningsCalendarEvent] {
-        if let portfolioScope { return EarningsCalendarPortfolioScope.scoped(events, to: portfolioScope.companies) }
-        let symbols = Set(page.companies(covered: companies, following: followed).map(\.symbol))
+        if portfolioScope != nil { return EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies) }
+        let symbols = Set(scopedCompanies.map(\.symbol))
         return events.filter { symbols.contains($0.symbol) }
     }
 
@@ -444,11 +486,31 @@ struct EarningsCalendarView: View {
         guard let request, report?.request == request else { return nil }
         return report
     }
+    private var currentSchedule: Schedule? {
+        guard let request, let schedule, schedule.request.session == request.session,
+              schedule.request.companies == request.companies else { return nil }
+        return schedule
+    }
+    private var scopedCalendarSources: [IssuerCalendarReceipt.Source] {
+        let wanted = Set(scopedCompanies.map(\.symbol))
+        return currentSchedule?.receipt?.sources.filter { wanted.contains($0.symbol) } ?? []
+    }
+    private var upcomingSchedule: [EarningsCalendarEvent] {
+        if let currentSchedule, let receipt = currentSchedule.receipt {
+            return EarningsCalendarEvent.refreshedSchedule(receipt, companies: companies, now: today,
+                                                            refreshFailed: currentSchedule.failed)
+        }
+        return EarningsCalendarEvent.issuerSchedule(companies: companies, now: today).map { item in
+            var snapshot = item
+            snapshot.scheduleIsCurrent = currentSchedule?.failed != true && currentSchedule?.request == request && request != nil
+            return snapshot
+        }
+    }
     private var events: [EarningsCalendarEvent] {
         if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
         let reported = currentReport?.events ?? []
         let monthsReported = Set(reported.lazy.filter { $0.kind == .monthlyResults }.compactMap(\.periodEnd))
-        let upcoming = EarningsCalendarEvent.issuerSchedule(companies: companies, now: today).filter { event in
+        let upcoming = upcomingSchedule.filter { event in
             event.kind != .monthlySales || (event.periodEnd.map { !monthsReported.contains($0) } ?? true)
         }
         return upcoming + reported
@@ -504,7 +566,13 @@ struct EarningsCalendarView: View {
                         Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
                     }
                 }
-                if !sample && upcoming { ReportingReminderCleanup(events: events, sample: false) }
+                if !sample && upcoming {
+                    scheduleStatus
+                    if let schedule = currentSchedule, !schedule.failed,
+                       schedule.receipt?.sources.allSatisfy({ $0.status == .checked }) == true {
+                        ReportingReminderCleanup(events: events, sample: false)
+                    }
+                }
                 let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
                 if visible.isEmpty {
                     emptyState
@@ -525,10 +593,32 @@ struct EarningsCalendarView: View {
         }
         .onChange(of: sample) { _, _ in selectedSource = nil }
         .task(id: request) { await load(request) }
+        .task(id: request) { await loadSchedule(request) }
         .task { if case .loading = portfolioRead { readPortfolios() } }
         .refreshable {
             guard let request else { return }
-            await load(request)
+            async let reported: Void = load(request)
+            await loadSchedule(request)
+            await reported
+        }
+    }
+
+    @ViewBuilder private var scheduleStatus: some View {
+        if currentSchedule?.failed == true {
+            Text("Couldn’t refresh issuer schedules. Check the original for changes.")
+                .font(.caption).foregroundStyle(Palette.caution)
+            Button("Retry issuer schedules") { attempt += 1 }.font(.footnote)
+        } else if let schedule = currentSchedule, schedule.receipt != nil {
+            let missing = scopedCalendarSources.filter { $0.status == .unavailable }.map(\.symbol)
+            let stale = scopedCalendarSources.filter { $0.status == .stale }.map(\.symbol)
+            if !missing.isEmpty {
+                Text("Schedule unavailable: \(missing.joined(separator: ", ")).")
+                    .font(.caption).foregroundStyle(Palette.caution)
+            }
+            if !stale.isEmpty {
+                Text("Showing earlier schedule checks for \(stale.joined(separator: ", ")).")
+                    .font(.caption).foregroundStyle(Palette.caution)
+            }
         }
     }
 
@@ -550,6 +640,10 @@ struct EarningsCalendarView: View {
         } else if !upcoming && currentReport?.unavailable == true {
             Text("Earnings dates couldn't load.").foregroundStyle(Palette.muted)
             Button("Try again") { attempt += 1 }
+        } else if !sample && upcoming && request != nil && currentSchedule == nil {
+            ProgressView("Checking issuer calendars")
+        } else if !sample && upcoming && (currentSchedule?.failed == true || scopedCalendarSources.contains(where: { $0.status != .checked })) {
+            Text("Some issuer schedules couldn’t be confirmed.").foregroundStyle(Palette.muted)
         } else {
             Text(!sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
                 .foregroundStyle(Palette.muted)
@@ -580,8 +674,9 @@ struct EarningsCalendarView: View {
             if let source = event.source {
                 if event.kind == .monthlySales || event.kind == .earningsCall {
                     Button { selectedSource = SourceLink(url: source) } label: {
-                        Label(event.kind == .monthlySales ? "TSMC investor calendar" : "Broadcom call announcement",
-                              systemImage: "safari")
+                        let title = event.kind == .monthlySales ? "TSMC investor calendar" :
+                            (event.symbol == "AMD" ? "AMD earnings event" : "Broadcom call announcement")
+                        Label(title, systemImage: "safari")
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityHint("Opens the original investor relations announcement")
@@ -606,6 +701,10 @@ struct EarningsCalendarView: View {
             Text("\(event.symbol) · \(event.kind.rawValue)")
                 .font(.headline).foregroundStyle(Palette.ink)
             if let period = event.fiscalPeriod { Text(period).font(.footnote).foregroundStyle(Palette.muted) }
+            if let checked = event.scheduleCheckedAt, !event.scheduleIsCurrent {
+                Text("Last confirmed \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
+                    .font(.caption).foregroundStyle(Palette.caution)
+            }
             if let end = event.periodEnd {
                 Text("Period ended \(ResearchDate.display(end))")
                     .font(.footnote).foregroundStyle(Palette.muted)
@@ -668,6 +767,20 @@ struct EarningsCalendarView: View {
         if let next = calendar.date(byAdding: .month, value: months, to: month) { month = next }
     }
 
+    @MainActor private func loadSchedule(_ current: Request?) async {
+        guard let current, current == request else { return }
+        do {
+            let receipt = try await owner.readReportingCalendar(for: current.companies)
+            guard !Task.isCancelled, current == request else { return }
+            today = Date()
+            schedule = Schedule(request: current, receipt: receipt, failed: false)
+        } catch {
+            guard !Task.isCancelled, current == request else { return }
+            today = Date()
+            schedule = Schedule(request: current, receipt: currentSchedule?.receipt, failed: true)
+        }
+    }
+
     @MainActor private func load(_ current: Request?) async {
         guard let current, current == request else { return }
         async let watch = try? owner.readFilingWatch()
@@ -707,48 +820,58 @@ struct ReportingEventPage: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var result: (request: Request, event: EarningsCalendarEvent)?
+    @State private var result: (request: Request, report: OwnerFilingWatch.VerifiedMonthlyRevenue)?
+    @State private var schedule: (request: Request, event: EarningsCalendarEvent?, received: Bool)?
 
     private struct Request: Equatable {
         let session: UUID
-        let eventID: String?
         let connected: Bool
+        let sample: Bool
     }
 
-    private var request: Request { .init(session: owner.sessionID, eventID: event?.id, connected: owner.isConnected) }
+    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected, sample: store.mode == .demo) }
 
     private var company: ResearchCompany? {
         owner.companies.first { $0.symbol == symbol } ?? store.company(symbol)
     }
 
     private var event: EarningsCalendarEvent? {
-        guard store.mode != .demo, let company else { return nil }
-        return EarningsCalendarEvent.issuerSchedule(companies: [company], now: .distantPast)
-            .first { $0.symbol == symbol && $0.id == eventID }
+        guard !request.sample, let company else { return nil }
+        if let schedule, schedule.request == request, schedule.received { return schedule.event }
+        guard var retained = EarningsCalendarEvent.issuerSchedule(companies: [company], now: .distantPast)
+            .first(where: { $0.symbol == symbol && $0.id == eventID }) else { return nil }
+        retained.scheduleIsCurrent = schedule?.request == request && request.connected
+        return retained
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let event {
+                if let result, result.request == request {
+                    let report = result.report
+                    SectionHeader(title: "TSM · Monthly revenue reported", detail: "Period ended \(ResearchDate.display(report.currentEnd))")
+                    TSMMonthlyRevenueFigure(report: report)
+                    CompactSECFilingLink(title: "Read original results", url: report.filing)
+                } else if let event {
                     SectionHeader(title: "\(event.symbol) · \(event.kind.rawValue)",
                                   detail: event.date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
                     if let period = event.fiscalPeriod { Text(period).font(.subheadline).foregroundStyle(Palette.muted) }
                     if let source = event.source {
                         SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
                     }
-                    if let result, result.request == request, let report = result.event.monthlyReport {
-                        SectionHeader(title: "Monthly revenue reported", detail: "Period ended \(ResearchDate.display(report.currentEnd))")
-                        TSMMonthlyRevenueFigure(report: report)
-                        CompactSECFilingLink(title: "Read original results", url: report.filing)
-                    } else if event.date > Date() {
+                    if event.date > Date() {
                         ReportingReminderControl(event: event, sample: false, showsSource: false)
                     }
-                    Button("Open \(event.symbol) research") {
-                        router.push(.companySection(symbol: event.symbol, section: .research), in: origin)
-                    }.buttonStyle(PrimaryButtonStyle())
                 } else {
                     SectionHeader(title: "Reporting event unavailable", detail: "Check the current calendar for confirmed dates.")
+                    if !request.sample, let source = IssuerCalendarReceipt.sourcesBySymbol[symbol].flatMap(URL.init(string:)) {
+                        SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
+                    }
+                }
+                if !request.sample, let company {
+                    Button("Open \(company.symbol) research") {
+                        router.push(.companySection(symbol: company.symbol, section: .research), in: origin)
+                    }.buttonStyle(PrimaryButtonStyle())
                 }
                 Button("Earnings calendar") { router.push(.earningsCalendar, in: origin) }
                     .buttonStyle(SecondaryButtonStyle())
@@ -761,12 +884,30 @@ struct ReportingEventPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: request) {
             let expected = request
+            guard expected.connected, !expected.sample, let company else { return }
+            do {
+                let receipt = try await owner.readReportingCalendar(for: [company])
+                guard !Task.isCancelled, expected == request else { return }
+                let match = receipt.flatMap {
+                    EarningsCalendarEvent.refreshedSchedule($0, companies: [company], now: Date()).first(where: { $0.id == eventID })
+                }
+                schedule = (expected, match, receipt != nil)
+            } catch {
+                guard !Task.isCancelled, expected == request else { return }
+                schedule = (expected, nil, true)
+            }
+        }
+        .task(id: request) {
+            let expected = request
             result = nil
-            guard expected.connected, event?.kind == .monthlySales, let company, let month = event?.periodEnd else { return }
+            guard expected.connected, !expected.sample, let company,
+                  let month = EarningsCalendarEvent.monthlyPeriod(reminderID: eventID, company: company) else { return }
             let watch = try? await owner.readFilingWatch()
             guard !Task.isCancelled, expected == request else { return }
-            if let match = EarningsCalendarEvent.monthlyResults(watch, companies: [company], now: Date())
-                .first(where: { $0.periodEnd == month }) {
+            let now = Date()
+            if let match = watch?.tsmMonthlyRevenueSeries(now: now).first(where: { $0.currentEnd == month })
+                ?? EarningsCalendarEvent.monthlyResults(watch, companies: [company], now: now)
+                    .first(where: { $0.periodEnd == month })?.monthlyReport {
                 result = (expected, match)
             }
         }

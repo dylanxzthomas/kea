@@ -59,6 +59,39 @@ import Foundation
         precondition(EarningsCalendarEvent.issuerSchedule(companies: [company], now: now).isEmpty)
         let afterDecember = ISO8601DateFormatter().date(from: "2026-12-11T00:00:00Z")!
         precondition(EarningsCalendarEvent.issuerSchedule(companies: records, now: afterDecember).count == 1)
+        let issuerFixture: [String: Any] = [
+            "schema_version": "issuer-calendar-v1",
+            "sources": [
+                ["symbol": "TSM", "source_url": IssuerCalendarReceipt.sourcesBySymbol["TSM"]!,
+                 "status": "checked", "checked_at": "2026-11-23T14:59:00Z"],
+                ["symbol": "AVGO", "source_url": IssuerCalendarReceipt.sourcesBySymbol["AVGO"]!,
+                 "status": "stale", "checked_at": "2026-11-23T13:00:00Z"],
+                ["symbol": "AMD", "source_url": IssuerCalendarReceipt.sourcesBySymbol["AMD"]!,
+                 "status": "checked", "checked_at": "2026-11-23T14:59:00Z"],
+            ],
+            "events": [
+                ["id": "tsm-sales-2026-11-30", "symbol": "TSM", "kind": "monthly_sales",
+                 "starts_at": "2026-12-11T05:30:00Z", "period_end": "2026-11-30",
+                 "source_url": IssuerCalendarReceipt.sourcesBySymbol["TSM"]!],
+                ["id": "avgo-fy2026-q4-call", "symbol": "AVGO", "kind": "earnings_call",
+                 "starts_at": "2026-12-09T22:00:00Z", "fiscal_period": "Fiscal 2026 · Q4",
+                 "source_url": "https://investors.broadcom.com/events/event-details/verified-fixture"],
+            ],
+        ]
+        let receipt = try ResearchJSON.decoder.decode(IssuerCalendarReceipt.self, from: JSONSerialization.data(withJSONObject: issuerFixture))
+        try receipt.validate(requested: ["TSM", "AVGO", "AMD"], now: now)
+        let loaded = EarningsCalendarEvent.refreshedSchedule(receipt, companies: records, now: now)
+        precondition(loaded.count == 2 && loaded.first?.id == tsmSchedule.first?.id)
+        precondition(loaded.first?.date == ResearchDate.parse("2026-12-11T05:30:00Z"))
+        precondition(ReportingReminder.eligibility(loaded[0], sample: false, now: now) == .eligible)
+        precondition(ReportingReminder.eligibility(loaded[1], sample: false, now: now) == .unverified)
+        precondition(ReportingReminder.eligibility(loaded[0], sample: false, now: now.addingTimeInterval(1_860)) == .unverified)
+        precondition(EarningsCalendarEvent.refreshedSchedule(receipt, companies: [candidate], now: now).isEmpty)
+        precondition(EarningsCalendarEvent.refreshedSchedule(receipt, companies: records, now: now, refreshFailed: true).allSatisfy { !$0.scheduleIsCurrent })
+        let tsmCompany = records.first { $0.symbol == "TSM" }!
+        precondition(EarningsCalendarEvent.monthlyPeriod(reminderID: loaded[0].id, company: tsmCompany) == "2026-11-30")
+        precondition(EarningsCalendarEvent.monthlyPeriod(reminderID: "tsm-sales-2027-01-31", company: tsmCompany) == "2027-01-31")
+        precondition(EarningsCalendarEvent.monthlyPeriod(reminderID: "tsm-sales-2027-01-31", company: candidate) == nil)
 
         let accession = "0000320193-26-000001"
         let identity = "sec:\(company.cik):\(accession)"
