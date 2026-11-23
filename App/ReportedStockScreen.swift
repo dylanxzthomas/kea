@@ -98,7 +98,7 @@ struct ReportedStockScreenView: View {
                 .accessibilityIdentifier("screen.company.\(row.listing.id)")
                 Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
                     .font(.caption).foregroundStyle(Palette.muted)
-                DisclosureGroup("Figures and source") {
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         figure("Revenue", row.reportedRevenue, unit: row.unit)
                         if let before = row.previousEnd {
@@ -114,9 +114,10 @@ struct ReportedStockScreenView: View {
                         }
                     }
                     .padding(.top, 6)
+                } label: {
+                    Text("Figures and source")
                 }
                 .font(.footnote.weight(.medium))
-                .accessibilityIdentifier("screen.figures.\(row.listing.id)")
             }
         }
         if receipt.results.count < receipt.matched {

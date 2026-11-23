@@ -274,6 +274,26 @@ struct InvestorDigest {
 /// (and their verified figures). Deterministic: the same entries always produce the same script.
 /// Fictional sample content is labelled in speech and transcript; nothing unknown is said.
 struct DigestBriefingScript: Equatable {
+    struct StockIdea: Equatable {
+        let listing: SECListing
+        let periodEnd: String
+        let growth: Decimal
+        let checkedDay: String
+        let source: URL
+
+        static func from(screen: ReportedStockScreenReceipt, excluding symbols: Set<String>, issuers: Set<String>) -> [Self] {
+            guard screen.metric == .revenueGrowth, screen.period == .quarterly,
+                  let checkedDay = InvestorDigest.publishedDay(screen.asOf) else { return [] }
+            let excludedSymbols = Set(symbols.map { $0.replacingOccurrences(of: ".", with: "-").uppercased() })
+            let ideas = screen.results.lazy.compactMap { row -> Self? in
+                guard !issuers.contains(row.listing.cik), !excludedSymbols.contains(row.listing.symbol.replacingOccurrences(of: ".", with: "-")),
+                      let rate = row.signedRate, rate > 0, let filing = row.filing else { return nil }
+                return Self(listing: row.listing, periodEnd: row.periodEnd, growth: rate, checkedDay: checkedDay, source: filing)
+            }
+            return Array(ideas.prefix(2))
+        }
+    }
+
     struct MarketMove: Equatable {
         let name: String
         let ticker: String
@@ -317,20 +337,23 @@ struct DigestBriefingScript: Equatable {
     /// Rough listening time at about 150 spoken words a minute.
     var estimatedMinutes: Int { max(1, Int((Double(segments.map { $0.speech.split(separator: " ").count }.reduce(0, +)) / 150).rounded(.up))) }
 
-    /// The script can carry one market section when its verified trades belong to the selected day.
+    /// Market moves match the selected day. Optional stock screen ideas identify their own check date.
     static func make(groups: [InvestorDigest.Group], day: String, scope: String, isSample: Bool,
-                     market: [MarketMove] = [], locale: Locale = .current) -> Self? {
+                     market: [MarketMove] = [], ideas: [StockIdea] = [], locale: Locale = .current) -> Self? {
         let entries = groups.flatMap(\.entries).sorted {
             ($0.priority, $0.company.symbol, $0.id) < ($1.priority, $1.company.symbol, $1.id)
         }
         let moves = isSample ? [] : Array(market.filter { $0.day == day }.prefix(4))
-        guard !entries.isEmpty || !moves.isEmpty else { return nil }
+        let candidates = isSample ? [] : Array(ideas.prefix(2))
+        guard !entries.isEmpty || !moves.isEmpty || !candidates.isEmpty else { return nil }
         let spokenDay = DigestReportedFigures.day(day, locale: locale)
         let fiction = isSample ? "Fictional sample. " : ""
         let marketCount = moves.isEmpty ? 0 : 1
-        let eventCount = min(entries.count, itemLimit - marketCount)
+        let eventCount = min(entries.count, itemLimit - marketCount - candidates.count)
         let count = eventCount + marketCount
-        let introText = "\(fiction)Kea briefing for \(spokenDay), \(scope). \(count) \(count == 1 ? "update" : "updates"), most material first."
+        let section = candidates.isEmpty ? "" : " Followed by \(candidates.count) \(candidates.count == 1 ? "stock screen idea" : "stock screen ideas")."
+        let updates = count == 0 ? "No updates for this date." : "\(count) \(count == 1 ? "update" : "updates"), most material first."
+        let introText = "\(fiction)Kea briefing for \(spokenDay), \(scope). \(updates)\(section)"
         var segments = [Segment(id: "intro", text: introText, speech: introText, source: nil)]
         for entry in entries.prefix(eventCount) {
             var text = "\(fiction)\(entry.company.displayName) (\(entry.company.symbol)): \(entry.title)."
@@ -363,10 +386,18 @@ struct DigestBriefingScript: Equatable {
             }
             segments.append(Segment(id: "market-moves", text: text, speech: speech, source: nil))
         }
+        for idea in candidates {
+            let checkedDay = DigestReportedFigures.day(idea.checkedDay, locale: locale)
+            let end = DigestReportedFigures.day(idea.periodEnd, locale: locale)
+            let digits = idea.growth.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+            let text = "Stock screen idea · \(idea.listing.symbol). Revenue grew \(digits)% year over year in the quarter ended \(end). Screen checked \(checkedDay)."
+            let speech = "Stock screen idea. \(idea.listing.name). Revenue grew \(digits) percent year over year in the quarter ended \(end). Screen checked \(checkedDay)."
+            segments.append(Segment(id: "screen:\(idea.listing.id)", text: text, speech: speech, source: idea.source))
+        }
         let omitted = entries.count - eventCount
         var closing = omitted > 0 ? "\(omitted) more \(omitted == 1 ? "update is" : "updates are") in the written digest. " : ""
         closing += isSample ? "End of the fictional sample briefing."
-            : entries.isEmpty ? "Source details are in the transcript. End of briefing."
+            : entries.isEmpty && candidates.isEmpty ? "Source details are in the transcript. End of briefing."
             : "Original sources are linked in the transcript. End of briefing."
         segments.append(Segment(id: "closing", text: closing, speech: closing, source: nil))
         return Self(day: day, isSample: isSample, segments: segments, omitted: omitted)
@@ -649,6 +680,8 @@ struct InvestorDigestView: View {
     @State private var workspace: OwnerWorkspaceStart?
     @ObservedObject private var speech = DigestSpeechSession.shared
     @State private var marketRead: (scope: MarketReadScope, moves: [DigestBriefingScript.MarketMove])?
+    @State private var includeScreenIdeas = false
+    @State private var screenRead: (session: UUID, screen: ReportedStockScreenReceipt?)?
 
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
@@ -680,6 +713,18 @@ struct InvestorDigestView: View {
     private var marketBriefingMoves: [DigestBriefingScript.MarketMove] {
         guard let marketReadScope, marketRead?.scope == marketReadScope else { return [] }
         return marketRead?.moves.filter { $0.day == selectedDay } ?? []
+    }
+    private var screenSession: UUID? {
+        !isSample && owner.isConnected && includeScreenIdeas ? owner.sessionID : nil
+    }
+    private var briefingIdeas: [DigestBriefingScript.StockIdea] {
+        guard let screenSession, screenRead?.session == screenSession, let screen = screenRead?.screen else { return [] }
+        let extra = portfolio?.extraListings.map(\.symbol) ?? []
+        let symbols = (portfolio?.symbols ?? Set(watched.map(\.symbol))).union(extra)
+        var issuers = Set(watched.map(\.cik))
+        issuers.formUnion(portfolio?.expectedListedIssuers.values.map { $0 } ?? [])
+        issuers.formUnion((listed ?? []).compactMap(\.listing?.cik))
+        return DigestBriefingScript.StockIdea.from(screen: screen, excluding: symbols, issuers: issuers)
     }
     private var checkScope: CheckScope? {
         guard portfolio != nil, !isSample, owner.isConnected, !watched.isEmpty else { return nil }
@@ -808,7 +853,23 @@ struct InvestorDigestView: View {
                 }
                 let playing = speech.isCurrent(speechKey)
                 let onDay = digest?.groups(on: selectedDay) ?? []
-                if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty { listen(onDay) }
+                if !isSample, owner.isConnected {
+                    Toggle("Include stock screen ideas", isOn: $includeScreenIdeas).font(.subheadline.weight(.medium))
+                    if let screenSession {
+                        if screenRead?.session != screenSession {
+                            ProgressView("Reading the current stock screen")
+                        } else if screenRead?.screen == nil {
+                            Text("The current stock screen couldn’t be read.").font(.caption).foregroundStyle(Palette.muted)
+                            Button("Try stock screen again") { Task { await readBriefingIdeas(screenSession) } }.buttonStyle(.borderless)
+                        } else if briefingIdeas.isEmpty {
+                            Text("No additional rising-revenue companies were available from this screen.").font(.caption).foregroundStyle(Palette.muted)
+                        } else {
+                            Text("The current screen adds up to two companies outside this list, ranked by reported quarterly revenue growth.")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                        }
+                    }
+                }
+                if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty { listen(onDay) }
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
@@ -866,6 +927,7 @@ struct InvestorDigestView: View {
             await refresh()
             if let listedScope { await readListedHoldings(listedScope) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
+            if let screenSession { await readBriefingIdeas(screenSession) }
         }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(hasPublisher)|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
@@ -883,6 +945,10 @@ struct InvestorDigestView: View {
         .task(id: marketReadScope) {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             else { marketRead = nil }
+        }
+        .task(id: screenSession) {
+            if let screenSession { await readBriefingIdeas(screenSession) }
+            else { screenRead = nil }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
         // Speech belongs to one scope and day: changing either stops it, and it never restarts by itself.
@@ -975,7 +1041,13 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)"
+    }
+
+    private func readBriefingIdeas(_ session: UUID) async {
+        let receipt = try? await owner.readReportedStockScreen(metric: .revenueGrowth, period: .quarterly)
+        guard !Task.isCancelled, screenSession == session else { return }
+        screenRead = (session, receipt)
     }
 
     private var scopeName: String {
@@ -988,7 +1060,7 @@ struct InvestorDigestView: View {
         let live = speech.isCurrent(key)
         // The playing briefing keeps its own text; otherwise the script for what's on screen now.
         if let script = live ? speech.script : DigestBriefingScript.make(groups: groups, day: selectedDay, scope: scopeName, isSample: isSample,
-                                                                         market: marketBriefingMoves) {
+                                                                         market: marketBriefingMoves, ideas: briefingIdeas) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(isSample ? "Fictional sample briefing · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice"
                               : "Listen · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice")
@@ -1016,7 +1088,7 @@ struct InvestorDigestView: View {
                                     .fontWeight(live && speech.currentSegment == segment.id ? .semibold : .regular)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let url = segment.source {
-                                    if segment.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
+                                    if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
                                     else { Link("Read issuer update", destination: url).font(.footnote) }
                                 }
                             }

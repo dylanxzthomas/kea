@@ -248,6 +248,33 @@ import Foundation
                                                market: [move], locale: locale) == nil)
         precondition(DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "sample", isSample: true,
                                                market: [move], locale: locale) == nil)
+
+        func screenResult(_ symbol: String, _ cik: String, rate: String = "50.000000") -> ReportedStockScreenReceipt.Result {
+            let accession = cik + "-26-000020"
+            let folder = "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/"
+            return .init(listing: .init(symbol: symbol, name: "Authored \(symbol)", cik: cik, exchange: "Nasdaq"), basis: "US GAAP", unit: "USD",
+                         percent: rate, revenue: "180", operatingIncome: nil, previousRevenue: "120", previousStart: "2025-07-01",
+                         previousEnd: "2025-09-30", periodStart: "2026-07-01", periodEnd: "2026-09-30", form: "10-Q", accession: accession,
+                         filedAt: "2026-11-04", sourceUrl: folder + accession + "-index.html", observedAt: "2026-11-20T20:00:00Z")
+        }
+        let screen = ReportedStockScreenReceipt(schemaVersion: "sec-reported-screen-v1", metric: .revenueGrowth, period: .quarterly,
+                      catalogRetrievedAt: "2026-11-20T20:00:00Z", asOf: "2026-11-21T01:30:00Z", oldestPeriodEnd: "2026-05-20",
+                      archivedIssuers: 5, consideredIssuers: 5, evaluatedListed: 5, matched: 5, results: [
+                        screenResult("GOOGL", "0001652044"), screenResult("BRK-B", "0001067983"), screenResult("PLTR", "0001321655"),
+                        screenResult("HOOD", "0001783879"), screenResult("RKLB", "0001819994", rate: "-1.000000"),
+                      ])
+        let ideas = DigestBriefingScript.StockIdea.from(screen: screen, excluding: ["BRK.B"], issuers: ["0001652044"])
+        precondition(ideas.map(\.listing.symbol) == ["PLTR", "HOOD"])
+        let withIdeas = DigestBriefingScript.make(groups: groups, day: "2026-11-19", scope: "your watchlist", isSample: false,
+                                                   market: [move], ideas: ideas, locale: locale)!
+        precondition(withIdeas.itemCount == 5 && withIdeas.segments[0].text.hasSuffix("Followed by 2 stock screen ideas."))
+        let idea = withIdeas.segments.first { $0.id.hasPrefix("screen:") }!
+        precondition(idea.text.contains("Revenue grew 50% year over year") && idea.text.contains("Screen checked Nov 20, 2026"))
+        precondition(idea.speech.contains("Authored PLTR") && idea.source == ideas[0].source)
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "sample", isSample: true, ideas: ideas, locale: locale) == nil)
+        let ideasOnly = DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "your watchlist", isSample: false,
+                                                  ideas: ideas, locale: locale)!
+        precondition(ideasOnly.segments.first?.text.contains("No updates for this date.") == true)
         // A portfolio scope and the monthly figures.
         let monthScript = DigestBriefingScript.make(groups: paired.groups(on: "2026-11-10"), day: "2026-11-10", scope: "your portfolio Core", isSample: false, locale: locale)!
         precondition(monthScript.segments[0].text.hasPrefix("Kea briefing for Nov 10, 2026, your portfolio Core. 1 update"))
