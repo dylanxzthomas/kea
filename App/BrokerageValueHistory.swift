@@ -60,9 +60,392 @@ struct BrokerageValueHistory: Decodable {
     }
 }
 
+/// Several linked accounts' estimated value histories, combined only within one reported currency and only
+/// on dates every account in that currency group reported. Nothing is converted, filled in or turned into a
+/// return. Accounts without a usable history are listed as omitted, with the reason.
+struct CombinedBrokerageHistory: Equatable {
+    struct Account: Equatable, Hashable, Identifiable {
+        let id: String
+        let name: String
+    }
+
+    enum Reason: String, Equatable {
+        case failed, unavailable, noHistory, accountUnavailable, notConfigured, unknownCurrency, unsupported
+
+        var text: String {
+            switch self {
+            case .failed: "history couldn’t be read"
+            case .unavailable: "SnapTrade couldn’t supply history"
+            case .noHistory: "no estimated history reported"
+            case .accountUnavailable: "account no longer available"
+            case .notConfigured: "no brokerage connection"
+            case .unknownCurrency: "reported in an unrecognized currency"
+            case .unsupported: "history isn’t available on this private desk"
+            }
+        }
+    }
+
+    struct Omitted: Equatable {
+        let account: Account
+        let reason: Reason
+    }
+
+    struct Point: Equatable, Identifiable {
+        let date: String
+        let day: Date
+        let amount: Decimal
+        var id: String { date }
+    }
+
+    /// One currency's accounts and the dates all of them reported. `points` is empty when they share no date.
+    struct Group: Equatable, Identifiable {
+        let currency: String
+        let accounts: [Account]
+        let points: [Point]
+        let earliestRetrievedAt: String
+        let latestRetrievedAt: String
+        var id: String { currency }
+    }
+
+    enum Outcome {
+        case receipt(BrokerageValueHistory)
+        /// The desk has no history route (an older server).
+        case unsupported
+        case failed
+    }
+
+    /// Distinct accounts in their original order; a repeated identity counts once.
+    let accounts: [Account]
+    /// Most-covered currency first, then by currency code.
+    let groups: [Group]
+    let omitted: [Omitted]
+
+    /// A group is the total only when it covers every requested account.
+    func isTotal(_ group: Group) -> Bool { group.accounts.count == accounts.count }
+    func title(_ group: Group) -> String { isTotal(group) ? "Total value" : "Covered accounts" }
+
+    /// Accounts outside this group: omitted ones with their reason, and accounts shown in another currency.
+    func excluded(from group: Group) -> [(account: Account, note: String)] {
+        accounts.compactMap { account in
+            if group.accounts.contains(account) { return nil }
+            if let omission = omitted.first(where: { $0.account == account }) { return (account, omission.reason.text) }
+            if let other = groups.first(where: { $0.accounts.contains(account) }) { return (account, "shown separately in \(other.currency)") }
+            return nil
+        }
+    }
+
+    /// "Checked <time>", or the earliest and latest check when the accounts were read at different times.
+    static func checkedRange(_ group: Group, display: (String) -> String) -> String {
+        group.earliestRetrievedAt == group.latestRetrievedAt ? "Checked \(display(group.latestRetrievedAt))"
+            : "Checked \(display(group.earliestRetrievedAt)) to \(display(group.latestRetrievedAt))"
+    }
+
+    static let knownCurrencies = Set(Locale.commonISOCurrencyCodes)
+
+    /// Combines validated outcomes. Each outcome is checked against its own account ID first; a receipt that
+    /// fails validation counts as failed. Nil when every account came back without a history route.
+    static func combine(_ requested: [Account], outcomes: [String: Outcome], now: Date) -> Self? {
+        var seen = Set<String>()
+        let accounts = requested.filter { seen.insert($0.id).inserted }
+        var omitted: [Omitted] = []
+        var byCurrency: [String: [(Account, BrokerageValueHistory)]] = [:]
+        var unsupported = 0
+        for account in accounts {
+            switch outcomes[account.id] ?? .failed {
+            case .failed: omitted.append(.init(account: account, reason: .failed))
+            case .unsupported:
+                unsupported += 1
+                omitted.append(.init(account: account, reason: .unsupported))
+            case .receipt(let receipt):
+                guard (try? receipt.validate(account: account.id, now: now)) != nil else {
+                    omitted.append(.init(account: account, reason: .failed))
+                    continue
+                }
+                switch receipt.status {
+                case .available:
+                    guard let currency = receipt.currency, knownCurrencies.contains(currency) else {
+                        omitted.append(.init(account: account, reason: .unknownCurrency))
+                        continue
+                    }
+                    byCurrency[currency, default: []].append((account, receipt))
+                case .empty: omitted.append(.init(account: account, reason: .noHistory))
+                case .accountUnavailable: omitted.append(.init(account: account, reason: .accountUnavailable))
+                case .unavailable: omitted.append(.init(account: account, reason: .unavailable))
+                case .notConfigured: omitted.append(.init(account: account, reason: .notConfigured))
+                }
+            }
+        }
+        guard !accounts.isEmpty, unsupported < accounts.count else { return nil }
+        let groups = byCurrency.map { currency, members -> Group in
+            // Only dates every member reported; each amount is that account's own reported value.
+            var shared = Set(members[0].1.points.map(\.date))
+            for member in members.dropFirst() { shared.formIntersection(member.1.points.map(\.date)) }
+            let points = shared.sorted().compactMap { date -> Point? in
+                let amounts = members.compactMap { $0.1.points.first(where: { $0.date == date })?.amount }
+                guard amounts.count == members.count,
+                      let day = members.first?.1.points.first(where: { $0.date == date })?.day else { return nil }
+                return Point(date: date, day: day, amount: amounts.reduce(0, +))
+            }
+            let stamps = members.compactMap { $0.1.retrievedAt }.sorted {
+                (OwnerFilingCheckValidator.timestamp($0) ?? .distantPast) < (OwnerFilingCheckValidator.timestamp($1) ?? .distantPast)
+            }
+            return Group(currency: currency, accounts: members.map(\.0), points: points,
+                         earliestRetrievedAt: stamps.first ?? "", latestRetrievedAt: stamps.last ?? "")
+        }.sorted { ($0.accounts.count, $1.currency) > ($1.accounts.count, $0.currency) }
+        return Self(accounts: accounts, groups: groups, omitted: omitted)
+    }
+
+    static let maximumInFlight = 3
+
+    /// Reads each distinct account once, at most `maximumInFlight` at a time, on explicit open or refresh only.
+    /// A cancellation (including a session change reported by `read`) ends every read and throws.
+    static func read(_ requested: [Account], with read: @escaping (String) async throws -> BrokerageValueHistory?) async throws -> [String: Outcome] {
+        var seen = Set<String>()
+        let ids = requested.map(\.id).filter { seen.insert($0).inserted }
+        var outcomes: [String: Outcome] = [:]
+        try await withThrowingTaskGroup(of: (String, Outcome).self) { group in
+            var next = ids.makeIterator()
+            func start() -> Bool {
+                guard let id = next.next() else { return false }
+                group.addTask {
+                    do { return (id, try await read(id).map(Outcome.receipt) ?? .unsupported) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { return (id, .failed) }
+                }
+                return true
+            }
+            for _ in 0..<maximumInFlight where start() {}
+            while let (id, outcome) = try await group.next() {
+                try Task.checkCancellation()
+                outcomes[id] = outcome
+                _ = start()
+            }
+        }
+        return outcomes
+    }
+}
+
 #if os(iOS)
 import Charts
 import SwiftUI
+
+/// One dated estimated value on the chart. A gap of more than four days starts a new line segment.
+struct ValueHistorySample: Identifiable {
+    let date: String
+    let day: Date
+    let amount: Decimal
+    let segment: Int
+    var id: Date { day }
+}
+
+enum ValueHistoryRange: String, CaseIterable {
+    case month = "1M", threeMonths = "3M", year = "1Y"
+    var months: Int {
+        switch self {
+        case .month: 1
+        case .threeMonths: 3
+        case .year: 12
+        }
+    }
+
+    static var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        return calendar
+    }
+
+    /// Reported dates within the range ending at the latest one. Nothing is filled in between them.
+    func samples(_ points: [(date: String, day: Date, amount: Decimal)], latest: Date) -> [ValueHistorySample] {
+        let start = Self.utc.date(byAdding: .month, value: -months, to: latest) ?? latest
+        var group = 0
+        var previous: Date?
+        return points.compactMap { point in
+            guard point.day >= start else { return nil }
+            if let previous, point.day.timeIntervalSince(previous) > 4 * 86_400 { group += 1 }
+            previous = point.day
+            return ValueHistorySample(date: point.date, day: point.day, amount: point.amount, segment: group)
+        }
+    }
+}
+
+/// The compact estimated-value chart with touch selection, shared by one account and combined accounts.
+struct ValueHistoryChart: View {
+    let values: [ValueHistorySample]
+    let selected: ValueHistorySample
+    @Binding var picked: Date?
+    var accessibilityText = "Estimated account value by date"
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let utc = ValueHistoryRange.utc
+        Chart {
+            ForEach(values) { value in
+                LineMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue),
+                         series: .value("Reported interval", value.segment))
+                    .foregroundStyle(MarketTint.line)
+                if values.count <= 12 {
+                    PointMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue))
+                        .foregroundStyle(MarketTint.line)
+                }
+            }
+            PointMark(x: .value("Date", selected.day), y: .value("Estimated value", NSDecimalNumber(decimal: selected.amount).doubleValue))
+                .foregroundStyle(MarketTint.dot)
+        }
+        .chartXSelection(value: $picked)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) {
+                AxisGridLine()
+                AxisValueLabel(format: Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale,
+                                                      calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day())
+            }
+        }
+        .chartYScale(domain: .automatic(includesZero: false))
+        .frame(height: 190).accessibilityLabel(accessibilityText)
+    }
+}
+
+/// All accounts → Total value over time. Reads each confirmed account's estimated history on open and on
+/// Retry or pull to refresh only, never on a timer. Each currency is combined on its own shared dates.
+struct CombinedBrokerageHistoryView: View {
+    let accounts: [CombinedBrokerageHistory.Account]
+
+    @Environment(\.locale) private var locale
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var range = ValueHistoryRange.threeMonths
+    @State private var picked: Date?
+    @State private var currency: String?
+    @State private var attempt = 0
+    @State private var result: (request: Request, state: LoadState)?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let connected: Bool
+        let ids: [String]
+        let attempt: Int
+    }
+
+    private enum LoadState { case unsupported, failed, loaded(CombinedBrokerageHistory) }
+
+    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected, ids: accounts.map(\.id), attempt: attempt) }
+    private var state: LoadState? { result.flatMap { $0.request == request ? $0.state : nil } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("All accounts").font(.display(.title2))
+                if !owner.isConnected {
+                    Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
+                } else {
+                    switch state {
+                    case nil: ProgressView("Reading account value history")
+                    case .unsupported?:
+                        Text("Account value history isn’t available on this private desk.").foregroundStyle(Palette.muted)
+                    case .failed?:
+                        Text("Account value history couldn’t be read.")
+                        Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                    case .loaded(let combined)?:
+                        content(combined)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Total value").navigationBarTitleDisplayMode(.inline)
+        .refreshable { attempt += 1 }
+        .task(id: request) {
+            let key = request
+            picked = nil
+            guard key.connected else { return }
+            do {
+                let store = owner
+                let outcomes = try await CombinedBrokerageHistory.read(accounts) { id in
+                    try await store.readBrokerageHistory(account: id)
+                }
+                guard !Task.isCancelled, key == request else { return }
+                let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: Date())
+                if let combined, !combined.groups.contains(where: { $0.currency == currency }) { currency = combined.groups.first?.currency }
+                result = (key, combined.map(LoadState.loaded) ?? .unsupported)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, key == request else { return }
+                result = (key, .failed)
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ combined: CombinedBrokerageHistory) -> some View {
+        if combined.groups.isEmpty {
+            if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
+                Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
+            } else {
+                Text("No account reported a usable value history.").foregroundStyle(Palette.muted)
+                Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            }
+            coverage(combined, group: nil)
+        } else {
+            let group = combined.groups.first(where: { $0.currency == currency }) ?? combined.groups[0]
+            if combined.groups.count > 1 {
+                // Each reported currency stays its own series; there is no conversion between them.
+                Picker("Reported currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
+                    ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
+                }.pickerStyle(.segmented)
+            }
+            Text("\(combined.title(group)) · \(group.currency)").font(.subheadline.weight(.semibold))
+            series(group)
+            Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
+                .font(.caption).foregroundStyle(Palette.muted)
+            coverage(combined, group: group)
+        }
+        Text("Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
+            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group) -> some View {
+        if let latest = group.points.last?.day {
+            let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
+            if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
+                Text(selected.amount.formatted(.currency(code: group.currency).locale(locale))).font(.display(.largeTitle)).monospacedDigit()
+                    .contentTransition(.numericText())
+                Text(ResearchDate.display(selected.date)).font(.subheadline).foregroundStyle(Palette.muted)
+                ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                                  accessibilityText: "Estimated combined value in \(group.currency) by date")
+                if let first = visible.first, let last = visible.last, first.id != last.id {
+                    LabeledContent("Change in estimated value", value: (last.amount - first.amount).formatted(.currency(code: group.currency).locale(locale)))
+                        .font(.subheadline).monospacedDigit()
+                }
+            }
+            Picker("Value history range", selection: $range) {
+                ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
+            }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+        } else {
+            Text("These accounts reported no dates in common, so no combined value can be shown.")
+                .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func coverage(_ combined: CombinedBrokerageHistory, group: CombinedBrokerageHistory.Group?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let group {
+                Text(group.accounts.count == 1 ? "1 account included" : "\(group.accounts.count) accounts included")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                ForEach(group.accounts) { Text($0.name).font(.subheadline) }
+            }
+            let excluded = group.map(combined.excluded(from:))
+                ?? combined.omitted.map { (account: $0.account, note: $0.reason.text) }
+            if !excluded.isEmpty {
+                Text(excluded.count == 1 ? "1 account not included" : "\(excluded.count) accounts not included")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 4)
+                ForEach(excluded, id: \.account.id) { item in
+                    Text("\(item.account.name) · \(item.note)").font(.subheadline).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("brokerage.total.coverage")
+    }
+}
 
 struct BrokerageValueHistoryView: View {
     let accountName: String
@@ -71,37 +454,12 @@ struct BrokerageValueHistoryView: View {
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var range = Range.threeMonths
+    @State private var range = ValueHistoryRange.threeMonths
     @State private var picked: Date?
     @State private var attempt = 0
     @State private var state = LoadState.loading
 
-    private enum Range: String, CaseIterable {
-        case month = "1M", threeMonths = "3M", year = "1Y"
-        var months: Int {
-            switch self {
-            case .month: 1
-            case .threeMonths: 3
-            case .year: 12
-            }
-        }
-    }
-
     private enum LoadState { case loading, unsupported, failed, loaded(UUID, BrokerageValueHistory) }
-
-    private struct Sample: Identifiable {
-        let date: String
-        let day: Date
-        let amount: Decimal
-        let segment: Int
-        var id: Date { day }
-    }
-
-    private var utc: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        return calendar
-    }
 
     var body: some View {
         ScrollView {
@@ -152,14 +510,14 @@ struct BrokerageValueHistoryView: View {
                         .contentTransition(.numericText())
                     Text(ResearchDate.display(selected.date))
                         .font(.subheadline).foregroundStyle(Palette.muted)
-                    chart(visible, selected: selected)
+                    ValueHistoryChart(values: visible, selected: selected, picked: $picked)
                     if let first = visible.first, let last = visible.last, first.id != last.id {
                         LabeledContent("Change in account value", value: (last.amount - first.amount).formatted(.currency(code: currency).locale(locale)))
                             .font(.subheadline).monospacedDigit()
                     }
                 }
                 Picker("Value history range", selection: $range) {
-                    ForEach(Range.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
+                    ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
                 Text("Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
                     .font(.footnote).foregroundStyle(Palette.muted)
@@ -179,42 +537,12 @@ struct BrokerageValueHistoryView: View {
         }
     }
 
-    private func samples(in receipt: BrokerageValueHistory, latest: Date) -> [Sample] {
-        let start = utc.date(byAdding: .month, value: -range.months, to: latest) ?? latest
-        var group = 0
-        var previous: Date?
-        return receipt.points.compactMap { point in
-            guard let day = point.day, day >= start, let amount = point.amount else { return nil }
-            if let previous, day.timeIntervalSince(previous) > 4 * 86_400 { group += 1 }
-            previous = day
-            return Sample(date: point.date, day: day, amount: amount, segment: group)
-        }
-    }
-
-    private func chart(_ values: [Sample], selected: Sample) -> some View {
-        Chart {
-            ForEach(values) { value in
-                LineMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue),
-                         series: .value("Reported interval", value.segment))
-                    .foregroundStyle(MarketTint.line)
-                if values.count <= 12 {
-                    PointMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue))
-                        .foregroundStyle(MarketTint.line)
-                }
-            }
-            PointMark(x: .value("Date", selected.day), y: .value("Estimated value", NSDecimalNumber(decimal: selected.amount).doubleValue))
-                .foregroundStyle(MarketTint.dot)
-        }
-        .chartXSelection(value: $picked)
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) {
-                AxisGridLine()
-                AxisValueLabel(format: Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale,
-                                                      calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day())
-            }
-        }
-        .chartYScale(domain: .automatic(includesZero: false))
-        .frame(height: 190).accessibilityLabel("Estimated account value by date")
+    private func samples(in receipt: BrokerageValueHistory, latest: Date) -> [ValueHistorySample] {
+        range.samples(receipt.points.compactMap { point in
+            guard let day = point.day, let amount = point.amount else { return nil }
+            return (point.date, day, amount)
+        }, latest: latest)
     }
 }
+
 #endif

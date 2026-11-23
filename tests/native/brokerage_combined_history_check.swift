@@ -1,0 +1,145 @@
+import Foundation
+
+/// Authored account histories for All accounts → Total value over time (CLAUDE-87): same-currency combination on
+/// shared provider dates only, explicit coverage, bounded and cancellable reads, and session scope. No provider call.
+@main enum BrokerageCombinedHistoryCheck {
+    typealias Combined = CombinedBrokerageHistory
+    static func id(_ c: Character) -> String { String(repeating: c, count: 64) }
+    static let a = Combined.Account(id: id("a"), name: "Brokerage A")
+    static let b = Combined.Account(id: id("b"), name: "Brokerage B")
+    static let c = Combined.Account(id: id("c"), name: "Canadian account")
+    static let d = Combined.Account(id: id("d"), name: "Unavailable account")
+    static let e = Combined.Account(id: id("e"), name: "Failing account")
+    static let f = Combined.Account(id: id("f"), name: "Unknown currency")
+    static let now = OwnerFilingCheckValidator.timestamp("2026-11-23T12:00:00Z")!
+
+    static func history(_ account: Combined.Account, status: String = "available", currency: String? = "USD",
+                        retrieved: String? = "2026-11-20T12:00:00Z", points: [(String, String)] = [], owner: String? = nil) throws -> BrokerageValueHistory {
+        let available = status == "available" || status == "empty"
+        let body: [String: Any] = [
+            "schema_version": "brokerage-value-history-v1", "account_id": owner ?? account.id, "status": status,
+            "source": status == "not_configured" ? NSNull() : "SnapTrade",
+            "retrieved_at": available ? (retrieved ?? NSNull()) as Any : NSNull(),
+            "currency": available ? (currency ?? NSNull()) as Any : NSNull(),
+            "points": points.map { ["date": $0.0, "value": $0.1] },
+        ]
+        return try ResearchJSON.decoder.decode(BrokerageValueHistory.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+
+    static func amounts(_ group: Combined.Group) -> [String: Decimal] {
+        Dictionary(uniqueKeysWithValues: group.points.map { ($0.date, $0.amount) })
+    }
+
+    @MainActor static func main() async throws {
+        // MARK: Two overlapping USD accounts, a separate CAD account, an unavailable, a failed and an unknown-currency account.
+        let outcomes: [String: Combined.Outcome] = [
+            a.id: .receipt(try history(a, points: [("2026-11-01", "1000"), ("2026-11-02", "1010.50"), ("2026-11-03", "990"), ("2026-11-04", "1005")])),
+            b.id: .receipt(try history(b, retrieved: "2026-11-21T08:00:00Z", points: [("2026-11-02", "500"), ("2026-11-03", "-25.25"), ("2026-11-05", "510")])),
+            c.id: .receipt(try history(c, currency: "CAD", points: [("2026-11-01", "800"), ("2026-11-02", "805")])),
+            d.id: .receipt(try history(d, status: "unavailable")),
+            e.id: .failed,
+            f.id: .receipt(try history(f, currency: "ZZZ", points: [("2026-11-02", "1")])),
+        ]
+        let mixed = Combined.combine([a, b, c, d, e, f], outcomes: outcomes, now: now)!
+        precondition(mixed.groups.map(\.currency) == ["USD", "CAD"], "one series per reported currency, most covered first")
+        let usd = mixed.groups[0], cad = mixed.groups[1]
+        precondition(usd.accounts == [a, b] && cad.accounts == [c])
+        // Only dates both USD accounts reported; amounts are their own values summed, negatives included.
+        precondition(amounts(usd) == ["2026-11-02": Decimal(string: "1510.50")!, "2026-11-03": Decimal(string: "964.75")!],
+                     "shared dates only, no filled days, no CAD arithmetic: \(amounts(usd))")
+        precondition(amounts(cad) == ["2026-11-01": 800, "2026-11-02": 805], "CAD stays its own series, unconverted")
+        precondition(mixed.omitted == [.init(account: d, reason: .unavailable), .init(account: e, reason: .failed), .init(account: f, reason: .unknownCurrency)])
+        precondition(mixed.title(usd) == "Covered accounts" && mixed.title(cad) == "Covered accounts", "partial coverage is never an unqualified total")
+        let excluded = mixed.excluded(from: usd)
+        precondition(excluded.map(\.account) == [c, d, e, f] && excluded[0].note == "shown separately in CAD"
+                     && excluded[1].note == "SnapTrade couldn’t supply history" && excluded[2].note == "history couldn’t be read"
+                     && excluded[3].note == "reported in an unrecognized currency")
+        precondition(Combined.checkedRange(usd, display: { $0 }) == "Checked 2026-11-20T12:00:00Z to 2026-11-21T08:00:00Z", "a clear range of checks")
+        precondition(Combined.checkedRange(cad, display: { $0 }) == "Checked 2026-11-20T12:00:00Z")
+
+        // MARK: One valid group covering every account is the total.
+        let both = Combined.combine([a, b], outcomes: outcomes, now: now)!
+        precondition(both.groups.count == 1 && both.omitted.isEmpty && both.isTotal(both.groups[0]) && both.title(both.groups[0]) == "Total value")
+
+        // MARK: Repeat identity counts once.
+        let repeated = Combined.combine([a, a, b], outcomes: outcomes, now: now)!
+        precondition(repeated.accounts == [a, b] && repeated.groups[0].accounts == [a, b] && repeated.title(repeated.groups[0]) == "Total value")
+
+        // MARK: No shared day: the group lists its accounts but has no combined series.
+        let apart = Combined.combine([a, b], outcomes: [
+            a.id: .receipt(try history(a, points: [("2026-11-01", "1")])), b.id: .receipt(try history(b, points: [("2026-11-02", "2")])),
+        ], now: now)!
+        precondition(apart.groups.count == 1 && apart.groups[0].points.isEmpty && apart.groups[0].accounts == [a, b])
+
+        // MARK: A receipt for another account, or a malformed one, counts as failed.
+        let crossed = Combined.combine([a, b], outcomes: [
+            a.id: .receipt(try history(a, points: [("2026-11-01", "1")], owner: b.id)), b.id: .receipt(try history(b, points: [("2026-11-01", "2")])),
+        ], now: now)!
+        precondition(crossed.omitted == [.init(account: a, reason: .failed)] && crossed.groups[0].accounts == [b] && crossed.title(crossed.groups[0]) == "Covered accounts")
+        let future = Combined.combine([a], outcomes: [a.id: .receipt(try history(a, retrieved: "2026-11-25T00:00:00Z", points: [("2026-11-01", "1")]))], now: now)!
+        precondition(future.omitted.first?.reason == .failed && future.groups.isEmpty, "a future check isn't shown")
+
+        // MARK: No provider and older servers.
+        let none = Combined.combine([a, b], outcomes: [a.id: .receipt(try history(a, status: "not_configured")), b.id: .receipt(try history(b, status: "not_configured"))], now: now)!
+        precondition(none.groups.isEmpty && none.omitted.allSatisfy { $0.reason == .notConfigured })
+        precondition(Combined.combine([a, b], outcomes: [a.id: .unsupported, b.id: .unsupported], now: now) == nil, "no history route at all")
+        let empty = Combined.combine([a, b], outcomes: [a.id: .receipt(try history(a, status: "empty", points: [])), b.id: .unsupported], now: now)!
+        precondition(empty.groups.isEmpty && empty.omitted.map(\.reason) == [.noHistory, .unsupported])
+
+        // MARK: Bounded, exact and cancellable reads.
+        let many = (0..<7).map { Combined.Account(id: id(Character(String($0))), name: "Account \($0)") }
+        var inFlight = 0, peak = 0
+        var asked: [String] = []
+        let read = try await Combined.read(many + [many[0]]) { account in
+            asked.append(account)
+            inFlight += 1
+            peak = max(peak, inFlight)
+            try await Task.sleep(for: .milliseconds(20))
+            inFlight -= 1
+            if account == many[3].id { throw URLError(.timedOut) }
+            if account == many[4].id { return nil }
+            return try history(Combined.Account(id: account, name: ""), points: [("2026-11-01", "1")])
+        }
+        precondition(peak <= Combined.maximumInFlight && peak > 1, "bounded in-flight reads: \(peak)")
+        precondition(asked.sorted() == many.map(\.id).sorted(), "each distinct selected ID read exactly once")
+        if case .failed? = read[many[3].id] {} else { preconditionFailure("a failed read is a failed outcome") }
+        if case .unsupported? = read[many[4].id] {} else { preconditionFailure("an older server is unsupported") }
+
+        var started = 0
+        let cancelled = Task {
+            try await Combined.read(many) { _ in
+                started += 1
+                try await Task.sleep(for: .seconds(5))
+                return nil
+            }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        cancelled.cancel()
+        do { _ = try await cancelled.value; preconditionFailure("cancellation must end the read") } catch is CancellationError {}
+        precondition(started <= Combined.maximumInFlight, "no further reads after cancellation")
+
+        // MARK: Session scope: a read crossing a disconnect returns nothing.
+        var delay: Duration = .zero
+        let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: files) }
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: files), now: { now }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
+                                 draft: { _, _ in throw OwnerResearchError.offline },
+                                 brokerageHistory: { account in
+                                     try await Task.sleep(for: delay)
+                                     return try history(Combined.Account(id: account, name: ""), points: [("2026-11-01", "1")])
+                                 })
+        })
+        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "e", count: 64))
+        for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        let fresh = try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) }
+        precondition(Combined.combine([a, b], outcomes: fresh, now: now)?.title(Combined.combine([a, b], outcomes: fresh, now: now)!.groups[0]) == "Total value")
+        delay = .milliseconds(150)
+        let stale = Task { try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) } }
+        try await Task.sleep(for: .milliseconds(30))
+        store.disconnect()
+        do { _ = try await stale.value; preconditionFailure("a stale response crossed a disconnect") } catch is CancellationError {}
+
+        print("Combined brokerage history: USD overlap on shared dates only (negatives kept), separate CAD, unavailable/failed/unknown-currency omissions named, covered-accounts labels, total only at full coverage, repeat identity, no shared day, crossed and future receipts, no provider and older servers, bounded exact cancellable reads and session scope passed.")
+    }
+}

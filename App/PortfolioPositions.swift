@@ -1327,6 +1327,16 @@ private struct LinkedBrokerageAccounts: View {
                 Button("Show all accounts") { scope = "all" }
             }
             marketSummary(selected)
+            // Confirmed accounts only; one series per reported currency, never a conversion.
+            if scope == "all" && receipt.accounts.count > 1 {
+                NavigationLink {
+                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) })
+                } label: {
+                    Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("brokerage.history.all")
+            }
             let heldSymbols = coveredSymbols(in: selected)
             let otherHoldings = expandedHoldings(in: selected)
             if !heldSymbols.isEmpty || !otherHoldings.isEmpty {
