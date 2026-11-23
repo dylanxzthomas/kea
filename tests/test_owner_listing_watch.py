@@ -1,0 +1,117 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from backend.owner_listing_watch import LISTING_WATCH_ROUTE, MAX_FOLLOWS, ListingWatchFull, OwnerListingWatch
+from backend.owner_listings import ListingNotFound
+from backend.research_api import ResearchError
+from tests.test_assistant_api import AssistantFixture, request
+
+
+LISTING = {"symbol": "PLTR", "cik": "0001321655", "exchange": "Nasdaq"}
+PUBLIC_LISTING = {**LISTING, "name": "Palantir Technologies Inc."}
+BASELINE = {"form": "10-Q", "accession": "0001321655-26-000046", "filed_at": "2026-08-07",
+            "document_url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000046/quarter.htm"}
+NEW_REPORT = {"form": "8-K", "accession": "0001321655-26-000064", "filed_at": "2026-11-23",
+              "document_url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000064/results.htm",
+              "notice_kind": "earnings_release"}
+
+
+class ListingWatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "watch.sqlite3"
+        self.now = "2026-11-23T20:00:00Z"
+        self.listings = Mock()
+        self.listings.confirmed_listing.return_value = PUBLIC_LISTING
+        self.watch = OwnerListingWatch(self.path, self.listings, now=lambda: self.now)
+
+    def test_only_explicit_follows_create_state_and_survive_restart(self):
+        self.assertEqual(self.watch.snapshot()["results"], [])
+        self.watch.tick()
+        self.assertFalse(self.path.exists())
+        first = self.watch.set_followed({**LISTING, "followed": True})
+        self.assertEqual(first["results"][0]["status"], "starting")
+        self.assertEqual(first["results"][0]["listing"], PUBLIC_LISTING)
+        self.assertEqual(first, self.watch.set_followed({**LISTING, "followed": True}))
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.listings.watched_filings.assert_not_called()
+        reopened = OwnerListingWatch(self.path, self.listings, now=lambda: self.now)
+        self.assertEqual(reopened.snapshot(), first)
+        self.assertEqual(reopened.set_followed({**LISTING, "followed": False})["results"], [])
+        self.assertEqual(reopened.set_followed({**LISTING, "followed": False})["results"], [])
+
+    def test_filings_check_is_bounded_dated_and_retained_through_outage(self):
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.listings.watched_filings.return_value = (self.now, [BASELINE])
+        self.watch.tick()
+        self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [BASELINE])
+        self.watch.tick()
+        self.listings.watched_filings.assert_called_once()
+        self.now = "2026-11-23T20:30:00Z"
+        self.listings.watched_filings.return_value = (self.now, [NEW_REPORT])
+        self.watch.tick()
+        self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [NEW_REPORT, BASELINE])
+        self.now = "2026-11-23T21:00:00Z"
+        self.listings.watched_filings.side_effect = ResearchError("temporary outage")
+        self.watch.tick()
+        older = self.watch.snapshot()["results"][0]
+        self.assertEqual(older["status"], "unavailable")
+        self.assertEqual(older["filings_retrieved_at"], "2026-11-23T20:30:00Z")
+        self.assertEqual(older["filings"], [NEW_REPORT, BASELINE])
+        self.now = "2026-11-23T21:05:00Z"
+        self.listings.watched_filings.side_effect = ListingNotFound()
+        self.watch.tick()
+        self.assertEqual(self.watch.snapshot()["results"][0]["status"], "unconfirmed")
+
+    def test_concurrent_unfollow_and_refollow_cannot_restore_old_observation(self):
+        self.watch.set_followed({**LISTING, "followed": True})
+
+        def fetch(*identity):
+            self.watch.set_followed({**LISTING, "followed": False})
+            self.watch.set_followed({**LISTING, "followed": True})
+            return self.now, [NEW_REPORT]
+
+        self.listings.watched_filings.side_effect = fetch
+        self.watch.tick()
+        entry = self.watch.snapshot()["results"][0]
+        self.assertEqual((entry["status"], entry["filings"]), ("starting", []))
+
+    def test_exact_identity_cap_and_no_unknown_post_fields(self):
+        for index in range(MAX_FOLLOWS):
+            identity = {**LISTING, "symbol": f"LIST{index}"}
+            self.watch.set_followed({**identity, "followed": True})
+        with self.assertRaises(ListingWatchFull):
+            self.watch.set_followed({**LISTING, "followed": True})
+        with self.assertRaises(ValueError):
+            self.watch.set_followed({**LISTING, "extra": "sensitive", "followed": True})
+        with self.assertRaises(ValueError):
+            self.watch.set_followed({**LISTING, "cik": "0000000000", "followed": True})
+        self.assertEqual(len(self.watch.snapshot()["results"]), MAX_FOLLOWS)
+
+
+class ListingWatchHTTPTests(AssistantFixture):
+    def test_authenticated_optional_read_and_write_does_not_enqueue_or_call_model(self):
+        assert request(self.service, LISTING_WATCH_ROUTE)[0] == 404
+        listings = Mock()
+        listings.confirmed_listing.return_value = PUBLIC_LISTING
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.service.listing_watch = OwnerListingWatch(Path(temp.name) / "watch.sqlite3", listings)
+        body = {**LISTING, "followed": True}
+        self.assertEqual(request(self.service, LISTING_WATCH_ROUTE, authorization=False)[0], 401)
+        self.assertEqual(request(self.service, LISTING_WATCH_ROUTE, method="POST", body=body, authorization=False)[0], 401)
+        listings.confirmed_listing.assert_not_called()
+        for alias in ["/" + LISTING_WATCH_ROUTE, LISTING_WATCH_ROUTE + "?x=1"]:
+            self.assertEqual(request(self.service, alias, method="POST", body=body)[0], 400)
+        status, snapshot, headers = request(self.service, LISTING_WATCH_ROUTE, method="POST", body=body)
+        self.assertEqual(status, 200)
+        self.assertEqual(snapshot["results"][0]["status"], "starting")
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual(request(self.service, LISTING_WATCH_ROUTE)[1], snapshot)
+        self.assertEqual(request(self.service, LISTING_WATCH_ROUTE, method="POST",
+                                 body={**body, "followed": False})[1]["results"], [])
+        self.assertEqual(self.provider.calls, 0)
+        self.assertIsNone(self.jobs.claim())

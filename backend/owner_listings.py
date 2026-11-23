@@ -355,16 +355,32 @@ class OwnerSECListings:
                 pass  # Storage availability does not invalidate a verified source response.
         return reported
 
-    def detail(self, symbol, cik, exchange):
-        if not _SYMBOL.fullmatch(symbol) or not _CIK.fullmatch(cik) or exchange not in _EXCHANGES:
+    def _confirmed(self, symbol, cik, exchange, deadline):
+        if (not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol)
+                or not isinstance(cik, str) or not _CIK.fullmatch(cik) or int(cik) == 0
+                or not isinstance(exchange, str) or exchange not in _EXCHANGES):
             raise ValueError("Choose an exact SEC listing.")
-        deadline = self._sec.monotonic() + _DETAIL_SECONDS
         catalog = self._current(deadline)
         if catalog is None:
             raise ResearchError("The SEC catalog is unavailable.")
         listing = catalog[1].get((symbol, cik, exchange))
         if listing is None:
             raise ListingNotFound("SEC does not currently associate that ticker and exchange with the selected company.")
+        return listing
+
+    def confirmed_listing(self, symbol, cik, exchange):
+        return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS)
+
+    def watched_filings(self, symbol, cik, exchange):
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        listing = self._confirmed(symbol, cik, exchange, deadline)
+        snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES,
+                                                  allow_cached=False)
+        return snapshot.retrieved_at, _filed_records(listing, snapshot)[:_LISTING_LIMIT]
+
+    def detail(self, symbol, cik, exchange):
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        listing = self._confirmed(symbol, cik, exchange, deadline)
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
                   "filings": [], "company_profile": None, **_empty_financial_fields()}
         try:

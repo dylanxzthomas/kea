@@ -33,6 +33,7 @@ from .owner_annual_report import OwnerAnnualReport
 from .owner_analyst import OwnerAnalystCoverage
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
 from .owner_brokerage import OwnerBrokerage, SnapTradePersonalReader
+from .owner_listing_watch import OwnerListingWatch
 from .owner_listings import OwnerSECListings
 from .owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
@@ -621,19 +622,21 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                 pass
     issuer_news = IssuerNewsProvider()
     issuer_calendar = IssuerCalendar()
+    listings = OwnerSECListings(sec, history_archive=market_history)
+    listing_watch = OwnerListingWatch(config.job_db.with_name(config.job_db.name + ".listed-watch.sqlite3"), listings) if watch is not None else None
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
                                 financial_history=financials,
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
                                 issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage,
-                                listings=OwnerSECListings(sec, history_archive=market_history), analyst=analyst)
+                                listings=listings, analyst=analyst)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
-                                      filing_watch=watch)
+                                      filing_watch=watch, listing_watch=listing_watch)
     return AssistantRuntime(config, service, token, background_documents=background_documents,
                             issuer_news=issuer_news, issuer_calendar=issuer_calendar)
 

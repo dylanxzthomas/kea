@@ -11,6 +11,7 @@ from decimal import Decimal
 import fcntl
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 import threading
@@ -20,6 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, validate_question, validate_answer_result
 from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
+from .owner_listing_watch import LISTING_WATCH_ROUTE, ListingWatchFull
+from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
 from .research import ExecutionLimits, _instant
 from .research_api import COMPANY_BY_SYMBOL, utc_now
@@ -91,7 +94,8 @@ def _request(body, fields):
 
 class PrivateAssistantService:
     def __init__(self, owner, jobs, *, question_dependencies=None, question_policy=None,
-                 generation=None, now=utc_now, admission_period=None, open_ended=False, filing_watch=None):
+                 generation=None, now=utc_now, admission_period=None, open_ended=False, filing_watch=None,
+                 listing_watch=None):
         if not isinstance(jobs, JobStore):
             raise AssistantError("An explicit separate durable job store is required.")
         if (question_dependencies is None) != (question_policy is None):
@@ -102,6 +106,7 @@ class PrivateAssistantService:
         self.question_dependencies, self.question_policy = question_dependencies, question_policy
         self.generation, self.now = generation, now
         self.filing_watch = filing_watch
+        self.listing_watch = listing_watch
         self._filing_watch_failed = False
         period = admission_period
         if period is None and question_policy is not None:
@@ -282,6 +287,7 @@ class PrivateAssistantService:
         self._stop.clear()
         def work():
             next_watch_tick = 0
+            next_listing_tick = 0
             try:
                 while not self._stop.is_set():
                     if self.filing_watch is not None and time.monotonic() >= next_watch_tick:
@@ -301,6 +307,13 @@ class PrivateAssistantService:
                         # restart recovery; never spin/retry the provider call.
                         self._stop.set()
                         break
+                    if (self.listing_watch is not None and not self._stop.is_set()
+                            and time.monotonic() >= next_listing_tick):
+                        try:
+                            self.listing_watch.tick()
+                        except Exception:
+                            logging.getLogger(__name__).warning("The listed-stock filing watch could not refresh.")
+                        next_listing_tick = time.monotonic() + 60
                     self._wake.wait(1)
                     self._wake.clear()
             finally:
@@ -332,9 +345,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
     # Body admission remains opt-in and only for these exact assistant POST
     # paths. The inherited parse authenticates before this handler reads bytes.
     Base = owner_handler(service.owner, token=token, limiter=limiter,
-                         request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES)
+                         request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES,
+                         extra_post_paths=(LISTING_WATCH_ROUTE,) if service.listing_watch is not None else ())
     class Handler(Base):
         def do_GET(self):
+            if self.path == LISTING_WATCH_ROUTE:
+                if service.listing_watch is None:
+                    self.send_json(404, {"error": "Listing monitoring is not enabled."})
+                    return
+                try:
+                    snapshot = service.listing_watch.snapshot()
+                except Exception:
+                    self.send_json(503, {"error": "The listed-stock watch could not be read."})
+                    return
+                self.send_json(200, snapshot)
+                return
             if self.path == "/owner/v1/filing-watch":
                 if service.filing_watch is None:
                     self.send_json(404, {"error": "Filing monitoring is not enabled."})
@@ -379,8 +404,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 self.send_json(404, {"error": "This private assistant result or its evidence is unavailable. Open the original sources."})
 
         def do_POST(self):
-            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research"}:
+            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", LISTING_WATCH_ROUTE}:
                 self.send_json(404, {"error": "Endpoint not found."})
+                return
+            if self.path == LISTING_WATCH_ROUTE and service.listing_watch is None:
+                self.send_json(404, {"error": "Listing monitoring is not enabled."})
                 return
             lengths = self.headers.get_all("Content-Length", [])
             types = self.headers.get_all("Content-Type", [])
@@ -396,10 +424,17 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     raise AssistantError("Incomplete request body.")
                 body = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                if self.path == LISTING_WATCH_ROUTE:
+                    self.send_json(200, service.listing_watch.set_followed(body))
+                    return
                 job = service.submit_question(body) if self.path.endswith("/questions") else service.submit_research(body)
                 # A duplicate pending request remains202; completed existing
                 # work is returned200, never submitted a second time.
                 self.send_json(200 if job.state in {"succeeded", "failed", "blocked"} else 202, service.receipt(job.job_id))
+            except ListingWatchFull:
+                self.send_json(409, {"error": "Remove a followed listed stock before adding another one."})
+            except ListingNotFound:
+                self.send_json(404, {"error": "The SEC no longer confirms this listing."})
             except AdmissionClosed:
                 self.send_json(503, {"error": "New private assistant requests are temporarily unavailable. Keep this request identity; existing research remains readable."})
             except JobConflict:

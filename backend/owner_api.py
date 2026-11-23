@@ -193,11 +193,12 @@ class OwnerResearchService:
         return self.annual_report_reader.report()
 
 
-def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0):
+def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0, extra_post_paths=()):
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         raise ValueError("Configure a dedicated bounded owner session token.")
     Base = reader_handler(service, limiter=RequestLimiter(OWNER_RATE_LIMITS) if limiter is None else limiter,
-                          request_policy=request_policy, maximum_request_body_bytes=maximum_request_body_bytes)
+                          request_policy=request_policy, maximum_request_body_bytes=maximum_request_body_bytes,
+                          extra_post_paths=extra_post_paths)
     class Handler(Base):
         def parse_request(self):
             if not super().parse_request():

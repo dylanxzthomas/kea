@@ -270,7 +270,8 @@ class SECClient:
         snapshot = self.submissions_snapshot(company)
         return snapshot.payload, snapshot.retrieved_at
 
-    def submissions_snapshot(self, company: dict, *, deadline=None, maximum_bytes=MAX_RESPONSE_BYTES) -> SubmissionsSnapshot:
+    def submissions_snapshot(self, company: dict, *, deadline=None, maximum_bytes=MAX_RESPONSE_BYTES,
+                             allow_cached=True) -> SubmissionsSnapshot:
         if type(maximum_bytes) is not int or not 0 < maximum_bytes <= MAX_LISTING_SUBMISSIONS_BYTES:
             raise ResearchError("The SEC submissions read must have a supported byte bound.")
         if deadline is not None:
@@ -280,7 +281,7 @@ class SECClient:
         # One cache lock also prevents simultaneous duplicate refreshes.
         with _deadline_lock(self.cache_lock, deadline, self.monotonic):
             try:
-                if path.stat().st_size <= maximum_bytes + 1_000:
+                if allow_cached and path.stat().st_size <= maximum_bytes + 1_000:
                     cached = json.loads(path.read_text(encoding="utf-8"))
                     age = time.time() - cached["cached_at_epoch"]
                     if math.isfinite(age) and 0 <= age < CACHE_TTL_SECONDS and valid_iso_timestamp(cached.get("retrieved_at")) and isinstance(cached.get("payload"), dict):
@@ -460,11 +461,13 @@ class ResearchService:
         return {"mode": mode, "generated_at": utc_now(), "items": items, "warnings": list(dict.fromkeys(warnings))}
 
 
-def make_handler(service: ResearchService, *, limiter=None, request_policy=None, maximum_request_body_bytes=0):
+def make_handler(service: ResearchService, *, limiter=None, request_policy=None, maximum_request_body_bytes=0,
+                 extra_post_paths=()):
     if request_policy is not None and not isinstance(request_policy, PrivateHTTPSOriginPolicy):
         raise ValueError("Select an explicit typed private HTTPS origin policy.")
     if type(maximum_request_body_bytes) is not int or not 0 <= maximum_request_body_bytes <= 4096:
         raise ValueError("Configure a bounded request-body allowance from 0 through 4096 bytes.")
+    post_paths = {"/assistant/v1/questions", "/assistant/v1/research", *extra_post_paths}
     allowed_origin = local_request_allowed if request_policy is None else request_policy.allows
     limiter = RequestLimiter() if limiter is None else limiter
     class Handler(BaseHTTPRequestHandler):
@@ -498,7 +501,7 @@ def make_handler(service: ResearchService, *, limiter=None, request_policy=None,
             # The base parser collapses leading // in self.path. Body admission
             # binds the literal request target, not that normalized alias.
             literal_target = self.requestline.split()[1]
-            if length and (length > maximum_request_body_bytes or self.command != "POST" or literal_target not in {"/assistant/v1/questions", "/assistant/v1/research"}):
+            if length and (length > maximum_request_body_bytes or self.command != "POST" or literal_target not in post_paths):
                 self.send_json(400, {"error": "Request bodies and ambiguous framing are not supported."})
                 return False
             return True

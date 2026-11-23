@@ -1,0 +1,132 @@
+"""Retain new SEC filings for listings the owner explicitly follows."""
+
+from contextlib import closing
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+from uuid import uuid4
+
+from .owner_listings import ListingNotFound, _clock
+from .research_api import ResearchError, utc_now
+
+
+LISTING_WATCH_ROUTE = "/owner/v1/listing-watch"
+MAX_FOLLOWS = 20
+POLL_INTERVAL = timedelta(minutes=30)
+_RETRY_INTERVAL = timedelta(minutes=5)
+_MAX_FILINGS = 12
+
+
+class ListingWatchFull(ValueError):
+    """Remove a followed listing before enrolling another one."""
+
+
+class OwnerListingWatch:
+    def __init__(self, path, listings, *, now=utc_now):
+        self.path, self.listings, self.now = Path(path), listings, now
+
+    def _connect(self, *, create=False):
+        if create:
+            try:
+                descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                os.close(descriptor)
+        connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=2)
+        try:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS followed_listing (
+                    symbol TEXT NOT NULL, cik TEXT NOT NULL, exchange TEXT NOT NULL, name TEXT NOT NULL,
+                    enrollment TEXT NOT NULL, followed_at TEXT NOT NULL, observed_at TEXT,
+                    state TEXT NOT NULL DEFAULT 'starting', next_check TEXT NOT NULL DEFAULT '',
+                    filings TEXT NOT NULL DEFAULT '[]',
+                    PRIMARY KEY (symbol, cik, exchange)
+                )
+            """)
+        except sqlite3.Error:
+            connection.close()
+            raise
+        return connection
+
+    @staticmethod
+    def _key(body):
+        if (type(body) is not dict or set(body) != {"symbol", "cik", "exchange", "followed"}
+                or type(body["followed"]) is not bool):
+            raise ValueError("Choose whether to follow an exact listing.")
+        symbol, cik, exchange = (body[key] for key in ("symbol", "cik", "exchange"))
+        if (not all(isinstance(value, str) for value in (symbol, cik, exchange))
+                or re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,19}", symbol, re.ASCII) is None
+                or re.fullmatch(r"[0-9]{10}", cik, re.ASCII) is None or int(cik) == 0
+                or exchange not in {"NYSE", "Nasdaq", "NYSE American"}):
+            raise ValueError("Choose an exact SEC listing.")
+        return symbol, cik, exchange
+
+    def set_followed(self, body):
+        identity = self._key(body)
+        if body["followed"]:
+            listing = self.listings.confirmed_listing(*identity)
+            with closing(self._connect(create=True)) as database, database:
+                database.execute("BEGIN IMMEDIATE")
+                present = database.execute("SELECT 1 FROM followed_listing WHERE symbol=? AND cik=? AND exchange=?", identity).fetchone()
+                if present is None:
+                    if database.execute("SELECT count(*) FROM followed_listing").fetchone()[0] >= MAX_FOLLOWS:
+                        raise ListingWatchFull("The listing watch is full.")
+                    database.execute("INSERT INTO followed_listing (symbol,cik,exchange,name,enrollment,followed_at) VALUES (?,?,?,?,?,?)",
+                                     (*identity, listing["name"], uuid4().hex, self.now()))
+        elif self.path.exists():
+            with closing(self._connect()) as database, database:
+                database.execute("DELETE FROM followed_listing WHERE symbol=? AND cik=? AND exchange=?", identity)
+        return self.snapshot()
+
+    def snapshot(self):
+        results = []
+        if self.path.exists():
+            with closing(self._connect()) as database:
+                rows = database.execute("""
+                    SELECT symbol,cik,exchange,name,followed_at,observed_at,state,filings FROM followed_listing
+                    ORDER BY symbol,exchange,cik LIMIT ?
+                """, (MAX_FOLLOWS,)).fetchall()
+            results = [{"listing": {"symbol": symbol, "cik": cik, "exchange": exchange, "name": name},
+                        "followed_at": followed, "filings_retrieved_at": checked, "status": state,
+                        "filings": json.loads(filings)}
+                       for symbol, cik, exchange, name, followed, checked, state, filings in rows]
+        return {"schema_version": "sec-listing-watch-v1", "results": results}
+
+    def tick(self):
+        """Poll at most one due listing, outside any database transaction."""
+        if not self.path.exists():
+            return
+        with closing(self._connect()) as database:
+            due = database.execute("""
+                SELECT symbol,cik,exchange,enrollment,followed_at,observed_at,filings FROM followed_listing
+                WHERE next_check <= ? ORDER BY next_check,followed_at,symbol LIMIT 1
+            """, (self.now(),)).fetchone()
+        if due is None:
+            return
+        symbol, cik, exchange, enrollment, followed, checked, previous = due
+        try:
+            received, filings = self.listings.watched_filings(symbol, cik, exchange)
+        except ListingNotFound:
+            state, interval = "unconfirmed", POLL_INTERVAL
+        except (ResearchError, OSError, ValueError, RecursionError):
+            state, interval = "unavailable", _RETRY_INTERVAL
+        else:
+            if _clock(checked or followed) <= _clock(received) <= _clock(self.now()):
+                retained = {item["accession"]: item for item in json.loads(previous)}
+                retained.update((item["accession"], item) for item in filings)
+                recent = sorted(retained.values(), key=lambda item: (item["filed_at"], item["accession"]), reverse=True)
+                checked = received
+                previous = json.dumps(recent[:_MAX_FILINGS], separators=(",", ":"))
+                state, interval = "watching", POLL_INTERVAL
+            else:
+                state, interval = "unavailable", _RETRY_INTERVAL
+        next_check = (_clock(self.now()) + interval).isoformat(timespec="seconds").replace("+00:00", "Z")
+        with closing(self._connect()) as database, database:
+            database.execute("""
+                UPDATE followed_listing SET observed_at=?,state=?,next_check=?,filings=?
+                WHERE symbol=? AND cik=? AND exchange=? AND enrollment=?
+            """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment))
