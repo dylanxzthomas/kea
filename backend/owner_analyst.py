@@ -13,6 +13,7 @@ from .research_api import NoRedirect, utc_now, valid_filing_date
 
 
 ANALYST_ROUTE = "/owner/v1/analyst"
+LISTING_ANALYST_ROUTE = "/owner/v1/listing-analyst"
 ANALYST_SYMBOLS = frozenset({"AAPL", "AMD", "AMZN", "AVGO", "COST", "GOOG", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "TSM"})
 _FMP_ROOT = "https://financialmodelingprep.com/stable/"
 _FMP_DOCS = "https://site.financialmodelingprep.com/developer/docs/stable/"
@@ -20,8 +21,8 @@ _MAX_BYTES = 256 * 1024
 _READ_SECONDS = 4
 
 
-def analyst_snapshot(symbol, cik, *, provider=None, estimates_at=None, ratings_at=None, estimates=(), ratings=()):
-    if symbol not in ANALYST_SYMBOLS:
+def analyst_snapshot(symbol, cik, *, provider=None, estimates_at=None, ratings_at=None, estimates=(), ratings=(), verified_listing=False):
+    if not verified_listing and symbol not in ANALYST_SYMBOLS:
         status = "unsupported"
     else:
         status = "available" if estimates_at or ratings_at else "unavailable" if provider else "not_configured"
@@ -119,6 +120,13 @@ class OwnerAnalystCoverage:
     def read(self, symbol, cik):
         if symbol not in ANALYST_SYMBOLS:
             return analyst_snapshot(symbol, cik)
+        return self._read(symbol, cik)
+
+    def read_listing(self, listing):
+        """The owner route verifies the issuer and ticker in the current SEC catalog first."""
+        return self._read(listing["symbol"], listing["cik"], verified_listing=True)
+
+    def _read(self, symbol, cik, *, verified_listing=False):
         provider = {"name": "Financial Modeling Prep", "estimates_reference": _FMP_DOCS + "financial-estimates",
                     "ratings_reference": _FMP_DOCS + "grades"}
         estimates = self._load("analyst-estimates", symbol=symbol, period="annual", page=0, limit=10)
@@ -137,4 +145,4 @@ class OwnerAnalystCoverage:
         except ValueError:
             ratings = []
         return analyst_snapshot(symbol, cik, provider=provider, estimates_at=estimates_at, ratings_at=ratings_at,
-                                estimates=estimates, ratings=ratings)
+                                estimates=estimates, ratings=ratings, verified_listing=verified_listing)

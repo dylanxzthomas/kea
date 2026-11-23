@@ -1,12 +1,16 @@
 """Authored analyst data, private API and explicit provider setup tests."""
 from io import BytesIO
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
-from backend.owner_analyst import ANALYST_ROUTE, OwnerAnalystCoverage
+from backend.owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage
 from backend.owner_api import OwnerResearchService
+from backend.owner_listings import OwnerSECListings
+from backend.research_api import SECClient
 from tests.test_owner_api import request
 
 
@@ -32,6 +36,7 @@ class Response(BytesIO):
 
 class AnalystTests(unittest.TestCase):
     def setUp(self):
+        self.symbol = "AAPL"
         self.responses = {"/stable/analyst-estimates": [ESTIMATE], "/stable/grades": [GRADE]}
         self.fetch = Mock(side_effect=self.fixture)
         self.client = OwnerAnalystCoverage(KEY, open_request=self.fetch, now=lambda: NOW)
@@ -42,7 +47,7 @@ class AnalystTests(unittest.TestCase):
         self.assertEqual((req.get_method(), parsed.scheme, parsed.netloc, timeout), ("GET", "https", "financialmodelingprep.com", 4))
         self.assertEqual(req.get_header("Apikey"), KEY)
         params = parse_qs(parsed.query)
-        self.assertEqual(params.pop("symbol"), ["AAPL"])
+        self.assertEqual(params.pop("symbol"), [self.symbol])
         self.assertEqual(params, {"period": ["annual"], "page": ["0"], "limit": ["10"]} if parsed.path.endswith("analyst-estimates") else {})
         return Response(req.full_url, self.responses[parsed.path])
 
@@ -79,3 +84,27 @@ class AnalystTests(unittest.TestCase):
                          ("not_configured", [], []))
         self.assertEqual(self.client.read("ANT", "0000000001")["status"], "unsupported")
         self.fetch.assert_not_called()
+
+    def test_wider_listing_estimates_require_the_exact_sec_identity(self):
+        self.symbol = "PLTR"
+        self.responses = {"/stable/analyst-estimates": [{**ESTIMATE, "symbol": self.symbol}],
+                          "/stable/grades": [{**GRADE, "symbol": self.symbol}]}
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        catalog = {"fields": ["cik", "name", "ticker", "exchange"],
+                   "data": [[1321655, "Palantir Technologies Inc.", "PLTR", "Nasdaq"]]}
+        client = SECClient("Authored checks data@invalid.invalid", cache_dir=Path(temp.name),
+                           fetcher=lambda *args, **kwargs: json.dumps(catalog).encode())
+        listings = OwnerSECListings(client, now=lambda: NOW)
+        owner = OwnerResearchService(Mock(), owner_inspection=True, listings=listings, analyst=self.client)
+        route = LISTING_ANALYST_ROUTE + "?symbol=PLTR&cik=0001321655&exchange=Nasdaq"
+        self.assertEqual(request(owner, route, headers=[])[0], 401)
+        self.assertEqual(request(owner, route.replace("Nasdaq", "NYSE"))[0], 404)
+        self.fetch.assert_not_called()
+        status, receipt, _ = request(owner, route)
+        self.assertEqual((status, receipt["schema_version"], receipt["listing"]["cik"]), (200, "sec-listing-analyst-v1", "0001321655"))
+        self.assertEqual((receipt["analyst"]["status"], receipt["analyst"]["symbol"]), ("available", "PLTR"))
+        self.assertEqual(len(receipt["analyst"]["annual_estimates"]), 1)
+        self.assertEqual(self.fetch.call_count, 2)
+        offline = OwnerResearchService(Mock(), owner_inspection=True, listings=listings)
+        self.assertEqual(request(offline, route)[1]["analyst"]["status"], "not_configured")

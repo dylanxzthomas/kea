@@ -18,7 +18,7 @@ from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
-from .owner_analyst import ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
+from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_history_response,
                               brokerage_response, valid_history_account)
@@ -212,6 +212,14 @@ class OwnerResearchService:
             return brokerage_history_response(account, "not_configured")
         return self.brokerage.history(account)
 
+    def listing_analyst(self, symbol, cik, exchange):
+        if self.listings is None:
+            raise ResearchError("SEC analyst listing identity is unavailable.")
+        listing = self.listings.confirmed_market_listing(symbol, cik, exchange)
+        snapshot = (analyst_snapshot(symbol, cik, verified_listing=True) if self.analyst is None
+                    else self.analyst.read_listing(listing))
+        return {"schema_version": "sec-listing-analyst-v1", "listing": listing, "analyst": snapshot}
+
     def quarter_report(self):
         if self.quarter_report_reader is None:
             raise QuarterReportUnavailable()
@@ -308,6 +316,18 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     cik = COMPANY_BY_SYMBOL[symbol]["cik"]
                     self.send_json(200, analyst_snapshot(symbol, cik) if service.analyst is None else service.analyst.read(symbol, cik))
+                    return
+                if target.path == LISTING_ANALYST_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    required = ("symbol", "cik", "exchange")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.listing_analyst(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "The SEC did not confirm this listing's exact analyst identity."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC analyst listing identity is temporarily unavailable."})
                     return
                 if target.path == HOLDINGS_FILINGS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
