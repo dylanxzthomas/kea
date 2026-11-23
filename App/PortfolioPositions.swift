@@ -34,6 +34,19 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         positions.reduce(into: [:]) { totals, position in totals[position.currency, default: 0] += position.cost }
     }
 
+    /// A portfolio gain is meaningful per currency only once every holding in that
+    /// currency has a usable quote. An unknown return must never become zero.
+    static func gains(_ positions: [Self], quotes: [String: (price: Decimal, currency: String)]) -> [String: Decimal] {
+        Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
+            var total: Decimal = 0
+            for position in group {
+                guard let quote = quotes[position.symbol], let result = position.valuation(price: quote.price, currency: quote.currency) else { return nil }
+                total += result.change
+            }
+            return total
+        }
+    }
+
     /// A strict, locale-aware decimal entry. Grouping and scientific notation are ambiguous in a position form.
     static func input(_ text: String, locale: Locale) -> Decimal? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -45,36 +58,115 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     }
 }
 
-/// Separate device-local positions from followed symbols and saved reading. A failed write never mutates the book.
+struct NamedPortfolio: Codable, Equatable, Identifiable {
+    let id: String
+    var name: String
+    var positions: [PortfolioPosition]
+}
+
+/// Changes are checked against the exact file revision before an atomic local write.
+/// Version one was a bare list. Reading it makes it the first portfolio without modifying disk.
 struct PositionBook {
-    private let files: ResearchFileStore
-    private(set) var positions: [PortfolioPosition] = []
-    private(set) var loadError = false
-    init(files: ResearchFileStore = .standard) {
-        self.files = files
-        switch files.load([PortfolioPosition].self, from: "portfolio-positions.json") {
-        case .missing: break
-        case .loaded(let rows):
-            guard rows.allSatisfy(\.valid), Set(rows.map(\.symbol)).count == rows.count else { loadError = true; return }
-            positions = rows
-        case .unreadable: loadError = true
+    private struct Contents: Codable {
+        let version: Int
+        var active: String
+        var portfolios: [NamedPortfolio]
+        static func initial(_ positions: [PortfolioPosition] = []) -> Self {
+            .init(version: 2, active: "primary", portfolios: [.init(id: "primary", name: "My portfolio", positions: positions)])
+        }
+
+        var valid: Bool {
+            version == 2 && portfolios.contains { $0.id == active }
+            && Set(portfolios.map(\.id)).count == portfolios.count
+            && Set(portfolios.map { PositionBook.nameKey($0.name) }).count == portfolios.count
+            && portfolios.allSatisfy { portfolio in
+                !portfolio.id.isEmpty && PositionBook.cleanName(portfolio.name) == portfolio.name
+                && portfolio.positions.allSatisfy(\.valid)
+                && Set(portfolio.positions.map(\.symbol)).count == portfolio.positions.count
+            }
         }
     }
+    enum Failure: Error { case invalid, changed }
+    private static let filename = "portfolio-positions.json"
+    private static let lock = NSLock()
+    private let files: ResearchFileStore
+    private var data = Contents.initial()
+    private var revision: Data?
+    private(set) var loadError = false
+    var portfolios: [NamedPortfolio] { data.portfolios }
+    var activeID: String { data.active }
+    var positions: [PortfolioPosition] { data.portfolios.first { $0.id == activeID }?.positions ?? [] }
 
+    init(files: ResearchFileStore = .standard) {
+        self.files = files
+        do {
+            guard let bytes = try Self.read(files) else { return }
+            let decoded: Contents
+            if let names = try? ResearchFileStore.decoder.decode(Contents.self, from: bytes) {
+                decoded = names
+            } else {
+                decoded = .initial(try ResearchFileStore.decoder.decode([PortfolioPosition].self, from: bytes))
+            }
+            guard decoded.valid else { throw Failure.invalid }
+            revision = bytes
+            data = decoded
+        } catch { loadError = true }
+    }
+
+    private static func read(_ files: ResearchFileStore) throws -> Data? {
+        do { return try Data(contentsOf: files.url(filename)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+    }
+    private static func nameKey(_ name: String) -> String {
+        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+    static func cleanName(_ value: String) -> String? {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name.count <= 60 && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) ? name : nil
+    }
+    func nameAvailable(_ value: String, excluding id: String? = nil) -> Bool {
+        guard let name = Self.cleanName(value) else { return false }
+        return !portfolios.contains { $0.id != id && Self.nameKey($0.name) == Self.nameKey(name) }
+    }
+    private mutating func write(_ next: Contents) throws {
+        guard !loadError, next.valid else { throw Failure.invalid }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard try Self.read(files) == revision else { throw Failure.changed }
+        let bytes = try ResearchFileStore.encoder.encode(next)
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
+        #if os(iOS)
+        try bytes.write(to: files.url(Self.filename), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try bytes.write(to: files.url(Self.filename), options: .atomic)
+        #endif
+        data = next
+        revision = bytes
+    }
     mutating func replace(with rows: [PortfolioPosition]) throws {
-        guard !loadError, rows.allSatisfy(\.valid), Set(rows.map(\.symbol)).count == rows.count else {
-            throw CocoaError(.fileWriteInvalidFileName)
-        }
-        let saved = files.url("portfolio-positions.json")
-        if FileManager.default.fileExists(atPath: saved.path) {
-            let current = try ResearchFileStore.decoder.decode([PortfolioPosition].self, from: Data(contentsOf: saved))
-            guard current == positions else { throw CocoaError(.fileWriteFileExists) }
-        } else if !positions.isEmpty {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let ordered = rows.sorted { $0.symbol < $1.symbol }
-        try files.save(ordered, to: "portfolio-positions.json")
-        positions = ordered
+        var next = data
+        guard let index = next.portfolios.firstIndex(where: { $0.id == activeID }) else { throw Failure.invalid }
+        next.portfolios[index].positions = rows.sorted { $0.symbol < $1.symbol }
+        try write(next)
+    }
+    mutating func select(_ id: String) throws {
+        var next = data
+        next.active = id
+        try write(next)
+    }
+    mutating func create(_ value: String) throws {
+        guard let name = Self.cleanName(value), nameAvailable(name) else { throw Failure.invalid }
+        var next = data
+        next.active = UUID().uuidString
+        next.portfolios.append(.init(id: next.active, name: name, positions: []))
+        try write(next)
+    }
+    mutating func rename(_ value: String) throws {
+        guard let name = Self.cleanName(value), nameAvailable(name, excluding: activeID),
+              let index = data.portfolios.firstIndex(where: { $0.id == activeID }) else { throw Failure.invalid }
+        var next = data
+        next.portfolios[index].name = name
+        try write(next)
     }
 }
 
@@ -89,6 +181,9 @@ struct PortfolioPositionsView: View {
     @State private var samplePositions = PortfolioPosition.samples
     @State private var editor: Editor?
     @State private var error: String?
+    private enum NameAction: String, Identifiable { case create, rename; var id: Self { self } }
+    @State private var nameAction: NameAction?
+    @State private var proposedName = ""
     @State private var deleting: PortfolioPosition?
     @State private var quotes: [String: MarketSnapshot] = [:]
     @State private var quotedSession: String?
@@ -108,6 +203,7 @@ struct PortfolioPositionsView: View {
                     if book.loadError && !isSample {
                         Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                     } else {
+                        if !isSample { portfolioSelector }
                         if !positions.isEmpty {
                             totals
                             ForEach(positions) { position in
@@ -124,7 +220,10 @@ struct PortfolioPositionsView: View {
                                 .accessibilityIdentifier("portfolio.add")
                         }
                     }
-                    if let error { Text(error).font(.footnote).foregroundStyle(Palette.muted) }
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(Palette.muted)
+                        Button("Reload portfolios") { book = PositionBook(); self.error = nil }
+                    }
                 }.padding(20).readableWidth()
             }.canvasBackground()
             .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
@@ -136,6 +235,30 @@ struct PortfolioPositionsView: View {
                     else { throw CocoaError(.fileWriteUnknown) }
                 }
             }
+            .sheet(item: $nameAction) { action in
+                NavigationStack {
+                    Form {
+                        TextField("Portfolio name", text: $proposedName).textInputAutocapitalization(.words)
+                        if !proposedName.isEmpty && !book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil) {
+                            Text("Use a unique name of up to 60 characters.").font(.footnote)
+                        }
+                    }
+                    .navigationTitle(action == .create ? "New portfolio" : "Rename portfolio")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { nameAction = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") {
+                                do {
+                                    if action == .create { try book.create(proposedName) } else { try book.rename(proposedName) }
+                                    error = nil
+                                } catch { self.error = "Couldn’t save this change. Reload portfolios to see the latest saved version." }
+                                nameAction = nil
+                            }.disabled(!book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil))
+                        }
+                    }
+                }.presentationDetents([.medium, .large])
+            }
             .confirmationDialog("Remove \(deleting?.symbol ?? "") from this portfolio?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 if let deleting {
                     Button("Remove position", role: .destructive) { _ = save(positions.filter { $0.symbol != deleting.symbol }) }
@@ -144,6 +267,35 @@ struct PortfolioPositionsView: View {
             }
             .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: positions.map(\.symbol).sorted(), refresh: refresh)) { await fetchQuotes() }
             .refreshable { refresh += 1 }
+        }
+    }
+
+    private var portfolioSelector: some View {
+        HStack {
+            Menu {
+                ForEach(book.portfolios) { portfolio in
+                    Button {
+                        do { try book.select(portfolio.id); error = nil }
+                        catch { self.error = "Couldn’t switch portfolio. Reload portfolios and try again." }
+                    } label: {
+                        if portfolio.id == book.activeID { Label(portfolio.name, systemImage: "checkmark") }
+                        else { Text(portfolio.name) }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(book.portfolios.first { $0.id == book.activeID }?.name ?? "Choose portfolio").font(.headline)
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+            }
+            Spacer()
+            Menu("Manage portfolios") {
+                Button("New portfolio") { proposedName = ""; nameAction = .create }
+                Button("Rename current portfolio") {
+                    proposedName = book.portfolios.first { $0.id == book.activeID }?.name ?? ""
+                    nameAction = .rename
+                }
+            }.font(.footnote)
         }
     }
 
@@ -161,8 +313,17 @@ struct PortfolioPositionsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Total cost basis").font(.subheadline).foregroundStyle(Palette.muted)
             let sums = PortfolioPosition.costs(positions)
+            let prices = Dictionary(uniqueKeysWithValues: positions.compactMap { position in
+                quote(position).map { (position.symbol, (price: $0.price, currency: $0.currency)) }
+            })
+            let gains = PortfolioPosition.gains(positions, quotes: prices)
             ForEach(sums.keys.sorted(), id: \.self) { currency in
                 Text(money(sums[currency] ?? 0, currency)).font(.title2.bold()).monospacedDigit()
+                if let gain = gains[currency] {
+                    Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline)
+                } else {
+                    Text("Gain/loss awaits quotes for every \(currency) holding.").font(.caption).foregroundStyle(Palette.muted)
+                }
             }
         }
     }
