@@ -32,6 +32,7 @@ from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
 from .owner_brokerage import OwnerBrokerage, SnapTradePersonalReader
+from .owner_listings import OwnerSECListings
 from .owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
@@ -598,7 +599,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                 financial_history=financials,
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
-                                issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage)
+                                issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage,
+                                listings=OwnerSECListings(sec))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,

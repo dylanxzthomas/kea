@@ -1,0 +1,120 @@
+"""Authored SEC directory, filings and financials checks. No source or model calls."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from backend.owner_api import OwnerResearchService
+from backend.owner_listings import DETAIL_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
+from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
+from tests.test_owner_api import request
+
+
+CIK = "0001321655"
+SUBMISSIONS = f"https://data.sec.gov/submissions/CIK{CIK}.json"
+FACTS = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{CIK}.json"
+DETAIL = f"{DETAIL_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq"
+CATALOG = {"fields": ["ticker", "exchange", "name", "cik"], "data": [
+    ["PLTR", "Nasdaq", "Palantir Technologies Inc.", 1321655],
+    ["BRK-B", "NYSE", "Berkshire Hathaway Inc.", 1067983],
+    ["OTCX", "OTC", "Palantir Similar", 333],
+    ["PLTR-W", "Nasdaq", "Palantir Warrant", 1321655],
+]}
+FILING_ID = "0001321655-26-000001"
+NOW = "2026-11-23T12:00:00Z"
+
+
+def submission():
+    return {"cik": CIK, "tickers": ["PLTR", "PLTR-W"], "filings": {"recent": {
+        "accessionNumber": [FILING_ID, "0001321655-26-000002", "0001321655-26-000003", "0001321655-26-000004"],
+        "form": ["10-K", "8-K", "10-Q", "4"],
+        "filingDate": ["2026-02-01", "2026-11-01", "2026-12-10", "2026-11-11"],
+        "primaryDocument": ["pltr.htm", "../unrelated.htm", "future.htm", "ownership.htm"],
+    }}}
+
+
+def facts():
+    annual = {"start": "2025-01-01", "end": "2025-12-31", "filed": "2026-02-01", "accn": FILING_ID, "form": "10-K"}
+    quarter = {"start": "2026-01-01", "end": "2026-03-31", "filed": "2026-04-10",
+               "accn": "0001321655-26-000011", "form": "10-Q", "val": 222}
+    return {"cik": int(CIK), "facts": {"us-gaap": {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [{**annual, "val": 1000}, quarter]}},
+        "EarningsPerShareDiluted": {"units": {"USD/shares": [{**annual, "val": 1.125}]}},
+    }}}
+
+
+class SECListingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.responses = {LISTINGS_SOURCE: CATALOG, SUBMISSIONS: submission(), FACTS: facts()}
+        self.fetch = Mock(side_effect=self.fixture)
+        self.now = NOW
+        self.listings = self.new_service()
+        self.owner = OwnerResearchService(Mock(), listings=self.listings, owner_inspection=True)
+
+    def fixture(self, url, **_):
+        response = self.responses[url]
+        if isinstance(response, Exception):
+            raise response
+        return json.dumps(response).encode()
+
+    def new_service(self):
+        return OwnerSECListings(SECClient("Authored Fixture contact@invalid.invalid", cache_dir=self.directory,
+                                          fetcher=self.fetch), now=lambda: self.now)
+
+    def test_search_alias_limit_order_and_one_retained_acquisition(self):
+        endpoint = SEARCH_ROUTE + "?q="
+        self.assertEqual(request(self.owner, endpoint + "PLTR")[1]["listings"][0]["symbol"], "PLTR")
+        self.assertEqual(request(self.owner, endpoint + "brk.b")[1]["listings"][0]["symbol"], "BRK-B")
+        self.assertEqual([r["symbol"] for r in request(self.owner, endpoint + "palantir")[1]["listings"]], ["PLTR", "PLTR-W"])
+        value = request(self.owner, endpoint + "internal+unmatched+company")[1]
+        self.assertEqual((value["status"], value["listings"]), ("available", []))
+        self.fetch.assert_called_once()
+        self.now = "2026-11-26T12:00:00Z"
+        self.responses[LISTINGS_SOURCE] = ResearchError("fixture outage")
+        after_restart = self.new_service().search("pltr")
+        self.assertEqual(after_restart["retrieved_at"], NOW)
+        self.assertEqual(after_restart["listings"][0]["cik"], CIK)
+        self.assertEqual(self.fetch.call_count, 2)
+
+    def test_detail_verifies_listing_and_reports_originals_with_periods(self):
+        status, payload, headers = request(self.owner, DETAIL)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual(payload["listing"]["symbol"], "PLTR")
+        self.assertEqual(len(payload["filings"]), 1)
+        filing = payload["filings"][0]
+        self.assertEqual(filing["accession"], FILING_ID)
+        self.assertEqual(filing["document_url"],
+                         "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000001/pltr.htm")
+        revenue, eps = payload["annual_metrics"]
+        self.assertEqual((revenue["unit"], revenue["accounting_basis"]), ("USD", "US GAAP"))
+        self.assertEqual([p["value"] for p in revenue["points"]], ["1000"])
+        self.assertEqual((eps["unit"], eps["points"][0]["value"]), ("USD/shares", "1.125"))
+        self.assertTrue(eps["points"][0]["filing_url"].endswith(FILING_ID + "-index.html"))
+        self.assertEqual(self.fetch.call_args.kwargs["maximum_bytes"], MAX_COMPANY_FACTS_BYTES)
+
+    def test_incorrect_listing_never_selects_other_sources(self):
+        self.assertEqual(request(self.owner, DETAIL, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, DETAIL + "&symbol=BRK-B")[0], 400)
+        self.assertEqual(request(self.owner, DETAIL, method="POST")[0], 405)
+        self.fetch.assert_not_called()
+        self.assertEqual(request(self.owner, DETAIL.replace(CIK, "0001067983"))[0], 404)
+        self.assertEqual(request(self.owner, DETAIL.replace("Nasdaq", "NYSE"))[0], 404)
+        self.fetch.assert_called_once()
+        self.responses[SUBMISSIONS]["tickers"] = ["OTHER"]
+        self.assertEqual(request(self.owner, DETAIL)[0], 404)
+        self.assertNotIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
+
+    def test_unavailable_facts_preserve_original_filings_and_clock(self):
+        self.responses[FACTS]["cik"] = 123
+        status, value, _ = request(self.owner, DETAIL)
+        self.assertEqual((status, len(value["filings"]), value["annual_metrics"], value["financials_retrieved_at"]),
+                         (200, 1, [], None))
+        self.responses[FACTS] = SECNotFound("fixture no facts")
+        self.assertEqual(request(self.owner, DETAIL)[1]["financials_retrieved_at"], NOW)
+        self.responses[FACTS] = ResearchError("fixture outage")
+        self.assertIsNone(request(self.owner, DETAIL)[1]["financials_retrieved_at"])

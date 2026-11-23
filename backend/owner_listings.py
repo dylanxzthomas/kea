@@ -1,0 +1,265 @@
+"""Read-only company discovery and issuer records from the SEC's public stock listing data."""
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, DecimalException
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import threading
+
+from .financial_history import METRICS, SUPPLEMENTAL_METRICS, _metric_history
+from .research_api import (
+    MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound, filing_url, utc_now, validate_user_agent, valid_filing_date,
+)
+
+
+SEARCH_ROUTE = "/owner/v1/listings"
+DETAIL_ROUTE = "/owner/v1/listing"
+LISTINGS_SOURCE = "https://www.sec.gov/files/company_tickers_exchange.json"
+_LISTING_LIMIT = 12
+_CATALOG_BYTES = 1_200_000
+_CATALOG_TTL = timedelta(days=1)
+_QUERY_LENGTH = 96
+_EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
+_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
+_CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
+_FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
+_DETAIL_SECONDS = 8
+_FIELDS = ("cik", "name", "ticker", "exchange")
+_ISSUER_METRICS = (*METRICS, next(metric for metric in SUPPLEMENTAL_METRICS if metric.identifier == "diluted_eps"))
+
+
+class ListingNotFound(ValueError):
+    """The current SEC catalog did not confirm the requested listing identity."""
+
+
+def _clock(value):
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Invalid source clock.")
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if result.tzinfo is None:
+        raise ValueError("Source clock must carry a time zone.")
+    return result.astimezone(timezone.utc)
+
+
+def _issuer_cik(value):
+    if type(value) is int and 0 < value <= 9_999_999_999:
+        return str(value).zfill(10)
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,10}", value, re.ASCII) and int(value) > 0:
+        return value.zfill(10)
+    return None
+
+
+def listing_search_response(listings=(), captured_at=None):
+    return {"schema_version": "sec-listing-search-v1",
+            "status": "available" if captured_at is not None else "unavailable",
+            "retrieved_at": captured_at, "listings": list(listings)}
+
+
+def _catalog(payload):
+    fields = payload.get("fields")
+    rows = payload.get("data")
+    if (type(fields) is not list or len(fields) != len(_FIELDS) or any(field not in fields for field in _FIELDS)
+            or type(rows) is not list or not 0 < len(rows) <= 25_000):
+        raise ValueError("Unexpected SEC listing catalog.")
+    indexes = [fields.index(key) for key in _FIELDS]
+    listings = {}
+    for row in rows:
+        if type(row) is not list or len(row) != len(_FIELDS):
+            raise ValueError("Malformed SEC listing catalog row.")
+        issuer, name, symbol, exchange = (row[index] for index in indexes)
+        if not isinstance(exchange, str) or exchange not in _EXCHANGES:
+            continue
+        cik = _issuer_cik(issuer)
+        if (cik is None or not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol)
+                or not isinstance(name, str) or not 0 < len(name) <= 200 or not name.isprintable() or not name.strip()):
+            continue
+        key = (symbol, cik, exchange)
+        listings.setdefault(key, {"symbol": symbol, "cik": cik, "name": " ".join(name.split()), "exchange": exchange})
+    if not listings:
+        raise ValueError("No verifiable U.S. exchange listings in catalog.")
+    return listings
+
+
+def _search(listings, query):
+    text = " ".join(query.casefold().split())
+    ticker = text.replace(".", "-")
+    ranked = []
+    for listing in listings.values():
+        name = listing["name"].casefold()
+        symbol = listing["symbol"].casefold().replace(".", "-")
+        if ticker == symbol:
+            rank = 0
+        elif symbol.startswith(ticker):
+            rank = 1
+        elif name.startswith(text):
+            rank = 2
+        elif all(token in name for token in text.split()):
+            rank = 3
+        else:
+            continue
+        ranked.append(((rank, len(symbol), symbol, name, listing["cik"], listing["exchange"]), listing))
+    return [listing for _, listing in sorted(ranked)[:_LISTING_LIMIT]]
+
+
+def _recent_filings(listing, snapshot):
+    payload = snapshot.payload
+    tickers = payload.get("tickers")
+    if (_issuer_cik(payload.get("cik")) != listing["cik"] or type(tickers) is not list
+            or listing["symbol"].replace(".", "-") not in {
+                ticker.replace(".", "-") for ticker in tickers if isinstance(ticker, str)
+            }):
+        raise ListingNotFound("SEC submissions no longer match this listing.")
+    annual_recent = payload.get("filings")
+    recent = annual_recent.get("recent") if isinstance(annual_recent, dict) else None
+    names = ("accessionNumber", "form", "filingDate", "primaryDocument")
+    columns = [recent.get(key) for key in names] if isinstance(recent, dict) else []
+    if not columns or any(type(col) is not list for col in columns):
+        raise ValueError("SEC filing rows are missing.")
+    if len(columns[0]) > 5_000 or any(len(col) != len(columns[0]) for col in columns):
+        raise ValueError("SEC filing rows are malformed.")
+    filed_through = _clock(snapshot.retrieved_at).date().isoformat()
+    records, ambiguous = {}, set()
+    for accession, form, filed_at, filename in zip(*columns, strict=True):
+        if not isinstance(form, str) or form not in _FORMS or not valid_filing_date(filed_at) or filed_at > filed_through:
+            continue
+        try:
+            document_url = filing_url(listing["cik"], accession, filename)
+        except (ResearchError, TypeError):
+            continue
+        filing = {"form": form, "accession": accession, "filed_at": filed_at, "document_url": document_url}
+        if accession in records and records[accession] != filing:
+            ambiguous.add(accession)
+        records.setdefault(accession, filing)
+    return sorted((row for key, row in records.items() if key not in ambiguous),
+                  key=lambda row: (row["filed_at"], row["accession"]), reverse=True)[:_LISTING_LIMIT]
+
+
+def _issuer_financials(listing, payload, captured_at):
+    if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
+        raise ValueError("SEC facts do not match the selected issuer.")
+    results = []
+    for metric in _ISSUER_METRICS:
+        projection = _metric_history(metric, payload["facts"], listing["cik"], captured_at[:10])
+        if projection["unit"] in {"USD", "USD/shares"} and projection["annual"]:
+            results.append({key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
+                           | {"points": projection["annual"][:5]})
+    return results
+
+
+class OwnerSECListings:
+    def __init__(self, sec_client, *, now=utc_now):
+        self._sec = sec_client
+        self._now = now
+        self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
+        self._lock = threading.Lock()
+        self._cached = None
+
+    def _read(self, url, deadline, size, *, parse_float=float):
+        self._sec.user_agent = validate_user_agent(self._sec.user_agent)
+        raw = self._sec.fetcher(url, deadline=deadline, maximum_bytes=size)
+        if type(raw) is not bytes or len(raw) > size:
+            raise ValueError("SEC response exceeded the bound.")
+        decoded = json.loads(raw, parse_float=parse_float)
+        if type(decoded) is not dict:
+            raise ValueError("Unexpected SEC response.")
+        return decoded
+
+    def _stored(self, now):
+        try:
+            with self._catalog_path.open("rb") as stream:
+                raw = stream.read(_CATALOG_BYTES + 1)
+            if len(raw) > _CATALOG_BYTES:
+                return None
+            envelope = json.loads(raw)
+            captured = envelope["retrieved_at"]
+            if _clock(captured) > now:
+                return None
+            return captured, _catalog(envelope["payload"])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            return None
+
+    def _store(self, captured_at, payload):
+        path = self._catalog_path
+        stage = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+                stage = Path(file.name)
+                json.dump({"retrieved_at": captured_at, "payload": payload}, file, ensure_ascii=False, separators=(",", ":"))
+            stage.replace(path)
+        except OSError:
+            pass
+        finally:
+            if stage is not None:
+                try:
+                    stage.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _current(self, deadline):
+        now = _clock(self._now())
+        cached = self._cached
+        if cached is not None and now - _clock(cached[0]) <= _CATALOG_TTL:
+            return cached
+        if not self._lock.acquire(timeout=max(0, deadline - self._sec.monotonic())):
+            return cached
+        try:
+            cached = self._cached or self._stored(now)
+            if cached is not None and now - _clock(cached[0]) <= _CATALOG_TTL:
+                self._cached = cached
+                return cached
+            try:
+                payload = self._read(LISTINGS_SOURCE, deadline, _CATALOG_BYTES)
+                captured_at = self._now()
+                cached = (captured_at, _catalog(payload))
+                self._cached = cached
+                self._store(captured_at, payload)
+            except (ResearchError, OSError, ValueError, RecursionError):
+                pass
+            return cached
+        finally:
+            self._lock.release()
+
+    def search(self, query):
+        if (not isinstance(query, str) or not 0 < len(query) <= _QUERY_LENGTH or not query.strip()
+                or not query.isprintable() or not any(ch.isalnum() for ch in query)):
+            raise ValueError("Choose a ticker or company name.")
+        catalog = self._current(self._sec.monotonic() + _DETAIL_SECONDS)
+        if catalog is None:
+            return listing_search_response()
+        captured_at, listings = catalog
+        return listing_search_response(_search(listings, query), captured_at=captured_at)
+
+    def detail(self, symbol, cik, exchange):
+        if not _SYMBOL.fullmatch(symbol) or not _CIK.fullmatch(cik) or exchange not in _EXCHANGES:
+            raise ValueError("Choose an exact SEC listing.")
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        catalog = self._current(deadline)
+        if catalog is None:
+            raise ResearchError("The SEC catalog is unavailable.")
+        listing = catalog[1].get((symbol, cik, exchange))
+        if listing is None:
+            raise ListingNotFound("SEC does not currently associate that ticker and exchange with the selected company.")
+        record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
+                  "financials_retrieved_at": None, "filings": [], "annual_metrics": []}
+        try:
+            snapshot = self._sec.submissions_snapshot(listing, deadline=deadline)
+            record["filings"] = _recent_filings(listing, snapshot)
+            record["filings_retrieved_at"] = snapshot.retrieved_at
+        except ListingNotFound:
+            raise
+        except (ResearchError, OSError, ValueError, RecursionError):
+            return record
+        try:
+            url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+            parsed = self._read(url, deadline, MAX_COMPANY_FACTS_BYTES, parse_float=Decimal)
+            captured_at = self._now()
+            record["annual_metrics"] = _issuer_financials(listing, parsed, captured_at)
+            record["financials_retrieved_at"] = captured_at
+        except SECNotFound:
+            record["financials_retrieved_at"] = self._now()
+        except (ResearchError, OSError, ValueError, DecimalException, RecursionError):
+            pass
+        return record

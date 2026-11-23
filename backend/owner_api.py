@@ -20,13 +20,14 @@ from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, brokerage_response
+from .owner_listings import DETAIL_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings, listing_search_response
 from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
 )
 from .owner_quarter_report import OwnerQuarterReport, QuarterReportBusy, QuarterReportUnavailable
-from .research_api import COMPANIES, COMPANY_BY_SYMBOL, make_handler as reader_handler, utc_now
+from .research_api import COMPANIES, COMPANY_BY_SYMBOL, ResearchError, make_handler as reader_handler, utc_now
 from .storage import PilotStore, StorageError
 from .owner_filings import FilingCheckBusy, FilingCheckUnavailable, OwnerFilingChecker
 
@@ -95,7 +96,7 @@ class DatabaseOwnerReader:
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
                  quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None,
-                 brokerage=None):
+                 brokerage=None, listings=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -115,10 +116,13 @@ class OwnerResearchService:
             raise ValueError("An explicit issuer calendar capability is required.")
         if brokerage is not None and not isinstance(brokerage, OwnerBrokerage):
             raise ValueError("An explicit read-only brokerage capability is required.")
+        if listings is not None and not isinstance(listings, OwnerSECListings):
+            raise ValueError("An explicit SEC listing capability is required.")
         self.market_data = market_data
         self.issuer_news = issuer_news
         self.issuer_calendar = issuer_calendar
         self.brokerage = brokerage
+        self.listings = listings
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
@@ -218,6 +222,24 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if target.query:
                         raise ValueError()
                     self.send_json(200, service.brokerage_portfolio())
+                    return
+                if target.path in {SEARCH_ROUTE, DETAIL_ROUTE}:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    required = {"q"} if target.path == SEARCH_ROUTE else {"symbol", "cik", "exchange"}
+                    if set(values) != required or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    if target.path == SEARCH_ROUTE:
+                        self.send_json(200, listing_search_response() if service.listings is None
+                                       else service.listings.search(values["q"][0]))
+                    elif service.listings is None:
+                        self.send_json(503, {"error": "SEC listing research is temporarily unavailable."})
+                    else:
+                        try:
+                            self.send_json(200, service.listings.detail(*(values[key][0] for key in ("symbol", "cik", "exchange"))))
+                        except ListingNotFound:
+                            self.send_json(404, {"error": "The SEC did not confirm this listing identity."})
+                        except ResearchError:
+                            self.send_json(503, {"error": "SEC listing research is temporarily unavailable."})
                     return
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
                                        "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",
