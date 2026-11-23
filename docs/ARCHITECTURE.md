@@ -66,6 +66,7 @@ flowchart TD
     Hub --> Quotes["Market chart · range and trade time"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · source reader and sample calls"]
+    Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> News
@@ -80,6 +81,7 @@ flowchart TD
     Watch --> Evidence
     Financials --> Evidence
     Calls --> Evidence
+    Estimates --> Evidence
     Valuation --> Evidence
     Factors --> Evidence
     News --> Evidence

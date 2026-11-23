@@ -404,7 +404,27 @@ struct CompanyHub: View {
             }
         }
         EarningsCallEntry(company: company, isSample: isDemo)
+        companyResearchLink("Earnings & estimates", detail: "Reported EPS and analyst coverage") {
+            AnalystCoverageView(company: company)
+        }
         if store.mode != nil || !briefs.isEmpty { researchList(limit: nil) }
+    }
+
+    private func companyResearchLink<Destination: View>(_ title: String, detail: String,
+                                                         @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(Palette.ink)
+                    Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
     }
 
     @ViewBuilder private var overview: some View {
@@ -676,22 +696,9 @@ struct CompanyHub: View {
     @ViewBuilder private var financials: some View {
         CompanyValuationEntry(company: company, isSample: isDemo)
         Hairline()
-        NavigationLink {
+        companyResearchLink("Fundamentals", detail: "Growth, operating margin and cash generation") {
             CompanyScorecardView(company: company)
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Fundamentals").font(.headline).foregroundStyle(Palette.ink)
-                    Text("Growth, operating margin and cash generation")
-                        .font(.footnote).foregroundStyle(Palette.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
-            }
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(RowPressStyle())
         Hairline()
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
