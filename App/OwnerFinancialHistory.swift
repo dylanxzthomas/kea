@@ -1,5 +1,20 @@
 import Foundation
 
+enum FinancialHistoryDepth: String, CaseIterable, Identifiable {
+    case recent, extended
+    var id: Self { self }
+    var title: String { self == .recent ? "Recent" : "Long term" }
+
+    func limit(quarterly: Bool) -> Int {
+        switch (self, quarterly) {
+        case (.recent, false): 5
+        case (.recent, true): 8
+        case (.extended, false): 10
+        case (.extended, true): 20
+        }
+    }
+}
+
 struct FinancialHistorySelection: Codable, Hashable {
     enum Period: String, Codable, CaseIterable, Identifiable {
         case annual = "Annual", quarterly = "Quarterly"
@@ -125,10 +140,10 @@ struct OwnerFinancialHistory: Decodable {
             }
         }
 
-        func validate(issuer: UInt64, currency: String, acquired: Date) throws {
+        func validate(issuer: UInt64, currency: String, acquired: Date, depth: FinancialHistoryDepth) throws {
             for (reports, isQuarter) in [(annual, false), (quarterly, true)] {
                 let forms = isQuarter ? ["10-Q", "10-Q/A"] : ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
-                guard reports.count <= (isQuarter ? 8 : 5),
+                guard reports.count <= depth.limit(quarterly: isQuarter),
                       Set(reports.map(\.accession)).count == reports.count,
                       zip(reports, reports.dropFirst()).allSatisfy({ $0.asOf > $1.asOf }) else {
                     throw OwnerResearchError.invalidResponse
@@ -178,7 +193,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
-    func validate(for company: ResearchCompany, now: Date = Date()) throws {
+    func validate(for company: ResearchCompany, now: Date = Date(), depth: FinancialHistoryDepth = .recent) throws {
         let acquired = retrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
         guard schemaVersion == "financial-history-v1", symbol == company.symbol, cik == company.cik,
               cik.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil,
@@ -191,7 +206,7 @@ struct OwnerFinancialHistory: Decodable {
 
         if let balanceSheets {
             guard status == .available, let acquired else { throw OwnerResearchError.invalidResponse }
-            try balanceSheets.validate(issuer: issuer, currency: cik == "0001046179" ? "TWD" : "USD", acquired: acquired)
+            try balanceSheets.validate(issuer: issuer, currency: cik == "0001046179" ? "TWD" : "USD", acquired: acquired, depth: depth)
         }
 
         let extras = supplementalMetrics ?? []
@@ -224,15 +239,15 @@ struct OwnerFinancialHistory: Decodable {
             default:
                 break
             }
-            try validate(metric.annual, issuer: issuer, acquired: acquired, quarterly: false)
-            try validate(metric.quarterly, issuer: issuer, acquired: acquired, quarterly: true)
+            try validate(metric.annual, issuer: issuer, acquired: acquired, quarterly: false, depth: depth)
+            try validate(metric.quarterly, issuer: issuer, acquired: acquired, quarterly: true, depth: depth)
         }
     }
 
-    private func validate(_ points: [Point], issuer: UInt64, acquired: Date, quarterly: Bool) throws {
+    private func validate(_ points: [Point], issuer: UInt64, acquired: Date, quarterly: Bool, depth: FinancialHistoryDepth) throws {
         let forms = quarterly ? ["10-Q", "10-Q/A"] : ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
         let duration = quarterly ? 77...105 : 350...380
-        guard points.count <= (quarterly ? 8 : 5),
+        guard points.count <= depth.limit(quarterly: quarterly),
               zip(points, points.dropFirst()).allSatisfy({ $0.0.periodEnd > $0.1.periodEnd }) else {
             throw OwnerResearchError.invalidResponse
         }

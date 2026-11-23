@@ -8,6 +8,7 @@ struct OwnerResearchLoaders {
     var filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)?
     var filingWatch: (() async throws -> OwnerFilingWatch?)?
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
+    var extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
@@ -22,6 +23,7 @@ struct OwnerResearchLoaders {
         filings = { try await client.filingCheck(symbols: $0, companies: $1) }
         filingWatch = { try await client.filingWatch() }
         financialHistory = { try await client.financialHistory(company: $0) }
+        extendedFinancialHistory = { try await client.financialHistory(company: $0, depth: .extended) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
@@ -38,6 +40,7 @@ struct OwnerResearchLoaders {
          draft: @escaping (String, String) async throws -> OwnerDraft,
          filings: (([String], [ResearchCompany]) async throws -> OwnerFilingCheckReceipt)? = nil,
          financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
+         extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
@@ -48,6 +51,7 @@ struct OwnerResearchLoaders {
         self.issuerHeadlines = issuerHeadlines
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
+        self.extendedFinancialHistory = extendedFinancialHistory
         self.tsmQuarterReport = tsmQuarterReport
         self.antAnnualReport = antAnnualReport
         self.filingWatch = filingWatch
@@ -99,7 +103,11 @@ final class OwnerResearchStore: ObservableObject {
     private let remoteFactory: (String, String, String) throws -> OwnerResearchLoaders
     private let now: () -> Date
     private var loaders: OwnerResearchLoaders?
-    private var financialHistoryCache: [String: (history: OwnerFinancialHistory, expiresAt: Date)] = [:]
+    private struct FinancialHistoryCacheKey: Hashable {
+        let company: ResearchCompany
+        let depth: FinancialHistoryDepth
+    }
+    private var financialHistoryCache: [FinancialHistoryCacheKey: (history: OwnerFinancialHistory, expiresAt: Date)] = [:]
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
@@ -516,13 +524,18 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     /// Financials use the current session for a separate read. They never generate a brief.
-    func readFinancialHistory(for company: ResearchCompany) async throws -> OwnerFinancialHistory {
+    func readFinancialHistory(for company: ResearchCompany, depth: FinancialHistoryDepth = .recent) async throws -> OwnerFinancialHistory {
         try Task.checkCancellation()
-        guard isConnected, let registered = companies.first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
-              let read = loaders?.financialHistory else {
+        guard isConnected, let registered = companies.first(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else {
             throw OwnerFilingCheckError.unavailable
         }
-        if let cached = financialHistoryCache[registered.symbol], cached.expiresAt > now() {
+        let selected = depth == .extended ? loaders?.extendedFinancialHistory : loaders?.financialHistory
+        guard let read = selected else {
+            if depth == .extended { throw OwnerResearchError.draftUnavailable }
+            throw OwnerFilingCheckError.unavailable
+        }
+        let key = FinancialHistoryCacheKey(company: registered, depth: depth)
+        if let cached = financialHistoryCache[key], cached.expiresAt > now() {
             return cached.history
         }
         let capturedSession = sessionID
@@ -530,10 +543,10 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         let checkedAt = now()
-        try response.validate(for: registered, now: checkedAt)
+        try response.validate(for: registered, now: checkedAt, depth: depth)
         if let retrieved = response.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
             let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
-            if expiresAt > checkedAt { financialHistoryCache[registered.symbol] = (response, expiresAt) }
+            if expiresAt > checkedAt { financialHistoryCache[key] = (response, expiresAt) }
         }
         return response
     }

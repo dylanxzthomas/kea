@@ -93,10 +93,12 @@ final class OwnerResearchAPIClient {
         return response
     }
 
-    func financialHistory(company: ResearchCompany) async throws -> OwnerFinancialHistory {
+    func financialHistory(company: ResearchCompany, depth: FinancialHistoryDepth = .recent) async throws -> OwnerFinancialHistory {
         guard ResearchCompanyValidator.validSymbol(company.symbol) else { throw OwnerResearchError.invalidResponse }
-        let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: [.init(name: "symbol", value: company.symbol)])
-        try value.validate(for: company)
+        var query = [URLQueryItem(name: "symbol", value: company.symbol)]
+        if depth == .extended { query.append(.init(name: "history", value: depth.rawValue)) }
+        let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: query)
+        try value.validate(for: company, depth: depth)
         return value
     }
 

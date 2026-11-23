@@ -34,11 +34,19 @@ struct OwnerFinancialHistorySection: View {
     @Binding var selection: FinancialHistorySelection
 
     private enum Phase {
-        case loading, loaded(OwnerFinancialHistory), failed
+        case loading, loaded(OwnerFinancialHistory, recentOnly: Bool), failed
     }
 
-    @State private var result: (session: UUID, phase: Phase)?
+    private struct Request: Equatable {
+        let session: UUID
+        let company: ResearchCompany
+        let depth: FinancialHistoryDepth
+        let attempt: Int
+    }
+
+    @State private var result: (request: Request, phase: Phase)?
     @State private var attempt = 0
+    @AppStorage("kea.financials.historyDepth") private var depthRaw = FinancialHistoryDepth.recent.rawValue
     @State private var showConnection = false
     @State private var selectedFiling: FilingLink?
 
@@ -48,9 +56,14 @@ struct OwnerFinancialHistorySection: View {
     }
 
     private var period: FinancialHistorySelection.Period { selection.period }
+    private var depth: FinancialHistoryDepth { FinancialHistoryDepth(rawValue: depthRaw) ?? .recent }
+    private var request: Request? {
+        guard owner.isConnected else { return nil }
+        return Request(session: owner.sessionID, company: company, depth: depth, attempt: attempt)
+    }
 
     private var phase: Phase {
-        guard let result, result.session == owner.sessionID else { return .loading }
+        guard let result, result.request == request else { return .loading }
         return result.phase
     }
 
@@ -63,6 +76,10 @@ struct OwnerFinancialHistorySection: View {
                 originalLink
             } else {
                 if company.symbol == "ANT" { OwnerANTFiledAnnualView().id(owner.sessionID) }
+                Picker("History range", selection: Binding(get: { depth }, set: { depthRaw = $0.rawValue })) {
+                    ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
+                }
+                .pickerStyle(.segmented)
                 switch phase {
                 case .loading:
                     ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
@@ -73,7 +90,11 @@ struct OwnerFinancialHistorySection: View {
                                       message: "Try the SEC history again or open the issuer's filing index.")
                     Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                     originalLink
-                case .loaded(let history):
+                case .loaded(let history, let recentOnly):
+                    if recentOnly {
+                        Text("The connected service returned recent history.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
                     content(history)
                 }
             }
@@ -81,7 +102,7 @@ struct OwnerFinancialHistorySection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         .fullScreenCover(item: $selectedFiling) { link in SafariView(url: link.url).ignoresSafeArea() }
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(company.symbol)|\(attempt)") { await load() }
+        .task(id: request) { if let request { await load(request) } }
     }
 
     @ViewBuilder private func content(_ history: OwnerFinancialHistory) -> some View {
@@ -216,6 +237,10 @@ struct OwnerFinancialHistorySection: View {
                 Text("\(period.label) · \(currency) · \(basis)")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
+                if let newest = points.first, let oldest = points.last, points.count > 1 {
+                    Text("\(points.count) reported periods · \(ResearchDate.display(oldest.periodEnd)) to \(ResearchDate.display(newest.periodEnd))")
+                        .font(.caption).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                }
                 if let change = metric.yearOverYear(quarterly: period == .quarterly) {
                     comparison(change, metric: metric, currency: currency, basis: basis)
                 }
@@ -299,17 +324,25 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
-    private func load() async {
-        guard owner.isConnected else { return }
-        let session = owner.sessionID
-        result = (session, .loading)
+    private func load(_ current: Request) async {
+        guard current == request else { return }
+        result = (current, .loading)
         do {
-            let history = try await owner.readFinancialHistory(for: company)
-            guard session == owner.sessionID, !Task.isCancelled else { return }
-            result = (session, .loaded(history))
+            let history: OwnerFinancialHistory
+            let recentOnly: Bool
+            do {
+                history = try await owner.readFinancialHistory(for: current.company, depth: current.depth)
+                recentOnly = false
+            } catch let error as OwnerResearchError where current.depth == .extended
+                && (error == .serverStatus(400) || error == .draftUnavailable) {
+                history = try await owner.readFinancialHistory(for: current.company)
+                recentOnly = true
+            }
+            guard current == request, !Task.isCancelled else { return }
+            result = (current, .loaded(history, recentOnly: recentOnly))
         } catch {
-            guard session == owner.sessionID, !Task.isCancelled, !(error is CancellationError) else { return }
-            result = (session, .failed)
+            guard current == request, !Task.isCancelled, !(error is CancellationError) else { return }
+            result = (current, .failed)
         }
     }
 }
@@ -336,7 +369,7 @@ private struct ReportedHistoryChart: View {
             Chart(samples) { sample in
                 BarMark(x: .value("Fiscal period ended", sample.date),
                         y: .value("\(metricLabel) in \(currency)", sample.amount),
-                        width: .fixed(16))
+                        width: .fixed(samples.count > 12 ? 8 : 16))
                     .foregroundStyle(Palette.focus)
             }
             .chartXScale(domain: first.date.addingTimeInterval(-margin)...last.date.addingTimeInterval(margin))

@@ -25,15 +25,17 @@ import Foundation
                 "source_url": "https://data.sec.gov/api/xbrl/companyfacts/CIK\(company.cik).json", "retrieved_at": attempt, "metrics": metrics]
     }
 
-    static func validated(_ object: [String: Any], issuer: ResearchCompany = company) throws -> OwnerFinancialHistory {
+    static func validated(_ object: [String: Any], issuer: ResearchCompany = company,
+                          depth: FinancialHistoryDepth = .recent) throws -> OwnerFinancialHistory {
         let history = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: JSONSerialization.data(withJSONObject: object))
-        try history.validate(for: issuer, now: ISO8601DateFormatter().date(from: attempt)!)
+        try history.validate(for: issuer, now: ISO8601DateFormatter().date(from: attempt)!, depth: depth)
         return history
     }
 
-    static func mustReject(_ object: [String: Any], issuer: ResearchCompany = company) throws {
+    static func mustReject(_ object: [String: Any], issuer: ResearchCompany = company,
+                           depth: FinancialHistoryDepth = .recent) throws {
         do {
-            _ = try validated(object, issuer: issuer)
+            _ = try validated(object, issuer: issuer, depth: depth)
             preconditionFailure("Unsafe history receipt accepted")
         } catch OwnerResearchError.invalidResponse { }
     }
@@ -46,6 +48,7 @@ import Foundation
         precondition(revenue.yearOverYear(quarterly: true) == nil)
         try verifyBalanceSheets()
         try verifySupplementalStatement()
+        try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
         try verifyUpdateFinding()
         let negative = try validated(response(prior: "-100"))
@@ -62,6 +65,23 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyExtendedHistory() throws {
+        var object = response()
+        var metrics = object["metrics"] as! [[String: Any]]
+        let history = (2015...2025).reversed().map { year in
+            point("112.10", start: "\(year)-01-01", end: "\(year)-12-31", filed: "2026-04-27", form: "20-F")
+        }
+        metrics[0]["annual"] = Array(history.prefix(10))
+        object["metrics"] = metrics
+        try mustReject(object)
+        let extended = try validated(object, depth: .extended)
+        precondition(extended.metrics.first?.annual.count == 10)
+        precondition(extended.metrics.first?.annual.last?.periodEnd == "2016-12-31")
+        metrics[0]["annual"] = history
+        object["metrics"] = metrics
+        try mustReject(object, depth: .extended)
     }
 
     private static func verifyBalanceSheets() throws {
@@ -256,13 +276,15 @@ import Foundation
         let instant = ISO8601DateFormatter().date(from: attempt)!
         var clock = instant
         var reads = 0
+        var extendedReads = 0
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let owner = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { clock }, factory: { _, _ in
             OwnerResearchLoaders(companies: { ResearchCompany.initial },
                                  drafts: { _ in throw OwnerResearchError.offline },
                                  draft: { _, _ in throw OwnerResearchError.offline },
-                                 financialHistory: { _ in reads += 1; return history })
+                                 financialHistory: { _ in reads += 1; return history },
+                                 extendedFinancialHistory: { _ in extendedReads += 1; return history })
         })
 
         func connect() async throws {
@@ -278,9 +300,14 @@ import Foundation
         _ = try await owner.readFinancialHistory(for: company)
         _ = try await owner.readFinancialHistory(for: company)
         precondition(reads == 1)
+        _ = try await owner.readFinancialHistory(for: company, depth: .extended)
+        _ = try await owner.readFinancialHistory(for: company, depth: .extended)
+        precondition(reads == 1 && extendedReads == 1)
         try await connect()
         _ = try await owner.readFinancialHistory(for: company)
         precondition(reads == 2)
+        _ = try await owner.readFinancialHistory(for: company, depth: .extended)
+        precondition(extendedReads == 2)
         clock = instant.addingTimeInterval(301)
         _ = try await owner.readFinancialHistory(for: company)
         precondition(reads == 3)
