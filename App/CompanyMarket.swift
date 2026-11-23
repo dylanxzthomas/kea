@@ -222,6 +222,61 @@ enum WatchlistMarketRanking {
     }
 }
 
+/// The effect of each reported price move on today's held shares. Account transfers, trades and
+/// fees have independent clocks and are outside a quoted price comparison.
+struct PortfolioPriceChanges: Equatable {
+    struct Holding {
+        let id: String
+        let symbol: String
+        let shares: Decimal
+        let quote: MarketSnapshot?
+    }
+
+    struct Driver: Equatable, Identifiable {
+        let id: String
+        let symbol: String
+        let amount: Decimal
+        let trade: Date
+        let feed: String
+    }
+
+    let marketDay: String
+    let impact: Decimal
+    let drivers: [Driver]
+    let included: Int
+
+    static func estimate(_ holdings: [Holding]) -> Self? {
+        let priced = holdings.compactMap { holding -> (Holding, MarketSnapshot, Date, String)? in
+            guard let quote = holding.quote, quote.currency == "USD", quote.range == .day,
+                  quote.availability == .available, (quote.price?.value ?? 0) > 0,
+                  quote.ticker.replacingOccurrences(of: ".", with: "-") == holding.symbol.replacingOccurrences(of: ".", with: "-"),
+                  let trade = quote.asOf, let day = WatchlistMarketRanking.marketDay(trade) else { return nil }
+            return (holding, quote, trade, day)
+        }
+        guard let day = priced.map({ $0.3 }).max() else { return nil }
+        let groups = Dictionary(grouping: priced.filter { $0.3 == day }) { $0.0.id }
+        var count = 0
+        var drivers: [Driver] = []
+        for (id, rows) in groups {
+            guard let first = rows.first, let feed = first.1.feed, let price = first.1.price?.value,
+                  var move = first.1.change?.value, price - move > 0,
+                  rows.allSatisfy({ $0.1 == first.1 && !$0.0.shares.isNaN }) else { continue }
+            var shares = rows.reduce(Decimal.zero) { $0 + $1.0.shares }
+            var amount = Decimal()
+            guard !shares.isNaN, NSDecimalMultiply(&amount, &shares, &move, .plain) == .noError, !amount.isNaN else { continue }
+            drivers.append(.init(id: id, symbol: first.0.symbol, amount: amount, trade: first.2, feed: feed))
+            count += rows.count
+        }
+        guard !drivers.isEmpty else { return nil }
+        let total = drivers.reduce(Decimal.zero) { $0 + $1.amount }
+        guard !total.isNaN else { return nil }
+        return Self(marketDay: day, impact: total, drivers: drivers.sorted { left, right in
+            let a = abs(left.amount), b = abs(right.amount)
+            return a == b ? left.id < right.id : a > b
+        }, included: count)
+    }
+}
+
 enum MarketSnapshotValidator {
     /// The service returns 0–650 points per range.
     static let maximumPoints = 650

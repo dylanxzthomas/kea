@@ -2,6 +2,12 @@
 
 ## November 23 stock research development
 
+The private service at `ad4d015` serves original and quarterly SEC insider ownership records from a shared historical archive. It indexed 116,956 reported purchase and sale rows across 4,554 issuers and retained original newer documents for eight companies. Live HTTPS verified same-day NVIDIA and recent Apple, Alphabet and TSMC reports with exact dates and source hashes. Separately, six representative Form 4 index links opened on the SEC. Faster automatic updates use the existing followed-listing monitor when its disclosure source slot is free. The iPhone ownership screen is still in development. [SEC ownership history](MARKET-HISTORY.md#sec-ownership-history)
+
+The simulator successfully switched the combined account-value chart between USD and CAD, kept overlapping provider dates within each currency, and verified a price update while a selected account was visible. It also opened the original Palantir earnings exhibit and displayed a management excerpt next to that filing's comparable figures. Brokerage and live market connections were authored fixture flows. Separately, the live private service returned original management context for Apple, Alphabet, NVIDIA, Microsoft and Meta. [Actual Claude chart work](../tasks/CLAUDE-87-COMBINED-BROKERAGE-HISTORY-RESULT.md)
+
+The server-side SnapTrade connection portal is read-only and remains disabled without configured Personal credentials. HTTP checks covered explicit authenticated setup, short-lived URL validation, and retention of independent cached histories for different accounts. The existing iPhone remains on build 15 pending a consolidated update.
+
 Today’s watchlist highlights now lead to up to three exact issuer events and the dated watchlist digest. The simulator opened NVIDIA’s exact event from a secondary card, reached an original filing through the digest, and retained a filing accession query after the source closed. The simulator used authored disclosures.
 
 Portfolio opens directly from Today. The simulator switched between two local portfolios and All portfolios, kept separate holdings in the same ticker, verified combined amounts by currency, and opened a holding inside Today. Company About uses a common structure across 13 listings and includes issuer-sourced brief histories.

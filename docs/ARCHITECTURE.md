@@ -36,7 +36,7 @@ The implemented column describes the current development checkout. Device and se
 | Private assistant | Authenticated capability, question, research and job endpoints, connected to native filing actions and question sheets | The installed pilot demonstrated a cited question and exact saved brief recovery. Questions use the acquired source excerpts. |
 | Source-to-brief pipeline | Exact SEC metadata, bounded primary/exhibit acquisition, provenance, model synthesis, deterministic validation and private projection | Optional curated layouts can select complete bounded passages without old character offsets. Unknown layouts refuse selection. Current live coverage is recorded in BUILD-STATUS, not inferred from a registry entry or passing fixture. |
 | Return continuity | Original saved snapshots, local origin and version read markers, and new-filing indicators | Push delivery and cloud sync remain separate development work. |
-| Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 7 installed on the pilot iPhone | The current development checkout has broader functionality pending phone verification. The development profile expires November 27, 2026. |
+| Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 15 installed on the pilot iPhone | Later development includes broader workflows verified in the simulator. The development profile expires November 27, 2026. |
 | Verification | Offline contracts/state tests, actual source/model evaluations and macOS native HTTP round trips | Each proves its own scope. Generic builds and transport tests do not establish physical-device gestures, broad investment quality, retention or payment. |
 | Broader connectors | SEC submissions/EDGAR and explicitly configured OpenAI Responses are in the private pipeline | Quotes, broker holdings, licensed news, earnings-call/transcript services and automatic alert delivery are not connected. Add the minimum permitted sources needed for the supported investor question. |
 
@@ -72,9 +72,11 @@ flowchart TD
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
+    BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
+    ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     LinkedAccounts --> HoldingsDigest
     HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
     HeldListingFilings --> SECCompany
@@ -214,6 +216,8 @@ The earnings archive links to quarterly documents from NVIDIA, Apple, Alphabet, 
 flowchart TD
     A["Permitted source adapters"] --> B["Source version and acquisition receipt"]
     B --> C{"Usable source content?"}
+    Ownership["SEC Form 4 · quarterly ZIPs and exact original XML"] --> OwnershipStore["Ownership archive · dated issuer transactions and hashes"]
+    OwnershipStore --> OwnershipRead["Company research · insider transactions"]
     C -->|"metadata only or unavailable"| D["Filing notice or coverage state"]
     C -->|"acquired content"| E["Evidence and normalized facts"]
     E --> F["Bounded research packet"]

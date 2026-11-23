@@ -32,6 +32,7 @@ struct CompanyMarketCheck {
 
     static func main() {
         let us = Locale(identifier: "en_US")
+        checkPortfolioPriceChanges()
 
         let sampleUSD = SampleMarketSeries.snapshot(symbol: "NVDA", range: .day)
         for range in MarketRange.allCases {
@@ -122,5 +123,39 @@ struct CompanyMarketCheck {
 
         print("Company market checks: \(passed) passed, \(failures) failed. Authored synthetic data only.")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    static func checkPortfolioPriceChanges() {
+        func quote(_ ticker: String, _ day: String, price: String = "100", change: String = "2",
+                   currency: String = "USD") -> MarketSnapshot {
+            let data = payload(#""ticker":"\#(ticker)","currency":"\#(currency)","range":"1D","status":"available","feed":"Authored IEX","as_of":"\#(day)","price":\#(price),"change":\#(change),"points":[]"#)
+            return decodes(data, symbol: ticker, range: .day)!
+        }
+        func held(_ ticker: String, shares: Decimal, quote: MarketSnapshot?, venue: String = "XNAS") -> PortfolioPriceChanges.Holding {
+            .init(id: ticker + "@" + venue, symbol: ticker, shares: shares, quote: quote)
+        }
+        let latest = "2026-11-23T21:00:00Z"
+        let alpha = quote("GOOG", latest)
+        let apple = quote("AAPL", latest, change: "-1.25")
+        let values = PortfolioPriceChanges.estimate([
+            held("GOOG", shares: 5, quote: alpha), held("GOOG", shares: -2, quote: alpha),
+            held("AAPL", shares: 4, quote: apple),
+            held("GOOGL", shares: 1, quote: quote("GOOGL", latest, change: "0.5")),
+            held("NVDA", shares: 20, quote: quote("NVDA", "2026-11-20T21:00:00Z")),
+            held("TSM", shares: 4, quote: quote("TSM", latest, currency: "CAD")),
+            held("AMZN", shares: 1, quote: quote("NVDA", latest))
+        ])
+        check(values?.marketDay == "2026-11-23", "same Eastern market day")
+        check(values?.impact == 1.5 && values?.included == 4, "exact net day move at current shares")
+        check(values?.drivers.map(\.symbol) == ["GOOG", "AAPL", "GOOGL"], "distinct share classes ordered by absolute impact")
+        check(values?.drivers.map(\.amount) == [6, -5, 0.5], "short shares and declining price contributions are signed")
+        check(values?.drivers.first?.feed == "Authored IEX", "quote attribution stays on the contributing stock")
+        check(PortfolioPriceChanges.estimate([
+            held("NVDA", shares: 5, quote: quote("NVDA", "2026-11-20T21:00:00Z")),
+            held("AAPL", shares: 1, quote: quote("AAPL", latest, change: "null"))
+        ]) == nil, "never promotes stale prices when current prior close is missing")
+        check(PortfolioPriceChanges.estimate([
+            held("AAPL", shares: 5, quote: apple), held("AAPL", shares: 6, quote: quote("AAPL", latest))
+        ]) == nil, "conflicting copies of the same venue quote do not count")
     }
 }

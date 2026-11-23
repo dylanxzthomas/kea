@@ -562,6 +562,7 @@ struct PortfolioPositionsView: View {
                     } label: {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                     }.accessibilityIdentifier("portfolio.updates")
+                    priceChanges
                     if showsAll {
                         combinedPositions
                     } else if !positions.isEmpty {
@@ -812,6 +813,20 @@ struct PortfolioPositionsView: View {
         return quotes.compactMapValues { snapshot in
             guard let price = snapshot.price?.value, snapshot.feed != nil, snapshot.asOf != nil else { return nil }
             return (price: price, currency: snapshot.currency)
+        }
+    }
+
+    @ViewBuilder private var priceChanges: some View {
+        let expected = isSample ? "sample" : market?.id
+        let selected = showsAll ? book.portfolios.flatMap(\.positions) : positions
+        if let expected, quotedSession == expected {
+            let rows = selected.map { position in
+                PortfolioPriceChanges.Holding(id: position.listing?.id ?? position.symbol, symbol: position.symbol,
+                    shares: position.shares, quote: position.currency == "USD" ? quotes[position.listing?.id ?? position.symbol] : nil)
+            }
+            if let change = PortfolioPriceChanges.estimate(rows) {
+                PortfolioPriceChangesOverview(change: change, reportedCount: selected.count)
+            }
         }
     }
 
@@ -1111,6 +1126,47 @@ private struct PositionEditor: View {
                 if let existing { load(existing) }
             }
         }
+    }
+}
+
+private struct PortfolioPriceChangesOverview: View {
+    let change: PortfolioPriceChanges
+    let reportedCount: Int
+    var unreadableAccounts: Int = 0
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(change.drivers.prefix(4)) { driver in
+                    VStack(alignment: .leading, spacing: 3) {
+                        LabeledContent(driver.symbol, value: amount(driver.amount)).monospacedDigit()
+                        Text("\(driver.feed) · \(driver.trade.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                }
+                if change.drivers.count > 4 {
+                    Text("Showing the four largest price effects.").font(.caption).foregroundStyle(Palette.muted)
+                }
+                Text("Estimated from your recorded shares and the reported move since the previous close. Account cash, transfers and trades are separate.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            .padding(.top, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Since previous close").font(.subheadline.weight(.semibold))
+                Text(amount(change.impact)).font(.display(.title2)).monospacedDigit()
+                    .contentTransition(.numericText())
+                let missing = unreadableAccounts > 0 ? " · Some accounts unavailable" : ""
+                Text("\(ResearchDate.display(change.marketDay)) · \(change.included) of \(reportedCount) reported positions\(missing)")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+        }
+        .accessibilityIdentifier("portfolio.priceChanges")
+    }
+
+    private func amount(_ value: Decimal) -> String {
+        "USD " + value.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))
     }
 }
 
