@@ -106,6 +106,28 @@ class OwnerAPITests(unittest.TestCase):
 
     def tearDown(self): self.temp.cleanup()
 
+    def test_issuer_headlines_read_is_authenticated_and_issuer_bounded(self):
+        from backend.issuer_news import IssuerNewsProvider
+        from tests.test_issuer_news import RSS, NOW as NEWS_CLOCK
+
+        calls = []
+        def fetch(source):
+            calls.append(source.publisher)
+            return RSS
+        news = IssuerNewsProvider(fetcher=fetch, now=lambda: NEWS_CLOCK)
+        self.addCleanup(news.close)
+        service = api.OwnerResearchService(self.reader, owner_inspection=True, issuer_news=news)
+        target = "/owner/v1/issuer-news?symbols=NVDA"
+        self.assertEqual(request(service, target, headers=[])[0], 401)
+        self.assertEqual(request(service, "/owner/v1/issuer-news?symbols=MSFT")[0], 400)
+        self.assertEqual(request(service, target + ",NVDA")[0], 400)
+        self.assertEqual(request(self.service, target)[0], 404)
+        self.assertEqual(calls, [])
+        status, payload, _ = request(service, target)
+        self.assertEqual((status, payload["schema_version"]), (200, "issuer-news-v1"))
+        self.assertEqual([row["symbol"] for row in payload["items"]], ["NVDA"])
+        self.assertEqual(calls, ["NVIDIA Newsroom"])
+
     def save(self, version):
         with PilotStore(self.path) as store:
             store.save_version(version, storage_basis=BASIS)

@@ -108,7 +108,7 @@ flowchart TD
 | PortfolioPositions | Named portfolios, share quantities, average cost, cost basis by currency and attributed value where quotes are available | Local holdings and optional market adapter. Sample positions stay in memory |
 | CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
-| MarketNewsDesk and IssuerDisclosureNews | Published disclosure events, original documents, available Kea briefs and matching alert rules | Existing private filing monitor and local rule persistence. Bundled fictional articles serve sample mode |
+| MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, disclosure events, original documents, available Kea briefs and matching alert rules | Private filing monitor, Apple and NVIDIA publisher feeds, and local rule persistence. Bundled fictional articles serve sample mode |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 

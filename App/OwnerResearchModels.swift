@@ -1,5 +1,70 @@
 import Foundation
 
+struct IssuerHeadlineReceipt: Decodable {
+    struct Source: Decodable {
+        enum Status: String, Decodable { case available, stale, unavailable }
+        let symbol: String
+        let publisher: String
+        let feedUrl: String
+        let status: Status
+        let retrievedAt: String?
+    }
+
+    struct Headline: Decodable {
+        enum TimestampKind: String, Decodable { case published, updated }
+        let symbol: String
+        let publisher: String
+        let title: String
+        let url: URL
+        let timestamp: String
+        let timestampKind: TimestampKind
+    }
+
+    private static let publishers = [
+        "AAPL": (name: "Apple Newsroom Australia", feed: "https://www.apple.com/au/newsroom/rss-feed.rss",
+                 article: #"\Ahttps://www\.apple\.com/au/newsroom/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/\z"#),
+        "NVDA": (name: "NVIDIA Newsroom", feed: "https://nvidianews.nvidia.com/cats/press_release.xml",
+                 article: #"\Ahttps://nvidianews\.nvidia\.com/news/[a-zA-Z0-9-]{1,300}/?\z"#),
+    ]
+
+    static var supportedSymbols: Set<String> { Set(publishers.keys) }
+
+    let schemaVersion: String
+    let sources: [Source]
+    let items: [Headline]
+
+    func validate(requested: Set<String>, now: Date) throws {
+        let deadline = now.addingTimeInterval(300)
+        guard schemaVersion == "issuer-news-v1", !requested.isEmpty, requested.isSubset(of: Self.supportedSymbols),
+              Set(sources.map(\.symbol)) == requested, sources.count == requested.count,
+              items.count <= 12 * sources.count, Set(items.map(\.url)).count == items.count else {
+            throw OwnerResearchError.invalidResponse
+        }
+        for source in sources {
+            guard let known = Self.publishers[source.symbol], source.publisher == known.name, source.feedUrl == known.feed else {
+                throw OwnerResearchError.invalidResponse
+            }
+            let headlines = items.filter { $0.symbol == source.symbol }
+            let retrieved = source.retrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+            if source.retrievedAt != nil, retrieved.map({ $0 <= deadline }) != true {
+                throw OwnerResearchError.invalidResponse
+            }
+            if source.status == .unavailable {
+                guard headlines.isEmpty else { throw OwnerResearchError.invalidResponse }
+                continue
+            }
+            guard let retrieved, headlines.count <= 12 else { throw OwnerResearchError.invalidResponse }
+            for headline in headlines {
+                guard headline.publisher == known.name, !headline.title.isEmpty, headline.title.count <= 500,
+                      headline.url.absoluteString.range(of: known.article, options: .regularExpression) != nil,
+                      let date = OwnerFilingCheckValidator.timestamp(headline.timestamp),
+                      date <= deadline, date <= retrieved.addingTimeInterval(300) else { throw OwnerResearchError.invalidResponse }
+            }
+        }
+        guard items.allSatisfy({ requested.contains($0.symbol) }) else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 // Independent private-owner DTOs. They never convert to reviewed ResearchBrief.
 // Decode with ResearchJSON.decoder (wire snake_case) or JSONDecoder (local camelCase),
 // then call OwnerResearchValidator before presenting or restoring a snapshot.

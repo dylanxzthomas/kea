@@ -5,6 +5,7 @@ enum MarketNewsTopic: String, CaseIterable, Codable, Identifiable {
     case operations = "Operations"
     case outlook = "Outlook"
     case filings = "Filings"
+    case companyNews = "Company news"
     var id: Self { self }
 }
 
@@ -20,10 +21,21 @@ struct MarketStory: Identifiable, Equatable {
     var exhibit: URL?
     var publication: String?
     var briefVersion: String?
+    var timestampKind: IssuerHeadlineReceipt.Headline.TimestampKind? = nil
     var publicationLabel: String {
+        if let timestampKind {
+            let dateLabel = date.formatted(date: .abbreviated, time: .shortened)
+            return "\(timestampKind == .updated ? "Updated" : "Published") \(dateLabel)"
+        }
         if let publication, publication.count == 10 { return publication }
         return date.formatted(date: .abbreviated, time: publication == nil ? .omitted : .shortened)
     }
+}
+
+struct MarketNewsSnapshot {
+    let stories: [MarketStory]
+    var coverage: [IssuerHeadlineReceipt.Source] = []
+    var disclosuresUnavailable = false
 }
 
 struct MarketNewsRule: Codable, Equatable, Identifiable {
@@ -41,14 +53,14 @@ struct MarketNewsRule: Codable, Equatable, Identifiable {
 protocol MarketNewsProvider {
     var isSample: Bool { get }
     var name: String { get }
-    func stories() async throws -> [MarketStory]
+    func snapshot() async throws -> MarketNewsSnapshot
 }
 
 struct SampleMarketNews: MarketNewsProvider {
     let isSample = true
     let name = "Kea sample newsroom"
 
-    func stories() async throws -> [MarketStory] {
+    func snapshot() async throws -> MarketNewsSnapshot {
         let calendar = Calendar(identifier: .gregorian)
         let base = Date(timeIntervalSince1970: 1_795_021_200) // November 18, 2026, 17:00 UTC
         let articles: [(String, MarketNewsTopic, String, String)] = [
@@ -65,10 +77,11 @@ struct SampleMarketNews: MarketNewsProvider {
             ("MSFT", .outlook, "Separating bookings from recognized revenue",
              "In this example customers sign multiyear contracts during the quarter. The full contract value may enter bookings while revenue is recognized over time. An investor can look for contract duration and cancellation terms before comparing the two."),
         ]
-        return articles.enumerated().map { index, article in
+        let stories = articles.enumerated().map { index, article in
             MarketStory(id: "sample-news-\(article.0)", symbol: article.0, topic: article.1, headline: article.2,
                         body: article.3, date: calendar.date(byAdding: .day, value: -index, to: base) ?? base, publisher: name)
         }
+        return MarketNewsSnapshot(stories: stories)
     }
 }
 
@@ -76,10 +89,19 @@ struct SampleMarketNews: MarketNewsProvider {
 /// starts generation. The reader links to a ready brief through its normal validated route.
 struct IssuerDisclosureNews: MarketNewsProvider {
     let isSample = false
-    let name = "Issuer disclosures"
-    let load: @MainActor () async throws -> [MarketStory]
+    let name = "Issuer sources"
+    let load: @MainActor () async throws -> MarketNewsSnapshot
 
-    func stories() async throws -> [MarketStory] { try await load() }
+    func snapshot() async throws -> MarketNewsSnapshot { try await load() }
+
+    static func headlines(from receipt: IssuerHeadlineReceipt?) -> [MarketStory] {
+        receipt?.items.compactMap { headline in
+            guard let date = OwnerFilingCheckValidator.timestamp(headline.timestamp) else { return nil }
+            return MarketStory(id: "news:\(headline.url.absoluteString)", symbol: headline.symbol, topic: .companyNews,
+                               headline: headline.title, body: "", date: date, publisher: headline.publisher,
+                               original: headline.url, timestampKind: headline.timestampKind)
+        } ?? []
+    }
 
     static func stories(from watch: OwnerFilingWatch, companies: [ResearchCompany], now: Date) throws -> [MarketStory] {
         try watch.validate(companies: companies, now: now)
@@ -137,9 +159,14 @@ struct MarketNewsEntry: View {
         let session = owner.sessionID
         return IssuerDisclosureNews {
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
-            guard let watch = try await owner.readFilingWatch() else { throw OwnerFilingCheckError.unavailable }
+            async let watch = try? owner.readFilingWatch()
+            async let headlines = try? owner.readIssuerHeadlines()
+            let (monitor, newsroom) = await (watch, headlines)
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
-            return try IssuerDisclosureNews.stories(from: watch, companies: owner.companies, now: Date())
+            let disclosures = monitor.flatMap { try? IssuerDisclosureNews.stories(from: $0, companies: owner.companies, now: Date()) }
+            guard disclosures != nil || newsroom != nil else { throw OwnerFilingCheckError.unavailable }
+            return MarketNewsSnapshot(stories: (disclosures ?? []) + IssuerDisclosureNews.headlines(from: newsroom),
+                                      coverage: newsroom?.sources ?? [], disclosuresUnavailable: disclosures == nil)
         }
     }
     @State private var showing = false
@@ -148,7 +175,7 @@ struct MarketNewsEntry: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("News & alerts").font(.headline).foregroundStyle(Palette.ink)
-                    Text(source.isSample ? "Explore sample articles and watchlist alerts" : "Issuer disclosures and watchlist alerts").font(.footnote).foregroundStyle(Palette.muted)
+                    Text(source.isSample ? "Explore sample articles and watchlist alerts" : "Company news, SEC filings and alert rules").font(.footnote).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
@@ -168,7 +195,7 @@ private struct MarketNewsDesk: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
-    @State private var articles: [MarketStory] = []
+    @State private var snapshot = MarketNewsSnapshot(stories: [])
     @State private var loading = true
     @State private var failed = false
     @State private var latestRequest: UUID?
@@ -186,6 +213,7 @@ private struct MarketNewsDesk: View {
         let companies = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
         return Set(companies.map(\.symbol))
     }
+    private var articles: [MarketStory] { snapshot.stories }
     private var symbols: [String] { Set(articles.map(\.symbol)).union(watched).sorted() }
     private var rules: [MarketNewsRule] {
         (try? JSONDecoder().decode([MarketNewsRule].self, from: provider.isSample ? sampleRules : liveRules)) ?? []
@@ -204,7 +232,7 @@ private struct MarketNewsDesk: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
                     Picker("News view", selection: $alertTab) {
-                        Text(provider is IssuerDisclosureNews ? "Disclosures" : "Articles").tag(false)
+                        Text(provider.isSample || !snapshot.coverage.isEmpty ? "Articles" : "Disclosures").tag(false)
                         Text("In-app alerts").tag(true)
                     }.pickerStyle(.segmented)
                     if alertTab {
@@ -227,12 +255,21 @@ private struct MarketNewsDesk: View {
                             MarketArticleView(story: story, isSample: provider.isSample)
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text("\(story.symbol) · \(story.topic.rawValue)").font(.footnote).foregroundStyle(Palette.muted)
+                                Text(story.timestampKind == nil ? "\(story.symbol) · \(story.topic.rawValue)" : "\(story.symbol) · \(story.publisher)")
+                                    .font(.footnote).foregroundStyle(Palette.muted)
                                 Text(story.headline).font(.headline).foregroundStyle(Palette.ink)
                                 Text(story.publicationLabel).font(.caption).foregroundStyle(Palette.muted)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
                         Hairline()
+                    }
+                    if !alertTab, snapshot.disclosuresUnavailable { coverageNotice("SEC filing updates are temporarily unavailable.") }
+                    if !alertTab {
+                        ForEach(snapshot.coverage.filter { $0.status != .available }, id: \.symbol) { source in
+                            coverageNotice(source.status == .stale
+                                           ? "Showing earlier \(source.publisher) headlines."
+                                           : "\(source.publisher) headlines are temporarily unavailable.")
+                        }
                     }
                 }.padding(20).readableWidth()
             }
@@ -243,6 +280,10 @@ private struct MarketNewsDesk: View {
             .refreshable { await reload() }
             .sheet(isPresented: $editing) { ruleEditor }
         }
+    }
+
+    private func coverageNotice(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Palette.muted)
     }
 
     private var ruleEditor: some View {
@@ -285,9 +326,9 @@ private struct MarketNewsDesk: View {
         let request = UUID()
         latestRequest = request
         do {
-            let result = try await provider.stories()
+            let result = try await provider.snapshot()
             guard latestRequest == request, !Task.isCancelled else { return }
-            articles = result
+            snapshot = result
             failed = false
         } catch {
             guard latestRequest == request, !Task.isCancelled else { return }
@@ -309,7 +350,7 @@ private struct MarketArticleView: View {
                 Text(story.headline).font(.display(.title2)).foregroundStyle(Palette.ink)
                 Text("\(story.publisher) · \(story.publicationLabel)")
                     .font(.footnote).foregroundStyle(Palette.muted)
-                Text(story.body).font(.body).foregroundStyle(Palette.ink)
+                if !story.body.isEmpty { Text(story.body).font(.body).foregroundStyle(Palette.ink) }
                 if let version = story.briefVersion {
                     Button("Read Kea brief") { workspace = OwnerWorkspaceStart(route: .draft(symbol: story.symbol, versionID: version, preferSaved: false)) }.buttonStyle(SecondaryButtonStyle())
                 }

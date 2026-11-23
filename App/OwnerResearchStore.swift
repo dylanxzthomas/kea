@@ -11,6 +11,7 @@ struct OwnerResearchLoaders {
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
+    var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -24,6 +25,7 @@ struct OwnerResearchLoaders {
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
+        issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -40,8 +42,10 @@ struct OwnerResearchLoaders {
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
+         issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
+        self.issuerHeadlines = issuerHeadlines
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
         self.tsmQuarterReport = tsmQuarterReport
@@ -535,6 +539,19 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     var canReadMarket: Bool { loaders?.market != nil }
+
+    func readIssuerHeadlines() async throws -> IssuerHeadlineReceipt? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.issuerHeadlines else { return nil }
+        let session = sessionID
+        let symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(companies.map(\.symbol))
+        guard !symbols.isEmpty else { return nil }
+        let receipt = try await loader(symbols)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try receipt?.validate(requested: symbols, now: now())
+        return receipt
+    }
 
     /// Company price read for the session that asked. Nothing is cached here: the server keeps
     /// prices briefly in memory, and a reply that arrives after a disconnect or a new session is

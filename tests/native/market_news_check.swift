@@ -3,7 +3,7 @@ import Foundation
 @main struct MarketNewsCheck {
     static func main() async throws {
         let provider = SampleMarketNews()
-        let stories = try await provider.stories()
+        let stories = try await provider.snapshot().stories
         precondition(provider.isSample && Set(stories.map(\.id)).count == stories.count)
         precondition(stories.allSatisfy { !$0.body.isEmpty && !$0.publisher.isEmpty && $0.original == nil })
         let watchRule = MarketNewsRule(symbol: nil, topic: .earnings)
@@ -20,7 +20,35 @@ import Foundation
         let restored = try JSONDecoder().decode([MarketNewsRule].self, from: stored)
         precondition(restored == rules && Set(restored.map(\.id)).count == rules.count)
         try verifyDisclosureProjection()
+        try verifyIssuerHeadlines()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
+    }
+
+    private static func verifyIssuerHeadlines() throws {
+        let url = "https://www.apple.com/au/newsroom/2026/11/sample-release/"
+        let stamp = "2026-11-23T12:00:00Z"
+        let now = ISO8601DateFormatter().date(from: stamp)!
+        func projection(url: String) throws -> IssuerHeadlineReceipt {
+            let data: [String: Any] = ["schema_version": "issuer-news-v1", "sources": [
+                ["symbol": "AAPL", "publisher": "Apple Newsroom Australia", "feed_url": "https://www.apple.com/au/newsroom/rss-feed.rss",
+                 "status": "available", "retrieved_at": stamp],
+                ["symbol": "NVDA", "publisher": "NVIDIA Newsroom", "feed_url": "https://nvidianews.nvidia.com/cats/press_release.xml",
+                 "status": "unavailable", "retrieved_at": "2026-11-21T12:00:00Z"],
+            ], "items": [
+                ["symbol": "AAPL", "publisher": "Apple Newsroom Australia", "title": "Example publisher headline", "url": url,
+                 "timestamp": "2026-11-20T00:00:00Z", "timestamp_kind": "updated"],
+            ]]
+            let receipt = try ResearchJSON.decoder.decode(IssuerHeadlineReceipt.self, from: JSONSerialization.data(withJSONObject: data))
+            try receipt.validate(requested: ["AAPL", "NVDA"], now: now)
+            return receipt
+        }
+        let stories = IssuerDisclosureNews.headlines(from: try projection(url: url))
+        precondition(stories.count == 1 && stories[0].body.isEmpty && stories[0].original?.absoluteString == url)
+        precondition(stories[0].topic == .companyNews && stories[0].publicationLabel.hasPrefix("Updated "))
+        do {
+            _ = try projection(url: url + "?redirect=1")
+            preconditionFailure("An unverified original publisher URL was accepted")
+        } catch OwnerResearchError.invalidResponse { }
     }
 
     private static func verifyDisclosureProjection() throws {

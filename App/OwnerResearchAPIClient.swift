@@ -100,6 +100,21 @@ final class OwnerResearchAPIClient {
         return value
     }
 
+    func issuerHeadlines(symbols: Set<String>) async throws -> IssuerHeadlineReceipt? {
+        guard !symbols.isEmpty, symbols.isSubset(of: IssuerHeadlineReceipt.supportedSymbols) else {
+            throw OwnerResearchError.invalidResponse
+        }
+        do {
+            let receipt: IssuerHeadlineReceipt = try await get(path: "owner/v1/issuer-news", query: [
+                .init(name: "symbols", value: symbols.sorted().joined(separator: ",")),
+            ])
+            try receipt.validate(requested: symbols, now: Date())
+            return receipt
+        } catch OwnerResearchError.draftUnavailable {
+            return nil
+        }
+    }
+
     /// Private market read (docs/PRIVATE-MARKET-DATA.md): one ticker and range, validated
     /// against exactly what was asked. Same session, authority and byte bound as Financials.
     func market(symbol: String, range: MarketRange) async throws -> MarketSnapshot {

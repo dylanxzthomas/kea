@@ -9,6 +9,8 @@ Kea’s private stock reader fetches two feeds offered for subscription by the p
 
 ## Private service interface
 
+The authenticated `/owner/v1/issuer-news?symbols=AAPL,NVDA` route reads the configured publisher subset. The app validates the requested symbols, publisher identities, article links, and timestamp kinds before it shows the results. News & alerts combines these items with the separate private filing monitor. A publisher outage leaves SEC disclosures and any other available publisher visible.
+
 Use one shared instance of the provider for the service lifetime. Calling `IssuerNewsProvider.headlines(["AAPL", "NVDA"])` reads the specified publishers. Each result has schema version `issuer-news-v1`, a `sources` array and an `items` array. Each source has `symbol`, `publisher`, `feed_url`, `status` and `retrieved_at`. Each item has `symbol`, `publisher`, `title`, `url`, `timestamp` and `timestamp_kind`. Dates use UTC. Render “Updated” for `updated` and “Published” for `published`.
 
 Each source can return up to 12 unique headlines, newest first. An available source can return an empty feed. A failed refresh returns the earlier successful result marked `stale` while it is at most 24 hours old. An `unavailable` source returns zero articles and preserves its previous retrieval timestamp if one exists. The other publisher can still return headlines.

@@ -24,6 +24,7 @@ from .documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .generate_research import load_config as load_generation_config, _money, _stamp
 from .http_limits import PrivateHTTPSOriginPolicy
+from .issuer_news import IssuerNewsProvider
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
@@ -364,10 +365,11 @@ def verify_runtime_state(config, *, now=utc_now):
 
 class AssistantRuntime:
     """Lifecycle owner. Shutdown executes outside the serve_forever thread."""
-    def __init__(self, config, service, token, *, background_documents=None):
+    def __init__(self, config, service, token, *, background_documents=None, issuer_news=None):
         self.config, self.service, self._token = config, service, token
         self.server, self._server_thread = None, None
         self._background_documents = background_documents
+        self._issuer_news = issuer_news
         self._financial_stop = threading.Event()
         self._financial_thread = None
 
@@ -446,6 +448,8 @@ class AssistantRuntime:
             finally:
                 if self._financial_thread is not None:
                     self._financial_thread.join(timeout=2)
+                if self._issuer_news is not None:
+                    self._issuer_news.close()
 
 
 def build_runtime(config, *, api_key, token, market_environment=None):
@@ -508,18 +512,20 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     if config.market_settings is not None:
         market_environment = os.environ if market_environment is None else market_environment
         market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
+    issuer_news = IssuerNewsProvider()
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
                                 financial_history=OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir),
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
-                                annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data)
+                                annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
+                                issuer_news=issuer_news)
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
                                       filing_watch=watch)
-    return AssistantRuntime(config, service, token, background_documents=background_documents)
+    return AssistantRuntime(config, service, token, background_documents=background_documents, issuer_news=issuer_news)
 
 
 def _credentials(config, environment):
