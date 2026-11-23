@@ -322,6 +322,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
         try await checkSECListings(api, clock: clock, token: token)
         try await checkBrokerage(api, clock: clock, token: token)
+        try await checkBrokerageHistory(api, clock: clock, token: token)
         try await checkAnalysts(api, clock: clock, token: token)
         try await checkHeldListings(api, clock: clock, token: token)
         try await checkQuoteBatch(api, clock: clock, token: token)
@@ -378,6 +379,36 @@ private final class OwnerOfflineHTTP: URLProtocol {
             OwnerOfflineHTTP.status = code
             let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
         }
+        OwnerOfflineHTTP.status = 200
+    }
+
+    private static func checkBrokerageHistory(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let account = String(repeating: "a", count: 64)
+        let stamp = ISO8601DateFormatter().string(from: clock)
+        let earlier = String(ISO8601DateFormatter().string(from: clock.addingTimeInterval(-3 * 86_400)).prefix(10))
+        let later = String(stamp.prefix(10))
+        let points = [["date": earlier, "value": "-9.25"], ["date": later, "value": "10.12345"]]
+        let body: [String: Any] = ["schema_version": "brokerage-value-history-v1", "account_id": account,
+                                  "status": "available", "source": "SnapTrade", "retrieved_at": stamp,
+                                  "currency": "CAD", "points": points]
+        OwnerOfflineHTTP.status = 200
+        OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: body)
+        guard let result = try await api.brokerageHistory(account: account), let request = OwnerOfflineHTTP.captured.last else { preconditionFailure() }
+        precondition(result.points.first?.amount == Decimal(string: "-9.25") && result.currency == "CAD" && result.points.last?.date == later,
+                     "History retains exact signed CAD values and provider dates")
+        precondition(request.httpMethod == "GET" && request.url?.path == "/owner/v1/brokerage-history"
+                     && request.url?.query == "account=" + account && request.httpBody == nil
+                     && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token, "History requests one opaque account only")
+        for broken: [String: Any] in [["account_id": String(repeating: "b", count: 64)],
+                                      ["points": Array(points.reversed())], ["currency": "cad"],
+                                      ["points": [["date": later, "value": "NaN"]]]] {
+            OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: body.merging(broken) { _, new in new })
+            do { _ = try await api.brokerageHistory(account: account); preconditionFailure("Invalid history accepted") }
+            catch OwnerResearchError.invalidResponse { }
+        }
+        OwnerOfflineHTTP.status = 404
+        let unsupported = try await api.brokerageHistory(account: account)
+        precondition(unsupported == nil, "Old owner service has no value-history capability")
         OwnerOfflineHTTP.status = 200
     }
 

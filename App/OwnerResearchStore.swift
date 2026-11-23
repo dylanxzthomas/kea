@@ -20,6 +20,7 @@ struct OwnerResearchLoaders {
     var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
+    var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
@@ -44,6 +45,7 @@ struct OwnerResearchLoaders {
         analystSnapshot = { try await client.analystSnapshot(for: $0) }
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
+        brokerageHistory = { try await client.brokerageHistory(account: $0) }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
@@ -71,6 +73,7 @@ struct OwnerResearchLoaders {
          analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
+         brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
@@ -83,6 +86,7 @@ struct OwnerResearchLoaders {
         self.analystSnapshot = analystSnapshot
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
+        self.brokerageHistory = brokerageHistory
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
@@ -724,6 +728,17 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         try receipt?.validate(now: now())
+        return receipt
+    }
+
+    func readBrokerageHistory(account: String) async throws -> BrokerageValueHistory? {
+        try Task.checkCancellation()
+        guard BrokerageValueHistory.validAccount(account), isConnected, let loader = loaders?.brokerageHistory else { return nil }
+        let session = sessionID
+        let receipt = try await loader(account)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try receipt?.validate(account: account, now: now())
         return receipt
     }
 

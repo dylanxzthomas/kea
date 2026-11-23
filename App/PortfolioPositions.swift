@@ -1205,6 +1205,15 @@ private struct LinkedBrokerageAccounts: View {
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {
                     Text(account.name).font(.title3.weight(.semibold))
+                    NavigationLink {
+                        BrokerageValueHistoryView(accountName: account.name, accountID: account.id) {
+                            try await owner.readBrokerageHistory(account: account.id)
+                        }
+                    } label: {
+                        Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+                    }
+                    .accessibilityIdentifier("brokerage.history.\(account.id)")
                     SectionHeader(title: "Positions", detail: asOf(account.positionsAsOf))
                     if let positions = account.positions {
                         if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }

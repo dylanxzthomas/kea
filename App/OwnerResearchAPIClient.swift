@@ -205,6 +205,15 @@ final class OwnerResearchAPIClient {
         catch OwnerResearchError.serverStatus(let code) where code == 405 || code == 501 { return nil }
     }
 
+    func brokerageHistory(account: String) async throws -> BrokerageValueHistory? {
+        guard BrokerageValueHistory.validAccount(account) else { throw OwnerResearchError.invalidResponse }
+        let receipt: BrokerageValueHistory? = try await optionalOwnerRead(path: "owner/v1/brokerage-history", query: [
+            .init(name: "account", value: account)
+        ])
+        try receipt?.validate(account: account, now: Date())
+        return receipt
+    }
+
     func reportingCalendar(symbols: Set<String>) async throws -> IssuerCalendarReceipt? {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse

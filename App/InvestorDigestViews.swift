@@ -410,6 +410,7 @@ struct PortfolioFilingLookup {
 #if os(iOS)
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 
 /// The app's one spoken-briefing session: a single on-device synthesizer using the shared audio
 /// session (.playback / .spokenAudio). Speech starts only from Play, never restarts on its own, and an
@@ -429,6 +430,9 @@ import AVFoundation
     private var segments: [ObjectIdentifier: String] = [:]
     private var last: ObjectIdentifier?
     private var interruption: NSObjectProtocol?
+    private var routeChange: NSObjectProtocol?
+    private var playbackID: UUID?
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
     override private init() {
         super.init()
@@ -437,6 +441,12 @@ import AVFoundation
             let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
             Task { @MainActor in DigestSpeechSession.shared.interrupted(began: began) }
         }
+        routeChange = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            if reason == .oldDeviceUnavailable {
+                Task { @MainActor in DigestSpeechSession.shared.interrupted(began: true) }
+            }
+        }
     }
 
     func isCurrent(_ key: String) -> Bool { self.key == key && state != .idle }
@@ -444,11 +454,13 @@ import AVFoundation
     /// Explicit Play only. Replaces anything already speaking.
     func play(_ script: DigestBriefingScript, key: String) {
         stop()
-        guard activate() else { return }
+        guard !script.segments.isEmpty, activate() else { return }
         self.script = script
         self.key = key
         problem = nil
         state = .speaking
+        installRemoteControls()
+        updateNowPlaying()
         let voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
         for segment in script.segments {
             let utterance = AVSpeechUtterance(string: segment.speech)
@@ -461,15 +473,16 @@ import AVFoundation
     }
 
     func pause() {
-        guard state == .speaking else { return }
-        synthesizer.pauseSpeaking(at: .word)
+        guard state == .speaking, synthesizer.pauseSpeaking(at: .word) else { return }
         state = .paused
+        updateNowPlaying()
     }
 
     func resume() {
-        guard state == .paused, activate() else { return }
-        synthesizer.continueSpeaking()
+        guard state == .paused, activate(), synthesizer.continueSpeaking() else { return }
         state = .speaking
+        problem = nil
+        updateNowPlaying()
     }
 
     func stop() {
@@ -480,6 +493,7 @@ import AVFoundation
         script = nil
         key = nil
         state = .idle
+        clearRemoteControls()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -505,12 +519,64 @@ import AVFoundation
         if began, state == .speaking {
             synthesizer.pauseSpeaking(at: .immediate)
             state = .paused
+            updateNowPlaying()
         }
+    }
+
+    private func installRemoteControls() {
+        let identity = UUID()
+        playbackID = identity
+        let commands = MPRemoteCommandCenter.shared()
+        register(commands.playCommand, session: identity) { $0.resume() }
+        register(commands.pauseCommand, session: identity) { $0.pause() }
+        register(commands.stopCommand, session: identity) { $0.stop() }
+        register(commands.togglePlayPauseCommand, session: identity) { session in
+            if session.state == .speaking { session.pause() } else { session.resume() }
+        }
+    }
+
+    private func register(_ command: MPRemoteCommand, session: UUID, action: @escaping @MainActor (DigestSpeechSession) -> Void) {
+        command.isEnabled = true
+        let target = command.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.playbackID == session else { return }
+                action(self)
+            }
+            return .success
+        }
+        remoteTargets.append((command, target))
+    }
+
+    private func updateNowPlaying() {
+        guard playbackID != nil else { return }
+        // System controls carry a generic title, separate from in-app holdings and script text.
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: "Kea briefing",
+            MPMediaItemPropertyArtist: "Kea",
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyPlaybackRate: state == .speaking ? 1.0 : 0.0,
+        ]
+        if #available(iOS 18.0, *) { info[MPNowPlayingInfoPropertyExcludeFromSuggestions] = true }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func clearRemoteControls() {
+        guard playbackID != nil else { return }
+        playbackID = nil
+        for (command, target) in remoteTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        remoteTargets.removeAll()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
-        Task { @MainActor in self.currentSegment = self.segments[id] }
+        Task { @MainActor in
+            guard let segment = self.segments[id] else { return }
+            self.currentSegment = segment
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -519,6 +585,7 @@ import AVFoundation
             guard id == self.last else { return }
             self.state = .finished
             self.currentSegment = nil
+            self.clearRemoteControls()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }

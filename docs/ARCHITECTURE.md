@@ -71,12 +71,15 @@ flowchart TD
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
+    LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
     LinkedAccounts --> HoldingsDigest
     HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
     HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC
     SearchSEC --> SECCompany["Verified SEC listing · original company profile and filings"]
+    SECCompany --> ReportedChanges["What changed · matched periods and figures within one filing"]
+    SECCompany --> ListedFollow["Follow filings · exact listing"]
     SECCompany --> ListingFinancials["Listed financials · annual, quarterly and as-filed statements"]
     ListingFinancials --> DCF
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
@@ -113,6 +116,8 @@ flowchart TD
     Hub --> Sources["Company Sources"]
     Sources --> FilingBrowser["Company filing browser · forms and dates"]
     Updates --> Events["Automatic SEC filing changes"]
+    Updates --> ListedFilingFeed["Followed stock filings · recent originals and source check times"]
+    ListedFollow --> ListedFilingFeed
     Updates --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
     ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]

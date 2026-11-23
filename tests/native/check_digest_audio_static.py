@@ -31,9 +31,17 @@ def main():
     assert "continueSpeaking" in session and session.count("continueSpeaking") == 1
     resume = session[session.index("func resume()"):session.index("func stop()")]
     assert "continueSpeaking" in resume
-    interrupted = session[session.index("private func interrupted"):session.index("nonisolated func speechSynthesizer")]
+    interrupted = session[session.index("private func interrupted"):session.index("private func installRemoteControls")]
     assert "pauseSpeaking" in interrupted and "continueSpeaking" not in interrupted and "resume()" not in interrupted
     assert "speech.resume()" in view and view.count("speech.resume()") == 1
+    assert ".oldDeviceUnavailable" in session
+    for command in ("playCommand", "pauseCommand", "stopCommand", "togglePlayPauseCommand"):
+        assert f"register(commands.{command}" in session
+    assert "self.playbackID == session" in session and "command.removeTarget(target)" in session
+    now_playing = session[session.index("private func updateNowPlaying"):session.index("private func clearRemoteControls")]
+    assert 'MPMediaItemPropertyTitle: "Kea briefing"' in now_playing
+    assert "MPNowPlayingInfoPropertyExcludeFromSuggestions" in now_playing
+    assert "script." not in now_playing and "account." not in now_playing
 
     # Stops on scope or date change and when the digest goes away; one briefing per scope and day.
     assert ".onChange(of: speechKey) { _, key in speech.stop(unless: key) }" in view
