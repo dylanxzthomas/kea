@@ -50,7 +50,7 @@ struct SECListingSearchReceipt: Decodable {
 }
 
 struct SECListingDetailReceipt: Decodable {
-    struct Filing: Decodable, Identifiable {
+    struct Filing: Decodable, Identifiable, Equatable {
         let form: String
         let accession: String
         let filedAt: String
@@ -70,6 +70,63 @@ struct SECListingDetailReceipt: Decodable {
     let financialsRetrievedAt: String?
     let filings: [Filing]
     let annualMetrics: [Metric]
+    /// Optional `company_profile`. Absent or null from older servers; an unreadable value is ignored
+    /// rather than failing the receipt, so financials and filings always remain usable.
+    var companyProfile: LossyCompanyProfile? = nil
+
+    /// Official SEC EDGAR company record fields. It inherits `filingsRetrievedAt` as its retrieval time.
+    struct CompanyProfile: Decodable, Equatable {
+        struct Industry: Decodable, Equatable {
+            /// The SEC's four-digit Standard Industrial Classification code.
+            let code: String
+            let name: String
+        }
+        struct FormerName: Decodable, Equatable {
+            let name: String
+            let from: String?
+            let to: String?
+        }
+        let industry: Industry?
+        let formerNames: [FormerName]
+        /// The latest original 10-K, 20-F or 40-F.
+        let businessReport: Filing?
+    }
+
+    struct LossyCompanyProfile: Decodable {
+        let value: CompanyProfile?
+        init(from decoder: Decoder) throws { value = try? CompanyProfile(from: decoder) }
+        init(_ value: CompanyProfile?) { self.value = value }
+    }
+
+    /// The profile only when every field passes; otherwise nil, without affecting the rest of the receipt.
+    func validatedProfile(now: Date) -> CompanyProfile? {
+        guard let profile = companyProfile?.value, let raw = filingsRetrievedAt,
+              let retrieved = OwnerFilingCheckValidator.timestamp(raw), retrieved <= now.addingTimeInterval(300) else { return nil }
+        func text(_ value: String, limit: Int) -> Bool {
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value.count <= limit
+                && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        }
+        func day(_ value: String?) -> Date?? {
+            guard let value else { return .some(nil) }
+            guard value.count == 10, let date = OwnerFilingCheckValidator.timestamp(value, dateAllowed: true), date <= retrieved else { return nil }
+            return .some(date)
+        }
+        if let industry = profile.industry {
+            guard industry.code.range(of: #"\A[0-9]{4}\z"#, options: .regularExpression) != nil, text(industry.name, limit: 160) else { return nil }
+        }
+        guard profile.formerNames.count <= 8,
+              Set(profile.formerNames.map { "\($0.name)|\($0.from ?? "")|\($0.to ?? "")" }).count == profile.formerNames.count else { return nil }
+        for former in profile.formerNames {
+            guard text(former.name, limit: 200), let from = day(former.from), let to = day(former.to) else { return nil }
+            if let from, let to, from > to { return nil }
+        }
+        if let report = profile.businessReport {
+            guard ["10-K", "20-F", "40-F"].contains(report.form),
+                  let filed = day(report.filedAt), filed != nil,
+                  listing.originalURL(report.documentUrl, accession: report.accession) != nil else { return nil }
+        }
+        return profile
+    }
 
     func validate(expected: SECListing, now: Date) throws {
         func date(_ text: String) -> Date? {

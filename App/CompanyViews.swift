@@ -314,6 +314,40 @@ struct SECPeerSelection: Codable, Equatable {
 }
 // END FOUNDATION SEC PEER COMPARISON
 
+// BEGIN FOUNDATION SEC LISTING ABOUT
+/// Text for the SEC listing About section. Pointers to the original report only; no generated summary.
+enum SECListingAbout {
+    /// Where the annual report describes the business and how it earns revenue.
+    static func businessGuide(form: String) -> String {
+        switch form {
+        case "10-K": "Item 1 (Business) of this annual report describes the company’s products, segments and how it earns revenue."
+        case "20-F": "Item 4 (Information on the Company) of this annual report describes the company’s business and how it earns revenue."
+        case "40-F": "The annual information form filed with this report describes the company’s business and how it earns revenue."
+        default: "The original annual report describes the company’s business."
+        }
+    }
+
+    /// "From Jan 2, 2001 to Mar 4, 2005", "Until Mar 4, 2005", "From Jan 2, 2001", or "Dates not reported".
+    static func dates(from: String?, to: String?, locale: Locale = .current) -> String {
+        func day(_ value: String) -> String {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+            let parts = value.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return value }
+            var style = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)
+            style.timeZone = TimeZone(secondsFromGMT: 0)!
+            return date.formatted(style)
+        }
+        switch (from, to) {
+        case let (from?, to?): return "From \(day(from)) to \(day(to))"
+        case let (nil, to?): return "Until \(day(to))"
+        case let (from?, nil): return "From \(day(from))"
+        case (nil, nil): return "Dates not reported"
+        }
+    }
+}
+// END FOUNDATION SEC LISTING ABOUT
+
 struct SECListingView: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -577,7 +611,10 @@ private struct SECListingReader: View {
 
     private enum StateOfRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
 
+    private enum Anchor: Hashable { case financials, compare, filings }
+
     var body: some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
@@ -591,13 +628,23 @@ private struct SECListingReader: View {
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
                 case .loaded(let receipt):
-                    figures(receipt)
-                    SECPeerComparisonSection(first: listing, firstReceipt: receipt)
+                    about(receipt)
+                    // The detailed sections stay one tap away.
+                    HStack(spacing: 16) {
+                        Button("Financials") { withAnimation { reader.scrollTo(Anchor.financials, anchor: .top) } }
+                        Button("Compare") { withAnimation { reader.scrollTo(Anchor.compare, anchor: .top) } }
+                        Button("Filings") { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } }
+                    }
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
                     Hairline()
-                    filings(receipt)
+                    VStack(alignment: .leading, spacing: 18) { figures(receipt) }.id(Anchor.financials)
+                    SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
+                    Hairline()
+                    VStack(alignment: .leading, spacing: 18) { filings(receipt) }.id(Anchor.filings)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
         }
         .canvasBackground().navigationTitle(listing.symbol).navigationBarTitleDisplayMode(.inline)
         .task(id: pass) {
@@ -608,6 +655,69 @@ private struct SECListingReader: View {
                 state = result.map(StateOfRead.loaded) ?? .missing
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
+        }
+    }
+
+    /// Official SEC company record fields only: the SEC's industry classification, former registered names
+    /// and a route to the latest original annual report. No written business summary is generated here.
+    @ViewBuilder private func about(_ receipt: SECListingDetailReceipt) -> some View {
+        let profile = receipt.validatedProfile(now: Date())
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "About", detail: "From SEC EDGAR company records")
+            if let profile, let checked = receipt.filingsRetrievedAt {
+                Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
+                aboutBlock("Business and revenue model") {
+                    if let report = profile.businessReport, let url = listing.originalURL(report.documentUrl, accession: report.accession) {
+                        Text(SECListingAbout.businessGuide(form: report.form))
+                            .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        CompactSECFilingLink(title: "Business and revenue model · \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
+                    } else {
+                        Text("No original 10-K, 20-F or 40-F was found in the checked SEC filings. Recent filings are listed below.")
+                            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                aboutBlock("SEC industry classification") {
+                    if let industry = profile.industry {
+                        Text("\(industry.name) · SIC \(industry.code)").font(.subheadline).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("The SEC’s filing classification. It doesn’t describe how the company earns money; the annual report does.")
+                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("The SEC record has no industry classification for this filer.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                if !profile.formerNames.isEmpty {
+                    DisclosureGroup("Former registered names (\(profile.formerNames.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Names this issuer previously used with the SEC, with the dates EDGAR reports.")
+                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            ForEach(Array(profile.formerNames.enumerated()), id: \.offset) { _, former in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(former.name).font(.subheadline)
+                                    Text(SECListingAbout.dates(from: former.from, to: former.to)).font(.caption).foregroundStyle(Palette.muted)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                Text("Products, platforms and segments aren’t summarized here. The original annual report describes them.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("The SEC company profile isn’t available from this private desk yet. Annual financials and filings below are unaffected.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func aboutBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
+            content()
         }
     }
 
