@@ -811,6 +811,12 @@ struct CompanyHub: View {
             CompanyRecentFilings(company: company) {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Original sources")
+                    if !company.cik.isEmpty {
+                        companyResearchLink("Browse all filings", detail: "Annual, quarterly, material updates and prospectuses by date") {
+                            CompanyFilingBrowserView(company: company)
+                        }
+                        .accessibilityIdentifier("company.filingBrowser")
+                    }
                     edgarButton
                     OwnerInvestorRelationsLink(company: company)
                 }
