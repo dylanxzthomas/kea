@@ -54,6 +54,8 @@ Build 15 includes the followed-filing shortcut, cash-generation screens, same-co
 
 The development checkout after build 15 includes opt-in filing notifications. A simulator run with an isolated private service fixture observed exactly one iOS banner for a new AMD quarterly report and opened its exact SEC filing from the banner. Opening In-app alerts did not request permission, and enabling Filing notifications did. An unavailable monitor, the first verified read and an older filing did not notify. This path runs while Kea is open and checking the connected monitor.
 
+Opus’s Saved search opens the exact saved version offline. The simulator matched a ticker, company name and saved title, opened two distinct private versions for NVIDIA, preserved the query on return and reopened the expected version after relaunch. An expired save's title stayed hidden and could not be found by title. The example save retained its sample label. The assertions passed, and Xcode's screenshot bundle was incomplete after the run. The test log is retained at `/tmp/kea-build9-ui/savedsearch16d.log`.
+
 The current private Financials service exposes three audited annual revenue figures from TSMC’s original 20-F. The native client combined FY2025 revenue, operating cash flow and capital expenditure from that report to verify a 26.32% free cash flow margin. The same private-service check verified comparable same-filing annual margins for Apple, Alphabet, AMD and Broadcom. NVIDIA’s standardized margin remains unavailable with the present source mapping. [TSMC FY2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
 
 ## November 22 private iPhone build

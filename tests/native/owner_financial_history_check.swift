@@ -49,6 +49,7 @@ import Foundation
         try verifyBalanceSheets()
         try verifyCashFlowStatements()
         try verifyOriginalTSMCashFlow()
+        try verifyIssuerCashFlow()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -67,6 +68,45 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyIssuerCashFlow() throws {
+        let nvidia = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
+        let figures = ["revenue": "500", "operating_cash_flow": "200",
+                       "purchases_of_property_equipment_and_intangible_assets": "35", "financed_asset_principal": "5"]
+        let filing = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"
+        let report: [String: Any] = ["period_start": "2025-01-27", "period_end": "2026-01-25",
+                                     "form": "10-K", "filed_at": "2026-02-25", "accession": "0001045810-26-000021",
+                                     "source_url": filing, "retrieved_at": attempt, "unit": "USD",
+                                     "method": "nvidia-free-cash-flow-fy2026", "values": figures]
+        var object = response()
+        object["symbol"] = nvidia.symbol
+        object["cik"] = nvidia.cik
+        object["source_url"] = "https://data.sec.gov/api/xbrl/companyfacts/CIK\(nvidia.cik).json"
+        object["status"] = "unavailable"
+        object["metrics"] = OwnerFinancialHistory.Metric.ID.core.map { metric in
+            ["id": metric.rawValue, "label": metric.label, "status": "unavailable", "accounting_basis": NSNull(),
+             "taxonomy": NSNull(), "concept": NSNull(), "unit": NSNull(), "annual": [], "quarterly": []] as [String: Any]
+        }
+        object["issuer_free_cash_flow"] = [report]
+        let validatedReport = try validated(object, issuer: nvidia).issuerFreeCashFlow?.first
+        precondition(validatedReport?.freeCash == 160 && validatedReport?.margin == Decimal(32) / 100)
+        precondition(validatedReport?.sourceUrl == filing)
+        for (key, value) in [("unit", "CAD"), ("period_start", "2025-10-27"), ("retrieved_at", "2027-01-01T12:00:00Z"),
+                             ("source_url", "https://example.org/"), ("method", "standardized")] {
+            object["issuer_free_cash_flow"] = [report.merging([key: value]) { _, replacement in replacement }]
+            try mustReject(object, issuer: nvidia)
+        }
+        for (line, value) in [("financed_asset_principal", "-5"), ("revenue", "0"), ("operating_cash_flow", "2e4"), ("extra", "1")] {
+            let changed = figures.merging([line: value]) { _, replacement in replacement }
+            object["issuer_free_cash_flow"] = [report.merging(["values": changed]) { _, replacement in replacement }]
+            try mustReject(object, issuer: nvidia)
+        }
+        object["issuer_free_cash_flow"] = [report, report]
+        try mustReject(object, issuer: nvidia)
+        var other = response()
+        other["issuer_free_cash_flow"] = [report]
+        try mustReject(other)
     }
 
     private static func verifyExtendedHistory() throws {

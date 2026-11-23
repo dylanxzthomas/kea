@@ -112,6 +112,54 @@ struct OwnerFinancialHistory: Decodable {
     var balanceSheets: BalanceSheets? = nil
     var cashFlowStatements: CashFlowStatements? = nil
     var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
+    var issuerFreeCashFlow: [IssuerCashFlow]? = nil
+
+    struct IssuerCashFlow: Decodable, Identifiable {
+        enum Line: String, CaseIterable {
+            case revenue, operating = "operating_cash_flow"
+            case purchases = "purchases_of_property_equipment_and_intangible_assets"
+            case principal = "financed_asset_principal"
+
+            var label: String {
+                switch self {
+                case .revenue: "Revenue"
+                case .operating: "Operating cash flow"
+                case .purchases: "Property, equipment and intangible asset purchases"
+                case .principal: "Principal paid on financed assets"
+                }
+            }
+        }
+
+        let periodStart: String
+        let periodEnd: String
+        let form: String
+        let filedAt: String
+        let accession: String
+        let sourceUrl: String
+        let retrievedAt: String
+        let unit: String
+        let method: String
+        let values: [String: String]
+
+        var id: String { periodEnd }
+
+        func amount(_ line: Line) -> Decimal? {
+            guard let raw = values[line.rawValue],
+                  raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+
+        var freeCash: Decimal? {
+            guard let operating = amount(.operating), let purchases = amount(.purchases), purchases >= 0,
+                  let principal = amount(.principal), principal >= 0 else { return nil }
+            return operating - purchases - principal
+        }
+
+        var margin: Decimal? {
+            guard let revenue = amount(.revenue), revenue > 0, let freeCash else { return nil }
+            return freeCash / revenue
+        }
+    }
 
     struct CashFlowStatements: Decodable {
         let annual: [Report]
@@ -347,6 +395,26 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    private func validateIssuerCashFlow(_ reports: [IssuerCashFlow], now: Date) throws {
+        let dates = ["2026-01-25": "2025-01-27", "2025-01-26": "2024-01-29", "2024-01-28": "2023-01-30"]
+        guard (symbol, cik) == ("NVDA", "0001045810"), reports.first?.periodEnd == "2026-01-25",
+              reports.count <= dates.count, let retrieved = reports.first?.retrievedAt,
+              let acquired = OwnerFilingCheckValidator.timestamp(retrieved), acquired <= now.addingTimeInterval(60),
+              let filed = Self.calendarDay("2026-02-25"), filed <= acquired,
+              zip(reports, reports.dropFirst()).allSatisfy({ $0.0.periodEnd > $0.1.periodEnd }) else {
+            throw OwnerResearchError.invalidResponse
+        }
+        let keys = Set(IssuerCashFlow.Line.allCases.map(\.rawValue))
+        for report in reports {
+            guard dates[report.periodEnd] == report.periodStart, report.form == "10-K", report.filedAt == "2026-02-25",
+                  report.accession == "0001045810-26-000021", report.retrievedAt == retrieved, report.unit == "USD",
+                  report.sourceUrl == "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+                  report.method == "nvidia-free-cash-flow-fy2026", Set(report.values.keys) == keys, report.margin != nil else {
+                throw OwnerResearchError.invalidResponse
+            }
+        }
+    }
+
     /// Rows from the same filing and period can share a currency and a common-size denominator.
     struct Statement {
         let revenue: Point
@@ -394,6 +462,7 @@ struct OwnerFinancialHistory: Decodable {
             try cashFlowStatements.validate(issuer: issuer, currency: currency, acquired: acquired, depth: depth)
         }
         if let filedCashFlowStatements { try validateFiledCashFlows(filedCashFlowStatements, now: now) }
+        if let issuerFreeCashFlow { try validateIssuerCashFlow(issuerFreeCashFlow, now: now) }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)

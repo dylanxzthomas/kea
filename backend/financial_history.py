@@ -20,6 +20,7 @@ from .research_api import (
     company_facts_url, filing_url, utc_now, valid_filing_date, valid_iso_timestamp,
 )
 from .documents import FetchResponse
+from .nvda_annual_cash_flow import NVDA_FY2026, NVDA_FY2026_URL, extract_nvda_annual_cash_generation
 from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow
 
 
@@ -38,7 +39,11 @@ _BASIS = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 _PRESENTATION_CURRENCY = {"0001046179": "TWD"}
 _RECEIPT_SCHEMA = "sec-company-facts-receipt-v1"
 _TSM_CASH_FLOW_SLOT = "tsm-annual-cash-flow"
-_TSM_CASH_FLOW_SCHEMA = "sec-tsm-annual-cash-flow-receipt-v1"
+_NVDA_CASH_FLOW_SLOT = "nvda-fy2026-cash-generation"
+_FILED_CASH_FLOW = {
+    _TSM_CASH_FLOW_SLOT: (TSM_FY2025.cik, TSM_FY2025_URL, "sec-tsm-annual-cash-flow-receipt-v1"),
+    _NVDA_CASH_FLOW_SLOT: (NVDA_FY2026.cik, NVDA_FY2026_URL, "sec-nvda-fy2026-cash-generation-receipt-v1"),
+}
 _MAX_HEADER_BYTES = 1024
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
@@ -392,13 +397,12 @@ def _receipt_clock(value):
 
 
 def _receipt_header(cik, source_url, retrieved_at, raw_sha256, *, now):
-    tsm_filing = cik == _TSM_CASH_FLOW_SLOT
-    expected_url = TSM_FY2025_URL if tsm_filing else company_facts_url(cik)
+    filing = _FILED_CASH_FLOW.get(cik)
+    issuer, expected_url, schema = filing if filing else (cik, company_facts_url(cik), _RECEIPT_SCHEMA)
     if (source_url != expected_url or not isinstance(raw_sha256, str) or not _SHA256.fullmatch(raw_sha256)
             or _receipt_clock(retrieved_at) > _receipt_clock(now)):
         raise FinancialHistoryUnavailable()
-    return {"schema": _TSM_CASH_FLOW_SCHEMA if tsm_filing else _RECEIPT_SCHEMA,
-            "cik": TSM_FY2025.cik if tsm_filing else cik, "source_url": source_url,
+    return {"schema": schema, "cik": issuer, "source_url": source_url,
             "retrieved_at": retrieved_at, "raw_sha256": raw_sha256}
 
 
@@ -412,11 +416,14 @@ def _verified_bytes(cik, raw, header):
     if (type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
             or not hmac.compare_digest(sha256(raw).hexdigest(), header["raw_sha256"])):
         raise FinancialHistoryUnavailable()
-    if cik == _TSM_CASH_FLOW_SLOT:
+    if cik in _FILED_CASH_FLOW:
+        response = FetchResponse(200, raw, header["source_url"])
+        when = header["retrieved_at"]
         try:
-            reports = extract_tsm_annual_cash_flow(FetchResponse(200, raw, header["source_url"]),
-                                                   filing=TSM_FY2025, fiscal_year=2025,
-                                                   retrieved_at=header["retrieved_at"])
+            if cik == _TSM_CASH_FLOW_SLOT:
+                reports = extract_tsm_annual_cash_flow(response, filing=TSM_FY2025, fiscal_year=2025, retrieved_at=when)
+            else:
+                reports = extract_nvda_annual_cash_generation(response, retrieved_at=when)
         except (ResearchError, ValueError, RecursionError) as exc:
             raise FinancialHistoryUnavailable() from exc
         return {"retrieved_at": header["retrieved_at"], "reports": reports}
@@ -453,7 +460,7 @@ class _FinancialReceipts:
 
     @staticmethod
     def _name(cik):
-        if cik == _TSM_CASH_FLOW_SLOT:
+        if cik in _FILED_CASH_FLOW:
             return f"{cik}.receipt"
         return f"company-facts-{cik}.receipt"
 
@@ -591,10 +598,15 @@ class OwnerFinancialHistory:
 
     def _present(self, symbol, record, extended=False):
         result = _reader_record(symbol, record, extended)
-        if self._receipts is not None and record["cik"] == TSM_FY2025.cik:
-            receipt = self._receipts.read(_TSM_CASH_FLOW_SLOT, self.now())
+        extra = {
+            TSM_FY2025.cik: (_TSM_CASH_FLOW_SLOT, "filed_cash_flow_statements"),
+            NVDA_FY2026.cik: (_NVDA_CASH_FLOW_SLOT, "issuer_free_cash_flow"),
+        }.get(record["cik"])
+        if self._receipts is not None and extra is not None:
+            slot, field = extra
+            receipt = self._receipts.read(slot, self.now())
             if receipt is not None:
-                result["filed_cash_flow_statements"] = deepcopy(receipt["reports"])
+                result[field] = deepcopy(receipt["reports"])
         return result
 
     def history(self, symbol, *, extended=False):
@@ -653,10 +665,16 @@ class OwnerFinancialHistory:
 
     def import_tsm_annual_cash_flow(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the checked primary 20-F separately from the Company Facts snapshot."""
+        return self._import_filed_cash_flow(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)
+
+    def import_nvda_annual_cash_generation(self, raw, *, source_url, retrieved_at, raw_sha256):
+        """Retain the original 10-K inputs for NVIDIA's separate non-GAAP measure."""
+        return self._import_filed_cash_flow(_NVDA_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)
+
+    def _import_filed_cash_flow(self, slot, raw, source_url, retrieved_at, raw_sha256):
         if self._receipts is None:
             raise FinancialHistoryUnavailable()
         now = self.now()
-        slot = _TSM_CASH_FLOW_SLOT
         header = _receipt_header(slot, source_url, retrieved_at, raw_sha256, now=now)
         record = _verified_bytes(slot, raw, header)
         try:

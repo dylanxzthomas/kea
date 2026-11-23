@@ -70,6 +70,7 @@ flowchart TD
     Hub --> Financials
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Statements --> CashPeriodCompare["Compare cash flow periods · same issuer, currency and interval"]
+    Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
@@ -114,6 +115,7 @@ flowchart TD
     Financials --> Evidence
     Statements --> Evidence
     CashPeriodCompare --> Evidence
+    IssuerCashFlow --> Evidence
     Calls --> Evidence
     Estimates --> Evidence
     Calendar --> Research
@@ -138,6 +140,7 @@ flowchart TD
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |
 | CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |
+| Issuer cash flow | NVIDIA’s annual consolidated revenue and three cash flow inputs, with the issuer’s FY2026 non-GAAP formula | Retained original NVIDIA 10-K and exact annual periods. Displayed in Financials alongside the original inputs |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |

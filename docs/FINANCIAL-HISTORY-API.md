@@ -40,6 +40,12 @@ TSMC’s optional `filed_cash_flow_statements` array carries the consolidated an
 
 A TSMC original statement can also carry `annual_revenue`, a positive decimal string in full TWD. It is the undimensioned consolidated `ifrs-full:RevenueFromContractsWithCustomers` value for that exact fiscal period in the same 20-F. The app can pair it with operating cash flow and capital expenditure from that filing to calculate annual free cash flow margin. If SEC Company Facts supplies a different IFRS revenue concept, its earlier periods remain a separate series and any quarterly series keeps its own basis and source. Older receipts can omit `annual_revenue`. [TSMC consolidated statements](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
 
+## NVIDIA's cash flow definition
+
+For NVDA, the optional `issuer_free_cash_flow` array carries up to three consolidated annual periods from its FY2026 10-K in USD. Each row carries `period_start`, `period_end`, `form`, `filed_at`, `accession`, `source_url`, `retrieved_at`, `unit`, `method` and `values`. Under `method: nvidia-free-cash-flow-fy2026`, `values` contains `revenue`, `operating_cash_flow`, `purchases_of_property_equipment_and_intangible_assets`, and `financed_asset_principal` as full USD decimal strings. All four inputs come from the same filing and exact fiscal interval. Purchases and principal are nonnegative outlays. Revenue must be positive.
+
+The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year. It deducts both outlays from operating cash flow, and divides that result by revenue for the margin. This series stays separate from Kea's standardized free cash flow screener and peer comparison. The original 10-K provides the inputs, and the issuer's FY2026 release provides the definition and reconciled FY2026 and FY2025 totals. [NVIDIA 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm) · [NVIDIA earnings reconciliation](https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2026)
+
 ## Availability and operation
 
 - `200` with `status: unavailable` means the SEC returned no Company Facts file or no compatible observations. For a verified file containing no compatible observations, `retrieved_at` identifies the acquisition.

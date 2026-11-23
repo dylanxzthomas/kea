@@ -115,6 +115,7 @@ struct OwnerFinancialHistorySection: View {
             balanceSheet(history)
             statementSummary(history)
             cashFlowSections(history, depth: depth)
+            if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
             let original = history.filedCashFlowStatements?.first
             let showsOriginal = period == .annual && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
@@ -130,6 +131,7 @@ struct OwnerFinancialHistorySection: View {
                 periodPicker
                 cashFlowSections(history, depth: depth)
             }
+            if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
             SectionStatusView(status: .empty, title: "SEC Company Facts history unavailable",
                               message: "SEC Company Facts has no compatible reported series for \(company.symbol). Other figures may appear in individual filings.")
             originalLink
@@ -203,6 +205,49 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @State private var cashFlowEnd: String?
+    @State private var issuerCashFlowEnd: String?
+
+    @ViewBuilder private func issuerCashFlowSection(_ reports: [OwnerFinancialHistory.IssuerCashFlow]) -> some View {
+        if let report = reports.first(where: { $0.periodEnd == issuerCashFlowEnd }) ?? reports.first,
+           let freeCash = report.freeCash, let margin = report.margin {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "NVIDIA free cash flow", detail: "Calculated using NVIDIA’s FY2026 non-GAAP definition")
+                if reports.count > 1 {
+                    Picker("Fiscal year ended", selection: Binding(get: { report.periodEnd }, set: { issuerCashFlowEnd = $0 })) {
+                        ForEach(reports) { Text(ResearchDate.display($0.periodEnd)).tag($0.periodEnd) }
+                    }.pickerStyle(.menu).tint(Palette.focus)
+                }
+                let amount = freeCash.formatted(.currency(code: report.unit).precision(.fractionLength(0)).locale(locale))
+                let percent = margin.formatted(.percent.precision(.fractionLength(2)).locale(locale))
+                FinancialNumberText(text: amount, value: freeCash, contextID: "nvda-free-cash-flow|\(report.periodEnd)")
+                    .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("\(percent) of revenue · fiscal year ended \(ResearchDate.display(report.periodEnd))")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                DisclosureGroup("See calculation") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Operating cash flow less purchases of property, equipment and intangible assets and principal payments on those financed assets.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                        ForEach(OwnerFinancialHistory.IssuerCashFlow.Line.allCases, id: \.self) { line in
+                            if let value = report.amount(line) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(line.label).font(.caption).foregroundStyle(Palette.muted)
+                                    Text(value.formatted(.currency(code: report.unit).precision(.fractionLength(0)).locale(locale)))
+                                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                }
+                            }
+                        }
+                        Text("Filed \(ResearchDate.display(report.filedAt)) · Retrieved \(ownerClock(report.retrievedAt))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }.padding(.top, 8)
+                }.tint(Palette.focus)
+                if let url = URL(string: report.sourceUrl) {
+                    CompactSECFilingLink(title: "Original NVIDIA 10-K", url: url)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+    }
+
 
     @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
         let reports = history.cashFlows(for: period, depth: depth)

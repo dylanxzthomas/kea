@@ -10,11 +10,13 @@ from unittest.mock import Mock, patch
 from backend.financial_history import (
     FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _projection, _verified_bytes,
 )
+from backend.nvda_annual_cash_flow import NVDA_FY2026_URL
 from backend.owner_api import OwnerResearchService
 from backend.research_api import (
     CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
 )
 from tests.test_owner_api import request
+from tests.test_nvda_annual_cash_flow import filing as nvda_filing, totals as nvda_totals
 from tests.test_tsm_annual_cash_flow import (
     FILING, RETRIEVED, REVENUE as TSM_REVENUE, fact as tsm_fact, response as tsm_filing, totals as tsm_totals,
 )
@@ -41,6 +43,34 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 
 class FinancialHistoryTests(unittest.TestCase):
+    def test_nvda_cash_generation_is_issuer_only_and_survives_cache_reopen(self):
+        raw = nvda_filing(*nvda_totals()).body
+        public_facts = Mock(spec=SECClient)
+        public_facts.monotonic = lambda: 1
+        public_facts.company_facts.side_effect = lambda cik, **_: payload(cik, us_gaap={
+            REVENUE: {"units": {"USD": [fact(100)]}},
+        })
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            history = OwnerFinancialHistory(public_facts, receipt_dir=root, now=lambda: NOW)
+            baseline = history.history("NVDA")
+            with self.assertRaises(FinancialHistoryUnavailable):
+                history.import_nvda_annual_cash_generation(raw, source_url=NVDA_FY2026_URL, retrieved_at=NOW, raw_sha256="0" * 64)
+            adopted = history.import_nvda_annual_cash_generation(raw, source_url=NVDA_FY2026_URL,
+                                                                 retrieved_at=NOW, raw_sha256=sha256(raw).hexdigest())
+            adopted[0]["values"].clear()
+            restored = OwnerFinancialHistory(public_facts, receipt_dir=root, now=lambda: NOW)
+            service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=restored)
+            for tail in ("", "&history=extended"):
+                status, record, _ = request(service, TARGET + tail)
+                self.assertEqual(status, 200)
+                self.assertEqual(record["metrics"], baseline["metrics"])
+                report, = record["issuer_free_cash_flow"]
+                self.assertEqual(report["values"]["financed_asset_principal"], "5000000")
+                self.assertEqual(report["source_url"], NVDA_FY2026_URL)
+            self.assertNotIn("issuer_free_cash_flow", restored.history("AAPL"))
+            self.assertEqual(public_facts.company_facts.call_count, 2)
+
     def test_tsm_primary_filing_receipt_is_isolated_and_restored_by_the_private_route(self):
         raw = tsm_filing(*tsm_totals(), tsm_fact(TSM_REVENUE, "10.875")).body
         url = FILING.document_url(FILING.primary_filename)
