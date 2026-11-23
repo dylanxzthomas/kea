@@ -34,6 +34,7 @@ import Foundation
         precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
         precondition(schedule.count == 2 && schedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
+        precondition(schedule.map(\.periodEnd) == ["2026-11-30", "2026-12-31"])
         precondition(EarningsCalendarEvent.inMonth(schedule, month: next, symbol: "TSM", upcoming: true, calendar: calendar).count == 1)
         precondition(EarningsCalendarEvent.issuerSchedule(companies: [company], now: now).isEmpty)
         let afterDecember = ISO8601DateFormatter().date(from: "2026-12-11T00:00:00Z")!
@@ -64,6 +65,29 @@ import Foundation
         let duplicate = EarningsCalendarEvent(id: identity, symbol: "AAPL", date: now, kind: .filing, periodEnd: nil, source: nil)
         let combined = EarningsCalendarEvent.merge(releases: releases, filings: [duplicate])
         precondition(combined.count == 1 && combined.first?.kind == .release)
+
+        let tsm = records.first { $0.symbol == "TSM" }!
+        let salesDate = "2026-11-10T15:00:00Z"
+        let salesURL = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000042/tsm-revenue20261110.htm"
+        let monthlyItem: [String: Any] = ["symbol": tsm.symbol, "event_id": "sec:\(tsm.cik):0001046179-26-000042",
+                                          "form": "6-K", "published_at": salesDate, "source_url": salesURL,
+                                          "status": "filing_available", "reported_monthly_revenue": [
+                                              "schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                              "source_sha256": String(repeating: "a", count: 64), "retrieved_at": "2026-11-10T15:05:00Z",
+                                              "current": ["period_end": "2026-10-31", "amount_thousands": "130000"],
+                                              "prior": ["period_end": "2025-10-31", "amount_thousands": "100000"]
+                                          ]]
+        let tsmReceipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": salesDate,
+                                         "issuers": [["cik": tsm.cik, "symbols": [tsm.symbol], "state": "quiet", "checked_at": salesDate]],
+                                         "items": [monthlyItem], "tsm_monthly_revenue": monthlyItem]
+        let verifiedTSM = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: tsmReceipt))
+        try verifiedTSM.validate(companies: records, now: now)
+        let results = EarningsCalendarEvent.monthlyResults(verifiedTSM, companies: records, now: now)
+        precondition(results.count == 1 && results[0].kind == .monthlyResults)
+        precondition(results[0].periodEnd == "2026-10-31" && results[0].source?.absoluteString == salesURL)
+        precondition(results[0].monthlyReport?.currentTWD == 130_000_000)
+        precondition(EarningsCalendarEvent.inMonth(results, month: now, symbol: tsm.symbol, upcoming: false, calendar: calendar).count == 1)
+        precondition(EarningsCalendarEvent.monthlyResults(verifiedTSM, companies: [company], now: now).isEmpty)
         print("Earnings calendar passed coverage, attribution, filtering, navigation dates and duplicate handling.")
     }
 }

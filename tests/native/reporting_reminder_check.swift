@@ -49,7 +49,6 @@ final class FakeReminderCenter: ReportingReminderCenter {
 
     @MainActor static func main() async {
         let now = ResearchDate.parse("2026-11-23T12:00:00-06:00")!
-        let tsmc = URL(string: "https://investor.tsmc.com/english/financial-calendar")!
 
         // Eligibility uses the calendar's actual verified schedule.
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: ResearchCompany.initial, now: now)

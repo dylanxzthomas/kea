@@ -18,7 +18,7 @@ struct EarningsCalendarPage: Codable, Equatable {
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release"
-        case release = "Earnings release", filing = "Results filed"
+        case release = "Earnings release", filing = "Results filed", monthlyResults = "Monthly revenue reported"
 
         var isUpcoming: Bool { self == .scheduled || self == .monthlySales }
     }
@@ -29,17 +29,31 @@ struct EarningsCalendarEvent: Identifiable {
     let kind: Kind
     let periodEnd: String?
     let source: URL?
+    var monthlyReport: OwnerFilingWatch.VerifiedMonthlyRevenue? = nil
 
     /// Dates published in TSMC's investor-relations calendar and checked November 23, 2026.
     /// The source remains available from the event because the issuer can move the schedule.
     static func issuerSchedule(companies: [ResearchCompany], now: Date) -> [Self] {
         guard companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }),
               let source = URL(string: "https://investor.tsmc.com/english/financial-calendar") else { return [] }
-        let published = ["2026-12-10T13:30:00+08:00", "2027-01-08T13:30:00+08:00"]
-        return published.compactMap { timestamp in
+        let published = [("2026-12-10T13:30:00+08:00", "2026-11-30"), ("2027-01-08T13:30:00+08:00", "2026-12-31")]
+        return published.compactMap { timestamp, periodEnd in
             guard let date = ResearchDate.parse(timestamp), date >= now else { return nil }
             return Self(id: "tsm-sales-\(timestamp)", symbol: "TSM", date: date, kind: .monthlySales,
-                        periodEnd: nil, source: source)
+                        periodEnd: periodEnd, source: source)
+        }
+    }
+
+    static func monthlyResults(_ watch: OwnerFilingWatch?, companies: [ResearchCompany], now: Date) -> [Self] {
+        guard let watch, companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }) else { return [] }
+        let retained = watch.retainedMonthlyItem(now: now).map { [$0] } ?? []
+        var seen = Set<String>()
+        return (retained + watch.items).compactMap { item in
+            guard let report = item.verifiedMonthlyRevenue(now: now),
+                  let published = ResearchDate.parse(item.publishedAt), published <= now,
+                  seen.insert(report.eventID).inserted else { return nil }
+            return Self(id: report.eventID, symbol: "TSM", date: published, kind: .monthlyResults,
+                        periodEnd: report.currentEnd, source: report.filing, monthlyReport: report)
         }
     }
 
@@ -176,7 +190,12 @@ struct EarningsCalendarView: View {
     }
     private var events: [EarningsCalendarEvent] {
         if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
-        return EarningsCalendarEvent.issuerSchedule(companies: companies, now: today) + (currentReport?.events ?? [])
+        let reported = currentReport?.events ?? []
+        let monthsReported = Set(reported.lazy.filter { $0.kind == .monthlyResults }.compactMap(\.periodEnd))
+        let upcoming = EarningsCalendarEvent.issuerSchedule(companies: companies, now: today).filter { event in
+            event.periodEnd.map { !monthsReported.contains($0) } ?? true
+        }
+        return upcoming + reported
     }
 
     var body: some View {
@@ -331,8 +350,9 @@ struct EarningsCalendarView: View {
         }
         let watchData = await watch
         let releases = EarningsCalendarEvent.releases(watchData, companies: current.companies, now: Date())
+        let monthly = EarningsCalendarEvent.monthlyResults(watchData, companies: current.companies, now: Date())
         let tsmResults = await EarningsCalendarEvent.filedResults(tsm)
-        let combined = EarningsCalendarEvent.merge(releases: releases, filings: tsmResults + filed.flatMap { $0 })
+        let combined = EarningsCalendarEvent.merge(releases: monthly + releases, filings: tsmResults + filed.flatMap { $0 })
         guard !Task.isCancelled, current == request else { return }
         report = Report(request: current, events: combined,
                         unavailable: watchData == nil && filed.isEmpty && tsmResults.isEmpty)
@@ -348,6 +368,15 @@ struct ReportingEventPage: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var result: (request: Request, event: EarningsCalendarEvent)?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let eventID: String?
+        let connected: Bool
+    }
+
+    private var request: Request { .init(session: owner.sessionID, eventID: event?.id, connected: owner.isConnected) }
 
     private var company: ResearchCompany? {
         owner.companies.first { $0.symbol == symbol } ?? store.company(symbol)
@@ -368,7 +397,11 @@ struct ReportingEventPage: View {
                     if let source = event.source {
                         SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
                     }
-                    if event.date > Date() {
+                    if let result, result.request == request, let report = result.event.monthlyReport {
+                        SectionHeader(title: "Monthly revenue reported", detail: "Period ended \(ResearchDate.display(report.currentEnd))")
+                        TSMMonthlyRevenueFigure(report: report)
+                        CompactSECFilingLink(title: "Read original results", url: report.filing)
+                    } else if event.date > Date() {
                         ReportingReminderControl(event: event, sample: false, showsSource: false)
                     }
                     Button("Open \(event.symbol) research") {
@@ -386,6 +419,17 @@ struct ReportingEventPage: View {
         .canvasBackground()
         .navigationTitle("Reporting event")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: request) {
+            let expected = request
+            result = nil
+            guard expected.connected, let company, let month = event?.periodEnd else { return }
+            let watch = try? await owner.readFilingWatch()
+            guard !Task.isCancelled, expected == request else { return }
+            if let match = EarningsCalendarEvent.monthlyResults(watch, companies: [company], now: Date())
+                .first(where: { $0.periodEnd == month }) {
+                result = (expected, match)
+            }
+        }
     }
 }
 #endif
