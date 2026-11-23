@@ -119,7 +119,7 @@ class OwnerAPITests(unittest.TestCase):
         service = api.OwnerResearchService(self.reader, owner_inspection=True, issuer_news=news)
         target = "/owner/v1/issuer-news?symbols=NVDA"
         self.assertEqual(request(service, target, headers=[])[0], 401)
-        self.assertEqual(request(service, "/owner/v1/issuer-news?symbols=MSFT")[0], 400)
+        self.assertEqual(request(service, "/owner/v1/issuer-news?symbols=TSM")[0], 400)
         self.assertEqual(request(service, target + ",NVDA")[0], 400)
         self.assertEqual(request(self.service, target)[0], 404)
         self.assertEqual(calls, [])

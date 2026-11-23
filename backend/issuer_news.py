@@ -32,6 +32,14 @@ SOURCES = {
                    re.compile(r"https://investors\.broadcom\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
     "GOOG": Source("News from Google", "https://blog.google/rss/",
                    re.compile(r"https://blog\.google/(?:company-news|innovation-and-ai|products-and-platforms|products)(?:/[a-z0-9-]{1,160}){2,5}/")),
+    "MSFT": Source("Microsoft Source", "https://news.microsoft.com/source/feed/",
+                   re.compile(r"https://(?:news\.microsoft\.com/source/(?:features/[a-z0-9-]{1,100}/)?|"
+                              r"blogs\.microsoft\.com/(?:blog|on-the-issues)/|"
+                              r"blogs\.windows\.com/(?:windowsexperience|windowsdeveloper)/|"
+                              r"www\.microsoft\.com/en-us/security/blog/)"
+                              r"[0-9]{4}/(?:0[1-9]|1[0-2])/(?:0[1-9]|[12][0-9]|3[01])/[a-z0-9-]{1,300}/")),
+    "META": Source("Meta Newsroom", "https://about.fb.com/news/feed/",
+                   re.compile(r"https://about\.fb\.com/news/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/")),
 }
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MAX_BYTES = 1_000_000

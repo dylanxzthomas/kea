@@ -189,6 +189,65 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 #if canImport(UIKit)
 import SwiftUI
 
+struct CompanyIssuerHeadlinesSection: View {
+    let company: ResearchCompany
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var loaded: (key: Key, stories: [MarketStory], stale: Bool)?
+
+    private struct Key: Equatable {
+        let ticker: String
+        let cik: String
+        let session: UUID
+    }
+
+    private var key: Key? {
+        guard owner.isConnected, IssuerHeadlineReceipt.publisherSymbol(for: company, in: owner.companies) != nil else {
+            return nil
+        }
+        return Key(ticker: company.symbol, cik: company.cik, session: owner.sessionID)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if let loaded, loaded.key == key, !loaded.stories.isEmpty {
+                SectionHeader(title: "Company news")
+                ForEach(loaded.stories) { story in
+                    NavigationLink {
+                        MarketArticleView(story: story, isSample: false)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(story.headline).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text("\(story.publisher) · \(story.publicationLabel)")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("company.issuerHeadline")
+                    Hairline()
+                }
+                if loaded.stale {
+                    Text("Showing earlier headlines while the publisher feed is unavailable.")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
+            }
+        }
+        .task(id: key) {
+            guard let requested = key else { return }
+            let receipt = try? await owner.readIssuerHeadlines(for: company)
+            guard !Task.isCancelled, requested == key else { return }
+            guard let receipt else { loaded = nil; return }
+            let cutoff = Date().addingTimeInterval(-30 * 86_400)
+            let stories = IssuerDisclosureNews.headlines(from: receipt, companies: owner.companies)
+                .filter { $0.listedSymbols.contains(company.symbol) && $0.date >= cutoff }
+                .sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+            loaded = (requested, Array(stories.prefix(2)), receipt.sources.contains { $0.status == .stale })
+        }
+    }
+}
+
 struct MarketNewsEntry: View {
     var provider: (any MarketNewsProvider)?
     @EnvironmentObject private var owner: OwnerResearchStore

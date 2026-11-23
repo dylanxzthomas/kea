@@ -894,11 +894,17 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
-    func readIssuerHeadlines() async throws -> IssuerHeadlineReceipt? {
+    func readIssuerHeadlines(for company: ResearchCompany? = nil) async throws -> IssuerHeadlineReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.issuerHeadlines else { return nil }
         let session = sessionID
-        let symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(companies.map(\.symbol))
+        let symbols: Set<String>
+        if let company {
+            guard let publisher = IssuerHeadlineReceipt.publisherSymbol(for: company, in: companies) else { return nil }
+            symbols = [publisher]
+        } else {
+            symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(companies.map(\.symbol))
+        }
         guard !symbols.isEmpty else { return nil }
         let receipt = try await loader(symbols)
         try Task.checkCancellation()

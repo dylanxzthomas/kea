@@ -60,6 +60,23 @@ class IssuerNewsTests(unittest.TestCase):
             with self.subTest(replacement=replacement), self.assertRaises(ValueError):
                 parse_headlines("GOOG", raw.replace(GOOGLE.encode(), replacement.encode()), NOW)
 
+    def test_microsoft_and_meta_keep_publication_time_and_exact_publisher_urls(self):
+        for symbol, article, publisher in (
+            ("MSFT", "https://news.microsoft.com/source/2026/11/19/sample-release/", "Microsoft Source"),
+            ("MSFT", "https://blogs.windows.com/windowsexperience/2026/11/19/sample-release/", "Microsoft Source"),
+            ("MSFT", "https://www.microsoft.com/en-us/security/blog/2026/11/19/sample-release/", "Microsoft Source"),
+            ("META", "https://about.fb.com/news/2026/11/sample-release/", "Meta Newsroom"),
+        ):
+            with self.subTest(symbol=symbol, article=article):
+                raw = RSS.replace(NVIDIA.encode(), article.encode())
+                headline, = parse_headlines(symbol, raw, NOW)
+                self.assertEqual((headline["publisher"], headline["url"], headline["timestamp"]),
+                                 (publisher, article, "2026-11-20T11:00:00Z"))
+                self.assertNotIn("body", headline)
+                for altered in (article + "?redirect=1", "https://www.linkedin.com/feed/update/1234/"):
+                    with self.assertRaises(ValueError):
+                        parse_headlines(symbol, raw.replace(article.encode(), altered.encode()), NOW)
+
     def test_rejects_unbound_links_and_malformed_metadata(self):
         for raw in (ATOM.replace(APPLE.encode(), b"https://www.apple.com.evil.example/newsroom/2026/11/x/"),
                     ATOM.replace(APPLE.encode(), APPLE.encode() + b"?redirect=outside"),

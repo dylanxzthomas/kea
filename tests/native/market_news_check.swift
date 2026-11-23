@@ -23,6 +23,7 @@ import Foundation
         try verifyDisclosureProjection()
         try verifyIssuerHeadlines()
         try verifySharedIssuerHeadline()
+        try verifyMicrosoftAndMetaHeadlines()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
     }
 
@@ -110,6 +111,36 @@ import Foundation
         precondition(MarketNewsRule(symbol: nil, topic: nil).matches(stories[0], watched: ["GOOGL"]))
         precondition(!MarketNewsRule(symbol: "NVDA", topic: .companyNews).matches(stories[0], watched: []))
         precondition(IssuerDisclosureNews.headlines(from: receipt, companies: [otherClass])[0].listedSymbols == ["GOOG"])
+        precondition(IssuerHeadlineReceipt.publisherSymbol(for: otherClass, in: [alphabet, otherClass]) == "GOOG")
+        precondition(IssuerHeadlineReceipt.publisherSymbol(for: otherClass, in: [alphabet, unrelated]) == nil)
+        precondition(IssuerHeadlineReceipt.publisherSymbol(for: .init(symbol: "GOOGL", name: "Wrong issuer", cik: unrelated.cik),
+                                                           in: [alphabet, otherClass, unrelated]) == nil)
+    }
+
+    private static func verifyMicrosoftAndMetaHeadlines() throws {
+        let stamp = "2026-11-23T12:00:00Z"
+        let now = ISO8601DateFormatter().date(from: stamp)!
+        for (ticker, publisher, feed, link) in [
+            ("MSFT", "Microsoft Source", "https://news.microsoft.com/source/feed/",
+             "https://blogs.windows.com/windowsexperience/2026/11/20/fixture/"),
+            ("META", "Meta Newsroom", "https://about.fb.com/news/feed/",
+             "https://about.fb.com/news/2026/11/fixture/")
+        ] {
+            func receipt(link: String) throws -> IssuerHeadlineReceipt {
+                let data: [String: Any] = ["schema_version": "issuer-news-v1", "sources": [
+                    ["symbol": ticker, "publisher": publisher, "feed_url": feed, "status": "available", "retrieved_at": stamp]
+                ], "items": [
+                    ["symbol": ticker, "publisher": publisher, "title": "Published fixture", "url": link,
+                     "timestamp": stamp, "timestamp_kind": "published"]
+                ]]
+                let value = try ResearchJSON.decoder.decode(IssuerHeadlineReceipt.self, from: JSONSerialization.data(withJSONObject: data))
+                try value.validate(requested: [ticker], now: now)
+                return value
+            }
+            let story = IssuerDisclosureNews.headlines(from: try receipt(link: link))
+            precondition(story.map(\.symbol) == [ticker] && story[0].original?.absoluteString == link && story[0].body.isEmpty)
+            precondition((try? receipt(link: link + "?tracking=1")) == nil)
+        }
     }
 
     private static func verifyDisclosureProjection() throws {

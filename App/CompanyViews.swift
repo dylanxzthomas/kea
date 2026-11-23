@@ -1871,6 +1871,9 @@ struct CompanyHub: View {
             readings
         } else {
             about
+            if owner.isConnected, IssuerHeadlineReceipt.publisherSymbol(for: company, in: owner.companies) != nil {
+                CompanyIssuerHeadlinesSection(company: company)
+            }
             nextInKea
             if store.mode != nil || !briefs.isEmpty { latestPreview }
             // With no research loaded there can be no interpretations; a third empty block only pushed

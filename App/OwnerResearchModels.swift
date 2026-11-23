@@ -1834,11 +1834,26 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://investors\.broadcom\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
         "GOOG": (name: "News from Google", feed: "https://blog.google/rss/",
                  article: #"\Ahttps://blog\.google/(?:company-news|innovation-and-ai|products-and-platforms|products)(?:/[a-z0-9-]{1,160}){2,5}/\z"#),
+        "MSFT": (name: "Microsoft Source", feed: "https://news.microsoft.com/source/feed/",
+                 article: #"\Ahttps://(?:news\.microsoft\.com/source/(?:features/[a-z0-9-]{1,100}/)?|blogs\.microsoft\.com/(?:blog|on-the-issues)/|blogs\.windows\.com/(?:windowsexperience|windowsdeveloper)/|www\.microsoft\.com/en-us/security/blog/)[0-9]{4}/(?:0[1-9]|1[0-2])/(?:0[1-9]|[12][0-9]|3[01])/[a-z0-9-]{1,300}/\z"#),
+        "META": (name: "Meta Newsroom", feed: "https://about.fb.com/news/feed/",
+                 article: #"\Ahttps://about\.fb\.com/news/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/\z"#),
     ]
 
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
-    static let earlierPublisherSets: [Set<String>] = [["AAPL", "AMD", "AVGO", "NVDA"], ["AAPL", "AMD", "NVDA"], originalSymbols]
+    static let earlierPublisherSets: [Set<String>] = [
+        ["AAPL", "AMD", "AVGO", "GOOG", "NVDA"], ["AAPL", "AMD", "AVGO", "NVDA"],
+        ["AAPL", "AMD", "NVDA"], originalSymbols
+    ]
+
+    static func publisherSymbol(for company: ResearchCompany, in directory: [ResearchCompany]) -> String? {
+        guard directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+        let symbol = company.symbol == "GOOGL" ? "GOOG" : company.symbol
+        guard publishers[symbol] != nil,
+              directory.contains(where: { $0.symbol == symbol && $0.cik == company.cik }) else { return nil }
+        return symbol
+    }
 
     let schemaVersion: String
     let sources: [Source]
