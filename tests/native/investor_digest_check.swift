@@ -1,0 +1,48 @@
+import Foundation
+
+@main struct InvestorDigestCheck {
+    static func main() throws {
+        let today = "2026-11-23"
+        precondition(InvestorDigest.publishedDay(today) == today)
+        precondition(InvestorDigest.publishedDay("2026-11-23T01:00:00Z") == "2026-11-22")
+        precondition(InvestorDigest.pickerDate(today).map(InvestorDigest.day) == today)
+        let apple = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let nvidia = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        let directory = [apple, nvidia]
+        func item(_ c: ResearchCompany, _ suffix: String, _ kind: String?) -> [String: Any] {
+            let accession = "\(c.cik)-26-\(suffix)"
+            var row: [String: Any] = ["symbol": c.symbol, "event_id": "sec:\(c.cik):\(accession)", "form": "8-K", "published_at": "2026-11-19",
+                                      "source_url": "https://www.sec.gov/Archives/edgar/data/\(Int(c.cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/index.htm",
+                                      "status": "filing_available"]
+            row["notice_kind"] = kind
+            return row
+        }
+        let now = ISO8601DateFormatter().date(from: "2026-11-23T19:00:00Z")!
+        let attention = item(nvidia, "000001", "earnings_release")
+        let items = [item(apple, "000003", nil), item(nvidia, "000002", "director_or_officer_notice"), attention]
+        var raw: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-21T00:00:00Z", "status": "active",
+                                  "issuers": directory.map { ["cik": $0.cik, "symbols": [$0.symbol], "state": "quiet"] as [String: Any] }, "items": items]
+        func project(_ watched: [ResearchCompany]) throws -> InvestorDigest {
+            let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: raw))
+            return try InvestorDigest.from(receipt: receipt, directory: directory, watched: watched, now: now)
+        }
+        let result = try project(directory)
+        let groups = result.groups(on: "2026-11-19")
+        precondition(groups.count == 2 && groups.first?.company == nvidia && groups[0].entries.map(\.title) == ["Earnings release", "Director or officer notice"])
+        precondition(result.earlier(than: today) == "2026-11-19" && result.earlier(than: "2026-11-19") == nil)
+        let filtered = try project([apple])
+        precondition(filtered.entries.count == 1 && filtered.entries.first?.company == apple)
+        raw["items"] = [attention, attention]
+        do { _ = try project(directory); preconditionFailure("Duplicate accession accepted") }
+        catch OwnerResearchError.invalidResponse { }
+        var invalid = attention
+        invalid["source_url"] = "https://www.example.com/unverified"
+        raw["items"] = [invalid]
+        do { _ = try project(directory); preconditionFailure("Unverified destination accepted") }
+        catch OwnerResearchError.invalidResponse { }
+        let samples = ResearchSamples.feed(symbols: ["NVDA", "AAPL"], companies: directory)
+        let sample = InvestorDigest.sample(briefs: samples + samples, watched: [nvidia])
+        precondition(sample.entries.count == 3 && sample.days.count == 3 && sample.entries.allSatisfy { $0.filing == nil && $0.source == nil && $0.company == nvidia })
+        print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps and source identity.")
+    }
+}
