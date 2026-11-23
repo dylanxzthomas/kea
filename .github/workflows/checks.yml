@@ -62,6 +62,11 @@ jobs:
         run: |
           python3 tests/native/check_company_comparison.py
           python3 tests/native/check_saved_comparisons.py
+      - name: Check filed revenue and reported earnings calendar
+        run: |
+          python3 tests/native/check_reported_revenue_watch.py
+          python3 tests/native/check_earnings_calendar.py
+          python3 tests/native/check_calendar_results.py
       - name: Check company notebook persistence and identity
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/CompanyNotebookViews.swift tests/native/company_notebook_check.swift -o "$RUNNER_TEMP/company-notebook-check"

@@ -103,15 +103,14 @@ struct EarningsCalendarEvent: Identifiable {
                 $0.symbol == item.symbol && $0.form == item.form && $0.sourceUrl == item.sourceUrl
                     && $0.publishedAt.prefix(10) == item.publishedAt.prefix(10)
             }
-            let results = candidates.map { EarningsCalendarResult.from($0, now: now) }
-            let distinct = results.compactMap { $0 }.reduce(into: [EarningsCalendarResult]()) { if !$0.contains($1) { $0.append($1) } }
-            let result = sameFiling && distinct.count == 1 ? distinct[0] : nil
+            let results = candidates.compactMap { EarningsCalendarResult.from($0, now: now) }
+            let result = sameFiling ? EarningsCalendarResult.reconcile(results) : nil
             guard result != nil || candidates.contains(where: { $0.noticeKind == .earningsRelease || $0.verifiedRevenue(now: now) != nil }),
                   let url = URL(string: item.sourceUrl) ?? result?.exhibit, url.scheme == "https", url.host == "www.sec.gov" else {
                 return nil
             }
             return Self(id: id, symbol: item.symbol, date: date, kind: .release, periodEnd: result?.periodEnd,
-                        source: url, result: result, resultWithheld: result == nil && !distinct.isEmpty)
+                        source: url, result: result, resultWithheld: result == nil && !results.isEmpty)
         }
     }
 
@@ -193,6 +192,20 @@ struct EarningsCalendarResult: Equatable {
     /// Only this filing item's own verified figures; nothing is joined from another filing.
     static func from(_ item: OwnerFilingWatch.Item, now: Date) -> Self? {
         pair(revenue: item.verifiedRevenue(now: now), eps: item.verifiedDilutedEPS(now: now))
+    }
+
+    /// A complete receipt can supply fields absent from other entries for the same filing.
+    /// Return one existing result so each displayed pair stays bound to its original receipt.
+    static func reconcile(_ results: [Self]) -> Self? {
+        guard let best = results.first(where: { $0.revenue != nil && $0.eps != nil }) ?? results.first,
+              results.allSatisfy({ candidate in
+                  candidate.periodEnd == best.periodEnd && candidate.priorEnd == best.priorEnd
+                      && candidate.exhibit == best.exhibit
+                      && (candidate.revenue == nil || candidate.revenue == best.revenue)
+                      && (candidate.eps == nil || candidate.eps == best.eps)
+                      && (!candidate.epsWithheld || best.eps == nil)
+              }) else { return nil }
+        return best
     }
 
     /// Per-share change between the two same-exhibit quarters.
@@ -465,7 +478,7 @@ struct EarningsCalendarView: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if event.resultWithheld {
-                Text("Reported figures differ between records of this filing, so none are shown.")
+                Text("The available records for this filing report different figures.")
                     .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

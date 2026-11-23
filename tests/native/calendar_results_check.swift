@@ -122,6 +122,14 @@ import Foundation
         let archivedOnly = EarningsCalendarEvent.releases(nil, archived: [decodeItem(item(nvda, "0001045810-26-000150"))],
                                                           companies: companies, now: now)
         precondition(archivedOnly.count == 1 && archivedOnly[0].result?.revenue != nil, "an archived release from the loaded history adds its row")
+        let partial = item(nvda, accession, eps: nil)
+        let completed = EarningsCalendarEvent.releases(watch([partial]), archived: [archivedSame], companies: companies, now: now)[0]
+        let completeFirst = EarningsCalendarEvent.releases(paired, archived: [decodeItem(partial)], companies: companies, now: now)[0]
+        precondition(completed.result == result && completeFirst.result == result && !completed.resultWithheld,
+                     "a complete verified receipt adds its EPS when another record carries identical revenue")
+        let conflictingEPS = decodeItem(item(nvda, accession, eps: ("1.31", "0.78")))
+        precondition(EarningsCalendarEvent.releases(paired, archived: [conflictingEPS], companies: companies, now: now)[0].result == nil,
+                     "two different verified EPS results for the same filing withhold the figures")
         let conflictingAmounts = decodeItem(item(nvda, accession, revenue: ("57100", "35082")))
         let conflicted = EarningsCalendarEvent.releases(paired, archived: [conflictingAmounts], companies: companies, now: now)
         precondition(conflicted.count == 1 && conflicted[0].result == nil && conflicted[0].resultWithheld && conflicted[0].periodEnd == nil)
