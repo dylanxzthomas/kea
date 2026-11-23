@@ -146,6 +146,8 @@ struct CompanyHub: View {
     @State private var metric: SampleCompanyProfile.Metric?
     @State private var evidence: (brief: ResearchBrief, id: String)?
     @State private var evidenceShown = false
+    @State private var companyPickerShown = false
+    @State private var nextCompany: ResearchCompany?
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
@@ -193,6 +195,9 @@ struct CompanyHub: View {
         .navigationTitle(company.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { companySwitcher } }
+        .sheet(isPresented: $companyPickerShown, onDismiss: finishCompanySwitch) {
+            companyPicker
+        }
         .sheet(item: Binding(get: { metric.map { MetricBox(metric: $0) } }, set: { metric = $0?.metric })) { box in
             MetricSheet(metric: box.metric, comparison: comparison)
         }
@@ -236,33 +241,109 @@ struct CompanyHub: View {
         .padding(.top, 4)
     }
 
-    private var companySwitcher: some View {
+    private var companyOptions: (followed: [ResearchCompany], others: [ResearchCompany]) {
         let alternatives = store.companies.filter { $0.symbol != company.symbol }
         let followed = alternatives.filter { store.isFollowing($0.symbol) }
-        let others = alternatives.filter { !store.isFollowing($0.symbol) }
-        return Menu {
-            if !followed.isEmpty {
-                Section("Following") { switcherOptions(followed) }
+        let remaining = alternatives.filter { !store.isFollowing($0.symbol) }
+        let watchOrder = owner.isConnected ? owner.priorityCompanies.map(\.symbol) : []
+        let watched = watchOrder.compactMap { symbol in remaining.first { $0.symbol == symbol } }
+        return (followed, watched + remaining.filter { !watchOrder.contains($0.symbol) })
+    }
+
+    @ViewBuilder private var companySwitcher: some View {
+        let companies = companyOptions
+        let empty = companies.followed.isEmpty && companies.others.isEmpty
+        Group {
+            if typeSize.isAccessibilitySize {
+                Button { companyPickerShown = true } label: { switchCompanyIcon }
+            } else {
+                Menu {
+                    if !companies.followed.isEmpty {
+                        Section("Following") { switcherOptions(companies.followed) }
+                    }
+                    if !companies.others.isEmpty {
+                        Section("Other companies") { switcherOptions(companies.others) }
+                    }
+                } label: { switchCompanyIcon }
             }
-            if !others.isEmpty {
-                Section("Other companies") { switcherOptions(others) }
-            }
-        } label: {
-            Image(systemName: "arrow.left.arrow.right")
-                .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Switch company")
         .accessibilityHint("Current company: \(company.name)")
-        .disabled(alternatives.isEmpty)
+        .disabled(empty)
+    }
+
+    private var switchCompanyIcon: some View {
+        Image(systemName: "arrow.left.arrow.right")
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func switcherOptions(_ companies: [ResearchCompany]) -> some View {
         ForEach(companies) { option in
-            Button("\(option.symbol) · \(option.displayName)") {
-                router.switchCompany(to: option.symbol, in: originTab, keeping: tab,
-                                     financials: isDemo ? nil : financialSelection)
+            Button("\(option.symbol) · \(option.displayName)") { switchCompany(to: option) }
+        }
+    }
+
+    private var companyPicker: some View {
+        let companies = companyOptions
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if !companies.followed.isEmpty {
+                        pickerGroup(companies.followed, title: "Following")
+                    }
+                    if !companies.others.isEmpty {
+                        pickerGroup(companies.others, title: companies.followed.isEmpty ? nil : "Other companies")
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .readableWidth()
+            }
+            .canvasBackground()
+            .navigationTitle("Switch company")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { companyPickerShown = false }
+                }
             }
         }
+    }
+
+    private func pickerGroup(_ choices: [ResearchCompany], title: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title { SectionHeader(title: title) }
+            ForEach(choices) { option in
+                Button {
+                    nextCompany = option
+                    companyPickerShown = false
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(option.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        Text(option.displayName).font(.headline).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("\(option.symbol) · \(option.displayName)")
+                Hairline()
+            }
+        }
+    }
+
+    private func finishCompanySwitch() {
+        guard let nextCompany else { return }
+        self.nextCompany = nil
+        switchCompany(to: nextCompany)
+    }
+
+    private func switchCompany(to option: ResearchCompany) {
+        router.switchCompany(to: option.symbol, in: originTab, keeping: tab,
+                             financials: isDemo ? nil : financialSelection)
     }
 
     @ViewBuilder private var followControl: some View {
