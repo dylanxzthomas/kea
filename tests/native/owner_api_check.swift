@@ -324,6 +324,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         try await checkBrokerage(api, clock: clock, token: token)
         try await checkAnalysts(api, clock: clock, token: token)
         try await checkHeldListings(api, clock: clock, token: token)
+        try await checkQuoteBatch(api, clock: clock, token: token)
         let delegate = OwnerResearchTransport()
         let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
         let task = session.dataTask(with: target)
@@ -378,6 +379,32 @@ private final class OwnerOfflineHTTP: URLProtocol {
             let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
         }
         OwnerOfflineHTTP.status = 200
+    }
+
+    private static func checkQuoteBatch(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let iso = ISO8601DateFormatter()
+        let prices: [[String:Any]] = [
+            ["ticker":"AAPL", "currency":"USD", "range":"1D", "status":"available", "feed":"Authored IEX",
+             "as_of":iso.string(from:clock), "price":"20.50", "change":"-1.50", "change_percent":"-6.81", "points":[]],
+            ["ticker":"NVDA", "currency":"USD", "range":"1D", "status":"available", "feed":"Authored IEX",
+             "as_of":iso.string(from:clock.addingTimeInterval(-2 * 86400)), "price":"32.17", "change":"3.50", "change_percent":"12.21", "points":[]],
+            ["ticker":"GOOG", "currency":"USD", "range":"1D", "status":"unavailable", "feed":"Authored IEX",
+             "as_of":NSNull(), "price":NSNull(), "change_percent":NSNull(), "points":[]]
+        ]
+        func set(_ quotes: [[String:Any]]) throws {
+            OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: ["schema_version":"market-quote-batch-v1", "quotes":quotes])
+        }
+        try set(prices)
+        let tickers = ["AAPL", "NVDA", "GOOG"]
+        let received = try await api.marketQuotes(symbols: tickers)
+        precondition(received?.first?.changePercent?.value == Decimal(string:"-6.81"))
+        precondition(WatchlistMarketRanking.movers(received ?? []).map(\.ticker) == ["AAPL"])
+        let req = OwnerOfflineHTTP.captured.last!
+        precondition(req.url?.path == "/owner/v1/quotes" && req.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
+        precondition(URLComponents(url:req.url!,resolvingAgainstBaseURL:false)?.queryItems == [.init(name:"symbols",value:"AAPL,NVDA,GOOG")])
+        try set(Array(prices.reversed()))
+        do { _ = try await api.marketQuotes(symbols: tickers); preconditionFailure("Reordered quotes accepted") }
+        catch OwnerResearchError.invalidResponse { }
     }
 
     private static func checkHeldListings(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {

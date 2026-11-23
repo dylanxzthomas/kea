@@ -53,11 +53,14 @@ struct TodayView: View {
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
     private var showsWatchedCompanies: Bool { PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode) }
     private var privateDeskOnly: Bool { owner.isConnected && store.mode == nil }
+    private var quotedWatchlist: [ResearchCompany] {
+        if store.mode == .demo { return store.companies.filter { store.isFollowing($0.symbol) } }
+        guard showsWatchedCompanies else { return [] }
+        return PrivateWatchlistSelection.load(privateWatchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+    }
     private var watchlistFilings: [TodayFiling] {
         guard showsWatchedCompanies else { return [] }
-        let followed = PrivateWatchlistSelection.load(privateWatchlist, defaults: owner.priorityCompanies)
-            .resolved(in: owner.companies)
-        return latestFiling.highlights(companies: owner.companies, followed: followed, session: owner.sessionID)
+        return latestFiling.highlights(companies: owner.companies, followed: quotedWatchlist, session: owner.sessionID)
     }
 
     var body: some View {
@@ -77,6 +80,9 @@ struct TodayView: View {
                     .accessibilityIdentifier("today.portfolio")
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
+                    if !quotedWatchlist.isEmpty {
+                        WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
+                    }
                     if showsWatchedCompanies { watchedCompanies }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
@@ -283,6 +289,78 @@ struct TodayView: View {
                 .font(.caption).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+        }
+    }
+}
+
+private struct WatchlistMarketMoves: View {
+    let companies: [ResearchCompany]
+    let sample: Bool
+    let refresh: Int
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var state: (request: Request, quotes: [MarketSnapshot])?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let symbols: [String]
+        let sample: Bool
+        let active: Bool
+        let refresh: Int
+    }
+
+    private var request: Request {
+        Request(session: owner.sessionID, symbols: companies.map(\.symbol).sorted(), sample: sample,
+                active: scenePhase == .active, refresh: refresh)
+    }
+
+    private var ranked: [MarketSnapshot] {
+        guard let state, state.request == request else { return [] }
+        return WatchlistMarketRanking.movers(state.quotes)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !ranked.isEmpty {
+                SectionHeader(title: sample ? "Sample market moves" : "Watchlist market moves", detail: "Since previous close")
+                ForEach(ranked, id: \.ticker) { quote in
+                    if let company = companies.first(where: { $0.symbol == quote.ticker }),
+                       let change = quote.changePercent?.value, let trade = quote.asOfText, let feed = quote.feed {
+                        Button { router.push(.company(company.symbol), in: .today) } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(company.displayName) · \(company.symbol)").font(.subheadline.weight(.semibold))
+                                    Text("\(feed) · \(ResearchDate.displayWithTimeZone(trade))")
+                                        .font(.caption).foregroundStyle(Palette.muted)
+                                }
+                                Spacer(minLength: 8)
+                                Text(change.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                                    .font(.headline).monospacedDigit().foregroundStyle(change >= 0 ? Palette.focus : Palette.caution)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(RowPressStyle())
+                        Hairline()
+                    }
+                }
+            }
+        }
+        .task(id: request) { await load(request) }
+    }
+
+    @MainActor private func load(_ key: Request) async {
+        if key.sample {
+            state = (key, key.symbols.map { SampleMarketSeries.snapshot(symbol: $0, range: .day) })
+            return
+        }
+        guard owner.isConnected, key.active else { return }
+        while key == request && !Task.isCancelled {
+            do {
+                guard let values = try await owner.readMarketQuotes(key.symbols), key == request, !Task.isCancelled else { return }
+                state = (key, values)
+                guard values.contains(where: { $0.availability != .notConfigured }) else { return }
+                try await Task.sleep(for: .seconds(30))
+            } catch { return }
         }
     }
 }

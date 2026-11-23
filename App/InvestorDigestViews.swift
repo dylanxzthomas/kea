@@ -148,7 +148,7 @@ struct InvestorDigest {
                 let id = "sec:\(listing.cik):\(filing.accession)"
                 guard let url = listing.originalURL(filing.documentUrl, accession: filing.accession),
                       let day = Self.publishedDay(filing.filedAt), known.insert(id).inserted else { return nil }
-                let classification = Self.filingTitle(filing.form)
+                let classification = Self.noticeTitle(filing.noticeKind) ?? Self.filingTitle(filing.form)
                 return Entry(id: id, day: day, company: company, title: classification.0,
                              detail: "Filed \(filing.form)", priority: classification.1, filing: nil, source: url)
             }
@@ -162,6 +162,16 @@ struct InvestorDigest {
         case "10-Q", "10-Q/A": return ("Quarterly report", 1)
         case "424B4": return ("Prospectus", 1)
         default: return ("Form \(form)", 3)
+        }
+    }
+
+    private static func noticeTitle(_ notice: OwnerFilingWatch.Item.NoticeKind?) -> (String, Int)? {
+        switch notice {
+        case .earningsRelease?: return ("Financial results", 0)
+        case .acquisitionOrDisposition?: return ("Acquisition or disposition", 1)
+        case .financialStatementNotice?: return ("Financial statement notice", 1)
+        case .directorOrOfficerNotice?: return ("Director or officer notice", 2)
+        case nil: return nil
         }
     }
 

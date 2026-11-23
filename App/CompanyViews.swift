@@ -680,8 +680,6 @@ private struct SECListingReader: View {
                     if let industry = profile.industry {
                         Text("\(industry.name) · SIC \(industry.code)").font(.subheadline).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("The SEC’s filing classification. It doesn’t describe how the company earns money; the annual report does.")
-                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("The SEC record has no industry classification for this filer.")
                             .font(.footnote).foregroundStyle(Palette.muted)
@@ -704,10 +702,8 @@ private struct SECListingReader: View {
                     }
                     .font(.subheadline.weight(.semibold))
                 }
-                Text("Products, platforms and segments aren’t summarized here. The original annual report describes them.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("The SEC company profile isn’t available from this private desk yet. Annual financials and filings below are unaffected.")
+                Text("SEC company profile unavailable. Explore Financials and Filings below.")
                     .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

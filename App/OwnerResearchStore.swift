@@ -12,6 +12,7 @@ struct OwnerResearchLoaders {
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
+    var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
     var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
@@ -33,6 +34,7 @@ struct OwnerResearchLoaders {
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
+        marketQuotes = { try await client.marketQuotes(symbols: $0) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
         analystSnapshot = { try await client.analystSnapshot(for: $0) }
@@ -57,6 +59,7 @@ struct OwnerResearchLoaders {
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
+         marketQuotes: (([String]) async throws -> [MarketSnapshot]?)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
          analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
@@ -66,6 +69,7 @@ struct OwnerResearchLoaders {
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
+        self.marketQuotes = marketQuotes
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
         self.analystSnapshot = analystSnapshot
@@ -579,6 +583,17 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     var canReadMarket: Bool { loaders?.market != nil }
+
+    func readMarketQuotes(_ symbols: [String]) async throws -> [MarketSnapshot]? {
+        try Task.checkCancellation()
+        guard isConnected, Set(symbols).isSubset(of: Set(companies.map(\.symbol))), let loader = loaders?.marketQuotes else { return nil }
+        let session = sessionID
+        let values = try await loader(symbols)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        if let values, values.map(\.ticker) != symbols { throw OwnerResearchError.invalidResponse }
+        return values
+    }
 
     func searchSECListings(_ query: String) async throws -> SECListingSearchReceipt? {
         try Task.checkCancellation()

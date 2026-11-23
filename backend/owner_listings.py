@@ -14,7 +14,7 @@ from .financial_history import METRICS, SUPPLEMENTAL_METRICS, _metric_history
 from .market_history import SEC_FACTS_BASE
 from .research_api import (
     MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
-    filing_url, utc_now, validate_user_agent, valid_filing_date,
+    filing_url, sec_current_report_notice, utc_now, validate_user_agent, valid_filing_date,
 )
 
 
@@ -151,8 +151,11 @@ def _filed_records(listing, snapshot):
     if len(columns[0]) > 50_000 or any(len(col) != len(columns[0]) for col in columns):
         raise ValueError("SEC filing rows are malformed.")
     filed_through = _clock(snapshot.retrieved_at).date().isoformat()
+    item_codes = recent.get("items")
+    if not isinstance(item_codes, list) or len(item_codes) != len(columns[0]):
+        item_codes = None
     records, ambiguous = {}, set()
-    for accession, form, filed_at, filename in zip(*columns, strict=True):
+    for index, (accession, form, filed_at, filename) in enumerate(zip(*columns, strict=True)):
         if not isinstance(form, str) or form not in _FORMS or not valid_filing_date(filed_at) or filed_at > filed_through:
             continue
         try:
@@ -160,6 +163,8 @@ def _filed_records(listing, snapshot):
         except (ResearchError, TypeError):
             continue
         filing = {"form": form, "accession": accession, "filed_at": filed_at, "document_url": document_url}
+        if item_codes is not None and form in {"8-K", "8-K/A"} and (notice := sec_current_report_notice(item_codes[index])):
+            filing["notice_kind"] = notice
         if accession in records and records[accession] != filing:
             ambiguous.add(accession)
         records.setdefault(accession, filing)
@@ -211,13 +216,17 @@ def _company_profile(snapshot, filings):
 def _issuer_financials(listing, payload, captured_at):
     if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
         raise ValueError("SEC facts do not match the selected issuer.")
-    results = []
+    annual, quarterly = [], []
     for metric in _ISSUER_METRICS:
         projection = _metric_history(metric, payload["facts"], listing["cik"], captured_at[:10])
-        if projection["unit"] in {"USD", "USD/shares"} and projection["annual"]:
-            results.append({key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
-                           | {"points": projection["annual"][:5]})
-    return results
+        if projection["unit"] not in {"USD", "USD/shares"}:
+            continue
+        info = {key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
+        if projection["annual"]:
+            annual.append(info | {"points": projection["annual"][:5]})
+        if projection["quarterly"]:
+            quarterly.append(info | {"points": projection["quarterly"][:12]})
+    return annual, quarterly
 
 
 class OwnerSECListings:
@@ -302,7 +311,7 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def _annual_metrics(self, listing, deadline):
+    def _reported_metrics(self, listing, deadline):
         cik = listing["cik"]
         now = self._now()
         url = f"{SEC_FACTS_BASE}{cik}.json"
@@ -313,8 +322,8 @@ class OwnerSECListings:
                     and sha256(raw).hexdigest() == header["raw_sha256"]):
                 try:
                     captured_at = header["retrieved_at"]
-                    metrics = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
-                    previous = metrics, captured_at
+                    annual, quarterly = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+                    previous = annual, quarterly, captured_at
                     if _clock(now) - _clock(captured_at) <= _FACTS_TTL:
                         return previous
                 except (ValueError, AttributeError, DecimalException, RecursionError):
@@ -322,17 +331,17 @@ class OwnerSECListings:
         try:
             raw = self._download(url, deadline, MAX_COMPANY_FACTS_BYTES)
             captured_at = self._now()
-            metrics = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+            annual, quarterly = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
         except SECNotFound:
-            return previous or ([], self._now())
+            return previous or ([], [], self._now())
         except (ResearchError, OSError, ValueError, AttributeError, DecimalException, RecursionError):
-            return previous or ([], None)
+            return previous or ([], [], None)
         if self._history_archive is not None:
             try:
                 self._history_archive.index_company_facts(cik, raw, retrieved_at=captured_at, now=self._now())
             except (sqlite3.Error, OSError, ValueError, DecimalException, RecursionError):
                 pass  # Storage availability does not invalidate a verified source response.
-        return metrics, captured_at
+        return annual, quarterly, captured_at
 
     def detail(self, symbol, cik, exchange):
         if not _SYMBOL.fullmatch(symbol) or not _CIK.fullmatch(cik) or exchange not in _EXCHANGES:
@@ -345,7 +354,7 @@ class OwnerSECListings:
         if listing is None:
             raise ListingNotFound("SEC does not currently associate that ticker and exchange with the selected company.")
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
-                  "financials_retrieved_at": None, "filings": [], "annual_metrics": [], "company_profile": None}
+                  "financials_retrieved_at": None, "filings": [], "annual_metrics": [], "quarterly_metrics": [], "company_profile": None}
         try:
             snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES)
             filings = _filed_records(listing, snapshot)
@@ -356,7 +365,7 @@ class OwnerSECListings:
             raise
         except (ResearchError, OSError, ValueError, RecursionError):
             return record
-        record["annual_metrics"], record["financials_retrieved_at"] = self._annual_metrics(listing, deadline)
+        record["annual_metrics"], record["quarterly_metrics"], record["financials_retrieved_at"] = self._reported_metrics(listing, deadline)
         return record
 
     def holdings_filings(self, identities):

@@ -176,6 +176,38 @@ struct MarketWire: Decodable {
 
 }
 
+struct MarketQuoteBatch: Decodable {
+    let schemaVersion: String
+    let quotes: [MarketWire]
+
+    func snapshots(for tickers: [String], now: Date) throws -> [MarketSnapshot] {
+        guard schemaVersion == "market-quote-batch-v1", quotes.map(\.ticker) == tickers else { throw MarketDataError.mismatchedTicker }
+        return try zip(tickers, quotes).map { ticker, wire in
+            guard wire.points?.isEmpty ?? true, wire.currency == "USD" else { throw MarketDataError.invalidPoints }
+            let snapshot = try MarketSnapshotValidator.validate(wire, symbol: ticker, range: .day)
+            if snapshot.availability == .available {
+                guard snapshot.price != nil, let asOf = snapshot.asOf, asOf <= now.addingTimeInterval(300) else { throw MarketDataError.invalidTimestamp }
+            }
+            return snapshot
+        }
+    }
+}
+
+enum WatchlistMarketRanking {
+    /// Compare latest moves from the same Eastern market day so stale securities stay out of the ranked rows.
+    static func movers(_ quotes: [MarketSnapshot]) -> [MarketSnapshot] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let priced = quotes.filter { $0.availability == .available && $0.price != nil && $0.changePercent != nil }
+        guard let newest = priced.compactMap(\.asOf).max() else { return [] }
+        let current = priced.filter { $0.asOf.map { calendar.isDate($0, inSameDayAs: newest) } ?? false }
+        return Array(current.sorted { left, right in
+            let x = abs(left.changePercent?.value ?? 0), y = abs(right.changePercent?.value ?? 0)
+            return x == y ? left.ticker < right.ticker : x > y
+        }.prefix(4))
+    }
+}
+
 enum MarketSnapshotValidator {
     /// The service returns 0–650 points per range.
     static let maximumPoints = 650

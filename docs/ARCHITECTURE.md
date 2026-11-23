@@ -55,6 +55,7 @@ flowchart TD
     Root --> Saved["Saved"]
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
+    Today --> MarketMoves["Watchlist market moves · latest common trading day"]
     Today --> Highlights["What changed · up to three followed issuers"]
     Highlights --> FilingUpdate["Exact filing event in Updates"]
     Highlights --> Digest
@@ -183,6 +184,7 @@ flowchart TD
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS, and current and prior-year reported revenue and diluted EPS, with a labeled example workflow | Original issuer links, Financials receipts and verified SEC earnings archives for Apple, Alphabet, NVIDIA, AMD and Broadcom. The new client signals support for the AMD and Broadcom archives. |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple, NVIDIA, AMD, Broadcom and Google publisher feeds, and local rules and read history. Alphabet listings share one original headline identity. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
+| Portfolio quotes and watchlist market moves | Batch price snapshots, independently timed daily moves and signed valuations for linked holdings | Authenticated `/owner/v1/quotes` and optional server-side Alpaca IEX snapshots. Today reads only while active |
 | PriceAlertsView | Pausable USD targets evaluated by an explicit check against a compatible timestamped trade | Local rules and optional market adapter. Fictional quotes and rules remain separate |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 | SavedView and SavedResearchSearch | Search device-local public, sample and available private saves, then open the exact stored version | Local reading stores. The existing private access policy controls whether a saved title can be searched or a version opened |

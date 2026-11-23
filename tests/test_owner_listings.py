@@ -96,6 +96,9 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual([p["value"] for p in revenue["points"]], ["1000"])
         self.assertEqual((eps["unit"], eps["points"][0]["value"]), ("USD/shares", "1.125"))
         self.assertTrue(eps["points"][0]["filing_url"].endswith(FILING_ID + "-index.html"))
+        self.assertEqual([metric["id"] for metric in payload["quarterly_metrics"]], ["revenue"])
+        quarter = payload["quarterly_metrics"][0]["points"][0]
+        self.assertEqual((quarter["form"], quarter["period_end"], quarter["value"]), ("10-Q", "2026-03-31", "222"))
         self.assertEqual(self.fetch.call_args.kwargs["maximum_bytes"], MAX_COMPANY_FACTS_BYTES)
 
     def test_incorrect_listing_never_selects_other_sources(self):
@@ -172,3 +175,13 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual((known["status"], known["listing"]["cik"], known["filings"][0]["accession"]), ("available", CIK, FILING_ID))
         self.assertEqual((unknown["status"], unknown["listing"], unknown["filings"]), ("unconfirmed", None, []))
         self.assertEqual([call.args[0] for call in self.fetch.call_args_list], [LISTINGS_SOURCE, SUBMISSIONS])
+
+    def test_portfolio_titles_use_row_bound_current_report_metadata(self):
+        filing = self.responses[SUBMISSIONS]["filings"]["recent"]
+        filing["primaryDocument"][1] = "quarter-release.htm"
+        filing["items"] = ["2.02", "2.02,9.01", "", ""]
+        status, value, _ = request(self.owner, HOLDINGS_FILINGS_ROUTE + "?listing=PLTR%40Nasdaq")
+        self.assertEqual(status, 200)
+        recent, annual = value["results"][0]["filings"]
+        self.assertEqual((recent["form"], recent["notice_kind"]), ("8-K", "earnings_release"))
+        self.assertNotIn("notice_kind", annual)

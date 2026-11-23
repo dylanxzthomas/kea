@@ -1057,6 +1057,7 @@ private struct LinkedBrokerageAccounts: View {
         let value: Decimal
         let change: Decimal?
         let price: Decimal
+        let dailyPercent: Decimal?
         let feed: String
         let trade: Date
     }
@@ -1128,6 +1129,14 @@ private struct LinkedBrokerageAccounts: View {
         quotes = [:]
         quotedRequest = request
         guard let request, let market, market.id == request.sourceID else { return }
+        guard !request.tickers.isEmpty else { return }
+        do {
+            if let batch = try await owner.readMarketQuotes(request.tickers) {
+                guard !Task.isCancelled, quoteRequest == request else { return }
+                quotes = Dictionary(uniqueKeysWithValues: batch.filter { $0.availability == .available }.map { ($0.ticker, $0) })
+                return
+            }
+        } catch { return }
         for ticker in request.tickers {
             let snapshot = try? await market.load(ticker, .day)
             guard !Task.isCancelled, quoteRequest == request else { return }
@@ -1276,7 +1285,7 @@ private struct LinkedBrokerageAccounts: View {
         } else {
             change = nil
         }
-        return .init(value: value, change: change, price: price, feed: feed, trade: trade)
+        return .init(value: value, change: change, price: price, dailyPercent: quote.changePercent?.value, feed: feed, trade: trade)
     }
 
     private func markAmount(_ value: Decimal) -> String {
@@ -1312,6 +1321,10 @@ private struct LinkedBrokerageAccounts: View {
         if let mark = mark(position) {
             LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
                 .monospacedDigit()
+            if let percent = mark.dailyPercent {
+                LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                    .monospacedDigit()
+            }
             LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
             if let change = mark.change, !change.isNaN {
                 LabeledContent("Unrealized change", value: markAmount(change)).monospacedDigit()

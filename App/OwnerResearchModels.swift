@@ -55,6 +55,7 @@ struct SECListingDetailReceipt: Decodable {
         let accession: String
         let filedAt: String
         let documentUrl: String
+        var noticeKind: OwnerFilingWatch.Item.NoticeKind? = nil
         var id: String { accession }
     }
     struct Metric: Decodable, Identifiable {
@@ -147,6 +148,7 @@ struct SECListingDetailReceipt: Decodable {
         for filing in filings {
             guard let filingClock, let filed = date(filing.filedAt), filed <= filingClock,
                   ["10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "8-K", "8-K/A", "6-K", "6-K/A"].contains(filing.form),
+                  filing.noticeKind == nil || ["8-K", "8-K/A"].contains(filing.form),
                   listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
         }
         let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
@@ -402,6 +404,7 @@ struct HeldSECFilingReceipt: Decodable {
                   Set(result.filings.map(\.accession)).count == result.filings.count else { throw OwnerResearchError.invalidResponse }
             for filing in result.filings {
                 guard forms.contains(filing.form), filing.filedAt.count == 10, filing.filedAt <= String(stamp.prefix(10)),
+                      filing.noticeKind == nil || ["8-K", "8-K/A"].contains(filing.form),
                       OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true) != nil,
                       listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
             }

@@ -203,6 +203,16 @@ final class OwnerResearchAPIClient {
         catch { throw OwnerResearchError.invalidResponse }
     }
 
+    func marketQuotes(symbols: [String]) async throws -> [MarketSnapshot]? {
+        guard (1...ResearchCompany.initial.count).contains(symbols.count), Set(symbols).count == symbols.count,
+              symbols.allSatisfy(ResearchCompanyValidator.validSymbol) else { throw OwnerResearchError.invalidResponse }
+        let batch: MarketQuoteBatch? = try await optionalOwnerRead(path: "owner/v1/quotes", query: [
+            .init(name: "symbols", value: symbols.joined(separator: ","))
+        ])
+        do { return try batch?.snapshots(for: symbols, now: Date()) }
+        catch { throw OwnerResearchError.invalidResponse }
+    }
+
     func tsmQuarterReport() async throws -> OwnerTSMQuarterReport {
         let value: OwnerTSMQuarterReport = try await get(path: "owner/v1/quarter-report", query: [.init(name: "symbol", value: "TSM")])
         try value.validate()

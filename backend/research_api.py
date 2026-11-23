@@ -51,6 +51,9 @@ FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A",
          "20-F", "6-K", "S-1", "S-1/A", "424B4", "FWP", "8-A12B"}
 MAX_RESPONSE_BYTES = 3_000_000
 MAX_LISTING_SUBMISSIONS_BYTES = 8_000_000
+_SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
+_SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
+                ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
 # Company Facts contains all tagged concepts for an issuer in one SEC response.
 MAX_COMPANY_FACTS_BYTES = 20_000_000
 MAX_ITEMS_PER_COMPANY = 3
@@ -95,6 +98,14 @@ def _deadline_lock(lock, deadline, monotonic):
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def sec_current_report_notice(codes):
+    """Recognize topics explicitly reported as SEC Form 8-K item codes."""
+    if not isinstance(codes, str) or not _SEC_ITEM_CODES.fullmatch(codes):
+        return None
+    items = set(codes.split(","))
+    return next((kind for code, kind in _SEC_NOTICES if code in items), None)
 
 
 def valid_iso_timestamp(value: object) -> bool:

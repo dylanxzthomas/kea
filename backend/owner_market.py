@@ -39,6 +39,10 @@ def market_response(ticker, period, *, status="not_configured", feed=None, snaps
     }
 
 
+def quote_batch_response(quotes):
+    return {"schema_version": "market-quote-batch-v1", "quotes": list(quotes)}
+
+
 def _stamp(value):
     return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -114,7 +118,9 @@ class OwnerMarketData:
 
     def _snapshot(self, ticker):
         response = self._client.get("snapshots", {"symbols": ticker})
-        value = response[ticker]
+        return self._parse_snapshot(ticker, response[ticker])
+
+    def _parse_snapshot(self, ticker, value):
         latest = value["latestTrade"]
         instant = _instant(latest["t"])
         latest_day = _ny_day(instant)
@@ -135,6 +141,42 @@ class OwnerMarketData:
         except (KeyError, TypeError, ValueError):
             pass
         return _stamp(instant), float(price), change, percent
+
+    def read_quotes(self, tickers):
+        if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
+                or any(ticker not in COMPANY_BY_SYMBOL for ticker in tickers)):
+            raise ValueError("Select an exact group of supported market tickers.")
+        locked, missing, received = [], [], {}
+        failures = (OSError, HTTPException, KeyError, ArithmeticError, TypeError, ValueError, RecursionError)
+        try:
+            for ticker in tickers:
+                cached = self._snapshot_cache.get(ticker)
+                if cached is not None and self._monotonic() < cached[0]:
+                    received[ticker] = cached[1]
+                elif self._ticker_locks[ticker].acquire(blocking=False):
+                    locked.append(ticker)
+                    cached = self._snapshot_cache.get(ticker)
+                    if cached is not None and self._monotonic() < cached[0]:
+                        received[ticker] = cached[1]
+                    else:
+                        missing.append(ticker)
+            if missing:
+                try:
+                    response = self._client.get("snapshots", {"symbols": ",".join(missing)})
+                except failures:
+                    response = {}
+                for ticker in missing:
+                    try:
+                        snapshot = self._parse_snapshot(ticker, response[ticker])
+                    except failures:
+                        snapshot = None
+                    self._snapshot_cache[ticker] = (self._monotonic() + (15 if snapshot else 8), snapshot)
+                    received[ticker] = snapshot
+        finally:
+            for ticker in locked:
+                self._ticker_locks[ticker].release()
+        return quote_batch_response(market_response(ticker, "1D", status="available" if received.get(ticker) else "unavailable",
+                                                    feed=_FEED, snapshot=received.get(ticker)) for ticker in tickers)
 
     def _points(self, ticker, period, now, snapshot):
         days, interval = MARKET_RANGES[period]

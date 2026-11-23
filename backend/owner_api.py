@@ -25,7 +25,7 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
+from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response, quote_batch_response
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -172,6 +172,11 @@ class OwnerResearchService:
             return market_response(symbol, period)
         return self.market_data.read(symbol, period)
 
+    def market_quotes(self, tickers):
+        if self.market_data is None:
+            return quote_batch_response(market_response(ticker, "1D") for ticker in tickers)
+        return self.market_data.read_quotes(tickers)
+
     def brokerage_portfolio(self):
         if self.brokerage is None:
             return brokerage_response("not_configured")
@@ -224,6 +229,15 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if symbol not in COMPANY_BY_SYMBOL or set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
                         raise ValueError()
                     self.send_json(200, service.market(symbol, values["range"][0]))
+                    return
+                if target.path == "/owner/v1/quotes":
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                    if set(values) != {"symbols"} or len(values["symbols"]) != 1:
+                        raise ValueError()
+                    tickers = values["symbols"][0].split(",")
+                    if len(tickers) > len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers) or any(ticker not in COMPANY_BY_SYMBOL for ticker in tickers):
+                        raise ValueError()
+                    self.send_json(200, service.market_quotes(tickers))
                     return
                 if target.path == BROKERAGE_ROUTE:
                     if target.query:

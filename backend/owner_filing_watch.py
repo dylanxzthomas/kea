@@ -11,7 +11,7 @@ from .documents import DocumentError
 from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
-from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
+from .research_api import COMPANY_BY_SYMBOL, sec_current_report_notice, utc_now, valid_iso_timestamp
 from .source_documents import FilingIdentity, SourceDocumentError
 from .storage import MAX_SNAPSHOT_BYTES, PilotStore
 from .research import _instant
@@ -29,9 +29,6 @@ MAX_STATE_BYTES = 256 * 1024
 TSM_MONTHLY_HISTORY_LIMIT = 12
 _TSM_CIK = COMPANY_BY_SYMBOL["TSM"]["cik"]
 _TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
-_SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
-_SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
-                ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
 _PERIODIC_FORMS = frozenset({"10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "20-F/A"})
 _SCHEDULE_STATES = {WatchState.QUIET, WatchState.BASELINE, WatchState.NO_ELIGIBLE_FILING,
                     WatchState.REQUIRES_SOURCE_VERIFICATION}
@@ -138,10 +135,9 @@ def _sec_notice_kinds(cik, recent, items):
     kinds = {}
     for accession, codes in zip(accessions, raw_codes):
         event = f"sec:{cik}:{accession}"
-        if event not in bound_ids or not isinstance(codes, str) or not _SEC_ITEM_CODES.fullmatch(codes):
+        if event not in bound_ids:
             continue
-        codes = set(codes.split(","))
-        kind = next((kind for code, kind in _SEC_NOTICES if code in codes), None)
+        kind = sec_current_report_notice(codes)
         if kind is not None:
             kinds[event] = kind
     return kinds

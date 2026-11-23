@@ -19,17 +19,18 @@ class FixtureClient:
         self.calls = []
         self.snapshot_down = False
         self.bars_down = False
+        self.missing_tickers = set()
 
     def get(self, endpoint, query):
         self.calls.append((endpoint, dict(query)))
         if endpoint == "snapshots":
             if self.snapshot_down:
                 raise OSError("authored snapshot failure")
-            return {query["symbols"]: {
+            return {ticker: {
                 "latestTrade": {"p": Decimal("104.50"), "t": "2026-11-20T19:05:01.254821569Z"},
                 "dailyBar": {"t": "2026-11-20T05:00:00Z"},
                 "prevDailyBar": {"c": 100, "t": "2026-11-19T05:00:00Z"},
-            }}
+            } for ticker in query["symbols"].split(",") if ticker not in self.missing_tickers}
         if self.bars_down:
             raise OSError("authored chart failure")
         return {"symbol": endpoint.split("/")[0], "bars": [
@@ -58,6 +59,25 @@ class MarketTests(TestCase):
             with self.subTest(target=target, status=status):
                 self.assertEqual(request(self.owner, target, headers=headers)[0], status)
         self.assertEqual(self.client.calls, [])
+
+    def test_quotes_join_one_snapshot_read_reuse_clocks_and_keep_missing_symbols(self):
+        route = "/owner/v1/quotes?symbols=AAPL,GOOG,NVDA"
+        self.assertEqual(request(self.owner, route, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, route + ",AAPL")[0], 400)
+        self.assertEqual(request(self.owner, route + ",UNKNOWN")[0], 400)
+        self.assertEqual(self.client.calls, [])
+        self.client.missing_tickers.add("NVDA")
+        status, result, _ = request(self.owner, route)
+        self.assertEqual((status, result["schema_version"]), (200, "market-quote-batch-v1"))
+        self.assertEqual([(q["ticker"], q["status"], q["as_of"], q["change_percent"], q["points"]) for q in result["quotes"]],
+                         [("AAPL", "available", LATEST, 4.5, []), ("GOOG", "available", LATEST, 4.5, []),
+                          ("NVDA", "unavailable", None, None, [])])
+        self.assertEqual(self.client.calls, [("snapshots", {"symbols": "AAPL,GOOG,NVDA"})])
+        self.market.read("GOOG", "1D")
+        self.assertEqual(self.client.calls[-1][0], "GOOG/bars")
+        self.assertEqual(request(self.owner, route)[1], result)
+        unconfigured = OwnerResearchService(None, owner_inspection=True)
+        self.assertEqual([quote["status"] for quote in request(unconfigured, route)[1]["quotes"]], ["not_configured"] * 3)
 
     def test_weekend_chart_uses_last_trade_date_and_cache_retains_clock(self):
         status, body, headers = request(self.owner, TARGET)
