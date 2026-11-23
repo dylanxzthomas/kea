@@ -6,7 +6,23 @@ The [final November20 product/connector review](../tasks/CLAUDE-26-KEA-CORE-PROD
 
 The private pilot can display retained briefs for NVDA, ANT, AAPL, TSM and GOOG with evidence, interpretation and a follow-up question. Company Overview and Financials offer verified reported figures and exact filing links. Updates checks those five issuers plus AMD and Broadcom and can prepare briefs from qualifying layouts. Measure whether a reader can explain a real disclosure and verify its source in about a minute. Preserve the exact version when they save it. [Current build](BUILD-STATUS.md) · [Filing watch](FILING-WATCH.md)
 
-Direction confirmed **November 22, 2026**. Kea is a specialized stock-research assistant informed by Seeking Alpha’s research workflow. Focus on fast, accurate understanding and a reason to return when a company reports something important.
+Direction confirmed **November 23, 2026**. Kea is a portfolio-first personal investing assistant for stocks. Open it to see what you own, what moved, what changed in the underlying businesses and what deserves a closer look. Every holding leads to the same company research structure. Readers can start with a plain-language summary and go deeper into figures, alternative views and the original sources.
+
+| Order | Core product | What makes it useful |
+|---|---|---|
+| 1 | Portfolio and market view | Switch between one brokerage account, a manual portfolio and All accounts. See positions, cash, cost basis, current prices, market value, moves and allocation, with sync times per account and quote timestamps. Kea has named local portfolios and CSV import. A read-only brokerage link and live market feed are the next major connections. |
+| 2 | Company and earnings research | Each page answers what the company does, how it makes money, who pays, where it came from and what it is doing now. Follow with the latest change, reported earnings, income statement, cash flow and balance sheet. Support interactive charts, period selection, prior results, segment mix, and direct comparison with credible peers. |
+| 3 | Monitoring and discovery | Explain meaningful portfolio developments using reported evidence, issuer releases and, when licensed, independent coverage. Include a digest, exact alerts, earnings dates, watchlists and explainable stock screens. Show why an emerging candidate appears and let the reader inspect the underlying metrics. |
+| 4 | Investment judgment and valuation | Distinguish original filings, management guidance, licensed sell-side consensus, independent analyst views and Kea’s synthesis. Build an editable DCF for supported operating companies with visible assumptions, base and alternative cases, and sensitivity to growth and discount rates. Historical and peer data share the [historical data foundation](MARKET-HISTORY.md). |
+| 5 | Assistant and listening | Save conclusions, resume cited research and ask follow-ups using the same evidence. Generate a dated personal audio briefing about the chosen portfolios, material developments and separately identified stock ideas. Pair audio with a readable transcript and sources. |
+
+First test the multi-account workflow from Today into a holding, its business model and an exact earnings comparison. Measure time to a correct finding, coverage and freshness, and whether users return for the next material event. AI should help retrieve, compare and explain the evidence at each step.
+
+### Brokerage and live market data
+
+Evaluate SnapTrade first for read-only positions and balances across the user’s brokerages, subject to the exact institutions, account types, plan and region. Daily versus on-request position freshness depends on the brokerage and plan. Evaluate Plaid Investments where coverage is stronger and its update cadence is acceptable. Keep account identifiers and position quantities private within the authorized portfolio service. Use the broker’s consent flow and store credentials on the backend. Separate broker/account identity from security identity and preserve partial account outages in the combined view. [Seeking Alpha broker linking](https://help.seekingalpha.com/premium/how-can-i-link-my-seeking-alpha-portfolio-with-my-broker) · [SnapTrade freshness](https://docs.snaptrade.com/docs/realtime-data) · [Plaid Investments](https://plaid.com/docs/investments/)
+
+Use a separate licensed price feed for current quotes, intraday graphs, adjusted historical bars and corporate actions. The existing optional Alpaca IEX connector is suitable for clearly labeled single-exchange coverage when configured. In a broader rollout, verify consolidated-feed rights and label venue, market session and delay. A fresh quote can revalue the last known position; its timestamp does not update the broker’s quantity or cash balance. [Alpaca streaming feeds](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
 
 ## Current evidence and first feature priorities
 

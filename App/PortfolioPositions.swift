@@ -391,8 +391,19 @@ struct PortfolioPositionsView: View {
     @State private var refresh = 0
     @State private var quickAddOpened = false
     @State private var quickAddMessage: String?
+    @AppStorage("portfolio.showAll") private var showAll = false
     private struct Editor: Identifiable { let id = UUID(); let existing: PortfolioPosition?; var placement: PositionQuickAdd? = nil }
-    private var positions: [PortfolioPosition] { isSample ? samplePositions : book.positions }
+    private var showsAll: Bool { showAll && !isSample && addingCompany == nil && book.portfolios.count > 1 }
+    private var portfolioName: String { book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio" }
+    private var positions: [PortfolioPosition] {
+        if isSample { return samplePositions }
+        return showsAll ? book.portfolios.flatMap(\.positions) : book.positions
+    }
+    private var quoteSymbols: [String] { Set(positions.map(\.symbol)).sorted() }
+    private var scopeName: String {
+        if isSample { return "Sample portfolio" }
+        return showsAll ? "All portfolios" : portfolioName
+    }
 
     init(addingCompany: ResearchCompany? = nil, openCompany: ((String) -> Void)? = nil) {
         self.addingCompany = addingCompany
@@ -456,13 +467,14 @@ struct PortfolioPositionsView: View {
                     } else {
                         if !isSample { portfolioSelector }
                         NavigationLink {
-                            let scope = PortfolioDigestScope(name: isSample ? "Sample portfolio" : (book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio"),
-                                                             symbols: Set(positions.map(\.symbol)), isSample: isSample)
+                            let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample)
                             InvestorDigestView(portfolio: scope, openHolding: openCompany)
                         } label: {
                             Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                         }.accessibilityIdentifier("portfolio.updates")
-                        if !positions.isEmpty {
+                        if showsAll {
+                            combinedPositions
+                        } else if !positions.isEmpty {
                             totals
                             ForEach(positions) { position in
                                 positionRow(position)
@@ -473,7 +485,7 @@ struct PortfolioPositionsView: View {
                             Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
                                 .foregroundStyle(Palette.muted)
                         }
-                        if !availableCompanies.isEmpty {
+                        if !showsAll && !availableCompanies.isEmpty {
                             Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
                                 .accessibilityIdentifier("portfolio.add")
                         }
@@ -571,7 +583,12 @@ struct PortfolioPositionsView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
                                 do {
-                                    if action == .create { try book.create(proposedName) } else { try book.rename(proposedName) }
+                                    if action == .create {
+                                        try book.create(proposedName)
+                                        showAll = false
+                                    } else {
+                                        try book.rename(proposedName)
+                                    }
                                     error = nil
                                 } catch { self.error = "Couldn’t save this change. Reload portfolios to see the latest saved version." }
                                 nameAction = nil
@@ -586,7 +603,7 @@ struct PortfolioPositionsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: positions.map(\.symbol).sorted(), refresh: refresh)) { await fetchQuotes() }
+            .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: quoteSymbols, refresh: refresh)) { await fetchQuotes() }
             .refreshable { refresh += 1 }
         }
     }
@@ -610,31 +627,39 @@ struct PortfolioPositionsView: View {
     private var portfolioSelector: some View {
         HStack {
             Menu {
+                if book.portfolios.count > 1 && addingCompany == nil {
+                    Button { showAll = true } label: {
+                        if showsAll { Label("All portfolios", systemImage: "checkmark") }
+                        else { Text("All portfolios") }
+                    }
+                    Divider()
+                }
                 ForEach(book.portfolios) { portfolio in
                     Button {
-                        do { try book.select(portfolio.id); error = nil }
+                        do { try book.select(portfolio.id); showAll = false; error = nil }
                         catch { self.error = "Couldn’t switch portfolio. Reload portfolios and try again." }
                     } label: {
-                        if portfolio.id == book.activeID { Label(portfolio.name, systemImage: "checkmark") }
+                        if !showsAll && portfolio.id == book.activeID { Label(portfolio.name, systemImage: "checkmark") }
                         else { Text(portfolio.name) }
                     }
                 }
             } label: {
                 HStack {
-                    Text(book.portfolios.first { $0.id == book.activeID }?.name ?? "Choose portfolio").font(.headline)
+                    Text(scopeName).font(.headline)
                     Image(systemName: "chevron.down").font(.caption)
                 }
             }
             Spacer()
             Menu("Manage portfolios") {
                 Button("Import positions from CSV") { csvTarget = book; transferMessage = nil; importing = true }
+                    .disabled(showsAll)
                 Button("Export positions to CSV") {
                     do {
                         exportDocument = .init(data: try PositionsCSV.encode(book.positions))
                         transferMessage = nil
                         exporting = true
                     } catch { transferMessage = error.localizedDescription }
-                }.disabled(book.positions.isEmpty)
+                }.disabled(showsAll || book.positions.isEmpty)
                 Button("CSV format") { formatVisible = true }
                 Divider()
                 Button("New portfolio") { proposedName = ""; nameAction = .create }
@@ -642,6 +667,7 @@ struct PortfolioPositionsView: View {
                     proposedName = book.portfolios.first { $0.id == book.activeID }?.name ?? ""
                     nameAction = .rename
                 }
+                .disabled(showsAll)
             }.font(.footnote)
         }
     }
@@ -656,13 +682,52 @@ struct PortfolioPositionsView: View {
         catch { self.error = "Couldn’t save this change. Reopen Portfolio to reload the saved positions."; return false }
     }
 
+    private var combinedPositions: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !positions.isEmpty {
+                let costs = PortfolioPosition.costs(positions)
+                let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
+                ForEach(costs.keys.sorted(), id: \.self) { currency in
+                    let cost = costs[currency, default: 0]
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let gain = gains[currency] {
+                            Text("Market value").font(.subheadline).foregroundStyle(Palette.muted)
+                            Text(money(cost + gain, currency)).font(.title2.bold()).monospacedDigit()
+                            Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline).monospacedDigit()
+                        }
+                        Text("Cost basis  \(money(cost, currency))").font(.subheadline).monospacedDigit()
+                    }
+                }
+            }
+            ForEach(book.portfolios) { portfolio in
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: portfolio.name)
+                    ForEach(portfolio.positions) { position in
+                        positionRow(position, canEdit: false)
+                        Hairline()
+                    }
+                    if portfolio.positions.isEmpty {
+                        Text("No positions").font(.subheadline).foregroundStyle(Palette.muted)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("portfolio.allPositions")
+    }
+
+    private var quotedPrices: [String: (price: Decimal, currency: String)] {
+        let expected = isSample ? "sample" : market?.id
+        guard let expected, quotedSession == expected else { return [:] }
+        return quotes.compactMapValues { snapshot in
+            guard let price = snapshot.price?.value, snapshot.feed != nil, snapshot.asOf != nil else { return nil }
+            return (price: price, currency: snapshot.currency)
+        }
+    }
+
     private var totals: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Total cost basis").font(.subheadline).foregroundStyle(Palette.muted)
-            let prices = Dictionary(uniqueKeysWithValues: positions.compactMap { position in
-                quote(position).map { (position.symbol, (price: $0.price, currency: $0.currency)) }
-            })
-            let gains = PortfolioPosition.gains(positions, quotes: prices)
+            let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
             ForEach(PortfolioPosition.allocations(positions)) { allocation in
                 let currency = allocation.currency
                 Text(money(allocation.total, currency)).font(.title2.bold()).monospacedDigit()
@@ -745,7 +810,7 @@ struct PortfolioPositionsView: View {
         return (price, snapshot.currency, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
     }
 
-    private func positionRow(_ position: PortfolioPosition) -> some View {
+    private func positionRow(_ position: PortfolioPosition, canEdit: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if let openCompany, store.company(position.symbol) != nil {
@@ -760,10 +825,12 @@ struct PortfolioPositionsView: View {
                     Text(position.symbol).font(.headline)
                 }
                 Spacer()
-                Menu("Manage") {
-                    Button("Edit position") { editor = Editor(existing: position) }
-                    Button("Remove position", role: .destructive) { deleting = position }
-                }.accessibilityLabel("Manage \(position.symbol)")
+                if canEdit {
+                    Menu("Manage") {
+                        Button("Edit position") { editor = Editor(existing: position) }
+                        Button("Remove position", role: .destructive) { deleting = position }
+                    }.accessibilityLabel("Manage \(position.symbol)")
+                }
             }
             Text("\(position.shares.formatted()) shares · average cost \(money(position.averageCost, position.currency))")
                 .font(.subheadline)
@@ -791,11 +858,11 @@ struct PortfolioPositionsView: View {
         }
         quotedSession = market?.id
         guard let market else { return }
-        for position in positions {
-            let snapshot = try? await market.load(position.symbol, .day)
+        for symbol in quoteSymbols {
+            let snapshot = try? await market.load(symbol, .day)
             guard !Task.isCancelled, quotedSession == market.id else { return }
-            if let snapshot, snapshot.ticker == position.symbol, snapshot.availability == .available {
-                quotes[position.symbol] = snapshot
+            if let snapshot, snapshot.ticker == symbol, snapshot.availability == .available {
+                quotes[symbol] = snapshot
             }
         }
     }

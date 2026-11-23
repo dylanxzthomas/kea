@@ -61,7 +61,8 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
-    Directory --> Portfolio["Portfolio · named local accounts and cost basis"]
+    Directory --> Portfolio["Portfolio · all or one named local portfolio"]
+    Today --> Portfolio
     Directory --> Hub["Company overview · company switcher"]
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio

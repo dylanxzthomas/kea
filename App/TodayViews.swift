@@ -29,6 +29,8 @@ struct TodayView: View {
     /// The connected private desk's newest automatic SEC update. Never a feed item or a sample.
     @StateObject private var latestFiling = TodayFilingModel()
     @State private var filingRefresh = 0
+    @State private var portfolioShown = false
+    @State private var portfolioCompany: String?
 
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
@@ -66,6 +68,13 @@ struct TodayView: View {
                     TodayHeader()
                         // Always present, so the read is tied to Today itself and not to the card it may show.
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
+                    Button {
+                        portfolioShown = true
+                    } label: {
+                        Label("Portfolio", systemImage: "chart.pie")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("today.portfolio")
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     if showsWatchedCompanies { watchedCompanies }
@@ -109,6 +118,15 @@ struct TodayView: View {
         }
         .navigationTitle("Today")
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $portfolioShown, onDismiss: {
+            if let portfolioCompany { router.push(.company(portfolioCompany), in: .today) }
+            portfolioCompany = nil
+        }) {
+            PortfolioPositionsView { symbol in
+                portfolioCompany = symbol
+                portfolioShown = false
+            }
+        }
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }
             store.setTodayAnchor(anchor == "top" ? nil : anchor)
