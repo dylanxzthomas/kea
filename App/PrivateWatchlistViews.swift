@@ -9,9 +9,24 @@ struct PrivateWatchlistSelection: Codable, Equatable {
     }
     var companies: [CompanyID]
 
+    static func isActive(connected: Bool, mode: FeedMode?) -> Bool {
+        connected && mode != .demo
+    }
+
     /// An absent preference uses the desk's original watchlist. A saved empty selection stays empty.
     static func load(_ data: Data, defaults: [ResearchCompany]) -> Self {
         (try? JSONDecoder().decode(Self.self, from: data)) ?? .init(companies: defaults.map(CompanyID.init))
+    }
+
+    /// A relisted ticker belongs to its new issuer only after the reader explicitly follows it.
+    mutating func toggle(_ company: ResearchCompany, in directory: [ResearchCompany]) {
+        let key = CompanyID(company)
+        guard directory.contains(where: { CompanyID($0) == key }) else { return }
+        if companies.contains(key) {
+            companies.removeAll { $0 == key }
+        } else {
+            companies.append(key)
+        }
     }
 
     func resolved(in directory: [ResearchCompany]) -> [ResearchCompany] {
@@ -25,6 +40,30 @@ struct PrivateWatchlistSelection: Codable, Equatable {
 
 #if canImport(UIKit)
 import SwiftUI
+
+/// Company list, switcher and detail resolve Follow from the same desk as Today.
+@MainActor
+struct CompanyFollowing: DynamicProperty {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var store: ResearchStore
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var data = Data()
+
+    var usesPrivateDesk: Bool { PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode) }
+    var directory: [ResearchCompany] { usesPrivateDesk ? owner.companies : store.companies }
+
+    var followedSymbols: Set<String> {
+        guard usesPrivateDesk else { return store.symbols }
+        return Set(PrivateWatchlistSelection.load(data, defaults: owner.priorityCompanies)
+            .resolved(in: owner.companies).map(\.symbol))
+    }
+
+    func toggle(_ company: ResearchCompany) {
+        guard usesPrivateDesk else { store.toggleCompany(company); return }
+        var current = PrivateWatchlistSelection.load(data, defaults: owner.priorityCompanies)
+        current.toggle(company, in: owner.companies)
+        if let bytes = try? JSONEncoder().encode(current) { data = bytes }
+    }
+}
 
 struct PrivateWatchlistSection<Rows: View>: View {
     @EnvironmentObject private var owner: OwnerResearchStore

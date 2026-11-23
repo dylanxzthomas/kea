@@ -21,7 +21,24 @@ import Foundation
         let relisted = ResearchCompany(symbol: "GOOG", name: "Different issuer", cik: "0000000001")
         precondition(loaded.resolved(in: [relisted, chosen[2]]) == [chosen[2]])
         precondition(PrivateWatchlistSelection(companies: [key(chosen[2]), key(chosen[2])]).resolved(in: directory) == [chosen[2]])
-        print("Checked default migration, explicit empty, edit/save isolation, order, ticker aliases, exact issuer identity and duplicate suppression.")
+        for mode: FeedMode? in [nil, .live, .demo] {
+            precondition(!PrivateWatchlistSelection.isActive(connected: false, mode: mode))
+            precondition(PrivateWatchlistSelection.isActive(connected: true, mode: mode) == (mode != .demo))
+        }
+
+        var tapped = initial
+        for company in defaults { tapped.toggle(company, in: directory) }
+        let afterRelaunch = PrivateWatchlistSelection.load(tryBytes(tapped), defaults: defaults)
+        precondition(afterRelaunch == empty)
+        for company in chosen { tapped.toggle(company, in: directory) }
+        precondition(tapped == saved)
+        tapped.toggle(relisted, in: directory)
+        precondition(tapped == saved)
+        tapped.toggle(chosen[0], in: directory)
+        precondition(tapped == edited)
+        tapped.toggle(chosen[0], in: directory)
+        precondition(tapped.resolved(in: directory) == [chosen[1], chosen[2], chosen[0]])
+        print("Verified existing defaults, company Follow persistence, last unfollow, ordering, class aliases, exact issuer binding and independent sample/public following.")
     }
     private static func tryBytes(_ value: PrivateWatchlistSelection) -> Data { try! JSONEncoder().encode(value) }
 }

@@ -14,17 +14,16 @@ struct CompaniesView: View {
     @State private var selectedHolding: String?
 
 
-    private var following: [ResearchCompany] {
-        store.companies.filter { store.isFollowing($0.symbol) && $0.matchesDirectoryQuery(search) }
-    }
-    private var others: [ResearchCompany] {
-        store.companies.filter { !store.isFollowing($0.symbol) && $0.matchesDirectoryQuery(search) }
-    }
+    private var watchlist = CompanyFollowing()
 
     var body: some View {
+        let selected = watchlist.followedSymbols
+        let matches = watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
+        let following = matches.filter { selected.contains($0.symbol) }
+        let others = matches.filter { !selected.contains($0.symbol) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                directoryStatus.padding(.bottom, 6)
+                if !watchlist.usesPrivateDesk { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
                     Button("Portfolio") { showsPortfolio = true }
                         .buttonStyle(SecondaryButtonStyle())
@@ -41,11 +40,11 @@ struct CompaniesView: View {
                 }
                 if !following.isEmpty {
                     listHeader("Following", count: following.count)
-                    rows(following)
+                    rows(following, followed: true)
                 }
                 if !others.isEmpty {
                     listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
-                    rows(others)
+                    rows(others, followed: false)
                 }
             }
             .padding(.horizontal, 20)
@@ -89,10 +88,10 @@ struct CompaniesView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func rows(_ companies: [ResearchCompany]) -> some View {
+    private func rows(_ companies: [ResearchCompany], followed: Bool) -> some View {
         ForEach(companies) { company in
             VStack(spacing: 0) {
-                CompanyRow(company: company)
+                CompanyRow(company: company, isFollowing: followed) { watchlist.toggle(company) }
                 if company.id != companies.last?.id { Hairline() }
             }
         }
@@ -114,10 +113,11 @@ struct CompaniesView: View {
 }
 
 struct CompanyRow: View {
-    @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
+    let isFollowing: Bool
+    let toggle: () -> Void
 
     var body: some View {
         // At accessibility sizes the follow control moves under the name, so the name has the
@@ -141,10 +141,10 @@ struct CompanyRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
-            .accessibilityLabel("\(company.name), ticker \(company.symbol)\(store.isFollowing(company.symbol) ? ", following" : "")")
+            .accessibilityLabel("\(company.name), ticker \(company.symbol)\(isFollowing ? ", following" : "")")
             .accessibilityHint("Opens company research")
 
-            FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name, compact: true) { store.toggleCompany(company) }
+            FollowButton(isFollowing: isFollowing, name: company.name, compact: true, action: toggle)
         }
         .padding(.vertical, 12)
     }
@@ -154,13 +154,16 @@ struct CompanyRow: View {
 
 struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     let symbol: String
     let originTab: AppTab
     var startingSection = HubTab.overview
     var startingFinancials = FinancialHistorySelection()
 
     var body: some View {
-        if let company = store.company(symbol) {
+        let connected = PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode)
+        let company = connected ? owner.companies.first { $0.symbol == symbol } : store.company(symbol)
+        if let company {
             CompanyHub(company: company, originTab: originTab, startingSection: startingSection, startingFinancials: startingFinancials)
         } else {
             RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
@@ -203,6 +206,7 @@ struct CompanyHub: View {
         }
     }
 
+    private var watchlist = CompanyFollowing()
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { $0.isDemo == isDemo } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
@@ -278,11 +282,11 @@ struct CompanyHub: View {
                     HStack(alignment: .center, spacing: 12) {
                         name
                         Spacer(minLength: 8)
-                        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+                        companyFollowButton
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         name
-                        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+                        companyFollowButton
                     }
                 }
                 if isDemo {
@@ -294,9 +298,10 @@ struct CompanyHub: View {
     }
 
     private var companyOptions: (followed: [ResearchCompany], others: [ResearchCompany]) {
-        let alternatives = store.companies.filter { $0.symbol != company.symbol }
-        let followed = alternatives.filter { store.isFollowing($0.symbol) }
-        let remaining = alternatives.filter { !store.isFollowing($0.symbol) }
+        let alternatives = watchlist.directory.filter { $0.symbol != company.symbol }
+        let selected = watchlist.followedSymbols
+        let followed = alternatives.filter { selected.contains($0.symbol) }
+        let remaining = alternatives.filter { !selected.contains($0.symbol) }
         let watchOrder = owner.isConnected ? owner.priorityCompanies.map(\.symbol) : []
         let watched = watchOrder.compactMap { symbol in remaining.first { $0.symbol == symbol } }
         return (followed, watched + remaining.filter { !watchOrder.contains($0.symbol) })
@@ -398,8 +403,12 @@ struct CompanyHub: View {
                              financials: isDemo ? nil : financialSelection)
     }
 
+    private var companyFollowButton: some View {
+        FollowButton(isFollowing: watchlist.followedSymbols.contains(company.symbol), name: company.name) { watchlist.toggle(company) }
+    }
+
     @ViewBuilder private var followControl: some View {
-        FollowButton(isFollowing: store.isFollowing(company.symbol), name: company.name) { store.toggleCompany(company) }
+        companyFollowButton
         if isDemo {
             SampleModeLabel(title: "Sample · fictional", detail: "The business profile, figures and readings here describe an imaginary company placed under \(company.symbol) to show what full coverage will look like. Nothing here is about \(company.name).")
         }
@@ -629,8 +638,11 @@ struct CompanyHub: View {
             SectionStatusView(status: .empty, title: "Public feed isn't connected", message: "Connect a feed in Settings or open the private desk.")
             Button("Public feed settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
         } else if !store.isFollowing(company.symbol) {
-            // The header already carries Follow; a second identical button here was redundant.
-            SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
+            if watchlist.usesPrivateDesk {
+                SectionStatusView(status: .empty, title: "No public feed items for \(company.symbol)", message: "Open Sources for this company’s filings.")
+            } else {
+                SectionStatusView(status: .empty, title: "Nothing loaded for \(company.symbol)", message: "Follow \(company.name) above to bring its research into Today and here.")
+            }
             if store.mode == .live { edgarButton }
         } else if store.isLoading {
             SkeletonCard()
