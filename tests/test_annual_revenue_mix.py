@@ -12,9 +12,12 @@ from backend.annual_revenue_mix import (
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
+from backend.owner_api import OwnerResearchService
 from backend.source_documents import ExhibitSelection, IndexedDocument
 from tests.test_earnings_headline import _amount_row, _apple_statement, _response, _row
 from tests.test_financial_history import REVENUE, fact, payload
+from tests.test_owner_api import TOKEN, request
+from tests.test_tsm_quarter import BASIS as TSM_BASIS, HEADER as TSM_HEADER, table as tsm_income_table
 
 
 NOW = "2026-11-23T16:00:00Z"
@@ -86,7 +89,62 @@ def nvidia_exhibit():
     return FetchResponse(200, fixture.encode(), url)
 
 
+def tsm_exhibit():
+    filing, url = QUARTERLY_REVENUE_FILES["TSM"]
+    indexed = IndexedDocument(filing, ExhibitSelection(url.rsplit("/", 1)[1], 2), url, filing.index_url, "a" * 64, NOW, 100)
+    rows = [_row((1, 4, "Three Months Ended September 30"), (5, 8, "Nine Months Ended September 30"), width=8)]
+
+    def row(label, values):
+        first = [(0, 1, label)] if label else []
+        return _row(*first, *((column, column + 1, value) for column, value in zip((1, 3, 5, 7), values)), width=8)
+
+    rows += [row(label, values) for label, values in (
+        ("Platform", ("2026", "2025", "2026", "2025")),
+        ("High Performance Computing", ("$800", "$550", "$5,000", "$3,000")),
+        ("Smartphone", ("300", "300", "2,000", "1,400")),
+        ("Internet of Things", ("100", "80", "700", "500")),
+        ("Automotive", ("100", "75", "500", "300")),
+        ("Digital Consumer Electronics", ("50", "40", "350", "150")),
+        ("Others", ("48", "32", "220", "99")),
+        (None, ("$1,398", "$1,077", "$8,770", "$5,449")),
+    )]
+    statement = tsm_income_table().replace(">2026<", ">2025<").replace(">2027<", ">2026<")
+    disclosure = ("<p>The Company categorized the net revenue mainly based on the countries where the customers are headquartered.</p>"
+                  "<table>" + ''.join(rows) + "</table>")
+    return _response(indexed, TSM_HEADER + statement + TSM_BASIS + disclosure)
+
+
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_tsm_platforms_reconcile_to_exact_twd_statement_and_are_client_compatible(self):
+        source = tsm_exhibit()
+        report = extract_quarterly_revenue_mix("TSM", source, retrieved_at=NOW)
+        self.assertEqual((report["unit"], report["kind"], report["fiscal_quarter"]), ("TWD", "sales_platforms", 3))
+        self.assertEqual([row["total"] for row in report["periods"]], ["1398000", "1077000"])
+        self.assertEqual([row["components"]["hpc"] for row in report["periods"]], ["800000", "550000"])
+        for before, after in ((b"$800", b"$801"), (b"$5,000", b"$5,001"), (b"$1,398", b"$1,399"),
+                              (b">Platform<", b">Geography<"), (b"<SEQUENCE>2", b"<SEQUENCE>3"),
+                              (b"New Taiwan Dollars", b"US Dollars")):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                extract_quarterly_revenue_mix("TSM", replace(source, body=source.body.replace(before, after, 1)), retrieved_at=NOW)
+
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            sec = Mock()
+            sec.monotonic = lambda: 1
+            sec.company_facts.return_value = payload("0001046179")
+            history = OwnerFinancialHistory(sec, receipt_dir=root, now=lambda: NOW)
+            history.import_quarterly_revenue_mix("TSM", source.body, source_url=source.final_url,
+                                                retrieved_at=NOW, raw_sha256=sha256(source.body).hexdigest())
+            owner = OwnerResearchService(Mock(), owner_inspection=True, financial_history=history)
+            route = "/owner/v1/financials?symbol=TSM"
+            status, legacy, _ = request(owner, route)
+            self.assertEqual(status, 200)
+            self.assertNotIn("quarterly_revenue_mix", legacy)
+            status, compatible, _ = request(owner, route, headers=["Authorization: Bearer " + TOKEN, "Kea-Revenue-Breakdown: 2"])
+            self.assertEqual(status, 200)
+            self.assertEqual(compatible.pop("quarterly_revenue_mix"), report)
+            self.assertEqual(compatible, legacy)
+
     def test_nvidia_quarter_preserves_reported_rates_and_bound_hierarchy(self):
         report = extract_quarterly_revenue_mix("NVDA", nvidia_exhibit(), retrieved_at=NOW)
         self.assertEqual((report["kind"], report["fiscal_quarter"]), ("market_platforms", 3))

@@ -140,13 +140,15 @@ class OwnerResearchService:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
-    def financials(self, symbol, *, extended=False, peer_earnings=False):
+    def financials(self, symbol, *, extended=False, peer_earnings=False, revenue_mix=False):
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         result = self.financial_history.history(symbol, extended=extended)
         if not peer_earnings and symbol in PEER_EARNINGS_SYMBOLS:
             # Older iPhone builds reject unfamiliar issuers in the optional archive.
             return {field: value for field, value in result.items() if field != "earnings_releases"}
+        if not revenue_mix and symbol == "TSM":
+            return {field: value for field, value in result.items() if field != "quarterly_revenue_mix"}
         return result
 
     def market(self, symbol, period):
@@ -259,8 +261,9 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     try:
                         peer_earnings = self.headers.get_all("Kea-Earnings-Archive", []) == ["2"]
+                        revenue_mix = self.headers.get_all("Kea-Revenue-Breakdown", []) == ["2"]
                         self.send_json(200, service.financials(values["symbol"][0], extended="history" in values,
-                                                               peer_earnings=peer_earnings))
+                                                               peer_earnings=peer_earnings, revenue_mix=revenue_mix))
                     except FinancialHistoryBusy:
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)
                     except Exception:

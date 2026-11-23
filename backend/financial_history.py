@@ -48,7 +48,7 @@ _AAPL_REVENUE_MIX_SLOT = "aapl-fy2026-revenue-mix"
 _GOOG_REVENUE_MIX_SLOT = "goog-fy2025-revenue-mix"
 _REVENUE_MIX_SYMBOLS = {_AAPL_REVENUE_MIX_SLOT: "AAPL", _GOOG_REVENUE_MIX_SLOT: "GOOG"}
 _QUARTERLY_MIX_SLOTS = {"aapl-fy2026-q4-revenue-mix": "AAPL", "goog-fy2026-q3-revenue-mix": "GOOG",
-                        "nvda-fy2027-q3-revenue-mix": "NVDA"}
+                        "nvda-fy2027-q3-revenue-mix": "NVDA", "tsm-fy2026-q3-revenue-mix": "TSM"}
 _QUARTERLY_MIX_ISSUERS = {QUARTERLY_REVENUE_FILES[symbol][0].cik: slot
                           for slot, symbol in _QUARTERLY_MIX_SLOTS.items()}
 _FILED_FINANCIALS = {

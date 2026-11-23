@@ -477,7 +477,7 @@ struct RevenueMixSection: View {
            let total = period.revenue {
             VStack(alignment: .leading, spacing: 12) {
                 let prefix = report.fiscalQuarter.map { "Q\($0) ended" } ?? "Fiscal year ended"
-                SectionHeader(title: report.kind.title, detail: "\(prefix) \(ResearchDate.display(period.periodEnd)) · USD")
+                SectionHeader(title: report.kind.title, detail: "\(prefix) \(ResearchDate.display(period.periodEnd)) · \(report.unit)")
                 if report.periods.count > 1 {
                     Picker(report.fiscalQuarter == nil ? "Revenue mix fiscal year" : "Revenue mix quarter",
                            selection: Binding(get: { period.fiscalYear }, set: { fiscalYear = $0 })) {
@@ -488,6 +488,10 @@ struct RevenueMixSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Consolidated revenue").font(.caption).foregroundStyle(Palette.muted)
                     Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
+                }
+                if let driver = report.largestPlatformIncrease(for: period) {
+                    Text("\(driver.component.label) added \(format(driver.value)), the largest platform increase year over year.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
                 }
                 if report.kind == .marketPlatforms {
                     Text("NVIDIA’s current platform categories. Amounts are rounded to $100 million.")
@@ -574,7 +578,7 @@ struct RevenueMixSection: View {
         let inBillions = abs(value) >= 1_000_000_000
         let scaled = value / (inBillions ? 1_000_000_000 : 1_000_000)
         let amount = scaled.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        return "\(amount)\(inBillions ? "B" : "M") USD"
+        return "\(amount)\(inBillions ? "B" : "M") \(report.unit)"
     }
 }
 

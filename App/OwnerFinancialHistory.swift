@@ -123,6 +123,7 @@ struct OwnerFinancialHistory: Decodable {
             case hyperscale, aiClouds = "ai_clouds_industrial_enterprise", edgeComputing = "edge_computing"
             case iphone, mac, ipad, wearables = "wearables_home_accessories", services
             case googleServices = "google_services", googleCloud = "google_cloud", otherBets = "other_bets", hedging
+            case hpc, smartphone, iot, consumerElectronics = "consumer_electronics", otherPlatforms = "other_platforms"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -146,6 +147,11 @@ struct OwnerFinancialHistory: Decodable {
                 case .googleCloud: "Google Cloud"
                 case .otherBets: "Other Bets"
                 case .hedging: "Hedging gains or losses"
+                case .hpc: "High Performance Computing"
+                case .smartphone: "Smartphone"
+                case .iot: "Internet of Things"
+                case .consumerElectronics: "Digital Consumer Electronics"
+                case .otherPlatforms: "Other platforms"
                 }
             }
         }
@@ -153,6 +159,7 @@ struct OwnerFinancialHistory: Decodable {
         enum Kind: String, Decodable {
             case endMarkets = "end_markets", marketPlatforms = "market_platforms"
             case products = "products_and_services", businesses = "business_segments"
+            case salesPlatforms = "sales_platforms"
 
             var title: String {
                 switch self {
@@ -160,6 +167,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .marketPlatforms: "Revenue by market platform"
                 case .products: "Net sales by category"
                 case .businesses: "Revenue by business"
+                case .salesPlatforms: "Net revenue by platform"
                 }
             }
 
@@ -169,6 +177,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .marketPlatforms: [.dataCenter, .hyperscale, .aiClouds, .edgeComputing]
                 case .products: [.iphone, .mac, .ipad, .wearables, .services]
                 case .businesses: [.googleServices, .googleCloud, .otherBets, .hedging]
+                case .salesPlatforms: [.hpc, .smartphone, .iot, .automotive, .consumerElectronics, .otherPlatforms]
                 }
             }
         }
@@ -200,6 +209,7 @@ struct OwnerFinancialHistory: Decodable {
             switch kind {
             case .products: return "Original earnings exhibit"
             case .marketPlatforms: return "Original CFO commentary"
+            case .salesPlatforms: return "Original Form 6-K financial statements"
             default: return "Original 10-Q revenue breakdown"
             }
         }
@@ -220,6 +230,14 @@ struct OwnerFinancialHistory: Decodable {
             return (reported - previous) / previous
         }
 
+        func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
+            guard kind == .salesPlatforms, let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }) else { return nil }
+            return kind.components.compactMap { component -> (component: Component, value: Decimal)? in
+                guard let now = period.value(component), let before = prior.value(component), now > before else { return nil }
+                return (component, now - before)
+            }.max { $0.value < $1.value }
+        }
+
         private struct Filing {
             let kind: Kind
             let accession: String
@@ -227,6 +245,7 @@ struct OwnerFinancialHistory: Decodable {
             let filedAt: String
             let periods: [(Int, String, String)]
             var fiscalQuarter: Int? = nil
+            var unit = "USD"
         }
 
         private static let filings: [String: Filing] = [
@@ -245,17 +264,20 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2026, "2026-06-28", "2026-09-26"), (2025, "2025-06-29", "2025-09-27")], fiscalQuarter: 4),
             "0001652044": .init(kind: .businesses, accession: "0001652044-26-000084", filename: "goog-20260930.htm", filedAt: "2026-10-29",
                                 periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0001046179": .init(kind: .salesPlatforms, accession: "0001046179-26-000801", filename: "a2026q3consolidatedreport-.htm", filedAt: "2026-11-13",
+                                periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3, unit: "TWD"),
         ]
 
-        static func supports(cik: String) -> Bool { filings[cik] != nil }
+        static func supports(cik: String) -> Bool { filings[cik] != nil || quarterlyFilings[cik] != nil }
 
         func validate(cik: String, quarterly: Bool, now: Date) throws {
             let files = quarterly ? Self.quarterlyFilings : Self.filings
             guard let proof = files[cik], let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
                   fiscalQuarter == proof.fiscalQuarter,
-                  filedAt == proof.filedAt, unit == "USD", periods.first?.fiscalYear == proof.periods.first?.0,
+                  filedAt == proof.filedAt, unit == proof.unit, periods.first?.fiscalYear == proof.periods.first?.0,
                   (1...proof.periods.count).contains(periods.count),
                   kind != .marketPlatforms || periods.count == proof.periods.count,
+                  kind != .salesPlatforms || periods.count == proof.periods.count,
                   let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),
                   let filed = OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true), filed <= acquired else {
                 throw OwnerResearchError.invalidResponse
@@ -273,6 +295,7 @@ struct OwnerFinancialHistory: Decodable {
                 guard proof.periods.contains(where: { $0 == interval }), Set(period.components.keys) == expected,
                       let total = period.revenue, total > 0, amounts.count == expected.count,
                       unsigned.allSatisfy({ $0 >= 0 }),
+                      kind != .salesPlatforms || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000") }),
                       kind == .marketPlatforms ? validPlatforms(period, total: total) : (amounts.reduce(Decimal.zero, +) == total && period.reportedGrowthPercent == nil) else {
                     throw OwnerResearchError.invalidResponse
                 }

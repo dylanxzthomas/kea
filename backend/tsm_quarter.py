@@ -77,9 +77,10 @@ def _compact(text):
 
 
 class _IncomeTableParser(_VisibleTextParser):
-    """Keep column span information for tables immediately following the statement heading."""
-    def __init__(self):
+    """Keep column spans for the statement and a requested disclosure table."""
+    def __init__(self, disclosure_heading=None):
         super().__init__()
+        self.disclosure_heading = disclosure_heading
         self.tables = []
         self.context = None
         self.rows = None
@@ -99,7 +100,7 @@ class _IncomeTableParser(_VisibleTextParser):
             preceding = "".join(self.parts[-80:])[-2048:]
             lines = [line for line in preceding.splitlines() if line.strip()]
             heading = _compact(" ".join(lines[-3:]))
-            if _HEADING in heading:
+            if _HEADING in heading or (self.disclosure_heading and heading.endswith(self.disclosure_heading)):
                 if len(self.tables) >= 8:
                     raise TSMQuarterError("Too many candidate statement tables.")
                 self.context = heading
@@ -194,8 +195,8 @@ def _table_values(rows, period_end):
     return values[0], values[1]
 
 
-def _report_values(html, period_end):
-    parser = _IncomeTableParser()
+def _quarter_tables(html, period_end, *, disclosure_heading=None):
+    parser = _IncomeTableParser(disclosure_heading)
     parser.feed(html)
     parser.close()
     if parser.rows is not None:
@@ -216,7 +217,7 @@ def _report_values(html, period_end):
                 matches.append((context, populated[:index + 1]))
     if len(matches) != 1 or not matches[0][0].endswith(f"{_ISSUER} {_HEADING} {_UNITS}"):
         raise TSMQuarterError("A unique consolidated TSM revenue row in thousands of TWD is required.")
-    return _table_values(matches[0][1], period_end)
+    return _table_values(matches[0][1], period_end), parser.tables
 
 
 def _check_filing(filing):
@@ -267,7 +268,7 @@ def _extract_report(source, filed_at, period_end, report, retrieved_at):
     _check_response(report, source.source_url, MAX_DOCUMENT_BYTES)
     if _stamp(retrieved_at) < _stamp(source.index_retrieved_at):
         raise TSMQuarterError("Report retrieval cannot precede verification of its SEC index.")
-    values = _report_values(_decode_html(report.body, report.content_type), period_end)
+    values, _ = _quarter_tables(_decode_html(report.body, report.content_type), period_end)
     ends = (period_end, period_end.replace(year=period_end.year - 1))
     current, prior = (QuarterRevenue(end.replace(month=end.month - 2, day=1), end, value)
                       for end, value in zip(ends, values))

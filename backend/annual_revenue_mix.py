@@ -1,6 +1,7 @@
 """Read reconciled annual and quarterly revenue breakdowns from bound SEC reports."""
 
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 import re
 
@@ -9,6 +10,7 @@ from .earnings_headline import _exhibit_html, apple_earnings_revenue_categories
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
 from .source_documents import FilingIdentity, _stamp
+from .tsm_quarter import _coordinates, _quarter_tables
 
 
 _SALES = "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
@@ -69,6 +71,13 @@ _NVIDIA_Q3_PERIODS = ((2027, "2026-07-27", "2026-10-25"), (2026, "2025-07-28", "
 _NVIDIA_PLATFORMS = (("data_center", "Data Center"), ("hyperscale", "Hyperscale"),
                      ("ai_clouds_industrial_enterprise", "AI Clouds, Industrial, & Enterprise"),
                      ("edge_computing", "Edge Computing"), ("total", "Total"))
+_TSM_Q3_EXHIBIT = "a2026q3consolidatedreport-.htm"
+_TSM_Q3_FILING = FilingIdentity("0001046179", "0001046179-26-000801", "6-K", "tsm-fsx20261113x6k.htm", "2026-11-13")
+_TSM_Q3_PERIODS = ((2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30"))
+_TSM_PLATFORM_CONTEXT = "the company categorized the net revenue mainly based on the countries where the customers are headquartered."
+_TSM_PLATFORMS = (("hpc", "high performance computing"), ("smartphone", "smartphone"), ("iot", "internet of things"),
+                  ("automotive", "automotive"), ("consumer_electronics", "digital consumer electronics"), ("other_platforms", "others"))
+_TSM_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,5})\Z", re.ASCII)
 _ALPHABET_Q3 = replace(
     REVENUE_MIX_LAYOUTS["GOOG"],
     filing=FilingIdentity("0001652044", "0001652044-26-000084", "10-Q", "goog-20260930.htm", "2026-10-29"),
@@ -80,6 +89,7 @@ QUARTERLY_REVENUE_FILES = {
     "AAPL": (_APPLE_Q4_FILING, _APPLE_Q4_FILING.document_url(_APPLE_Q4_EXHIBIT)),
     "GOOG": (_ALPHABET_Q3.filing, _ALPHABET_Q3.source_url),
     "NVDA": (_NVIDIA_Q3_FILING, _NVIDIA_Q3_FILING.document_url(_NVIDIA_Q3_EXHIBIT)),
+    "TSM": (_TSM_Q3_FILING, _TSM_Q3_FILING.document_url(_TSM_Q3_EXHIBIT)),
 }
 
 
@@ -100,11 +110,52 @@ def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
     if symbol == "NVDA":
         periods = _nvidia_market_platforms(response)
         return _report("market_platforms", filing, source, retrieved_at, periods, quarter=3)
+    if symbol == "TSM":
+        periods = _tsm_sales_platforms(response)
+        return _report("sales_platforms", filing, source, retrieved_at, periods, quarter=3, unit="TWD")
     dates, amounts = apple_earnings_revenue_categories(response, filename=_APPLE_Q4_EXHIBIT, sequence=2)
     if dates != tuple(end for _, _, end in _APPLE_Q4_PERIODS):
         raise ValueError("Apple's reported quarters do not match the selected fiscal periods.")
     periods = [_period(*interval, total, figures) for interval, (total, figures) in zip(_APPLE_Q4_PERIODS, amounts)]
     return _report("products_and_services", filing, source, retrieved_at, periods, quarter=4)
+
+
+def _tsm_sales_platforms(response):
+    html = _exhibit_html(response, 2, _TSM_Q3_EXHIBIT)
+    consolidated, tables = _quarter_tables(html, date(2026, 9, 30), disclosure_heading=_TSM_PLATFORM_CONTEXT)
+    matches = [rows for context, rows in tables if context.endswith(_TSM_PLATFORM_CONTEXT)]
+    if len(matches) != 1:
+        raise ValueError("The original TSMC filing must have one Platform table.")
+    rows = [row for row in matches[0] if any(cell.text for cell in row)]
+    if len(rows) != len(_TSM_PLATFORMS) + 3 or any(sum(cell.span for cell in row) != 8 for row in rows):
+        raise ValueError("The TSMC Platform table must have the published columns and line items.")
+    groups, years, *figures, total_row = [list(_coordinates(row)) for row in rows]
+    amounts = [(column, column + 1) for column in (1, 3, 5, 7)]
+    if (groups != [(1, 4, "three months ended september 30"), (5, 8, "nine months ended september 30")]
+            or years != [(0, 1, "platform"), *[(left, right, str(year)) for (left, right), year in zip(amounts, (2026, 2025, 2026, 2025))]]):
+        raise ValueError("The TSMC Platform table did not establish the third-quarter year pair.")
+
+    def read(row, *, dollars):
+        if [(left, right) for left, right, _ in row] != amounts:
+            raise ValueError("Amounts must bind to their published quarter and cumulative columns.")
+        values = []
+        for _, _, text in row:
+            value = text.removeprefix("$") if dollars and text.startswith("$") else text
+            if text.startswith("$") != dollars or not _TSM_AMOUNT.fullmatch(value):
+                raise ValueError("A TSMC Platform amount has an unexpected format.")
+            values.append(Decimal(value.replace(",", "")))
+        return tuple(values)
+
+    parts = {}
+    for index, ((field, label), row) in enumerate(zip(_TSM_PLATFORMS, figures)):
+        if not row or row[0] != (0, 1, label):
+            raise ValueError("A TSMC Platform line item is missing or out of order.")
+        parts[field] = read(row[1:], dollars=index == 0)
+    total = read(total_row, dollars=True)
+    if total[:2] != consolidated or any(sum(column) != value for column, value in zip(zip(*parts.values()), total)):
+        raise ValueError("TSMC's Platform lines must sum to the independently reported consolidated revenue.")
+    return [_period(*period, total[index] * 1000, {field: values[index] * 1000 for field, values in parts.items()})
+            for index, period in enumerate(_TSM_Q3_PERIODS)]
 
 
 def _nvidia_market_platforms(response):
@@ -191,7 +242,7 @@ def _period(year, start, end, total, figures):
             "components": {name: format(value, "f") for name, value in figures.items()}}
 
 
-def _report(kind, filing, source, retrieved_at, periods, *, quarter=None):
+def _report(kind, filing, source, retrieved_at, periods, *, quarter=None, unit="USD"):
     return {"kind": kind, "source_url": source, "accession": filing.accession,
-            "filed_at": filing.published_at, "retrieved_at": retrieved_at, "unit": "USD", "periods": periods,
+            "filed_at": filing.published_at, "retrieved_at": retrieved_at, "unit": unit, "periods": periods,
             **({"fiscal_quarter": quarter} if quarter is not None else {})}

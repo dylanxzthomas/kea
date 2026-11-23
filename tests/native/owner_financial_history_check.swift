@@ -52,6 +52,7 @@ import Foundation
         try verifyIssuerCashFlow()
         try verifyEarningsArchive()
         try verifyAnnualRevenueMix()
+        try verifyTSMPlatformMix()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -70,6 +71,37 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyTSMPlatformMix() throws {
+        let later = "2026-11-23T12:00:00Z"
+        let current: [String: Any] = ["fiscal_year": 2026, "period_start": "2026-07-01", "period_end": "2026-09-30", "total": "1398000",
+                                      "components": ["hpc": "800000", "smartphone": "300000", "iot": "100000", "automotive": "100000",
+                                                       "consumer_electronics": "50000", "other_platforms": "48000"]]
+        let prior: [String: Any] = ["fiscal_year": 2025, "period_start": "2025-07-01", "period_end": "2025-09-30", "total": "1077000",
+                                    "components": ["hpc": "550000", "smartphone": "300000", "iot": "80000", "automotive": "75000",
+                                                     "consumer_electronics": "40000", "other_platforms": "32000"]]
+        let report: [String: Any] = ["kind": "sales_platforms", "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm",
+                                     "accession": "0001046179-26-000801", "filed_at": "2026-11-13", "retrieved_at": later,
+                                     "unit": "TWD", "fiscal_quarter": 3, "periods": [current, prior]]
+        var object = response()
+        object["quarterly_revenue_mix"] = report
+        let history = try validated(object, checkedAt: later)
+        let mix = history.quarterlyRevenueMix!
+        precondition(OwnerFinancialHistory.RevenueMix.supports(cik: company.cik))
+        precondition(mix.kind.components.count == 6 && mix.unit == "TWD" && mix.fiscalQuarter == 3)
+        precondition(mix.sourceTitle == "Original Form 6-K financial statements")
+        let leader = mix.largestPlatformIncrease(for: mix.periods[0])
+        precondition(leader?.component == .hpc && leader?.value == 250000)
+        precondition(mix.largestPlatformIncrease(for: mix.periods[1]) == nil)
+        for change in [
+            ["unit": "USD"], ["periods": [current]],
+            ["periods": [current.merging(["total": "1398001"]) { _, new in new }, prior]],
+            ["source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/tsm-fsx20261113x6k.htm"],
+        ] as [[String: Any]] {
+            object["quarterly_revenue_mix"] = report.merging(change) { _, new in new }
+            try mustReject(object, checkedAt: later)
+        }
     }
 
     private static func verifyAnnualRevenueMix() throws {
