@@ -64,11 +64,40 @@ struct MarketNextAction {
 }
 
 struct CompanyMarketSection: View {
-    let company: ResearchCompany
-    var isSample = false
-    var nextAction: MarketNextAction?
+    /// The ticker this section prices: a directory company's symbol, or a wider listing's exact SEC ticker.
+    private let symbol: String
+    private let isSample: Bool
+    private let nextAction: MarketNextAction?
+    private let route: PriceRoute
 
-    @Environment(\.companyMarketSource) private var source
+    /// Where prices come from. A wider listing never uses the directory's ticker route.
+    private enum PriceRoute {
+        case directory
+        case listing(CompanyMarketSource?)
+    }
+
+    init(company: ResearchCompany, isSample: Bool = false, nextAction: MarketNextAction? = nil) {
+        symbol = company.symbol
+        self.isSample = isSample
+        self.nextAction = nextAction
+        route = .directory
+    }
+
+    /// A wider SEC listing, priced only through its own exact-identity source for the current session.
+    init(listing: SECListing, source: CompanyMarketSource?) {
+        symbol = listing.symbol
+        isSample = false
+        nextAction = nil
+        route = .listing(source)
+    }
+
+    @Environment(\.companyMarketSource) private var directorySource
+    private var source: CompanyMarketSource? {
+        switch route {
+        case .directory: directorySource
+        case .listing(let source): source
+        }
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     /// Kept across companies, so switching compares like with like.
@@ -79,12 +108,14 @@ struct CompanyMarketSection: View {
     private enum Phase {
         case loaded(MarketSnapshot)
         case notConfigured
+        /// The desk has no price route for this listing; as compact as no feed.
+        case noPath
         case unavailable(MarketSnapshot)
         case failed(String)
     }
 
     private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
-    private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(company.symbol)|\(range.rawValue)|\(attempt)" }
+    private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(symbol)|\(range.rawValue)|\(attempt)" }
     private var phase: Phase? {
         guard let result, result.key == key else { return nil }
         return result.phase
@@ -112,12 +143,14 @@ struct CompanyMarketSection: View {
                         .frame(minHeight: 44, alignment: .leading)
                 case .notConfigured?:
                     noFeed
+                case .noPath?:
+                    compact(title: "Market data unavailable", message: "This private desk has no price for \(symbol).")
                 case .loaded(let snapshot)?:
                     MarketPriceChart(snapshot: snapshot)
                     rangePicker
                     MarketSourceLine(snapshot: snapshot)
                 case .unavailable(let snapshot)?:
-                    compact(title: "No \(range.spoken) price for \(company.symbol)", message: unavailableMessage(snapshot))
+                    compact(title: "No \(range.spoken) price for \(symbol)", message: unavailableMessage(snapshot))
                     rangePicker
                 case .failed(let message)?:
                     compact(title: "Price couldn't load", message: message, retry: true)
@@ -128,7 +161,7 @@ struct CompanyMarketSection: View {
         .task(id: scenePhase == .active ? key : nil) {
             guard scenePhase == .active else { return }
             if isSample {
-                result = (key, .loaded(SampleMarketSeries.snapshot(symbol: company.symbol, range: range)))
+                result = (key, .loaded(SampleMarketSeries.snapshot(symbol: symbol, range: range)))
             } else if source != nil {
                 await refreshWhileVisible()
             }
@@ -193,7 +226,7 @@ struct CompanyMarketSection: View {
     private func load() async {
         guard let loader = source?.load, !isSample else { return }
         let requested = key
-        let symbol = company.symbol
+        let symbol = symbol
         let range = range
         do {
             let snapshot = try await loader(symbol, range)
@@ -211,6 +244,9 @@ struct CompanyMarketSection: View {
             result = (requested, phase)
         } catch is CancellationError {
             return
+        } catch is MarketPathUnavailable {
+            guard !Task.isCancelled else { return }
+            result = (requested, .noPath)
         } catch {
             guard !Task.isCancelled else { return }
             let message = (error as? LocalizedError)?.errorDescription ?? "The price service didn't answer."

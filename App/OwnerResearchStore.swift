@@ -13,6 +13,8 @@ struct OwnerResearchLoaders {
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
     var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
+    var listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)?
+    var listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
     var listingWatch: (() async throws -> SECListingWatchReceipt?)?
@@ -39,6 +41,8 @@ struct OwnerResearchLoaders {
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
         marketQuotes = { try await client.marketQuotes(symbols: $0) }
+        listingMarket = { try await client.listingMarket($0, range: $1) }
+        listingQuotes = { try await client.listingQuotes($0) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
         listingWatch = { try await client.listingWatch() }
@@ -68,6 +72,8 @@ struct OwnerResearchLoaders {
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
          marketQuotes: (([String]) async throws -> [MarketSnapshot]?)? = nil,
+         listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)? = nil,
+         listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
          listingWatch: (() async throws -> SECListingWatchReceipt?)? = nil,
@@ -82,6 +88,8 @@ struct OwnerResearchLoaders {
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
         self.marketQuotes = marketQuotes
+        self.listingMarket = listingMarket
+        self.listingQuotes = listingQuotes
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
         self.listingWatch = listingWatch
@@ -634,6 +642,8 @@ final class OwnerResearchStore: ObservableObject {
     @Published private(set) var listingWatchState: ListingWatchState?
     /// false once this session's server said it doesn't support following; nil until known.
     @Published private(set) var listingWatchSupported: (session: UUID, supported: Bool)?
+    /// The session in which the desk answered that it has no listing-quotes route.
+    private var listingQuotesAbsent: UUID?
     private var listingWatchRevision = 0
 
     /// This session's follow receipt only; another session's is never shown.
@@ -808,6 +818,46 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard response.ticker == symbol, response.range == range else { throw OwnerResearchError.invalidResponse }
         return response
+    }
+
+    var canReadListingMarket: Bool { loaders?.listingMarket != nil }
+
+    /// A wider SEC listing's price for the session that asked, validated against the exact listing
+    /// and range. Nothing is cached. A desk without the route answers with the compact no-price state.
+    func readListingMarket(_ listing: SECListing, range: MarketRange, session: UUID) async throws -> MarketSnapshot {
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        guard listing.valid, let read = loaders?.listingMarket else { throw MarketPathUnavailable() }
+        let receipt: SECListingMarketReceipt?
+        do { receipt = try await read(listing, range) }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, sessionID == session else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        guard let receipt else { throw MarketPathUnavailable() }
+        return try receipt.snapshot(expected: listing, range: range, now: now())
+    }
+
+    /// Latest trades for held listings outside the directory, for the current session only. Nil when the
+    /// desk has no such route; after one such answer this session stops asking.
+    func readListingQuotes(_ listings: [HeldSECListing]) async throws -> [String: SECListingQuoteReceipt.Quote]? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.listingQuotes else { return nil }
+        let session = sessionID
+        guard listingQuotesAbsent != session else { return nil }
+        guard (1...SECListingQuoteReceipt.limit).contains(listings.count), Set(listings.map(\.id)).count == listings.count,
+              listings.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }
+        let receipt = try await loader(listings)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard let receipt else {
+            listingQuotesAbsent = session
+            return nil
+        }
+        return try receipt.quotes(expected: listings, now: now())
     }
 
     func isSaved(_ versionID: String) -> Bool { saved.contains { $0.id == versionID } }

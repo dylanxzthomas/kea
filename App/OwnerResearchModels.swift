@@ -670,6 +670,184 @@ struct HeldSECFilingReceipt: Decodable {
     }
 }
 
+// MARK: - Market prices for wider SEC listings (sec-listing-market-v1, sec-listing-quotes-v1)
+
+extension HeldSECListing {
+    /// The SEC venue for a brokerage market identifier code. Only these venues are SEC listings here.
+    static func secExchange(mic: String?) -> String? {
+        switch mic {
+        case "XNAS", "XNGS", "XNMS", "XNCM": "Nasdaq"
+        case "XNYS": "NYSE"
+        case "XASE": "NYSE American"
+        default: nil
+        }
+    }
+}
+
+extension BrokeragePortfolioReceipt.Position {
+    /// The SEC venue for a USD stock or ADR. ETFs and other venues aren't SEC company listings.
+    var secExchange: String? {
+        guard currency == "USD", kind != .etf else { return nil }
+        return HeldSECListing.secExchange(mic: exchange)
+    }
+
+    /// The exact held ticker and venue of a holding outside Kea's company directory. It carries no
+    /// account, quantity or cost: these two values are all a listing read ever sends.
+    func heldSECListing(outside directory: [ResearchCompany]) -> HeldSECListing? {
+        guard researchCompany(in: directory) == nil, let exchange = secExchange else { return nil }
+        let held = HeldSECListing(symbol: ticker, exchange: exchange)
+        return held.valid ? held : nil
+    }
+}
+
+/// `sec-listing-market-v1`: one wider listing's chart and latest trade, bound to the exact listing asked for.
+struct SECListingMarketReceipt: Decodable {
+    let schemaVersion: String
+    let listing: SECListing
+    let market: MarketWire
+
+    /// Throws rather than repair: another issuer, venue, ticker or range is never drawn under this listing.
+    func snapshot(expected: SECListing, range: MarketRange, now: Date) throws -> MarketSnapshot {
+        guard schemaVersion == "sec-listing-market-v1", expected.valid, listing == expected else { throw OwnerResearchError.invalidResponse }
+        guard market.ticker == expected.symbol else { throw MarketDataError.mismatchedTicker }
+        guard market.range == range.rawValue else { throw MarketDataError.mismatchedRange }
+        let snapshot = try MarketSnapshotValidator.validate(market, symbol: expected.symbol, range: range)
+        if let asOf = snapshot.asOf, asOf > now.addingTimeInterval(300) { throw MarketDataError.invalidTimestamp }
+        return snapshot
+    }
+}
+
+/// `sec-listing-quotes-v1`: latest trades for held listings outside Kea's directory, one row for each
+/// exact requested ticker and venue, in the order requested.
+struct SECListingQuoteReceipt: Decodable {
+    struct Row: Decodable {
+        enum Status: String, Decodable { case confirmed, unconfirmed, unavailable }
+        let requestedSymbol: String
+        let exchange: String
+        let status: Status
+        let listing: SECListing?
+        let market: MarketWire?
+        var requested: HeldSECListing { .init(symbol: requestedSymbol, exchange: exchange) }
+    }
+
+    struct Quote: Equatable {
+        let held: HeldSECListing
+        let listing: SECListing
+        let snapshot: MarketSnapshot
+    }
+
+    static let limit = 10
+    let schemaVersion: String
+    let results: [Row]
+
+    /// Every row is checked before any is used: one malformed or crossed row rejects the whole receipt.
+    /// Confirmed rows only, keyed by the normalized held identity, priced or not.
+    func quotes(expected: [HeldSECListing], now: Date) throws -> [String: Quote] {
+        guard schemaVersion == "sec-listing-quotes-v1", (1...Self.limit).contains(expected.count),
+              Set(expected.map(\.id)).count == expected.count, expected.allSatisfy(\.valid),
+              results.map(\.requested) == expected else { throw OwnerResearchError.invalidResponse }
+        var quotes: [String: Quote] = [:]
+        for row in results {
+            guard row.status == .confirmed else {
+                guard row.listing == nil, row.market == nil else { throw OwnerResearchError.invalidResponse }
+                continue
+            }
+            // The ticker is compared case-sensitively once a class separator is written the SEC's way.
+            guard let listing = row.listing, let wire = row.market, listing.valid, listing.exchange == row.exchange,
+                  listing.symbol.replacingOccurrences(of: ".", with: "-") == row.requested.normalizedSymbol,
+                  wire.ticker == listing.symbol, wire.range == MarketRange.day.rawValue, wire.currency == "USD",
+                  wire.points?.isEmpty ?? true, !quotes.values.contains(where: { $0.listing.id == listing.id })
+            else { throw OwnerResearchError.invalidResponse }
+            let snapshot: MarketSnapshot
+            do { snapshot = try MarketSnapshotValidator.validate(wire, symbol: listing.symbol, range: .day) }
+            catch { throw OwnerResearchError.invalidResponse }
+            if snapshot.availability == .available {
+                guard snapshot.price != nil, let asOf = snapshot.asOf, asOf <= now.addingTimeInterval(300) else {
+                    throw OwnerResearchError.invalidResponse
+                }
+            }
+            quotes[row.requested.id] = Quote(held: row.requested, listing: listing, snapshot: snapshot)
+        }
+        return quotes
+    }
+}
+
+/// One linked-account holding valued at a validated latest USD trade. A holding without one has no
+/// mark and stays out of every sum; nothing is estimated or carried over.
+struct LinkedPositionMark: Equatable {
+    let value: Decimal
+    let change: Decimal?
+    let price: Decimal
+    let dailyPercent: Decimal?
+    let feed: String
+    let trade: Date
+
+    init?(position: BrokeragePortfolioReceipt.Position, quote: MarketSnapshot?) {
+        guard let quote, quote.availability == .available, quote.currency == "USD", quote.range == .day,
+              let price = quote.price?.value, let feed = quote.feed, let trade = quote.asOf,
+              let value = position.marketValue(at: price) else { return nil }
+        let numberLocale = Locale(identifier: "en_US_POSIX")
+        if let rawCost = position.averageCost, var cost = Decimal(string: rawCost, locale: numberLocale),
+           var quantity = Decimal(string: position.quantity, locale: numberLocale) {
+            var basis = Decimal()
+            change = NSDecimalMultiply(&basis, &quantity, &cost, .plain) == .noError ? value - basis : nil
+        } else {
+            change = nil
+        }
+        self.value = value
+        self.price = price
+        self.dailyPercent = quote.changePercent?.value
+        self.feed = feed
+        self.trade = trade
+    }
+}
+
+enum LinkedAccountPricing {
+    struct Summary: Equatable {
+        let total: Decimal
+        let priced: Int
+        let reported: Int
+        /// Only when every priced holding has a cost basis.
+        let gain: Decimal?
+    }
+
+    /// Distinct eligible holdings outside the directory across the given accounts, one per normalized
+    /// ticker and venue, so the same security in several accounts is read once.
+    static func listings(in accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> [HeldSECListing] {
+        var matched: [String: HeldSECListing] = [:]
+        for position in accounts.flatMap({ $0.positions ?? [] }) {
+            guard let held = position.heldSECListing(outside: directory), matched[held.id] == nil else { continue }
+            matched[held.id] = held
+        }
+        return matched.values.sorted { $0.id < $1.id }
+    }
+
+    static func batches(_ listings: [HeldSECListing]) -> [[HeldSECListing]] {
+        stride(from: 0, to: listings.count, by: SECListingQuoteReceipt.limit).map {
+            Array(listings[$0..<min($0 + SECListingQuoteReceipt.limit, listings.count)])
+        }
+    }
+
+    /// A known company keeps its exact directory quote; any other eligible holding uses only its own
+    /// confirmed listing quote.
+    static func quote(for position: BrokeragePortfolioReceipt.Position, directory: [ResearchCompany],
+                      known: [String: MarketSnapshot], listed: [String: SECListingQuoteReceipt.Quote]) -> MarketSnapshot? {
+        if let company = position.researchCompany(in: directory) { return known[company.symbol] }
+        guard let held = position.heldSECListing(outside: directory), let quote = listed[held.id],
+              quote.held.id == held.id else { return nil }
+        return quote.snapshot
+    }
+
+    static func summary(positions: [BrokeragePortfolioReceipt.Position], unsupported: Int,
+                        mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?) -> Summary? {
+        let marks = positions.compactMap(mark)
+        guard !marks.isEmpty else { return nil }
+        let gains = marks.compactMap(\.change)
+        return Summary(total: marks.map(\.value).reduce(0, +), priced: marks.count, reported: positions.count + unsupported,
+                       gain: gains.count == marks.count ? gains.reduce(0, +) : nil)
+    }
+}
+
 /// `sec-listing-watch-v1`: SEC listings the reader explicitly follows, and the filings Kea's server
 /// last checked for each. Monitoring is server-side only; nothing here is a notification or research.
 struct SECListingWatchReceipt: Decodable {

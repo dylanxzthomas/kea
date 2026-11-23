@@ -81,6 +81,10 @@ enum MarketDataError: Error, Equatable, LocalizedError {
     }
 }
 
+/// This private desk has no market path for the request (an older server, or a listing whose market
+/// identity it can't confirm). Shown as the compact no-price state, never as a failure or a price.
+struct MarketPathUnavailable: Error, Equatable {}
+
 struct MarketSnapshot: Equatable, Sendable {
     struct Point: Equatable, Sendable, Identifiable {
         let time: Date

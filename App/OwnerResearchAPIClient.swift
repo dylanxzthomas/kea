@@ -257,6 +257,29 @@ final class OwnerResearchAPIClient {
         catch { throw OwnerResearchError.invalidResponse }
     }
 
+    /// A wider SEC listing's price for one range, by its exact ticker, issuer and venue. Nil when
+    /// this private desk can't serve one (an older server, or a 404 for this identity).
+    func listingMarket(_ listing: SECListing, range: MarketRange) async throws -> SECListingMarketReceipt? {
+        guard listing.valid else { throw OwnerResearchError.invalidResponse }
+        let receipt: SECListingMarketReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-market", query: [
+            .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik),
+            .init(name: "exchange", value: listing.exchange), .init(name: "range", value: range.rawValue),
+        ])
+        _ = try receipt?.snapshot(expected: listing, range: range, now: Date())
+        return receipt
+    }
+
+    /// Latest trades for up to ten held tickers and venues. Nothing about the account, quantity or
+    /// cost is sent. Nil on an older server.
+    func listingQuotes(_ listings: [HeldSECListing]) async throws -> SECListingQuoteReceipt? {
+        guard (1...SECListingQuoteReceipt.limit).contains(listings.count), Set(listings.map(\.id)).count == listings.count,
+              listings.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }
+        let query = listings.map { URLQueryItem(name: "listing", value: $0.symbol + "@" + $0.exchange) }
+        let receipt: SECListingQuoteReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-quotes", query: query)
+        _ = try receipt?.quotes(expected: listings, now: Date())
+        return receipt
+    }
+
     func tsmQuarterReport() async throws -> OwnerTSMQuarterReport {
         let value: OwnerTSMQuarterReport = try await get(path: "owner/v1/quarter-report", query: [.init(name: "symbol", value: "TSM")])
         try value.validate()

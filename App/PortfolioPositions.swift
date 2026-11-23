@@ -1046,6 +1046,8 @@ private struct LinkedBrokerageAccounts: View {
 
     @State private var quotes: [String: MarketSnapshot] = [:]
     @State private var quotedRequest: QuoteRequest?
+    /// Quotes for held listings outside the directory, kept with the exact request they answer.
+    @State private var listedQuotes: (request: ListedQuoteRequest, quotes: [String: SECListingQuoteReceipt.Quote])?
 
     private struct QuoteRequest: Equatable {
         let sourceID: String
@@ -1053,13 +1055,19 @@ private struct LinkedBrokerageAccounts: View {
         let refresh: Int
     }
 
-    private struct PositionMark {
-        let value: Decimal
-        let change: Decimal?
-        let price: Decimal
-        let dailyPercent: Decimal?
-        let feed: String
-        let trade: Date
+    /// One read per session and refresh for every eligible holding in the response, independent of the
+    /// selected account, so the same security in several accounts or scopes is asked for once.
+    private struct ListedQuoteRequest: Equatable, Hashable {
+        let session: UUID
+        let listings: [HeldSECListing]
+        let refresh: Int
+    }
+
+    private var listedQuoteRequest: ListedQuoteRequest? {
+        guard owner.isConnected, case .received(let receipt) = state else { return nil }
+        let listings = LinkedAccountPricing.listings(in: receipt.accounts, directory: owner.companies)
+        guard !listings.isEmpty else { return nil }
+        return ListedQuoteRequest(session: owner.sessionID, listings: listings, refresh: pass)
     }
 
     private var quoteRequest: QuoteRequest? {
@@ -1115,6 +1123,7 @@ private struct LinkedBrokerageAccounts: View {
         .privacySensitive()
         .task(id: pass) { await load() }
         .task(id: quoteRequest) { await readQuotes(for: quoteRequest) }
+        .task(id: listedQuoteRequest) { await readListedQuotes(for: listedQuoteRequest) }
     }
 
     private var setupHelp: some View {
@@ -1145,6 +1154,25 @@ private struct LinkedBrokerageAccounts: View {
                 quotes[ticker] = snapshot
             }
         }
+    }
+
+    /// Batches of ten. A failed batch leaves only its own holdings unpriced; a desk without the route
+    /// leaves every listed holding unpriced, exactly as before.
+    @MainActor private func readListedQuotes(for request: ListedQuoteRequest?) async {
+        if listedQuotes?.request != request { listedQuotes = nil }
+        guard let request else { return }
+        var received: [String: SECListingQuoteReceipt.Quote] = [:]
+        for batch in LinkedAccountPricing.batches(request.listings) {
+            do {
+                guard let quotes = try await owner.readListingQuotes(batch) else { return }
+                received.merge(quotes) { first, _ in first }
+            } catch {
+                if Task.isCancelled || error is CancellationError { return }
+            }
+            guard !Task.isCancelled, listedQuoteRequest == request else { return }
+        }
+        guard !Task.isCancelled, listedQuoteRequest == request else { return }
+        listedQuotes = (request, received)
     }
 
     @MainActor private func load() async {
@@ -1246,55 +1274,38 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func expandedHoldings(in accounts: [BrokeragePortfolioReceipt.Account]) -> [HeldSECListing] {
-        var matched: [String: HeldSECListing] = [:]
-        for position in accounts.flatMap({ $0.positions ?? [] }) where position.researchCompany(in: owner.companies) == nil {
-            guard let exchange = secExchange(for: position) else { continue }
-            let listing = HeldSECListing(symbol: position.ticker, exchange: exchange)
-            if matched[listing.id] == nil { matched[listing.id] = listing }
-        }
-        return matched.values.sorted { $0.id < $1.id }
+        LinkedAccountPricing.listings(in: accounts, directory: owner.companies)
     }
 
     @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
         let holdings = accounts.flatMap { $0.positions ?? [] }
-        let marks = holdings.compactMap(mark)
         let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
         let unreadableAccounts = accounts.filter { $0.positions == nil }.count
         if !holdings.isEmpty || unsupported > 0 {
-            if marks.isEmpty {
-                Text("Market prices unavailable").font(.footnote).foregroundStyle(Palette.muted)
-            } else {
-                let total = marks.map(\.value).reduce(0, +)
-                let gains = marks.compactMap(\.change)
-                if !total.isNaN {
+            if let summary = LinkedAccountPricing.summary(positions: holdings, unsupported: unsupported, mark: mark) {
+                if !summary.total.isNaN {
                     SectionHeader(title: "Net market value", detail: "USD · priced positions")
-                    Text(markAmount(total)).font(.display(.title2)).monospacedDigit()
-                    Text("\(marks.count) of \(holdings.count + unsupported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
+                    Text(markAmount(summary.total)).font(.display(.title2)).monospacedDigit()
+                    Text("\(summary.priced) of \(summary.reported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }
-                let gain = gains.reduce(0, +)
-                if gains.count == marks.count, !gain.isNaN {
+                if let gain = summary.gain, !gain.isNaN {
                     LabeledContent("Unrealized change", value: markAmount(gain)).monospacedDigit()
                         .accessibilityHint("Based on average cost for priced positions")
                 }
+            } else {
+                Text("Market prices unavailable").font(.footnote).foregroundStyle(Palette.muted)
             }
         }
     }
 
-    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> PositionMark? {
-        guard quotedRequest?.sourceID == market?.id, let listing = position.researchCompany(in: owner.companies),
-              let quote = quotes[listing.symbol], let price = quote.price?.value, let feed = quote.feed, let trade = quote.asOf,
-              let value = position.marketValue(at: price) else { return nil }
-        let numberLocale = Locale(identifier: "en_US_POSIX")
-        let change: Decimal?
-        if let rawCost = position.averageCost, var cost = Decimal(string: rawCost, locale: numberLocale),
-           var quantity = Decimal(string: position.quantity, locale: numberLocale) {
-            var basis = Decimal()
-            change = NSDecimalMultiply(&basis, &quantity, &cost, .plain) == .noError ? value - basis : nil
-        } else {
-            change = nil
-        }
-        return .init(value: value, change: change, price: price, dailyPercent: quote.changePercent?.value, feed: feed, trade: trade)
+    /// Directory quotes count only for the market source that read them; listing quotes only for the
+    /// exact current request, so nothing from an earlier session or response is priced.
+    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
+        let known = quotedRequest?.sourceID == market?.id ? quotes : [:]
+        let listed = listedQuotes.flatMap { owner.isConnected && $0.request == listedQuoteRequest ? $0.quotes : nil } ?? [:]
+        return LinkedPositionMark(position: position, quote: LinkedAccountPricing.quote(
+            for: position, directory: owner.companies, known: known, listed: listed))
     }
 
     private func markAmount(_ value: Decimal) -> String {
@@ -1354,13 +1365,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func secExchange(for position: BrokeragePortfolioReceipt.Position) -> String? {
-        guard position.currency == "USD", position.kind != .etf else { return nil }
-        switch position.exchange {
-        case "XNAS", "XNGS", "XNMS", "XNCM": return "Nasdaq"
-        case "XNYS": return "NYSE"
-        case "XASE": return "NYSE American"
-        default: return nil
-        }
+        position.secExchange
     }
 
     private func displayTime(_ stamp: String) -> String {

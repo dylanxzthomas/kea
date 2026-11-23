@@ -1188,6 +1188,18 @@ private struct SECListingReader: View {
 
     private enum Anchor: Hashable { case financials, compare, filings }
 
+    /// This session's price read for exactly this listing. The id changes with the session, so a price
+    /// from an earlier session is never drawn; nil while disconnected or without the route.
+    private var marketSource: CompanyMarketSource? {
+        guard owner.isConnected, owner.canReadListingMarket else { return nil }
+        let session = owner.sessionID
+        let listing = listing
+        return CompanyMarketSource(id: "\(session.uuidString)|listing|\(listing.id)") { [weak owner] symbol, range in
+            guard let owner, symbol == listing.symbol else { throw CancellationError() }
+            return try await owner.readListingMarket(listing, range: range, session: session)
+        }
+    }
+
     var body: some View {
         ScrollViewReader { reader in
         ScrollView {
@@ -1195,6 +1207,8 @@ private struct SECListingReader: View {
                 Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)")
                     .font(.subheadline).foregroundStyle(Palette.muted)
+                // Price first, as on directory company pages, through this listing's own exact-identity route.
+                CompanyMarketSection(listing: listing, source: marketSource)
                 SECListingFollowControl(listing: listing)
                 switch state {
                 case .loading: ProgressView("Reading SEC records")
