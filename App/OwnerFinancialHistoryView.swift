@@ -87,8 +87,9 @@ struct OwnerFinancialHistorySection: View {
     @ViewBuilder private func content(_ history: OwnerFinancialHistory) -> some View {
         if history.status == .available {
             let currentID = selection.metric ?? history.metrics.first(where: { $0.status == .available })?.id ?? .revenue
-            if let metric = history.metrics.first(where: { $0.id == currentID }) {
-                metricPicker(history.metrics, selected: currentID)
+            let metrics = history.allMetrics
+            if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }) {
+                metricPicker(metrics, selected: metric.id)
                 periodPicker
                 statementSummary(history)
                 series(metric)
@@ -137,7 +138,7 @@ struct OwnerFinancialHistorySection: View {
     }
 
     private func metricPicker(_ metrics: [OwnerFinancialHistory.Metric], selected: OwnerFinancialHistory.Metric.ID) -> some View {
-        let binding = Binding(get: { selection.metric ?? selected }, set: { selection.metric = $0 })
+        let binding = Binding(get: { selected }, set: { selection.metric = $0 })
         return VStack(alignment: .leading, spacing: 6) {
             Text("Metric").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
             Menu {

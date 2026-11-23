@@ -105,7 +105,7 @@ import Foundation
     }
 
     private static func history(annual: [[String: String]] = [], quarterly: [[String: String]]) throws -> OwnerFinancialHistory {
-        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.allCases.map { metric in
+        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.core.map { metric in
             let revenue = metric == .revenue
             return ["id": metric.rawValue, "label": metric.label, "status": revenue ? "available" : "unavailable",
                     "accounting_basis": revenue ? "US GAAP" : NSNull(), "taxonomy": revenue ? "us-gaap" : NSNull(),

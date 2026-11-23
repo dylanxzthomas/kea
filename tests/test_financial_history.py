@@ -38,6 +38,21 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 
 class FinancialHistoryTests(unittest.TestCase):
+    def test_supplemental_financials_keep_per_share_units_and_source(self):
+        raw = payload(us_gaap={
+            REVENUE: {"units": {"USD": [fact(100)]}},
+            "GrossProfit": {"units": {"USD": [fact(70)]}},
+            "EarningsPerShareDiluted": {"units": {"USD/shares": [fact(2.35)], "USD": [fact(999)]}},
+            "CommonStockDividendsPerShareCash": {"units": {"USD": [fact(999)]}},
+        })
+        result = _projection(NVDA, raw, NOW)
+        gross_profit, eps = result["supplemental_metrics"]
+        self.assertEqual((gross_profit["id"], gross_profit["unit"]), ("gross_profit", "USD"))
+        self.assertEqual((eps["id"], eps["unit"]), ("diluted_eps", "USD/shares"))
+        self.assertEqual(eps["annual"][0]["value"], "2.35")
+        self.assertEqual(eps["annual"][0]["filing_url"], gross_profit["annual"][0]["filing_url"])
+        self.assertEqual(len(result["metrics"]), 4)
+
     def test_keeps_latest_exact_original_filing_per_reported_period(self):
         raw = payload(us_gaap={REVENUE: {"units": {"USD": [
             fact(101),

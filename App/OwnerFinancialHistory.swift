@@ -30,6 +30,12 @@ struct OwnerFinancialHistory: Decodable {
     struct Metric: Decodable, Identifiable {
         enum ID: String, Codable, CaseIterable {
             case revenue, operatingIncome = "operating_income", netIncome = "net_income", cashFlow = "operating_cash_flow"
+            case grossProfit = "gross_profit", capitalExpenditure = "capital_expenditure"
+            case dilutedEPS = "diluted_eps", dividendPerShare = "dividend_per_share"
+
+            static let core: [Self] = [.revenue, .operatingIncome, .netIncome, .cashFlow]
+            static let supplemental: [Self] = [.grossProfit, .capitalExpenditure, .dilutedEPS, .dividendPerShare]
+            var perShare: Bool { self == .dilutedEPS || self == .dividendPerShare }
 
             var label: String {
                 switch self {
@@ -37,6 +43,10 @@ struct OwnerFinancialHistory: Decodable {
                 case .operatingIncome: "Operating income"
                 case .netIncome: "Net income"
                 case .cashFlow: "Operating cash flow"
+                case .grossProfit: "Gross profit"
+                case .capitalExpenditure: "Capital expenditure"
+                case .dilutedEPS: "Diluted EPS"
+                case .dividendPerShare: "Cash dividends per share"
                 }
             }
         }
@@ -82,6 +92,9 @@ struct OwnerFinancialHistory: Decodable {
     let sourceUrl: String
     let retrievedAt: String?
     let metrics: [Metric]
+    var supplementalMetrics: [Metric]? = nil
+
+    var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
 
     /// Rows from the same filing and period can share a currency and a common-size denominator.
     struct Statement {
@@ -96,7 +109,7 @@ struct OwnerFinancialHistory: Decodable {
               let currency = sales.unit, let basis = sales.accountingBasis else { return [] }
         func points(_ metric: Metric) -> [Point] { period == .annual ? metric.annual : metric.quarterly }
         return points(sales).compactMap { revenue in
-            let rows = metrics.compactMap { metric -> (Metric.ID, Decimal)? in
+            let rows = allMetrics.compactMap { metric -> (Metric.ID, Decimal)? in
                 guard metric.status == .available, metric.unit == currency, metric.accountingBasis == basis,
                       let match = points(metric).first(where: {
                           $0.accession == revenue.accession && $0.periodStart == revenue.periodStart
@@ -116,11 +129,16 @@ struct OwnerFinancialHistory: Decodable {
               let issuer = UInt64(cik), issuer > 0,
               sourceUrl == "https://data.sec.gov/api/xbrl/companyfacts/CIK\(cik).json",
               retrievedAt == nil || (acquired.map { $0 <= now.addingTimeInterval(60) } ?? false),
-              metrics.map(\.id) == Metric.ID.allCases,
+              metrics.map(\.id) == Metric.ID.core,
               (status == .available) == metrics.contains(where: { $0.status == .available }),
               status == .unavailable || acquired != nil else { throw OwnerResearchError.invalidResponse }
 
-        for metric in metrics {
+        let extras = supplementalMetrics ?? []
+        let extraIDs = extras.map(\.id)
+        guard extraIDs == Metric.ID.supplemental.filter(extraIDs.contains),
+              extras.allSatisfy({ $0.status == .available }) else { throw OwnerResearchError.invalidResponse }
+
+        for metric in allMetrics {
             guard metric.label == metric.id.label else { throw OwnerResearchError.invalidResponse }
             if metric.status == .unavailable {
                 guard metric.annual.isEmpty, metric.quarterly.isEmpty, metric.unit == nil,
@@ -129,12 +147,22 @@ struct OwnerFinancialHistory: Decodable {
                 }
                 continue
             }
-            let unit = cik == "0001046179" ? "TWD" : "USD"
+            let currency = cik == "0001046179" ? "TWD" : "USD"
+            let unit = metric.id.perShare ? "\(currency)/shares" : currency
             let basis = ["us-gaap": "US GAAP", "ifrs-full": "IFRS"]
             guard let acquired, let taxonomy = metric.taxonomy, let accountingBasis = metric.accountingBasis,
                   let concept = metric.concept, metric.unit == unit, basis[taxonomy] == accountingBasis,
                   concept.range(of: #"\A[A-Za-z][A-Za-z0-9]{0,127}\z"#, options: .regularExpression) != nil,
                   !metric.annual.isEmpty || !metric.quarterly.isEmpty else { throw OwnerResearchError.invalidResponse }
+            switch metric.id {
+            case .grossProfit where concept != "GrossProfit",
+                 .capitalExpenditure where taxonomy != "us-gaap" || concept != "PaymentsToAcquirePropertyPlantAndEquipment",
+                 .dilutedEPS where taxonomy != "us-gaap" || concept != "EarningsPerShareDiluted",
+                 .dividendPerShare where taxonomy != "us-gaap" || concept != "CommonStockDividendsPerShareCash":
+                throw OwnerResearchError.invalidResponse
+            default:
+                break
+            }
             try validate(metric.annual, issuer: issuer, acquired: acquired, quarterly: false)
             try validate(metric.quarterly, issuer: issuer, acquired: acquired, quarterly: true)
         }

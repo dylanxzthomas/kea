@@ -44,6 +44,7 @@ class Metric:
     label: str
     us_gaap: tuple[str, ...]
     ifrs: tuple[str, ...]
+    per_share: bool = False
 
 
 METRICS = (
@@ -55,6 +56,13 @@ METRICS = (
     Metric("operating_cash_flow", "Operating cash flow", (
         "NetCashProvidedByUsedInOperatingActivities",
     ), ("CashFlowsFromUsedInOperatingActivities",)),
+)
+
+SUPPLEMENTAL_METRICS = (
+    Metric("gross_profit", "Gross profit", ("GrossProfit",), ("GrossProfit",)),
+    Metric("capital_expenditure", "Capital expenditure", ("PaymentsToAcquirePropertyPlantAndEquipment",), ()),
+    Metric("diluted_eps", "Diluted EPS", ("EarningsPerShareDiluted",), (), per_share=True),
+    Metric("dividend_per_share", "Cash dividends per share", ("CommonStockDividendsPerShareCash",), (), per_share=True),
 )
 
 
@@ -135,6 +143,7 @@ def _metric_history(metric, facts, cik, as_of):
         "taxonomy": None, "concept": None, "unit": None, "annual": [], "quarterly": [],
     }
     currency = _PRESENTATION_CURRENCY.get(cik, "USD")
+    unit = f"{currency}/shares" if metric.per_share else currency
     best = None
     for taxonomy, concepts in (("us-gaap", metric.us_gaap), ("ifrs-full", metric.ifrs)):
         taxonomy_data = facts.get(taxonomy)
@@ -143,7 +152,7 @@ def _metric_history(metric, facts, cik, as_of):
         for concept in concepts:
             tagged = taxonomy_data.get(concept)
             units = tagged.get("units") if isinstance(tagged, dict) else None
-            rows = units.get(currency) if isinstance(units, dict) else None
+            rows = units.get(unit) if isinstance(units, dict) else None
             if not isinstance(rows, list):
                 continue
             series = _latest_points(rows, cik, as_of)
@@ -151,7 +160,7 @@ def _metric_history(metric, facts, cik, as_of):
             # Choose one recent taxonomy/concept/currency, never splice tag histories.
             if latest_end and (best is None or latest_end > best):
                 record.update(status="available", accounting_basis=_BASIS[taxonomy], taxonomy=taxonomy,
-                              concept=concept, unit=currency, **series)
+                              concept=concept, unit=unit, **series)
                 best = latest_end
     return record
 
@@ -172,10 +181,13 @@ def _projection(cik, raw, retrieved_at):
         except (AttributeError, ValueError, RecursionError, DecimalException) as exc:
             raise FinancialHistoryUnavailable() from exc
     metrics = [_metric_history(metric, facts, cik, (retrieved_at or "")[:10]) for metric in METRICS]
+    supplemental = [_metric_history(metric, facts, cik, (retrieved_at or "")[:10]) for metric in SUPPLEMENTAL_METRICS]
+    supplemental = [metric for metric in supplemental if metric["status"] == "available"]
     return {
         "schema_version": SCHEMA, "cik": cik,
         "status": "available" if any(metric["status"] == "available" for metric in metrics) else "unavailable",
         "source_url": company_facts_url(cik), "retrieved_at": retrieved_at, "metrics": metrics,
+        **({"supplemental_metrics": supplemental} if supplemental else {}),
     }
 
 

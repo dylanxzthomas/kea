@@ -14,7 +14,7 @@ import Foundation
     static func response(currency: String = "TWD", prior: String = "100.20", priorEnd: String = "2024-12-31") -> [String: Any] {
         let current = point("130.26", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
         let previous = point(prior, start: "2024-01-01", end: priorEnd, filed: "2026-04-27", form: "20-F")
-        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.allCases.map { metric in
+        let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.core.map { metric in
             let available = metric == .revenue
             return ["id": metric.rawValue, "label": metric.label, "status": available ? "available" : "unavailable",
                     "accounting_basis": available ? "IFRS" : NSNull(), "taxonomy": available ? "ifrs-full" : NSNull(),
@@ -44,6 +44,7 @@ import Foundation
         precondition(revenue.unit == "TWD" && revenue.annual[0].value == "130.26")
         precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
         precondition(revenue.yearOverYear(quarterly: true) == nil)
+        try verifySupplementalStatement()
         try verifyFeaturedFigure(history)
         try verifyUpdateFinding()
         let negative = try validated(response(prior: "-100"))
@@ -60,6 +61,28 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifySupplementalStatement() throws {
+        var object = response()
+        let current = point("40.32", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
+        var differentFiling = point("30", start: "2024-01-01", end: "2024-12-31", filed: "2026-04-27", form: "20-F")
+        for key in ["accession", "filing_url"] {
+            differentFiling[key] = differentFiling[key]?.replacingOccurrences(of: "000002", with: "000003")
+        }
+        let gross: [String: Any] = ["id": "gross_profit", "label": "Gross profit", "status": "available",
+                                    "accounting_basis": "IFRS", "taxonomy": "ifrs-full", "concept": "GrossProfit",
+                                    "unit": "TWD", "annual": [current, differentFiling], "quarterly": []]
+        object["supplemental_metrics"] = [gross]
+        let updated = try validated(object)
+        let statements = updated.statements(for: .annual)
+        precondition(statements.count == 1 && statements.first?.revenue.periodEnd == "2025-12-31")
+        precondition(statements.first?.rows.last?.metric == .grossProfit)
+        precondition(statements.first?.rows.last?.amount == Decimal(string: "40.32"))
+        object["supplemental_metrics"] = [gross, gross]
+        try mustReject(object)
+        object["supplemental_metrics"] = [gross.merging(["unit": "TWD/shares"]) { _, value in value }]
+        try mustReject(object)
     }
 
     private static func verifyUpdateFinding() throws {
