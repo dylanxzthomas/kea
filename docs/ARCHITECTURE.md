@@ -80,6 +80,7 @@ flowchart TD
     Statements --> CashPeriodCompare["Compare cash flow periods · same issuer, currency and interval"]
     Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
+    Valuation --> DCF["Discounted cash flow · editable firm model and sensitivity"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]
@@ -134,6 +135,7 @@ flowchart TD
     Calendar --> Research
     Calendar --> Evidence
     Valuation --> Evidence
+    DCF --> Evidence
     Factors --> Evidence
     News --> Evidence
     News --> Desk
@@ -160,7 +162,7 @@ flowchart TD
 | CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |
 | Issuer cash flow | NVIDIA’s annual consolidated revenue and three cash flow inputs, with the issuer’s FY2026 non-GAAP formula | Retained original NVIDIA 10-K and exact annual periods. Displayed in Financials alongside the original inputs |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
-| CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
+| CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independent price or cash-flow scenarios | Optional SEC metrics delivered by Financials. DCF calculates five-year forecasts and rate sensitivities on device. A same-filing annual cash-flow proxy remains explicitly identified. Quotes require the market adapter. Samples use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS, and current and prior-year reported revenue and diluted EPS, with a labeled example workflow | Original issuer links, Financials receipts and verified SEC earnings archives for Apple, Alphabet, NVIDIA, AMD and Broadcom. The new client signals support for the AMD and Broadcom archives. |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple, NVIDIA, AMD, Broadcom and Google publisher feeds, and local rules and read history. Alphabet listings share one original headline identity. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |

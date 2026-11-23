@@ -22,6 +22,52 @@ struct PerShareValuation {
     }
 }
 
+/// A five-year firm cash-flow model. Rates are fractions and financial inputs are in millions.
+struct DiscountedCashFlow {
+    struct Year: Identifiable {
+        let id: Int
+        let cashFlow: Decimal
+        let presentValue: Decimal
+    }
+
+    struct Result {
+        let years: [Year]
+        let terminalPresentValue: Decimal
+        let enterpriseValue: Decimal
+        let equityValue: Decimal?
+        let valuePerShare: Decimal?
+    }
+
+    let startingCashFlow: Decimal
+    let annualGrowth: Decimal
+    var discountRate: Decimal
+    var terminalGrowth: Decimal
+    let netDebt: Decimal?
+    let shares: Decimal?
+
+    func calculate() -> Result? {
+        guard startingCashFlow > 0, annualGrowth > -1, terminalGrowth > -1,
+              discountRate > 0, terminalGrowth < discountRate,
+              shares.map({ $0 > 0 }) ?? true else { return nil }
+
+        var projected = startingCashFlow
+        var discountFactor: Decimal = 1
+        var years: [Year] = []
+        for year in 1...5 {
+            projected *= 1 + annualGrowth
+            discountFactor *= 1 + discountRate
+            years.append(Year(id: year, cashFlow: projected, presentValue: projected / discountFactor))
+        }
+        let terminal = projected * (1 + terminalGrowth) / (discountRate - terminalGrowth) / discountFactor
+        let enterprise = years.reduce(terminal) { $0 + $1.presentValue }
+        let equity = netDebt.map { enterprise - $0 }
+        let perShare = equity.flatMap { equity in shares.map { equity / $0 } }
+        guard !enterprise.isNaN, enterprise > 0, equity?.isNaN != true, perShare?.isNaN != true else { return nil }
+        return Result(years: years, terminalPresentValue: terminal, enterpriseValue: enterprise,
+                      equityValue: equity, valuePerShare: perShare)
+    }
+}
+
 /// Dividends declared per share exactly as each original filing reported them.
 ///
 /// Company Facts keeps the latest filing for each period. One annual report restates its
@@ -284,6 +330,7 @@ struct SampleDividendYear {
 }
 
 #if os(iOS)
+import Charts
 import SwiftUI
 
 struct CompanyValuationEntry: View {
@@ -296,7 +343,7 @@ struct CompanyValuationEntry: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Valuation and dividends").font(.headline)
-                    Text(isSample ? "Sample P/E, yield and dividend history" : "Declared dividend history, per-share earnings and price scenarios")
+                    Text(isSample ? "Sample ratios, dividend history and DCF" : "Cash-flow valuation, dividend history and per-share earnings")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }
                 Spacer()
@@ -349,6 +396,25 @@ private struct CompanyValuationReader: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    NavigationLink {
+                        CompanyDiscountedCashFlowView(company: company, isSample: isSample, referenceSession: owner.sessionID,
+                            reference: history?.cashFlows(for: .annual, depth: depth).first { $0.freeCashFlow != nil })
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Discounted cash flow").font(.headline)
+                                Text("Estimate value and test your assumptions")
+                                    .font(.footnote).foregroundStyle(Palette.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("company.valuation.dcf")
+                    Hairline()
                     Picker("View", selection: $scenario) {
                         Text(isSample ? "Sample figures" : "Company figures").tag(false)
                         Text("What if").tag(true)
@@ -750,6 +816,265 @@ private struct CompanyValuationReader: View {
 
     private func money(_ amount: Decimal, currency: String) -> String {
         amount.formatted(.currency(code: currency).precision(.fractionLength(2)).locale(locale))
+    }
+}
+
+private struct CompanyDiscountedCashFlowView: View {
+    let company: ResearchCompany
+    let isSample: Bool
+    let referenceSession: UUID
+    let reference: OwnerFinancialHistory.CashFlowStatements.Report?
+    @Environment(\.locale) private var locale
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var cashFlow: String
+    @State private var growth = "5"
+    @State private var discount = "10"
+    @State private var terminal = "2"
+    @State private var netDebt: String
+    @State private var shares: String
+    @State private var currency: String
+    @State private var proxyPeriod: String?
+    @State private var loadedReference: (session: UUID, report: OwnerFinancialHistory.CashFlowStatements.Report)?
+    @State private var selectedYear: Int?
+
+    init(company: ResearchCompany, isSample: Bool, referenceSession: UUID, reference: OwnerFinancialHistory.CashFlowStatements.Report?) {
+        self.company = company
+        self.isSample = isSample
+        self.referenceSession = referenceSession
+        self.reference = reference
+        _cashFlow = State(initialValue: isSample ? "1000" : "")
+        _netDebt = State(initialValue: isSample ? "1500" : "")
+        _shares = State(initialValue: isSample ? "250" : "")
+        _currency = State(initialValue: reference?.unit ?? "USD")
+    }
+
+    private var assumptions: DiscountedCashFlow? {
+        guard let initial = decimal(cashFlow), let growth = decimal(growth),
+              let discount = decimal(discount), let terminal = decimal(terminal) else { return nil }
+        let debt = decimal(netDebt), outstanding = decimal(shares)
+        guard (netDebt.isEmpty || debt != nil), (shares.isEmpty || outstanding != nil) else { return nil }
+        return .init(startingCashFlow: initial, annualGrowth: growth / 100, discountRate: discount / 100,
+                     terminalGrowth: terminal / 100, netDebt: debt, shares: outstanding)
+    }
+
+    private var displayedReference: OwnerFinancialHistory.CashFlowStatements.Report? {
+        guard owner.isConnected, !isSample else { return nil }
+        let initial = referenceSession == owner.sessionID ? reference : nil
+        return initial ?? loadedReference.flatMap { $0.session == owner.sessionID ? $0.report : nil }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if isSample { SampleBanner(text: "Fictional inputs. This example does not value \(company.symbol).") }
+                Text("Estimate the value of a business from its future cash flow.")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                inputSection
+                if let report = displayedReference, let cash = report.freeCashFlow { reportedCash(report, cash: cash) }
+                if let assumptions, let result = assumptions.calculate() {
+                    results(result)
+                    forecast(result)
+                    sensitivity(assumptions, hasShareValue: result.valuePerShare != nil)
+                }
+                DisclosureGroup("How this is calculated") {
+                    Text("The model grows annual free cash flow to the firm for five years and discounts it at the weighted average cost of capital. The terminal value uses the sixth year’s cash flow divided by the discount rate less long-term growth. Subtract net debt from enterprise value to get equity value, then divide by shares outstanding.")
+                        .font(.footnote).foregroundStyle(Palette.muted).padding(.vertical, 8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .readableWidth()
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .canvasBackground()
+        .navigationTitle("\(company.symbol) DCF")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: owner.sessionID) {
+            let session = owner.sessionID
+            guard !isSample, displayedReference == nil, owner.isConnected,
+                  let history = try? await owner.readFinancialHistory(for: company),
+                  let report = history.cashFlows(for: .annual, depth: .recent).first(where: { $0.freeCashFlow != nil }),
+                  !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            loadedReference = (session, report)
+        }
+    }
+
+    private var inputSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Assumptions")
+            Text("The starting rates are editable examples. Use one currency for cash flow and net debt.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            Picker("Currency", selection: Binding(get: { currency }, set: { choice in
+                guard currency != choice else { return }
+                currency = choice
+                cashFlow = ""
+                netDebt = ""
+                proxyPeriod = nil
+            })) {
+                ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag($0) }
+            }
+            input("Starting annual firm cash flow (millions)", text: Binding(get: { cashFlow }, set: {
+                cashFlow = $0
+                proxyPeriod = nil
+            }))
+            if let proxyPeriod {
+                Text("Using the filed cash-flow proxy for the year ended \(ResearchDate.display(proxyPeriod)).")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            input("Annual cash flow growth (%)", text: $growth)
+            input("Discount rate / WACC (%)", text: $discount)
+            input("Long-term growth (%)", text: $terminal)
+            input("Net debt (millions)", text: $netDebt)
+            Text("Enter a negative amount for net cash. Leave blank to show enterprise value only.")
+                .font(.caption).foregroundStyle(Palette.muted)
+            input("Shares outstanding (millions)", text: $shares)
+            if company.symbol == "TSM" {
+                Text("Use the share count that matches your equity value. One TSMC ADS represents five Taiwan-listed shares.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            if let message = inputMessage {
+                Text(message).font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("company.dcf.inputMessage")
+            }
+        }
+    }
+
+    private var inputMessage: String? {
+        if cashFlow.isEmpty { return "Enter a positive annual cash flow to start." }
+        guard let discountRate = decimal(discount), let terminalRate = decimal(terminal), assumptions != nil else {
+            return "Check the numbers in your assumptions."
+        }
+        if discountRate <= terminalRate { return "The discount rate must exceed long-term growth." }
+        if assumptions?.calculate() == nil { return "Use positive starting cash flow and discount rate, growth above −100%, and a positive share count if entered." }
+        if netDebt.isEmpty || shares.isEmpty { return "Enter net debt and shares outstanding to see value per share." }
+        return nil
+    }
+
+    private func reportedCash(_ report: OwnerFinancialHistory.CashFlowStatements.Report, cash: Decimal) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Reported cash flow")
+            LabeledContent("Operating cash flow less capital expenditure",
+                           value: amount(cash / 1_000_000, currencyCode: report.unit))
+            Text("Fiscal year ended \(ResearchDate.display(report.periodEnd)). This is a starting reference. A firm cash-flow forecast may need adjustments for financing and nonrecurring items.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            if let url = URL(string: report.documentUrl ?? report.filingUrl) {
+                Link("Open original \(report.form)", destination: url)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus).frame(minHeight: 44)
+            }
+            if cash > 0 {
+                Button("Use as a cash-flow proxy") {
+                    if currency != report.unit {
+                        currency = report.unit
+                        netDebt = ""
+                    }
+                    cashFlow = (cash / 1_000_000).formatted(.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale))
+                    proxyPeriod = report.periodEnd
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("company.dcf.useReportedCash")
+            }
+        }
+    }
+
+    private func results(_ value: DiscountedCashFlow.Result) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Scenario estimate")
+            let subtitle = value.valuePerShare == nil ? "Enterprise value" : "Value per share"
+            Text(subtitle).font(.footnote).foregroundStyle(Palette.muted)
+            Text(value.valuePerShare.map(shareValue) ?? amount(value.enterpriseValue))
+                .font(.title2.bold()).monospacedDigit()
+                .accessibilityIdentifier("company.dcf.result")
+            if value.valuePerShare != nil {
+                LabeledContent("Enterprise value", value: amount(value.enterpriseValue))
+            }
+            if let equity = value.equityValue { LabeledContent("Equity value", value: amount(equity)) }
+            LabeledContent("Present value after year five", value: amount(value.terminalPresentValue))
+        }
+        .font(.subheadline)
+    }
+
+    private func forecast(_ result: DiscountedCashFlow.Result) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Projected cash flow")
+            Text("\(currency) millions").font(.caption).foregroundStyle(Palette.muted)
+            Chart(result.years) { year in
+                BarMark(x: .value("Year", year.id),
+                        y: .value("Firm cash flow", NSDecimalNumber(decimal: year.cashFlow).doubleValue))
+                    .foregroundStyle(selectedYear == nil || selectedYear == year.id ? Palette.focus : Palette.faint)
+            }
+            .chartXAxis {
+                AxisMarks(values: [1, 2, 3, 4, 5]) { value in
+                    AxisValueLabel { if let year = value.as(Int.self) { Text("Y\(year)") } }
+                }
+            }
+            .chartXSelection(value: $selectedYear)
+            .frame(height: 154)
+            if let year = result.years.first(where: { $0.id == selectedYear }) {
+                LabeledContent("Year \(year.id) projected", value: amount(year.cashFlow))
+            }
+            DisclosureGroup("Year-by-year values") {
+                ForEach(result.years) { year in
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Year \(year.id)", value: amount(year.cashFlow))
+                        Text("Present value \(amount(year.presentValue))").font(.caption).foregroundStyle(Palette.muted)
+                    }.padding(.vertical, 4)
+                }
+            }
+        }.font(.subheadline)
+    }
+
+    private func sensitivity(_ assumptions: DiscountedCashFlow, hasShareValue: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Sensitivity to assumptions")
+            Text(hasShareValue ? "Modeled value per share" : "Modeled enterprise value")
+                .font(.caption).foregroundStyle(Palette.muted)
+            ForEach([-1, 0, 1], id: \.self) { offset in
+                let testedDiscount = assumptions.discountRate + Decimal(offset) / 100
+                DisclosureGroup("Discount rate \(rate(testedDiscount))") {
+                    ForEach([-1, 0, 1], id: \.self) { change in
+                        let otherGrowth = assumptions.terminalGrowth + Decimal(change) / 200
+                        LabeledContent("Long-term growth \(rate(otherGrowth))",
+                                       value: sensitivityValue(assumptions, discount: testedDiscount, growth: otherGrowth))
+                            .padding(.vertical, 4)
+                    }
+                }
+            }
+        }.font(.subheadline)
+    }
+
+    private func sensitivityValue(_ assumptions: DiscountedCashFlow, discount: Decimal, growth: Decimal) -> String {
+        var tested = assumptions
+        tested.discountRate = discount
+        tested.terminalGrowth = growth
+        guard let value = tested.calculate() else { return "Unavailable" }
+        return value.valuePerShare.map(shareValue) ?? amount(value.enterpriseValue)
+    }
+
+    private func input(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline)
+            TextField(title, text: text).keyboardType(.numbersAndPunctuation)
+                .textFieldStyle(.roundedBorder).accessibilityLabel(title)
+        }
+    }
+
+    private func decimal(_ text: String) -> Decimal? {
+        let canonical = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+        guard canonical.range(of: #"^-?[0-9]{1,14}(\.[0-9]{1,8})?$"#, options: .regularExpression) != nil else { return nil }
+        return Decimal(string: canonical, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    private func rate(_ value: Decimal) -> String {
+        value.formatted(.percent.precision(.fractionLength(0...2)).locale(locale))
+    }
+
+    private func amount(_ value: Decimal, currencyCode: String? = nil) -> String {
+        value.formatted(.currency(code: currencyCode ?? currency).precision(.fractionLength(2)).locale(locale)) + "M"
+    }
+
+    private func shareValue(_ value: Decimal) -> String {
+        value.formatted(.currency(code: currency).precision(.fractionLength(2)).locale(locale))
     }
 }
 #endif
