@@ -13,14 +13,17 @@ import threading
 from .financial_history import METRICS, SUPPLEMENTAL_METRICS, _metric_history
 from .market_history import SEC_FACTS_BASE
 from .research_api import (
-    MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound, filing_url, utc_now, validate_user_agent, valid_filing_date,
+    MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
+    filing_url, utc_now, validate_user_agent, valid_filing_date,
 )
 
 
 SEARCH_ROUTE = "/owner/v1/listings"
 DETAIL_ROUTE = "/owner/v1/listing"
+HOLDINGS_FILINGS_ROUTE = "/owner/v1/holdings-filings"
 LISTINGS_SOURCE = "https://www.sec.gov/files/company_tickers_exchange.json"
 _LISTING_LIMIT = 12
+_HOLDINGS_LIMIT = 10
 _CATALOG_BYTES = 1_200_000
 _CATALOG_TTL = timedelta(days=1)
 _FACTS_TTL = timedelta(days=1)
@@ -61,6 +64,28 @@ def listing_search_response(listings=(), captured_at=None):
     return {"schema_version": "sec-listing-search-v1",
             "status": "available" if captured_at is not None else "unavailable",
             "retrieved_at": captured_at, "listings": list(listings)}
+
+
+def holding_queries(values):
+    if not 1 <= len(values) <= _HOLDINGS_LIMIT:
+        raise ValueError("Select up to ten exact held listings.")
+    identities = []
+    for value in values:
+        symbol, delimiter, exchange = value.partition("@")
+        if not delimiter or _SYMBOL.fullmatch(symbol) is None or exchange not in _EXCHANGES:
+            raise ValueError("Held listings require a ticker and exchange.")
+        identities.append((symbol, exchange))
+    if len({(symbol.replace(".", "-"), exchange) for symbol, exchange in identities}) != len(identities):
+        raise ValueError("Duplicate held listing.")
+    return identities
+
+
+def holdings_response(identities):
+    return {"schema_version": "sec-holdings-filings-v1", "results": [
+        {"requested_symbol": symbol, "exchange": exchange, "status": "unavailable", "listing": None,
+         "filings_retrieved_at": None, "filings": []}
+        for symbol, exchange in identities
+    ]}
 
 
 def _catalog(payload):
@@ -123,7 +148,7 @@ def _filed_records(listing, snapshot):
     columns = [recent.get(key) for key in names] if isinstance(recent, dict) else []
     if not columns or any(type(col) is not list for col in columns):
         raise ValueError("SEC filing rows are missing.")
-    if len(columns[0]) > 5_000 or any(len(col) != len(columns[0]) for col in columns):
+    if len(columns[0]) > 50_000 or any(len(col) != len(columns[0]) for col in columns):
         raise ValueError("SEC filing rows are malformed.")
     filed_through = _clock(snapshot.retrieved_at).date().isoformat()
     records, ambiguous = {}, set()
@@ -322,7 +347,7 @@ class OwnerSECListings:
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
                   "financials_retrieved_at": None, "filings": [], "annual_metrics": [], "company_profile": None}
         try:
-            snapshot = self._sec.submissions_snapshot(listing, deadline=deadline)
+            snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES)
             filings = _filed_records(listing, snapshot)
             record["filings"] = filings[:_LISTING_LIMIT]
             record["filings_retrieved_at"] = snapshot.retrieved_at
@@ -333,3 +358,32 @@ class OwnerSECListings:
             return record
         record["annual_metrics"], record["financials_retrieved_at"] = self._annual_metrics(listing, deadline)
         return record
+
+    def holdings_filings(self, identities):
+        result = holdings_response(identities)
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        catalog = self._current(deadline)
+        if catalog is None:
+            return result
+        by_identity = {(ticker.replace(".", "-"), exchange): [] for ticker, exchange in identities}
+        for listing in catalog[1].values():
+            key = (listing["symbol"].replace(".", "-"), listing["exchange"])
+            if key in by_identity:
+                by_identity[key].append(listing)
+        for row in result["results"]:
+            key = (row["requested_symbol"].replace(".", "-"), row["exchange"])
+            matches = by_identity[key]
+            if len(matches) != 1:
+                row["status"] = "unconfirmed"
+                continue
+            listing = matches[0]
+            try:
+                snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES)
+                filings = _filed_records(listing, snapshot)
+            except ListingNotFound:
+                row["status"] = "unconfirmed"
+            except (ResearchError, OSError, ValueError, RecursionError):
+                pass
+            else:
+                row.update(status="available", listing=listing, filings_retrieved_at=snapshot.retrieved_at, filings=filings[:3])
+        return result

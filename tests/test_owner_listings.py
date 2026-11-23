@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
-from backend.owner_listings import DETAIL_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
+from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
 from tests.test_owner_api import request
 
@@ -159,3 +159,16 @@ class SECListingTests(unittest.TestCase):
         self.assertIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
         self.assertEqual(fallback["annual_metrics"], original["annual_metrics"])
         self.assertEqual(fallback["financials_retrieved_at"], NOW)
+
+    def test_portfolio_filing_batch_is_exact_and_keeps_partial_results(self):
+        route = HOLDINGS_FILINGS_ROUTE + "?listing=PLTR%40Nasdaq&listing=PLTR%40NYSE"
+        self.assertEqual(request(self.owner, route, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, route + "&listing=PLTR%40Nasdaq")[0], 400)
+        self.assertEqual(request(self.owner, route + "&extra=private")[0], 400)
+        self.fetch.assert_not_called()
+        status, receipt, _ = request(self.owner, route)
+        self.assertEqual((status, receipt["schema_version"]), (200, "sec-holdings-filings-v1"))
+        known, unknown = receipt["results"]
+        self.assertEqual((known["status"], known["listing"]["cik"], known["filings"][0]["accession"]), ("available", CIK, FILING_ID))
+        self.assertEqual((unknown["status"], unknown["listing"], unknown["filings"]), ("unconfirmed", None, []))
+        self.assertEqual([call.args[0] for call in self.fetch.call_args_list], [LISTINGS_SOURCE, SUBMISSIONS])

@@ -1182,10 +1182,11 @@ private struct LinkedBrokerageAccounts: View {
             }
             marketSummary(selected)
             let heldSymbols = coveredSymbols(in: selected)
-            if !heldSymbols.isEmpty {
+            let otherHoldings = expandedHoldings(in: selected)
+            if !heldSymbols.isEmpty || !otherHoldings.isEmpty {
                 NavigationLink {
                     let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                      symbols: heldSymbols, isSample: false)
+                                                      symbols: heldSymbols, isSample: false, extraListings: otherHoldings)
                     InvestorDigestView(portfolio: digest, openHolding: openCompany)
                 } label: {
                     Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
@@ -1224,6 +1225,16 @@ private struct LinkedBrokerageAccounts: View {
                 Hairline()
             }
         }
+    }
+
+    private func expandedHoldings(in accounts: [BrokeragePortfolioReceipt.Account]) -> [HeldSECListing] {
+        var matched: [String: HeldSECListing] = [:]
+        for position in accounts.flatMap({ $0.positions ?? [] }) where position.researchCompany(in: owner.companies) == nil {
+            guard let exchange = secExchange(for: position) else { continue }
+            let listing = HeldSECListing(symbol: position.ticker, exchange: exchange)
+            if matched[listing.id] == nil { matched[listing.id] = listing }
+        }
+        return matched.values.sorted { $0.id < $1.id }
     }
 
     @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {

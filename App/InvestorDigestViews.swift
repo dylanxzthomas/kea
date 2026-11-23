@@ -4,6 +4,7 @@ struct PortfolioDigestScope {
     let name: String
     let symbols: Set<String>
     let isSample: Bool
+    var extraListings: [HeldSECListing] = []
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -138,6 +139,32 @@ struct InvestorDigest {
     var days: [String] { Set(entries.map(\.day)).sorted(by: >) }
     func earlier(than day: String) -> String? { days.first { $0 < day } }
 
+    func addingListedFilings(_ results: [HeldSECFilingReceipt.Entry]) -> Self {
+        var known = Set(entries.map(\.id))
+        let additions = results.flatMap { result -> [Entry] in
+            guard result.status == .available, let listing = result.listing else { return [] }
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            return result.filings.compactMap { filing in
+                let id = "sec:\(listing.cik):\(filing.accession)"
+                guard let url = listing.originalURL(filing.documentUrl, accession: filing.accession),
+                      let day = Self.publishedDay(filing.filedAt), known.insert(id).inserted else { return nil }
+                let classification = Self.filingTitle(filing.form)
+                return Entry(id: id, day: day, company: company, title: classification.0,
+                             detail: "Filed \(filing.form)", priority: classification.1, filing: nil, source: url)
+            }
+        }
+        return Self(entries: entries + additions)
+    }
+
+    private static func filingTitle(_ form: String) -> (String, Int) {
+        switch form {
+        case "10-K", "20-F", "40-F", "10-K/A", "20-F/A", "40-F/A": return ("Annual report", 1)
+        case "10-Q", "10-Q/A": return ("Quarterly report", 1)
+        case "424B4": return ("Prospectus", 1)
+        default: return ("Form \(form)", 3)
+        }
+    }
+
     func groups(on day: String) -> [Group] {
         let ordered = entries.filter { $0.day == day }.sorted {
             ($0.priority, $0.company.symbol, $0.id) < ($1.priority, $1.company.symbol, $1.id)
@@ -183,13 +210,7 @@ struct InvestorDigest {
                 case .acquisitionOrDisposition?: classification = ("Acquisition or disposition", 1)
                 case .financialStatementNotice?: classification = ("Financial statement notice", 1)
                 case .directorOrOfficerNotice?: classification = ("Director or officer notice", 2)
-                case nil:
-                    switch item.form {
-                    case "10-K", "20-F", "10-K/A": classification = ("Annual report", 1)
-                    case "10-Q", "10-Q/A": classification = ("Quarterly report", 1)
-                    case "424B4": classification = ("Prospectus", 1)
-                    default: classification = ("Form \(item.form)", 3)
-                    }
+                case nil: classification = filingTitle(item.form)
                 }
                 title = classification.0; rank = classification.1
                 if item.form.hasSuffix("/A") { detail = "Amended filing" }
@@ -513,6 +534,17 @@ struct InvestorDigestView: View {
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
     @State private var requested: CheckScope?
+    private struct ListedScope: Equatable { let session: UUID; let listings: [HeldSECListing] }
+    @State private var listedLookup: (scope: ListedScope, results: [HeldSECFilingReceipt.Entry])?
+    @State private var listedRequestID = UUID()
+    private var listedScope: ListedScope? {
+        guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
+        return .init(session: owner.sessionID, listings: listings)
+    }
+    private var listed: [HeldSECFilingReceipt.Entry]? {
+        guard let listedScope, listedLookup?.scope == listedScope else { return nil }
+        return listedLookup?.results
+    }
     private var checkScope: CheckScope? {
         guard portfolio != nil, !isSample, owner.isConnected, !watched.isEmpty else { return nil }
         return .init(session: owner.sessionID, symbols: watched.map(\.symbol).sorted())
@@ -569,13 +601,14 @@ struct InvestorDigestView: View {
             return .sample(briefs: briefs, watched: watched)
         }
         guard owner.isConnected else { return nil }
-        if watched.isEmpty { return .init(entries: []) }
+        if watched.isEmpty { return InvestorDigest(entries: []).addingListedFilings(listed ?? []) }
         let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
         var merged = filings
         if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
             merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
         }
-        if let checked { return checked.combined(with: merged ?? .init(entries: []), held: watched) }
+        if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
+        if let listed { return (merged ?? .init(entries: [])).addingListedFilings(listed) }
         return merged
     }
 
@@ -584,7 +617,8 @@ struct InvestorDigestView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
                     Text(portfolio.name).font(.headline)
-                    Text(portfolio.symbols.sorted().joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
+                    let symbols = portfolio.symbols.union(portfolio.extraListings.map(\.symbol))
+                    Text(symbols.sorted().joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
                 }
                 DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDate = $0 }),
                            in: ...Date(), displayedComponents: .date)
@@ -608,6 +642,18 @@ struct InvestorDigestView: View {
                 if !unconfirmedHoldings.isEmpty {
                     Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
                 }
+                if let listedScope {
+                    if let listed {
+                        let available = Set(listed.filter { $0.status == .available }.map(\.id))
+                        let missing = listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
+                        if !missing.isEmpty {
+                            Text("SEC filing lookup unavailable for \(missing.joined(separator: ", ")).")
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                    } else {
+                        ProgressView("Checking recent SEC filings for holdings")
+                    }
+                }
                 if let checkScope {
                     Button(requested == checkScope ? "Checking holdings…" : "Check holdings for recent SEC filings") {
                         requested = checkScope
@@ -624,10 +670,10 @@ struct InvestorDigestView: View {
                         }.font(.footnote)
                     }
                 }
-                if let portfolio, portfolio.symbols.isEmpty {
+                if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
-                } else if let digest {
+                } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
                         Text(portfolio != nil ? "No retained updates for these holdings on this date." : watched.isEmpty ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.headline)
@@ -650,12 +696,7 @@ struct InvestorDigestView: View {
                         listen(groups)
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 9) {
-                                Button {
-                                    if portfolio != nil { openHolding?(group.company.symbol) }
-                                    else { router.push(.company(group.company.symbol), in: .updates) }
-                                } label: {
-                                    Text("\(group.company.displayName) · \(group.company.symbol)").font(.headline)
-                                }.foregroundStyle(Palette.focus)
+                                companyLink(group.company)
                                 ForEach(group.entries) { row in disclosure(row) }
                             }
                             Hairline()
@@ -675,7 +716,7 @@ struct InvestorDigestView: View {
                 } else if failed || load?.session == owner.sessionID {
                     Text("The filing monitor is unavailable.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }
-                } else { ProgressView("Reading company updates") }
+                } else if listedScope == nil { ProgressView("Reading company updates") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20).readableWidth()
@@ -683,7 +724,10 @@ struct InvestorDigestView: View {
         .canvasBackground()
         .navigationTitle(portfolio == nil ? "Watchlist digest" : "Portfolio updates")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await refresh() }
+        .refreshable {
+            await refresh()
+            if let listedScope { await readListedHoldings(listedScope) }
+        }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(hasPublisher)|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
             if headlines?.session != owner.sessionID || !hasPublisher { headlines = nil; headlinesFailed = false }
@@ -693,12 +737,45 @@ struct InvestorDigestView: View {
         .task(id: requested) {
             if let scope = requested, scope == checkScope { await checkHoldings(scope) }
         }
+        .task(id: listedScope) {
+            if let listedScope { await readListedHoldings(listedScope) }
+            else { listedLookup = nil }
+        }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
         // Speech belongs to one scope and day: changing either stops it, and it never restarts by itself.
         .onChange(of: speechKey) { _, key in speech.stop(unless: key) }
         .onAppear { speech.stop(unless: speechKey) }
         .onDisappear { speech.stop() }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+    }
+
+    @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
+        let title = "\(company.displayName) · \(company.symbol)"
+        if let listing = listed?.compactMap(\.listing).first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
+           !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
+            NavigationLink { SECListingView(listing: listing) } label: {
+                Text(title).font(.headline)
+            }.foregroundStyle(Palette.focus)
+        } else {
+            Button {
+                if portfolio != nil { openHolding?(company.symbol) }
+                else { router.push(.company(company.symbol), in: .updates) }
+            } label: { Text(title).font(.headline) }
+                .foregroundStyle(Palette.focus)
+        }
+    }
+
+    @MainActor private func readListedHoldings(_ scope: ListedScope) async {
+        let requestID = UUID()
+        listedRequestID = requestID
+        var entries: [HeldSECFilingReceipt.Entry] = []
+        for start in stride(from: 0, to: scope.listings.count, by: 10) {
+            guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
+            let batch = Array(scope.listings[start..<min(start + 10, scope.listings.count)])
+            if let response = try? await owner.readHeldSECFilings(batch) { entries += response.results }
+        }
+        guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
+        listedLookup = (scope, entries)
     }
 
     @MainActor private func checkHoldings(_ scope: CheckScope) async {
@@ -725,7 +802,7 @@ struct InvestorDigestView: View {
 
     /// The scope and day a briefing belongs to.
     private var speechKey: String {
-        "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(selectedDay)"
+        "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listedScope?.listings.map(\.id).joined(separator: ",") ?? "")|\(selectedDay)"
     }
 
     private var scopeName: String {

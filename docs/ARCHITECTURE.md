@@ -71,6 +71,8 @@ flowchart TD
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
     LinkedAccounts --> HoldingsDigest
+    HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
+    HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC
     SearchSEC --> SECCompany["Verified SEC listing · annual financials and original filings"]

@@ -21,7 +21,10 @@ from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, brokerage_response
-from .owner_listings import DETAIL_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings, listing_search_response
+from .owner_listings import (
+    DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
+    holding_queries, holdings_response, listing_search_response,
+)
 from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
@@ -236,6 +239,13 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     cik = COMPANY_BY_SYMBOL[symbol]["cik"]
                     self.send_json(200, analyst_snapshot(symbol, cik) if service.analyst is None else service.analyst.read(symbol, cik))
+                    return
+                if target.path == HOLDINGS_FILINGS_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
+                    if set(values) != {"listing"}:
+                        raise ValueError()
+                    identities = holding_queries(values["listing"])
+                    self.send_json(200, holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
                     return
                 if target.path in {SEARCH_ROUTE, DETAIL_ROUTE}:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)

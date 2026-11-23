@@ -302,6 +302,56 @@ struct BrokeragePortfolioReceipt: Decodable {
 }
 
 
+struct HeldSECListing: Hashable, Identifiable {
+    let symbol: String
+    let exchange: String
+    var id: String { normalizedSymbol + "@" + exchange }
+    var normalizedSymbol: String { symbol.replacingOccurrences(of: ".", with: "-") }
+    var valid: Bool {
+        symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil
+            && ["Nasdaq", "NYSE", "NYSE American"].contains(exchange)
+    }
+}
+
+struct HeldSECFilingReceipt: Decodable {
+    struct Entry: Decodable, Identifiable {
+        enum Status: String, Decodable { case available, unconfirmed, unavailable }
+        let requestedSymbol: String
+        let exchange: String
+        let status: Status
+        let listing: SECListing?
+        let filingsRetrievedAt: String?
+        let filings: [SECListingDetailReceipt.Filing]
+        var requested: HeldSECListing { .init(symbol: requestedSymbol, exchange: exchange) }
+        var id: String { requested.id }
+    }
+    let schemaVersion: String
+    let results: [Entry]
+
+    func validate(expected: [HeldSECListing], now: Date) throws {
+        let forms = Set(["10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"])
+        guard schemaVersion == "sec-holdings-filings-v1", results.map(\.requested) == expected,
+              (1...10).contains(expected.count), Set(expected.map(\.id)).count == expected.count, expected.allSatisfy(\.valid)
+        else { throw OwnerResearchError.invalidResponse }
+        for result in results {
+            guard result.status == .available else {
+                guard result.listing == nil && result.filingsRetrievedAt == nil && result.filings.isEmpty else { throw OwnerResearchError.invalidResponse }
+                continue
+            }
+            guard let listing = result.listing, listing.valid, listing.exchange == result.exchange,
+                  listing.symbol.replacingOccurrences(of: ".", with: "-") == result.requested.normalizedSymbol,
+                  let stamp = result.filingsRetrievedAt, let clock = OwnerFilingCheckValidator.timestamp(stamp),
+                  clock <= now.addingTimeInterval(300), result.filings.count <= 3,
+                  Set(result.filings.map(\.accession)).count == result.filings.count else { throw OwnerResearchError.invalidResponse }
+            for filing in result.filings {
+                guard forms.contains(filing.form), filing.filedAt.count == 10, filing.filedAt <= String(stamp.prefix(10)),
+                      OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true) != nil,
+                      listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
+            }
+        }
+    }
+}
+
 struct IssuerCalendarReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case checked, stale, unavailable }

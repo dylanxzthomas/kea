@@ -50,6 +50,7 @@ CANONICAL_COMPANY_BY_CIK = {cik: companies[0] for cik, companies in COMPANIES_BY
 FORMS = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A",
          "20-F", "6-K", "S-1", "S-1/A", "424B4", "FWP", "8-A12B"}
 MAX_RESPONSE_BYTES = 3_000_000
+MAX_LISTING_SUBMISSIONS_BYTES = 8_000_000
 # Company Facts contains all tagged concepts for an issuer in one SEC response.
 MAX_COMPANY_FACTS_BYTES = 20_000_000
 MAX_ITEMS_PER_COMPANY = 3
@@ -258,7 +259,9 @@ class SECClient:
         snapshot = self.submissions_snapshot(company)
         return snapshot.payload, snapshot.retrieved_at
 
-    def submissions_snapshot(self, company: dict, *, deadline=None) -> SubmissionsSnapshot:
+    def submissions_snapshot(self, company: dict, *, deadline=None, maximum_bytes=MAX_RESPONSE_BYTES) -> SubmissionsSnapshot:
+        if type(maximum_bytes) is not int or not 0 < maximum_bytes <= MAX_LISTING_SUBMISSIONS_BYTES:
+            raise ResearchError("The SEC submissions read must have a supported byte bound.")
         if deadline is not None:
             _remaining(deadline, self.monotonic)
         self.user_agent = validate_user_agent(self.user_agent)
@@ -266,7 +269,7 @@ class SECClient:
         # One cache lock also prevents simultaneous duplicate refreshes.
         with _deadline_lock(self.cache_lock, deadline, self.monotonic):
             try:
-                if path.stat().st_size <= MAX_RESPONSE_BYTES + 1_000:
+                if path.stat().st_size <= maximum_bytes + 1_000:
                     cached = json.loads(path.read_text(encoding="utf-8"))
                     age = time.time() - cached["cached_at_epoch"]
                     if math.isfinite(age) and 0 <= age < CACHE_TTL_SECONDS and valid_iso_timestamp(cached.get("retrieved_at")) and isinstance(cached.get("payload"), dict):
@@ -278,10 +281,13 @@ class SECClient:
             url = f"https://data.sec.gov/submissions/CIK{company['cik']}.json"
             if deadline is not None:
                 _remaining(deadline, self.monotonic)
-            body = self.fetcher(url) if deadline is None else self.fetcher(url, deadline=deadline)
+            options = {} if deadline is None else {"deadline": deadline}
+            if maximum_bytes != MAX_RESPONSE_BYTES:
+                options["maximum_bytes"] = maximum_bytes
+            body = self.fetcher(url, **options)
             if deadline is not None:
                 _remaining(deadline, self.monotonic)
-            if not isinstance(body, bytes) or len(body) > MAX_RESPONSE_BYTES:
+            if not isinstance(body, bytes) or len(body) > maximum_bytes:
                 raise ResearchError("SEC response exceeded the supported size or format.")
             try:
                 payload = json.loads(body)

@@ -157,6 +157,15 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func heldSECFilings(_ listings: [HeldSECListing]) async throws -> HeldSECFilingReceipt? {
+        guard (1...10).contains(listings.count), Set(listings.map(\.id)).count == listings.count,
+              listings.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }
+        let query = listings.map { URLQueryItem(name: "listing", value: $0.symbol + "@" + $0.exchange) }
+        let receipt: HeldSECFilingReceipt? = try await optionalOwnerRead(path: "owner/v1/holdings-filings", query: query)
+        try receipt?.validate(expected: listings, now: Date())
+        return receipt
+    }
+
     private func optionalOwnerRead<T: Decodable>(path: String, query: [URLQueryItem]) async throws -> T? {
         do { let receipt: T = try await get(path: path, query: query); return receipt }
         catch OwnerResearchError.draftUnavailable { return nil }

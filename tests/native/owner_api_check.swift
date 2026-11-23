@@ -323,6 +323,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         try await checkSECListings(api, clock: clock, token: token)
         try await checkBrokerage(api, clock: clock, token: token)
         try await checkAnalysts(api, clock: clock, token: token)
+        try await checkHeldListings(api, clock: clock, token: token)
         let delegate = OwnerResearchTransport()
         let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
         let task = session.dataTask(with: target)
@@ -377,6 +378,33 @@ private final class OwnerOfflineHTTP: URLProtocol {
             let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
         }
         OwnerOfflineHTTP.status = 200
+    }
+
+    private static func checkHeldListings(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let stamp = ISO8601DateFormatter().string(from: clock)
+        let held = [HeldSECListing(symbol:"BRK.B", exchange:"NYSE"), HeldSECListing(symbol:"PLTR", exchange:"Nasdaq")]
+        let listing = ["symbol":"BRK-B", "name":"Example company", "cik":"0000001234", "exchange":"NYSE"]
+        let filing = ["form":"10-K", "accession":"0000001234-25-000002", "filed_at":"2025-02-21",
+                      "document_url":"https://www.sec.gov/Archives/edgar/data/1234/000000123425000002/annual.htm"]
+        let known: [String:Any] = ["requested_symbol":"BRK.B", "exchange":"NYSE", "status":"available", "listing":listing,
+                                   "filings_retrieved_at":stamp, "filings":[filing]]
+        let unavailable: [String:Any] = ["requested_symbol":"PLTR", "exchange":"Nasdaq", "status":"unavailable", "listing":NSNull(),
+                                         "filings_retrieved_at":NSNull(), "filings":[]]
+        func set(_ results: [[String:Any]]) throws {
+            OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: ["schema_version":"sec-holdings-filings-v1", "results":results])
+        }
+        try set([known, unavailable])
+        let loaded = try await api.heldSECFilings(held)
+        precondition(loaded?.results.first?.listing?.symbol == "BRK-B" && loaded?.results.last?.filings.isEmpty == true)
+        let req = OwnerOfflineHTTP.captured.last!
+        let query = URLComponents(url:req.url!,resolvingAgainstBaseURL:false)?.queryItems
+        precondition(req.url?.path == "/owner/v1/holdings-filings" && query?.map(\.value) == ["BRK.B@NYSE", "PLTR@Nasdaq"])
+        precondition(req.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
+        for rows in [[unavailable, known], [known.merging(["listing":listing.merging(["cik":"0000001235"]) { _, x in x }]) { _, x in x }, unavailable]] {
+            try set(rows)
+            do { _ = try await api.heldSECFilings(held); preconditionFailure("Mismatched held listing receipt accepted") }
+            catch OwnerResearchError.invalidResponse { }
+        }
     }
 
     private static func checkAnalysts(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
