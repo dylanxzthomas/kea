@@ -135,6 +135,15 @@ final class OwnerResearchAPIClient {
         }
     }
 
+    func brokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
+        do {
+            let receipt: BrokeragePortfolioReceipt = try await get(path: "owner/v1/brokerage")
+            try receipt.validate(now: Date())
+            return receipt
+        } catch OwnerResearchError.draftUnavailable { return nil }
+        catch OwnerResearchError.serverStatus(let code) where code == 405 || code == 501 { return nil }
+    }
+
     func reportingCalendar(symbols: Set<String>) async throws -> IssuerCalendarReceipt? {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse

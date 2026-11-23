@@ -320,6 +320,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.companies(); preconditionFailure("HTML accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
         OwnerOfflineHTTP.mime = "application/json"; OwnerOfflineHTTP.data = Data(repeating:120, count:2_000_001)
         do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
+        try await checkBrokerage(api, clock: clock, token: token)
         let delegate = OwnerResearchTransport()
         let target = URLRequest(url: URL(string:"https://attacker.invalid/private")!)
         let task = session.dataTask(with: target)
@@ -332,4 +333,48 @@ private final class OwnerOfflineHTTP: URLProtocol {
         }
         print("PASS: \(count) private-owner model/clock/evidence/Decimal/transport checks; no network or paid calls.")
     }
+    private static func checkBrokerage(_ api: OwnerResearchAPIClient, clock: Date, token: String) async throws {
+        let stamp = ISO8601DateFormatter().string(from: clock)
+        let opaqueA = String(repeating: "a", count: 64), opaqueB = String(repeating: "b", count: 64)
+        let stock: [String:Any] = ["id":"a6c799cf-6037-46e7-9d33-ee59ced0890b", "kind":"stock",
+            "ticker":"GOOGL", "name":"Alphabet Class A", "exchange":"XNAS",
+            "quantity":"-2.125", "average_cost":"113.123456789012", "currency":"USD"]
+        let first: [String:Any] = ["id":opaqueA, "name":"First example", "positions_as_of":stamp, "cash_as_of":NSNull(),
+            "positions":[stock], "cash":[["currency":"CAD", "amount":NSNull()], ["currency":"USD", "amount":"-9.25"]], "unsupported_positions":1]
+        let second: [String:Any] = ["id":opaqueB, "name":"Second example", "positions_as_of":NSNull(), "cash_as_of":NSNull(),
+            "positions":[stock.merging(["exchange":NSNull(),"quantity":"0.000000000001"]) { _, next in next }], "cash":NSNull(), "unsupported_positions":0]
+        func give(_ accounts: [[String:Any]], status: String = "available") throws {
+            OwnerOfflineHTTP.status = 200
+            OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: ["schema_version":"brokerage-portfolio-v1",
+                "status":status, "source":status == "not_configured" ? NSNull() : "SnapTrade", "retrieved_at":stamp, "accounts":accounts] as [String:Any])
+        }
+        try give([first, second])
+        guard let snapshot = try await api.brokeragePortfolio(), let listed = snapshot.accounts[0].positions?.first,
+              let missingVenue = snapshot.accounts[1].positions?.first, let request = OwnerOfflineHTTP.captured.last else { preconditionFailure() }
+        precondition(request.httpMethod == "GET" && request.url?.path == "/owner/v1/brokerage" && request.url?.query == nil &&
+                     request.httpBody == nil && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token)
+        precondition(listed.id == missingVenue.id && listed.quantity == "-2.125" && listed.averageCost == "113.123456789012")
+        precondition(listed.researchCompany(in: ResearchCompany.initial)?.symbol == "GOOGL" && missingVenue.researchCompany(in: ResearchCompany.initial) == nil)
+        precondition(listed.researchCompany(in: [.init(symbol:"GOOGL",name:"Wrong issuer",cik:"0000000001")]) == nil)
+        precondition(listed.marketValue(at: 12) == Decimal(string: "-25.5"))
+        precondition(missingVenue.quantity == "0.000000000001" && snapshot.accounts[1].cash == nil &&
+                     snapshot.accounts[0].cash?.first?.amount == nil && snapshot.accounts[0].cash?.last?.amount == "-9.25")
+        try give([first.merging(["positions":[], "cash":[]]) { _, next in next }, second.merging(["positions":NSNull()]) { _, next in next }])
+        let incomplete = try await api.brokeragePortfolio()
+        precondition(incomplete?.accounts[0].positions?.isEmpty == true && incomplete?.accounts[0].cash?.isEmpty == true &&
+                     incomplete?.accounts[1].positions == nil)
+        for status in ["available","not_configured","unavailable"] {
+            try give([], status: status)
+            let empty = try await api.brokeragePortfolio()
+            precondition(empty?.status.rawValue == status && empty?.accounts.isEmpty == true)
+        }
+        try give([first, first])
+        do { _ = try await api.brokeragePortfolio(); preconditionFailure("Duplicate account accepted") } catch OwnerResearchError.invalidResponse {}
+        for code in [404, 405, 501] {
+            OwnerOfflineHTTP.status = code
+            let unsupported = try await api.brokeragePortfolio(); precondition(unsupported == nil)
+        }
+        OwnerOfflineHTTP.status = 200
+    }
+
 }

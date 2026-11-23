@@ -65,3 +65,30 @@ class MarketRuntimeTests(unittest.TestCase):
         self.write()
         with self.assertRaises(runtime.RuntimeConfigurationError):
             runtime.load_runtime_config(self.path)
+
+    def test_brokerage_runtime_credentials_are_separate_and_read_on_request(self):
+        self.value["brokerage"] = {"provider": "snaptrade_personal", "client_id_env": "AUTHORED_BROKER_ID",
+                                   "consumer_key_env": "AUTHORED_BROKER_KEY"}
+        self.write()
+        config = runtime.load_runtime_config(self.path)
+        environment = {"AUTHORED_BROKER_ID": "authored-client", "AUTHORED_BROKER_KEY": "authored-broker-key",
+                       "AUTHORED_MARKET_SECRET": "authored-market-secret"}
+        with patch.object(runtime, "verify_runtime_state"), patch.object(runtime.SnapTradePersonalReader, "accounts", return_value=[]) as read:
+            def owner(values):
+                return runtime.build_runtime(config, api_key="authored-model-key", token="f" * 64,
+                                             market_environment=values).service.owner
+
+            configured = owner(environment)
+            read.assert_not_called()
+            self.assertEqual(request(configured, "/owner/v1/brokerage")[1]["status"], "available")
+            read.assert_called_once()
+            missing = owner({})
+            self.assertEqual(request(missing, "/owner/v1/brokerage")[1]["status"], "not_configured")
+            reused = owner({**environment, "AUTHORED_BROKER_KEY": "authored-market-secret"})
+            self.assertEqual(request(reused, "/owner/v1/brokerage")[1]["status"], "not_configured")
+            read.assert_called_once()
+
+        self.value["brokerage"]["consumer_key_env"] = "AUTHORED_MARKET_SECRET"
+        self.write()
+        with self.assertRaises(runtime.RuntimeConfigurationError):
+            runtime.load_runtime_config(self.path)

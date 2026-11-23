@@ -1,5 +1,108 @@
 import Foundation
 
+/// A read-only brokerage snapshot. Only the open Linked accounts screen retains this response.
+struct BrokeragePortfolioReceipt: Decodable {
+    enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
+    struct Account: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let positionsAsOf: String?
+        let cashAsOf: String?
+        let positions: [Position]?
+        let cash: [Cash]?
+        let unsupportedPositions: Int
+    }
+    struct Position: Decodable, Identifiable {
+        enum Kind: String, Decodable { case stock, adr, etf }
+        let id: String
+        let kind: Kind
+        let ticker: String
+        let name: String
+        let exchange: String?
+        let quantity: String
+        let averageCost: String?
+        let currency: String?
+
+        func marketValue(at price: Decimal) -> Decimal? {
+            guard currency == "USD", !price.isNaN, price > 0,
+                  var units = Decimal(string: quantity, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+            var trade = price, result = Decimal()
+            guard NSDecimalMultiply(&result, &units, &trade, .plain) == .noError else { return nil }
+            return result
+        }
+
+        /// Bind to the security's listing and SEC issuer. Share-class aliases stay distinct.
+        func researchCompany(in directory: [ResearchCompany]) -> ResearchCompany? {
+            guard currency == "USD", let exchange,
+                  let known = ResearchCompany.initial.first(where: { $0.symbol == ticker }),
+                  let listing = directory.first(where: { $0.symbol == ticker && $0.cik == known.cik }) else { return nil }
+            switch ticker {
+            case "TSM":
+                guard kind == .adr, exchange == "XNYS" else { return nil }
+            case "AAPL", "AMD", "AMZN", "ANT", "AVGO", "COST", "GOOG", "GOOGL", "META", "MSFT", "NVDA", "TSLA":
+                guard kind == .stock, ["XNAS", "XNGS", "XNMS", "XNCM"].contains(exchange) else { return nil }
+            default: return nil
+            }
+            return listing
+        }
+    }
+    struct Cash: Decodable {
+        let currency: String
+        let amount: String?
+    }
+    let schemaVersion: String
+    let status: Status
+    let source: String?
+    let retrievedAt: String?
+    let accounts: [Account]
+
+    func validate(now: Date) throws {
+        func matches(_ value: String, _ pattern: String) -> Bool {
+            value.range(of: pattern, options: .regularExpression) != nil
+        }
+        func readable(_ value: String) -> Bool {
+            value.count <= 160 && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        }
+        func decimal(_ value: String, signed: Bool) -> Bool {
+            guard matches(value, #"\A-?(?:0|[1-9][0-9]{0,18})(?:\.[0-9]{1,12})?\z"#) else { return false }
+            return signed || !value.hasPrefix("-") || value.allSatisfy { "-0.".contains($0) }
+        }
+        func validTime(_ stamp: String?) -> Bool {
+            guard let stamp else { return true }
+            guard let parsed = OwnerFilingCheckValidator.timestamp(stamp) else { return false }
+            return parsed <= now.addingTimeInterval(300)
+        }
+        guard schemaVersion == "brokerage-portfolio-v1", source == nil || source == "SnapTrade",
+              validTime(retrievedAt), Set(accounts.map(\.id)).count == accounts.count else {
+            throw OwnerResearchError.invalidResponse
+        }
+        guard status == .available else {
+            guard accounts.isEmpty else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard source == "SnapTrade", retrievedAt != nil else { throw OwnerResearchError.invalidResponse }
+        for account in accounts {
+            guard matches(account.id, #"\A[0-9a-f]{64}\z"#), readable(account.name), account.unsupportedPositions >= 0,
+                  validTime(account.positionsAsOf), validTime(account.cashAsOf) else { throw OwnerResearchError.invalidResponse }
+            let positions = account.positions ?? []
+            guard Set(positions.map { $0.id.lowercased() }).count == positions.count else { throw OwnerResearchError.invalidResponse }
+            for position in positions {
+                guard let uuid = UUID(uuidString: position.id), uuid.uuidString.lowercased() == position.id,
+                      matches(position.ticker, #"\A[A-Z0-9][A-Z0-9.\-]{0,19}\z"#), readable(position.name), decimal(position.quantity, signed: true),
+                      position.averageCost.map({ decimal($0, signed: false) }) ?? true,
+                      position.exchange.map({ matches($0, #"\A[A-Z0-9]{4}\z"#) }) ?? true,
+                      position.currency.map({ matches($0, #"\A[A-Z]{3}\z"#) }) ?? true else { throw OwnerResearchError.invalidResponse }
+            }
+            let cash = account.cash ?? []
+            guard Set(cash.map(\.currency)).count == cash.count,
+                  cash.allSatisfy({ matches($0.currency, #"\A[A-Z]{3}\z"#) && ($0.amount.map { decimal($0, signed: true) } ?? true) })
+            else { throw OwnerResearchError.invalidResponse }
+        }
+    }
+}
+
+
 struct IssuerCalendarReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case checked, stale, unavailable }

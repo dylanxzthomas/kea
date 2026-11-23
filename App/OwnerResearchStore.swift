@@ -12,6 +12,7 @@ struct OwnerResearchLoaders {
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
+    var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
@@ -28,6 +29,7 @@ struct OwnerResearchLoaders {
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
+        brokeragePortfolio = { try await client.brokeragePortfolio() }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
@@ -47,10 +49,12 @@ struct OwnerResearchLoaders {
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
+         brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
+        self.brokeragePortfolio = brokeragePortfolio
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
@@ -559,6 +563,18 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     var canReadMarket: Bool { loaders?.market != nil }
+
+    /// Reading requires the currently connected private desk; the store never caches account data.
+    func readBrokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.brokeragePortfolio else { return nil }
+        let session = sessionID
+        let receipt = try await loader()
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try receipt?.validate(now: now())
+        return receipt
+    }
 
     func readIssuerHeadlines() async throws -> IssuerHeadlineReceipt? {
         try Task.checkCancellation()

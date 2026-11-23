@@ -63,6 +63,10 @@ flowchart TD
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     Today --> Portfolio
+    Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
+    LinkedAccounts --> Hub
+    LinkedAccounts --> HoldingsDigest
     Directory --> Hub["Company overview · company switcher"]
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio

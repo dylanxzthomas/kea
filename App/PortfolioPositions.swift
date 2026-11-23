@@ -461,6 +461,15 @@ struct PortfolioPositionsView: View {
                         Text("Sample").tag(true)
                     }.pickerStyle(.segmented)
                     if isSample { SampleBanner(text: "Fictional holdings and prices. Changes here last until you close Portfolio.") }
+                    if !isSample && store.mode != .demo {
+                        NavigationLink {
+                            LinkedBrokerageAccounts(openCompany: openCompany)
+                                .id(owner.sessionID)
+                        } label: {
+                            Label("Linked accounts", systemImage: "link").frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("portfolio.brokerage")
+                    }
                     if let quickAddMessage, !isSample { Text(quickAddMessage).font(.footnote).foregroundStyle(Palette.muted) }
                     if book.loadError && !isSample {
                         Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
@@ -975,6 +984,232 @@ private struct PositionEditor: View {
                 if let existing { load(existing) }
             }
         }
+    }
+}
+
+/// Only lives inside the explicitly opened private Portfolio destination.
+private struct LinkedBrokerageAccounts: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.companyMarketSource) private var market
+    let openCompany: ((String) -> Void)?
+    @State private var state: LoadState = .loading
+    @State private var scope = "all"
+    @State private var pass = 0
+    @State private var showConnection = false
+
+    @State private var quotes: [String: MarketSnapshot] = [:]
+    @State private var quotedRequest: QuoteRequest?
+
+    private struct QuoteRequest: Equatable {
+        let sourceID: String
+        let tickers: [String]
+        let refresh: Int
+    }
+
+    private var quoteRequest: QuoteRequest? {
+        guard owner.isConnected, let market, case .received(let receipt) = state else { return nil }
+        let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
+        return QuoteRequest(sourceID: market.id, tickers: coveredSymbols(in: visible).sorted(), refresh: pass)
+    }
+
+    private func coveredSymbols(in accounts: [BrokeragePortfolioReceipt.Account]) -> Set<String> {
+        Set(accounts.flatMap { $0.positions ?? [] }.compactMap { $0.researchCompany(in: owner.companies)?.symbol })
+    }
+
+    private enum LoadState {
+        case loading, notConfigured, failed
+        case received(BrokeragePortfolioReceipt)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if !owner.isConnected {
+                    Text("Connect Kea to read linked accounts.")
+                    Button("Connect Kea") { showConnection = true }
+                } else {
+                    switch state {
+                    case .loading:
+                        ProgressView("Reading linked accounts")
+                    case .notConfigured:
+                        Text("Brokerage access hasn’t been configured on this private desk.")
+                        setupHelp
+                    case .failed:
+                        Text("Linked accounts couldn’t be read.")
+                        Button("Try again") { pass += 1 }
+                    case .received(let receipt):
+                        accounts(receipt)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Linked accounts")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if owner.isConnected {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Refresh") { pass += 1 }
+                }
+            }
+        }
+        .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        .privacySensitive()
+        .task(id: pass) { await load() }
+        .task(id: quoteRequest) { await readQuotes(for: quoteRequest) }
+    }
+
+    private var setupHelp: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Use SnapTrade’s read-only broker connection. Your private Kea server needs the matching SnapTrade credentials.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
+        }
+    }
+
+    @MainActor private func readQuotes(for request: QuoteRequest?) async {
+        quotes = [:]
+        quotedRequest = request
+        guard let request, let market, market.id == request.sourceID else { return }
+        for ticker in request.tickers {
+            let snapshot = try? await market.load(ticker, .day)
+            guard !Task.isCancelled, quoteRequest == request else { return }
+            if let snapshot, snapshot.ticker == ticker, snapshot.currency == "USD", snapshot.range == .day,
+               snapshot.availability == .available, snapshot.price != nil, snapshot.asOf != nil, snapshot.feed != nil {
+                quotes[ticker] = snapshot
+            }
+        }
+    }
+
+    @MainActor private func load() async {
+        guard owner.isConnected else { return }
+        state = .loading
+        do {
+            let receipt = try await owner.readBrokeragePortfolio()
+            try Task.checkCancellation()
+            guard let receipt else { state = .notConfigured; return }
+            switch receipt.status {
+            case .available: state = .received(receipt)
+            case .notConfigured: state = .notConfigured
+            case .unavailable: state = .failed
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled { state = .failed }
+        }
+    }
+
+    @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt) -> some View {
+        if let retrieved = receipt.retrievedAt {
+            Text("Read from SnapTrade " + displayTime(retrieved))
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        if receipt.accounts.isEmpty {
+            Text("No brokerage accounts are linked.")
+            setupHelp
+        } else {
+            Picker("Account", selection: $scope) {
+                Text("All accounts").tag("all")
+                ForEach(receipt.accounts) { account in Text(account.name).tag(account.id) }
+                if scope != "all" && !receipt.accounts.contains(where: { $0.id == scope }) {
+                    Text("Previously selected account").tag(scope)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("brokerage.scope")
+            let selected = receipt.accounts.filter { scope == "all" || $0.id == scope }
+            if selected.isEmpty {
+                Text("The selected account is no longer in this response.")
+                Button("Show all accounts") { scope = "all" }
+            }
+            let heldSymbols = coveredSymbols(in: selected)
+            if !heldSymbols.isEmpty {
+                NavigationLink {
+                    let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                                                      symbols: heldSymbols, isSample: false)
+                    InvestorDigestView(portfolio: digest, openHolding: openCompany)
+                } label: {
+                    Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("brokerage.updates")
+            }
+            ForEach(selected) { account in
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(account.name).font(.title3.weight(.semibold))
+                    SectionHeader(title: "Positions", detail: asOf(account.positionsAsOf))
+                    if let positions = account.positions {
+                        if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }
+                        ForEach(positions) { position in
+                            holding(position)
+                            Hairline()
+                        }
+                    } else {
+                        Text("Positions unavailable.")
+                    }
+                    if account.unsupportedPositions > 0 {
+                        Text(account.unsupportedPositions == 1 ? "1 position has an unsupported security type." :
+                                "\(account.unsupportedPositions) positions have unsupported security types.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    SectionHeader(title: "Cash", detail: asOf(account.cashAsOf))
+                    if let balances = account.cash {
+                        if balances.isEmpty { Text("No cash balances reported.") }
+                        ForEach(balances, id: \.currency) { balance in
+                            LabeledContent(balance.currency, value: balance.amount ?? "Amount unavailable")
+                                .monospacedDigit()
+                        }
+                    } else {
+                        Text("Cash balances unavailable.")
+                    }
+                }
+                Hairline()
+            }
+        }
+    }
+
+    @ViewBuilder private func holding(_ position: BrokeragePortfolioReceipt.Position) -> some View {
+        let caption = "\(position.ticker) · \(position.name)"
+        if let openCompany, let listing = position.researchCompany(in: owner.companies) {
+            Button { openCompany(listing.symbol) } label: {
+                HStack {
+                    Text(caption).font(.headline).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityHint("Open company research")
+        } else {
+            Text(caption).font(.headline)
+        }
+        LabeledContent("Quantity", value: position.quantity).monospacedDigit()
+        if quotedRequest?.sourceID == market?.id, let listing = position.researchCompany(in: owner.companies),
+           let quote = quotes[listing.symbol], let price = quote.price, let feed = quote.feed, let trade = quote.asOf {
+            LabeledContent("Last trade", value: "USD " + price.value.formatted(.number.precision(.fractionLength(2...8))))
+                .monospacedDigit()
+            if let value = position.marketValue(at: price.value) {
+                LabeledContent("Market value", value: "USD " + value.formatted(.number.precision(.fractionLength(2))))
+                    .monospacedDigit()
+            }
+            Text("\(feed) · \(trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        if let cost = position.averageCost {
+            LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
+                .monospacedDigit()
+        } else {
+            Text("Average cost unavailable.").font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func asOf(_ stamp: String?) -> String {
+        stamp.map { "As of " + displayTime($0) } ?? "As-of time unavailable"
+    }
+
+    private func displayTime(_ stamp: String) -> String {
+        ResearchDate.displayWithTimeZone(stamp)
     }
 }
 #endif
