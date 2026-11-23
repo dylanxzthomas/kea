@@ -17,7 +17,7 @@ Kea keeps the existing private SEC receipt store and the reader’s current resp
 
 Queries can use an as-filed cutoff with an additional acquisition cutoff for facts Kea had actually collected by a specific time. Historical backfill does not establish what Kea, or every investor, knew at an exact past instant. The first version covers selected standard income, balance-sheet, cash-flow and per-share tags. Exact issuer filings, such as TSMC’s monthly releases and other company-specific figures, remain in the existing source-specific stores until their own importers are connected to the index.
 
-The private financial refresh loop indexes retained snapshots after its public-source refresh. The Financials reader uses the current receipt first and can revalidate an archived original if that receipt is unavailable. The extended history request accepts up to forty quarterly points for updated clients. The index has been seeded and checked locally. Runtime rollout and physical iPhone verification remain pending.
+The private financial refresh loop indexes retained snapshots after its public-source refresh. The Financials reader uses the current receipt first and can revalidate an archived original if that receipt is unavailable. The private service accepts up to forty quarterly points for updated clients. A live private HTTPS check verified NVIDIA, Apple, Alphabet and TSMC history, the earlier client limit and the existing filing monitor. Physical iPhone verification remains pending.
 
 ```mermaid
 flowchart LR
