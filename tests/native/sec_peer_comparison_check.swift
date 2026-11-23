@@ -1,0 +1,87 @@
+/// Focused regression for comparing two SEC listings' annual figures (CLAUDE-78). Authored receipts only.
+@main enum SECPeerComparisonCheck {
+    typealias Point = OwnerFinancialHistory.Point
+    typealias Metric = SECListingDetailReceipt.Metric
+
+    static let nvda = SECListing(symbol: "NVDA", name: "NVIDIA CORP", cik: "0001045810", exchange: "Nasdaq")
+    static let amd = SECListing(symbol: "AMD", name: "ADVANCED MICRO DEVICES INC", cik: "0000002488", exchange: "Nasdaq")
+    static let goog = SECListing(symbol: "GOOG", name: "Alphabet Inc.", cik: "0001652044", exchange: "Nasdaq")
+    static let googl = SECListing(symbol: "GOOGL", name: "Alphabet Inc.", cik: "0001652044", exchange: "Nasdaq")
+    static let tsm = SECListing(symbol: "TSM", name: "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", cik: "0001046179", exchange: "NYSE")
+
+    static func point(_ value: String, _ start: String, _ end: String, issuer: String = "1045810", accession: String = "0000000000-25-000001") -> Point {
+        .init(value: value, periodStart: start, periodEnd: end, form: "10-K", filedAt: end, accession: accession,
+              filingUrl: "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/doc.htm")
+    }
+
+    static func metric(_ id: String, basis: String = "US GAAP", unit: String = "USD", _ points: [Point]) -> Metric {
+        .init(id: id, label: id == "revenue" ? "Revenue" : id, unit: unit, accountingBasis: basis, points: points)
+    }
+
+    static func receipt(_ listing: SECListing, _ metrics: [Metric]) -> SECListingDetailReceipt {
+        .init(schemaVersion: "sec-listing-detail-v1", listing: listing, filingsRetrievedAt: nil, financialsRetrievedAt: "2026-11-23T12:00:00Z",
+              filings: [], annualMetrics: metrics)
+    }
+
+    static func main() {
+        // Peers: another issuer only; aliases of the same issuer and the same listing are rejected.
+        precondition(SECPeerComparison.rejection(first: nvda, candidate: amd) == nil)
+        precondition(SECPeerComparison.rejection(first: nvda, candidate: nvda) == .sameListing)
+        precondition(SECPeerComparison.rejection(first: goog, candidate: googl) == .sameIssuer, "share classes of one issuer aren't peers")
+        let otherExchange = SECListing(symbol: "NVDA", name: "NVIDIA CORP", cik: "0001045810", exchange: "NYSE")
+        precondition(SECPeerComparison.rejection(first: nvda, candidate: otherExchange) == .sameIssuer)
+        precondition(SECPeerComparison.rejection(first: nvda, candidate: SECListing(symbol: "x y", name: "Bad", cik: "1", exchange: "OTC")) == .invalid)
+
+        // Shared metrics, revenue first; partial coverage stays visible to the caller.
+        let first = receipt(nvda, [metric("net_income", []), metric("diluted_eps", unit: "USD/shares", []), metric("revenue", []), metric("operating_cash_flow", [])])
+        let second = receipt(amd, [metric("diluted_eps", unit: "USD/shares", []), metric("revenue", []), metric("net_income", []), metric("operating_income", [])])
+        precondition(SECPeerComparison.sharedMetrics(first, second) == ["revenue", "net_income", "diluted_eps"])
+
+        // Same calendar year-end and basis: comparable, with difference and the higher company.
+        let calendarA = metric("revenue", [point("700", "2025-01-01", "2025-12-31"), point("500", "2024-01-01", "2024-12-31")])
+        let calendarB = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("500", "2024-01-01", "2024-12-31", issuer: "2488")])
+        let rows = SECPeerComparison.rows(first: calendarA, second: calendarB, firstListing: nvda, secondListing: amd)
+        precondition(rows.map { $0.first?.periodEnd } == ["2025-12-31", "2024-12-31"], "most recent first")
+        precondition(rows[0].status == .comparable(difference: 300, higher: nvda) && rows[1].status == .comparable(difference: 0, higher: nil))
+        // A 52/53-week year closing within a week counts as the same year.
+        let weekly = metric("revenue", [point("410", "2024-12-29", "2025-12-27", issuer: "2488")])
+        precondition(SECPeerComparison.rows(first: calendarA, second: weekly, firstListing: nvda, secondListing: amd)[0].status
+                     == .comparable(difference: 290, higher: nvda))
+
+        // A year label alone isn't enough: different fiscal closes are shown with dates and not compared.
+        let january = metric("revenue", [point("130497", "2024-01-29", "2025-01-26")])
+        let december = metric("revenue", [point("25785", "2024-01-01", "2024-12-28", issuer: "2488")])
+        let offset = SECPeerComparison.rows(first: january, second: december, firstListing: nvda, secondListing: amd)
+        precondition(offset.count == 1 && offset[0].status == .differentClose && offset[0].second?.periodEnd == "2024-12-28")
+        let reason = SECPeerComparison.explanation(offset[0], first: january, second: december, firstListing: nvda, secondListing: amd)!
+        precondition(reason.contains("2025-01-26") && reason.contains("2024-12-28"), "actual dates shown")
+
+        // Different accounting bases or units: never computed jointly.
+        let ifrs = metric("revenue", basis: "IFRS", [point("3800000", "2025-01-01", "2025-12-31", issuer: "1046179")])
+        precondition(SECPeerComparison.rows(first: calendarA, second: ifrs, firstListing: nvda, secondListing: tsm)[0].status == .differentBasis)
+        precondition(SECPeerComparison.explanation(SECPeerComparison.rows(first: calendarA, second: ifrs, firstListing: nvda, secondListing: tsm)[0],
+                                                   first: calendarA, second: ifrs, firstListing: nvda, secondListing: tsm)!.contains("US GAAP vs IFRS"))
+        let perShare = metric("revenue", unit: "USD/shares", [point("2.1", "2025-01-01", "2025-12-31", issuer: "2488")])
+        precondition(SECPeerComparison.rows(first: calendarA, second: perShare, firstListing: nvda, secondListing: amd)[0].status == .differentUnit)
+        // Different period lengths (a transition period) aren't compared.
+        let transition = metric("revenue", [point("300", "2025-07-01", "2025-12-31", issuer: "2488")])
+        precondition(SECPeerComparison.rows(first: calendarA, second: transition, firstListing: nvda, secondListing: amd)[0].status == .differentLength)
+
+        // Partial coverage: years only one company reports stay listed, explained.
+        let gap = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("300", "2022-01-01", "2022-12-31", issuer: "2488")])
+        let partial = SECPeerComparison.rows(first: calendarA, second: gap, firstListing: nvda, secondListing: amd)
+        precondition(partial.map(\.status) == [.comparable(difference: 300, higher: nvda), .onlyFirst, .onlySecond])
+        precondition(SECPeerComparison.explanation(partial[1], first: calendarA, second: gap, firstListing: nvda, secondListing: amd)
+                     == "AMD has no fiscal year near this one in the checked SEC facts.")
+
+        // Selected peers persist per first stock, and a stored same-issuer peer is never used.
+        var selection = SECPeerSelection()
+        selection.peers[nvda.id] = amd
+        selection.peers[goog.id] = googl
+        let restored = SECPeerSelection.decode(try! JSONEncoder().encode(selection))
+        precondition(restored.peer(for: nvda) == amd && restored.peer(for: goog) == nil && restored.peer(for: amd) == nil)
+        precondition(SECPeerSelection.decode(Data("junk".utf8)) == SECPeerSelection())
+
+        print("SEC peer comparison: issuer aliases rejected, shared metrics revenue first, comparable same-close years with difference and higher, 52/53-week closes, different fiscal closes, bases, units and lengths withheld with dates, partial coverage and persisted peers passed.")
+    }
+}
