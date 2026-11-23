@@ -38,6 +38,34 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 
 class FinancialHistoryTests(unittest.TestCase):
+    def test_balance_sheets_anchor_instants_to_current_form_and_date(self):
+        annual = fact(100)
+        quarter = fact(36, start="2026-01-01", end="2026-03-31", form="10-Q", filed="2026-05-03", suffix="000002")
+
+        def instant(row, value, **changes):
+            return {key: val for key, val in (row | {"val": value} | changes).items() if key != "start"}
+
+        wrong = instant(quarter, 77, end="2025-12-31")
+        raw = payload(us_gaap={
+            REVENUE: {"units": {"USD": [annual, quarter]}},
+            "Assets": {"units": {"USD": [instant(annual, 300), instant(quarter, 350), wrong, quarter],
+                                 "TWD": [instant(quarter, 756)]}},
+            "Liabilities": {"units": {"USD": [instant(annual, 100), instant(quarter, 120), instant(quarter, 119)]}},
+            "StockholdersEquity": {"units": {"USD": [instant(annual, -54)]}},
+            "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [instant(quarter, 0)]}},
+        })
+        result = _projection(NVDA, raw, NOW)["balance_sheets"]
+        self.assertEqual(len(result["annual"]), 1)
+        self.assertEqual(len(result["quarterly"]), 1)
+        year, q = result["annual"][0], result["quarterly"][0]
+        self.assertEqual(year["values"], {"assets": "300", "liabilities": "100", "parent_equity": "-54"})
+        self.assertEqual(q["values"], {"assets": "350", "cash": "0"})
+        self.assertEqual((q["as_of"], q["form"], q["accession"]), ("2026-03-31", "10-Q", quarter["accn"]))
+        self.assertTrue(q["filing_url"].endswith(quarter["accn"] + "-index.html"))
+        stale_anchor = payload(us_gaap={REVENUE: {"units": {"USD": [quarter]}},
+                                        "Assets": {"units": {"USD": [instant(quarter, 100), instant(quarter, 200, end="2026-04-01")]}}})
+        self.assertNotIn("balance_sheets", _projection(NVDA, stale_anchor, NOW))
+
     def test_supplemental_financials_keep_per_share_units_and_source(self):
         raw = payload(us_gaap={
             REVENUE: {"units": {"USD": [fact(100)]}},

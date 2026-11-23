@@ -165,6 +165,87 @@ def _metric_history(metric, facts, cik, as_of):
     return record
 
 
+# Each statement joins instant facts to the current reported period of its own filing.
+# A 10-Q commonly repeats the preceding fiscal year-end. That comparative column is
+# never a new quarter. Income-statement duration anchors establish the reporting date.
+_BALANCE_TAGS = {
+    "us-gaap": (
+        ("cash", "CashAndCashEquivalentsAtCarryingValue"), ("assets", "Assets"),
+        ("liabilities", "Liabilities"), ("equity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
+        ("parent_equity", "StockholdersEquity"),
+    ),
+    "ifrs-full": (
+        ("cash", "CashAndCashEquivalents"), ("assets", "Assets"), ("liabilities", "Liabilities"),
+        ("equity", "Equity"), ("parent_equity", "EquityAttributableToOwnersOfParent"),
+    ),
+}
+
+
+def _balance_sheets(facts, cik, as_of):
+    currency = _PRESENTATION_CURRENCY.get(cik, "USD")
+    by_period = {"annual": {}, "quarterly": {}}
+    for taxonomy, tags in _BALANCE_TAGS.items():
+        concepts = facts.get(taxonomy)
+        if not isinstance(concepts, dict):
+            continue
+
+        def rows(tag):
+            item = concepts.get(tag)
+            units = item.get("units") if isinstance(item, dict) else None
+            result = units.get(currency) if isinstance(units, dict) else None
+            return result if isinstance(result, list) else []
+
+        anchors = {}
+        for metric in METRICS[:3]:
+            for concept in metric.us_gaap if taxonomy == "us-gaap" else metric.ifrs:
+                for raw in rows(concept):
+                    candidate = _point(raw, cik, as_of)
+                    if candidate:
+                        period, point = candidate
+                        key = (point["accession"], point["form"], point["filed_at"])
+                        if point["period_end"] > anchors.get(key, ("", ""))[0]:
+                            anchors[key] = point["period_end"], period
+        amounts = {}
+        latest_instant = {}
+        for field, tag in tags:
+            for raw in rows(tag):
+                if not isinstance(raw, dict) or "start" in raw:
+                    continue
+                key = tuple(raw.get(k) for k in ("accn", "form", "filed"))
+                if not all(isinstance(k, str) for k in key) or key not in anchors:
+                    continue
+                end = raw.get("end")
+                if not valid_filing_date(end) or end > key[2]:
+                    continue
+                latest_instant[key] = max(latest_instant.get(key, ""), end)
+                if end != anchors[key][0]:
+                    continue
+                value = _exact_number(raw.get("val"))
+                if value is not None:
+                    amounts.setdefault(key, {}).setdefault(field, set()).add(Decimal(value))
+        for (accession, form, filed), fields in amounts.items():
+            end, period = anchors[(accession, form, filed)]
+            if end != latest_instant[(accession, form, filed)]:
+                continue
+            values = {field: format(next(iter(vals)), "f") for field, vals in fields.items() if len(vals) == 1}
+            if not values:
+                continue
+            report = {"as_of": end, "form": form, "filed_at": filed, "accession": accession,
+                      "filing_url": filing_url(cik, accession, f"{accession}-index.html"),
+                      "unit": currency, "accounting_basis": _BASIS[taxonomy], "values": values}
+            by_period[period].setdefault(end, []).append(report)
+    result = {}
+    for period, dates in by_period.items():
+        retained = []
+        for end in sorted(dates, reverse=True):
+            latest_date = max(row["filed_at"] for row in dates[end])
+            latest = [row for row in dates[end] if row["filed_at"] == latest_date]
+            if all(row["values"] == latest[0]["values"] and row["accounting_basis"] == latest[0]["accounting_basis"] for row in latest):
+                retained.append(max(latest, key=lambda row: row["accession"]))
+        result[period] = retained[:ANNUAL_LIMIT if period == "annual" else QUARTERLY_LIMIT]
+    return result
+
+
 def _projection(cik, raw, retrieved_at):
     facts = {}
     if raw is not None:
@@ -183,11 +264,13 @@ def _projection(cik, raw, retrieved_at):
     metrics = [_metric_history(metric, facts, cik, (retrieved_at or "")[:10]) for metric in METRICS]
     supplemental = [_metric_history(metric, facts, cik, (retrieved_at or "")[:10]) for metric in SUPPLEMENTAL_METRICS]
     supplemental = [metric for metric in supplemental if metric["status"] == "available"]
+    balances = _balance_sheets(facts, cik, (retrieved_at or "")[:10])
     return {
         "schema_version": SCHEMA, "cik": cik,
         "status": "available" if any(metric["status"] == "available" for metric in metrics) else "unavailable",
         "source_url": company_facts_url(cik), "retrieved_at": retrieved_at, "metrics": metrics,
         **({"supplemental_metrics": supplemental} if supplemental else {}),
+        **({"balance_sheets": balances} if any(balances.values()) else {}),
     }
 
 

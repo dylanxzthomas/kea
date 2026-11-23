@@ -91,6 +91,7 @@ struct OwnerFinancialHistorySection: View {
             if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }) {
                 metricPicker(metrics, selected: metric.id)
                 periodPicker
+                balanceSheet(history)
                 statementSummary(history)
                 series(metric)
             }
@@ -106,6 +107,36 @@ struct OwnerFinancialHistorySection: View {
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
+        }
+    }
+
+    @State private var balanceEnd: String?
+
+    @ViewBuilder private func balanceSheet(_ history: OwnerFinancialHistory) -> some View {
+        let reports = (period == .annual ? history.balanceSheets?.annual : history.balanceSheets?.quarterly) ?? []
+        if let report = reports.first(where: { $0.asOf == balanceEnd }) ?? reports.first {
+            DisclosureGroup("Balance sheet") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("As of", selection: Binding(
+                        get: { report.asOf }, set: { balanceEnd = $0 }
+                    )) {
+                        ForEach(reports) { item in
+                            Text(ResearchDate.display(item.asOf)).tag(item.asOf)
+                        }
+                    }.pickerStyle(.menu)
+                    Text("As of \(ResearchDate.display(report.asOf)) · \(report.unit) · \(report.accountingBasis)")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                    ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
+                        if let number = report.values[field.rawValue].flatMap({ Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }) {
+                            LabeledContent(field.label, value: number.formatted(.number))
+                                .font(.subheadline).monospacedDigit()
+                        }
+                    }
+                    if let url = URL(string: report.filingUrl) {
+                        CompactSECFilingLink(title: "Form \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
+                    }
+                }.padding(.vertical, 8)
+            }.tint(Palette.focus)
         }
     }
 

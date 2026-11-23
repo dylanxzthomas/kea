@@ -94,6 +94,62 @@ struct OwnerFinancialHistory: Decodable {
     let metrics: [Metric]
     var supplementalMetrics: [Metric]? = nil
 
+    var balanceSheets: BalanceSheets? = nil
+
+    struct BalanceSheets: Decodable {
+        let annual: [Balance]
+        let quarterly: [Balance]
+
+        struct Balance: Decodable, Identifiable {
+            let asOf: String
+            let form: String
+            let filedAt: String
+            let accession: String
+            let filingUrl: String
+            let unit: String
+            let accountingBasis: String
+            let values: [String: String]
+            var id: String { accession }
+
+            enum Field: String, CaseIterable {
+                case cash, assets, liabilities, equity, parentEquity = "parent_equity"
+                var label: String {
+                    switch self {
+                    case .cash: "Cash and equivalents"
+                    case .assets: "Total assets"
+                    case .liabilities: "Total liabilities"
+                    case .equity: "Total equity"
+                    case .parentEquity: "Equity attributable to parent"
+                    }
+                }
+            }
+        }
+
+        func validate(issuer: UInt64, currency: String, acquired: Date) throws {
+            for (reports, isQuarter) in [(annual, false), (quarterly, true)] {
+                let forms = isQuarter ? ["10-Q", "10-Q/A"] : ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
+                guard reports.count <= (isQuarter ? 8 : 5),
+                      Set(reports.map(\.accession)).count == reports.count,
+                      zip(reports, reports.dropFirst()).allSatisfy({ $0.asOf > $1.asOf }) else {
+                    throw OwnerResearchError.invalidResponse
+                }
+                for report in reports {
+                    let path = report.accession.replacingOccurrences(of: "-", with: "")
+                    guard forms.contains(report.form), report.unit == currency,
+                          ["US GAAP", "IFRS"].contains(report.accountingBasis),
+                          let end = OwnerFinancialHistory.calendarDay(report.asOf),
+                          let date = OwnerFinancialHistory.calendarDay(report.filedAt), end <= date, date <= acquired,
+                          report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                          report.filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(path)/\(report.accession)-index.html",
+                          !report.values.isEmpty, report.values.allSatisfy({ field, value in
+                              Balance.Field(rawValue: field) != nil &&
+                              value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil
+                          }) else { throw OwnerResearchError.invalidResponse }
+                }
+            }
+        }
+    }
+
     var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
 
     /// Rows from the same filing and period can share a currency and a common-size denominator.
@@ -132,6 +188,11 @@ struct OwnerFinancialHistory: Decodable {
               metrics.map(\.id) == Metric.ID.core,
               (status == .available) == metrics.contains(where: { $0.status == .available }),
               status == .unavailable || acquired != nil else { throw OwnerResearchError.invalidResponse }
+
+        if let balanceSheets {
+            guard status == .available, let acquired else { throw OwnerResearchError.invalidResponse }
+            try balanceSheets.validate(issuer: issuer, currency: cik == "0001046179" ? "TWD" : "USD", acquired: acquired)
+        }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)

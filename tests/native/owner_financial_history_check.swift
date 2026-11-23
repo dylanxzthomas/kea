@@ -44,6 +44,7 @@ import Foundation
         precondition(revenue.unit == "TWD" && revenue.annual[0].value == "130.26")
         precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
         precondition(revenue.yearOverYear(quarterly: true) == nil)
+        try verifyBalanceSheets()
         try verifySupplementalStatement()
         try verifyFeaturedFigure(history)
         try verifyUpdateFinding()
@@ -61,6 +62,22 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyBalanceSheets() throws {
+        let filing = point("0", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
+        var balance: [String: Any] = ["as_of": "2025-12-31", "form": "20-F", "filed_at": filing["filed_at"]!,
+                                      "accession": filing["accession"]!, "filing_url": filing["filing_url"]!,
+                                      "unit": "TWD", "accounting_basis": "IFRS", "values": ["assets": "130000", "parent_equity": "-10"]]
+        var object = response()
+        object["balance_sheets"] = ["annual": [balance], "quarterly": []]
+        let history = try validated(object)
+        precondition(history.balanceSheets?.annual.first?.values["parent_equity"] == "-10")
+        object["balance_sheets"] = ["annual": [], "quarterly": [balance]]
+        try mustReject(object)
+        balance["filing_url"] = "https://www.example.com/filing"
+        object["balance_sheets"] = ["annual": [balance], "quarterly": []]
+        try mustReject(object)
     }
 
     private static func verifySupplementalStatement() throws {

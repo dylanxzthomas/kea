@@ -24,6 +24,12 @@ Annual and quarterly periods arrive newest first, with up to five annual and eig
 
 When the same period appears in more than one filing, the projection uses the latest eligible filing date. A period with conflicting start dates or values on that date is omitted. Use these observations for within-issuer history and check the linked filing for accounting detail. The SEC Company Facts API selects standardized, whole-entity XBRL tags. Custom tags and filing-specific context may be present only in the underlying filing.
 
+## Balance sheets
+
+The optional `balance_sheets` object contains up to five annual and eight quarterly statements, newest first. A statement groups `values` from one accession, currency, taxonomy and balance-sheet date. Each carries `as_of`, `form`, `filed_at`, `accession`, `filing_url`, `unit` and `accounting_basis`. Its optional value keys are `cash`, `assets`, `liabilities`, `equity` and `parent_equity`. The final two describe consolidated equity including noncontrolling interests and equity attributable to the parent respectively. A missing key means that figure was unavailable.
+
+Only whole-issuer instant facts qualify. The as-of date must match both the latest eligible income-statement period in that filing and the newest balance-sheet instant. This keeps a prior fiscal year-end comparative column in a 10-Q out of quarterly history. Conflicting values for the same tag, date and filing are omitted. For multiple eligible filings with the same period end, the latest eligible filing date wins. Same-day filings with different values or bases are excluded.
+
 ## Availability and operation
 
 - `200` with `status: unavailable` means the SEC returned no Company Facts file or no compatible observations. For a verified file containing no compatible observations, `retrieved_at` identifies the acquisition.
