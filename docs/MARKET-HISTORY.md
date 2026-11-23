@@ -23,6 +23,8 @@ Companies search can read the official SEC listing catalog for Nasdaq, NYSE and 
 
 The November 23 backfill increased the active archive to **109,759 observations for 50 issuers**. The selected additions cover technology and chip companies, banks and brokerages, consumer and retail stocks, and several industrial and energy companies. They include Palantir, Berkshire Hathaway, Oracle, Netflix, Disney, Uber, JPMorgan, Walmart, Visa, Coinbase, Adobe, Arm, ASML, Micron, Robinhood, Goldman Sachs, Costco peers, Shopify and ExxonMobil. The database is about 38 MB. Company-specific coverage varies. The full official bulk ZIP is about 1.43 GB and needs a host with enough storage before a full-universe import.
 
+The bulk importer can also seek directly to selected issuer members in the official nightly SEC ZIP. Each partial response must match the same archive version and length. The importer checks each member's ZIP integrity and issuer CIK, retains the exact Company Facts bytes and their digest, and records the archive version and requested coverage. A live check loaded three exact public issuers with 2.53 MB transferred from the 1.43 GB archive. The `backend.market_history_bulk` command takes an existing SEC contact, `--database`, repeated ten-digit `--cik` values, and an optional byte budget. [SEC nightly bulk archive](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+
 ```mermaid
 flowchart LR
     SEC["SEC Company Facts"] --> Receipts["Verified issuer snapshots"]

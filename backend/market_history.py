@@ -66,6 +66,15 @@ CREATE TABLE IF NOT EXISTS sec_bulk_fact_receipt (
     PRIMARY KEY (archive_sha256, cik),
     FOREIGN KEY (cik, snapshot_sha256) REFERENCES sec_company_snapshot (cik, sha256)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sec_partial_bulk_fact_receipt (
+    archive_etag TEXT NOT NULL,
+    archive_bytes INTEGER NOT NULL,
+    cik TEXT NOT NULL,
+    snapshot_sha256 TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL,
+    PRIMARY KEY (archive_etag, archive_bytes, cik),
+    FOREIGN KEY (cik, snapshot_sha256) REFERENCES sec_company_snapshot (cik, sha256)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sec_company_refresh (
     cik TEXT PRIMARY KEY,
     checked_at TEXT NOT NULL
