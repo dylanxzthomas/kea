@@ -83,6 +83,32 @@ struct OwnerFinancialHistory: Decodable {
     let retrievedAt: String?
     let metrics: [Metric]
 
+    /// Rows from the same filing and period can share a currency and a common-size denominator.
+    struct Statement {
+        let revenue: Point
+        let currency: String
+        let basis: String
+        let rows: [(metric: Metric.ID, amount: Decimal)]
+    }
+
+    func statements(for period: FinancialHistorySelection.Period) -> [Statement] {
+        guard let sales = metrics.first(where: { $0.id == .revenue && $0.status == .available }),
+              let currency = sales.unit, let basis = sales.accountingBasis else { return [] }
+        func points(_ metric: Metric) -> [Point] { period == .annual ? metric.annual : metric.quarterly }
+        return points(sales).compactMap { revenue in
+            let rows = metrics.compactMap { metric -> (Metric.ID, Decimal)? in
+                guard metric.status == .available, metric.unit == currency, metric.accountingBasis == basis,
+                      let match = points(metric).first(where: {
+                          $0.accession == revenue.accession && $0.periodStart == revenue.periodStart
+                              && $0.periodEnd == revenue.periodEnd
+                      }), let value = match.decimal else { return nil }
+                return (metric.id, value)
+            }
+            guard rows.count > 1 else { return nil }
+            return Statement(revenue: revenue, currency: currency, basis: basis, rows: rows)
+        }
+    }
+
     func validate(for company: ResearchCompany, now: Date = Date()) throws {
         let acquired = retrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
         guard schemaVersion == "financial-history-v1", symbol == company.symbol, cik == company.cik,

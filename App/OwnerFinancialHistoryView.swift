@@ -90,6 +90,7 @@ struct OwnerFinancialHistorySection: View {
             if let metric = history.metrics.first(where: { $0.id == currentID }) {
                 metricPicker(history.metrics, selected: currentID)
                 periodPicker
+                statementSummary(history)
                 series(metric)
             }
         } else {
@@ -104,6 +105,34 @@ struct OwnerFinancialHistorySection: View {
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
+        }
+    }
+
+    @State private var statementEnd: String?
+
+    @ViewBuilder private func statementSummary(_ history: OwnerFinancialHistory) -> some View {
+        let reports = history.statements(for: period)
+        if let report = reports.first(where: { $0.revenue.periodEnd == statementEnd }) ?? reports.first {
+            DisclosureGroup("Financial statement summary") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Reporting period", selection: Binding(
+                        get: { report.revenue.periodEnd }, set: { statementEnd = $0 }
+                    )) {
+                        ForEach(reports, id: \.revenue.periodEnd) { item in
+                            Text(ResearchDate.display(item.revenue.periodEnd)).tag(item.revenue.periodEnd)
+                        }
+                    }.pickerStyle(.menu)
+                    Text("\(ResearchDate.display(report.revenue.periodStart)) – \(ResearchDate.display(report.revenue.periodEnd)) · \(report.currency) · \(report.basis)")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                    ForEach(report.rows, id: \.metric) { row in
+                        LabeledContent(row.metric.label, value: row.amount.formatted(.number))
+                            .font(.subheadline).monospacedDigit()
+                    }
+                    if let url = URL(string: report.revenue.filingUrl) {
+                        CompactSECFilingLink(title: "Original financial statements", url: url)
+                    }
+                }.padding(.vertical, 8)
+            }.tint(Palette.focus)
         }
     }
 
