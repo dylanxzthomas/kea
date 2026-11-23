@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, validate_question, validate_answer_result
 from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
+from .owner_brokerage import BROKERAGE_CONNECT_ROUTE
 from .owner_listing_watch import LISTING_WATCH_ROUTE, ListingWatchFull
 from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
@@ -344,9 +345,10 @@ def _pairs(pairs):
 def make_handler(service, *, token, limiter=None, request_policy=None):
     # Body admission remains opt-in and only for these exact assistant POST
     # paths. The inherited parse authenticates before this handler reads bytes.
+    post_paths = (BROKERAGE_CONNECT_ROUTE,) if service.listing_watch is None else (BROKERAGE_CONNECT_ROUTE, LISTING_WATCH_ROUTE)
     Base = owner_handler(service.owner, token=token, limiter=limiter,
                          request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES,
-                         extra_post_paths=(LISTING_WATCH_ROUTE,) if service.listing_watch is not None else ())
+                         extra_post_paths=post_paths)
     class Handler(Base):
         def do_GET(self):
             if self.path == LISTING_WATCH_ROUTE:
@@ -404,7 +406,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 self.send_json(404, {"error": "This private assistant result or its evidence is unavailable. Open the original sources."})
 
         def do_POST(self):
-            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", LISTING_WATCH_ROUTE}:
+            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", LISTING_WATCH_ROUTE, BROKERAGE_CONNECT_ROUTE}:
                 self.send_json(404, {"error": "Endpoint not found."})
                 return
             if self.path == LISTING_WATCH_ROUTE and service.listing_watch is None:
@@ -424,6 +426,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     raise AssistantError("Incomplete request body.")
                 body = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                if self.path == BROKERAGE_CONNECT_ROUTE:
+                    if body != {}:
+                        raise AssistantError("The brokerage portal accepts no parameters.")
+                    self.send_json(200, service.owner.brokerage_connection_portal())
+                    return
                 if self.path == LISTING_WATCH_ROUTE:
                     self.send_json(200, service.listing_watch.set_followed(body))
                     return

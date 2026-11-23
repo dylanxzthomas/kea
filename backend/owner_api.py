@@ -21,8 +21,8 @@ from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
-from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_history_response,
-                              brokerage_response, valid_history_account)
+from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_connect_response,
+                              brokerage_history_response, brokerage_response, valid_history_account)
 from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
@@ -216,6 +216,11 @@ class OwnerResearchService:
         if self.brokerage is None:
             return brokerage_history_response(account, "not_configured")
         return self.brokerage.history(account)
+
+    def brokerage_connection_portal(self):
+        if self.brokerage is None:
+            return brokerage_connect_response("not_configured")
+        return self.brokerage.connection_portal()
 
     def listing_analyst(self, symbol, cik, exchange):
         if self.listings is None:

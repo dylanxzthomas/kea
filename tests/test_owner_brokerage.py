@@ -3,6 +3,7 @@ from decimal import Decimal
 from email.message import Message
 from io import BytesIO
 import json
+from types import SimpleNamespace
 from threading import Event
 import unittest
 from unittest.mock import Mock
@@ -10,7 +11,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from backend.assistant_runtime import BrokerageSettings, RuntimeConfigurationError
 from backend.owner_api import OwnerResearchService
-from backend.owner_brokerage import BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, SnapTradePersonalReader, _signature
+from backend.owner_brokerage import (BROKERAGE_CONNECT_ROUTE, BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage,
+                                     SnapTradePersonalReader, _connection_portal_url, _signature)
+from tests.test_assistant_api import request as assistant_request
 from tests.test_owner_api import TOKEN, request
 
 
@@ -21,6 +24,7 @@ STOCK = "1ef3a5d3-4a9b-40b2-b8d1-cc35f74d6324"
 INSTITUTION = "b6e1a9f0-6e2a-4c37-9b0a-6f1e2d3c4b5a"
 NOW = "2026-11-23T19:00:00Z"
 SIGNING_KEY = "test-key"
+PORTAL = "https://app.snaptrade.com/snapTrade/redeemToken?token=Fictional+Value%3D&sessionId=" + ACCOUNT
 
 
 def account(identifier, name, **extras):
@@ -63,6 +67,64 @@ class BrokerReadChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.positions("../orders", deadline=3)
         self.assertEqual(client._opener.open.call_count, 4)
+
+    def test_portal_requests_only_read_access_and_validates_the_provider_url(self):
+        class Response(BytesIO):
+            status = 200
+            headers = Message()
+        Response.headers["Content-Type"] = "application/json"
+        client = SnapTradePersonalReader("client+id", SIGNING_KEY, monotonic=lambda: 1, unix_time=lambda: 123)
+
+        def receive(req, timeout):
+            parsed = urlsplit(req.full_url)
+            body = {"connectionType": "read"}
+            query = "clientId=client%2Bid&timestamp=123"
+            self.assertEqual((req.method, parsed.hostname, parsed.path, parsed.query),
+                             ("POST", "api.snaptrade.com", "/snapTrade/login", query))
+            self.assertEqual(req.headers["Content-type"], "application/json")
+            self.assertEqual(json.loads(req.data), body)
+            self.assertEqual(req.headers["Signature"], _signature(parsed.path, query, SIGNING_KEY, content=body))
+            return Response(json.dumps({"redirectURI": PORTAL}).encode())
+
+        client._opener = Mock()
+        client._opener.open.side_effect = receive
+        self.assertEqual(client.connection_portal(deadline=3), PORTAL)
+        for unsafe in (PORTAL.replace("https://", "http://"), PORTAL.replace(".com/", ".com.example/"),
+                       PORTAL.replace(".com/", ".com@other.net/"), PORTAL.replace(".com/", ".com:443/"),
+                       PORTAL.replace("redeemToken", "forward"), PORTAL + "#", PORTAL + "&token=duplicate",
+                       PORTAL + "&customRedirect=https://other.net", PORTAL.replace("Value", "%0A"),
+                       PORTAL.replace("+", "%20")):
+            with self.assertRaises(ValueError):
+                _connection_portal_url(unsafe)
+
+    def test_private_portal_is_explicit_and_temporarily_refreshes_accounts(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = []
+        reader.connection_portal.return_value = PORTAL
+        clock = [1]
+        owner = OwnerResearchService(Mock(), owner_inspection=True, now=lambda: NOW)
+        service = SimpleNamespace(owner=owner, listing_watch=None)
+        route = BROKERAGE_CONNECT_ROUTE
+        self.assertEqual(assistant_request(service, route, method="POST", body={})[1]["status"], "not_configured")
+        owner.brokerage = OwnerBrokerage(reader, monotonic=lambda: clock[0], now=lambda: NOW)
+        self.assertEqual(assistant_request(service, route, method="POST", body={}, authorization=False)[0], 401)
+        self.assertEqual(assistant_request(service, route)[0], 404)
+        self.assertEqual(assistant_request(service, route, method="POST", body={"connectionType": "trade"})[0], 400)
+        self.assertEqual(assistant_request(service, route + "?broker=test", method="POST", body={})[0], 400)
+        reader.connection_portal.assert_not_called()
+        self.assertEqual(assistant_request(service, BROKERAGE_ROUTE)[1]["accounts"], [])
+        clock[0] += 16
+        status, result, headers = assistant_request(service, route, method="POST", body={})
+        self.assertEqual((status, result), (200, {"schema_version": "brokerage-connect-v1", "status": "available", "portal_url": PORTAL}))
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual(assistant_request(service, route, method="POST", body={})[1]["status"], "try_again")
+        reader.connection_portal.assert_called_once()
+        reader.accounts.return_value = [account(ACCOUNT, "Main")]
+        reader.positions.return_value = ([], None)
+        reader.cash.return_value = []
+        self.assertEqual(assistant_request(service, BROKERAGE_ROUTE)[1]["accounts"][0]["name"], "Main")
+        self.assertEqual(reader.accounts.call_count, 2)
 
     def test_snapshot_keeps_accounts_separate_and_independent_timestamps(self):
         reader = Mock()

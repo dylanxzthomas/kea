@@ -11,7 +11,7 @@ import re
 import threading
 import time
 from urllib import error, request
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
 
 from .research_api import NoRedirect, utc_now
@@ -19,8 +19,11 @@ from .research_api import NoRedirect, utc_now
 
 BROKERAGE_ROUTE = "/owner/v1/brokerage"
 BROKERAGE_HISTORY_ROUTE = "/owner/v1/brokerage-history"
+BROKERAGE_CONNECT_ROUTE = "/owner/v1/brokerage-connect"
 _SOURCE = "SnapTrade"
 _HOST = "https://api.snaptrade.com"
+_PORTAL_PATH = "/snapTrade/redeemToken"
+_PORTAL_TOKEN = re.compile(r"[A-Za-z0-9+/=_-]{1,2048}\Z", re.ASCII)
 _KINDS = {"stock", "adr", "etf"}
 _CREDENTIAL = re.compile(r"[!-~]{1,512}\Z", re.ASCII)
 _TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,19}\Z", re.ASCII)
@@ -35,6 +38,8 @@ _FAILURE_TTL_SECONDS = 30
 _READ_DEADLINE_SECONDS = 10
 _HISTORY_CONCURRENT_READS = 6
 _HISTORY_CACHE_ENTRIES = 24
+_PORTAL_RETRY_SECONDS = 15
+_PORTAL_LIFETIME_SECONDS = 300
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
@@ -47,6 +52,10 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
     return {"schema_version": "brokerage-value-history-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "currency": currency, "points": list(points)}
+
+
+def brokerage_connect_response(status, *, portal_url=None):
+    return {"schema_version": "brokerage-connect-v1", "status": status, "portal_url": portal_url}
 
 
 def valid_history_account(value):
@@ -117,13 +126,28 @@ def _provider_time(value, now):
         return None
 
 
-def _signature(path, query, key):
-    payload = json.dumps({"content": None, "path": path, "query": query}, separators=(",", ":"), sort_keys=True)
+def _signature(path, query, key, *, content=None):
+    payload = json.dumps({"content": content, "path": path, "query": query}, separators=(",", ":"), sort_keys=True)
     return b64encode(hmac.digest(key.encode(), payload.encode(), "sha256")).decode("ascii")
 
 
+def _connection_portal_url(value):
+    if not isinstance(value, str) or re.fullmatch(r"[!-~]{1,3072}", value) is None or "#" in value:
+        raise ValueError("Unexpected brokerage portal URL.")
+    url = urlsplit(value)
+    fields = parse_qs(url.query.replace("+", "%2B"), strict_parsing=True, keep_blank_values=True, max_num_fields=5)
+    token = fields.get("token", [])
+    if (url.scheme != "https" or url.netloc != "app.snaptrade.com" or url.path != _PORTAL_PATH
+            or not fields.keys() <= {"token", "clientId", "broker", "connectionPortalVersion", "sessionId"}
+            or len(token) != 1 or not _PORTAL_TOKEN.fullmatch(token[0])
+            or any(len(values) != 1 or _CREDENTIAL.fullmatch(values[0]) is None
+                   for key, values in fields.items() if key != "token")):
+        raise ValueError("Unexpected brokerage portal URL.")
+    return value
+
+
 class SnapTradePersonalReader:
-    """Only account-list, holdings, cash and value history GETs are callable."""
+    """Read-only account data and a portal that requests read-only consent."""
 
     def __init__(self, client_id, consumer_key, *, monotonic=time.monotonic, unix_time=time.time):
         if (not all(isinstance(s, str) and _CREDENTIAL.fullmatch(s) for s in (client_id, consumer_key))
@@ -137,14 +161,20 @@ class SnapTradePersonalReader:
         return hmac.digest(self._consumer_key.encode(), ("account:" + raw_id).encode(), "sha256").hex()
 
     def _get(self, path, deadline):
+        return self._fetch(path, deadline)
+
+    def _fetch(self, path, deadline, *, content=None):
         remaining = deadline - self._monotonic()
         if remaining <= 0:
             raise ValueError("Brokerage read deadline passed.")
         query = urlencode({"clientId": self._client_id, "timestamp": int(self._unix_time())})
+        data = None if content is None else json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
         req = request.Request(_HOST + path + "?" + query, headers={
             "Accept": "application/json", "Accept-Encoding": "identity",
-            "Signature": _signature(path, query, self._consumer_key),
-        }, method="GET")
+            "Signature": _signature(path, query, self._consumer_key, content=content),
+        }, data=data, method="GET" if data is None else "POST")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
         try:
             with self._opener.open(req, timeout=min(3, remaining)) as response:
                 if (response.status != 200 or response.headers.get_content_type() != "application/json"
@@ -179,6 +209,10 @@ class SnapTradePersonalReader:
             raise ValueError("Invalid brokerage account identity.")
         value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
+
+    def connection_portal(self, *, deadline):
+        result = _object(self._fetch("/snapTrade/login", deadline, content={"connectionType": "read"}))
+        return _connection_portal_url(result.get("redirectURI"))
 
 
 def _position(row):
@@ -236,16 +270,19 @@ class OwnerBrokerage:
         self._history_lock = threading.Lock()
         self._history_cached = OrderedDict()
         self._history_in_progress = set()
+        self._portal_lock = threading.Lock()
+        self._portal_retry_at = 0
+        self._portal_refresh_until = 0
 
     def read(self):
         cache = self._cached
-        if cache is not None and self._monotonic() < cache[0]:
+        if self._fresh_snapshot(cache):
             return cache[1]
         if not self._lock.acquire(blocking=False):
             return brokerage_response("unavailable")
         try:
             cache = self._cached
-            if cache is not None and self._monotonic() < cache[0]:
+            if self._fresh_snapshot(cache):
                 return cache[1]
             deadline = self._monotonic() + _READ_DEADLINE_SECONDS
             try:
@@ -253,10 +290,33 @@ class OwnerBrokerage:
             except (ValueError, InvalidOperation, OverflowError):
                 snapshot = brokerage_response("unavailable")
             ttl = _SNAPSHOT_TTL_SECONDS if snapshot["status"] == "available" else _FAILURE_TTL_SECONDS
-            self._cached = (self._monotonic() + ttl, snapshot)
+            captured = self._monotonic()
+            self._cached = (captured + ttl, snapshot, captured)
             return snapshot
         finally:
             self._lock.release()
+
+    def _fresh_snapshot(self, cache):
+        now = self._monotonic()
+        return (cache is not None and now < cache[0]
+                and (now >= self._portal_refresh_until or now - cache[2] < _PORTAL_RETRY_SECONDS))
+
+    def connection_portal(self):
+        if not self._portal_lock.acquire(blocking=False):
+            return brokerage_connect_response("try_again")
+        try:
+            started = self._monotonic()
+            if started < self._portal_retry_at:
+                return brokerage_connect_response("try_again")
+            self._portal_retry_at = started + _PORTAL_RETRY_SECONDS
+            try:
+                url = self._reader.connection_portal(deadline=started + _READ_DEADLINE_SECONDS)
+            except (ValueError, UnicodeError, OverflowError):
+                return brokerage_connect_response("unavailable")
+            self._portal_refresh_until = self._monotonic() + _PORTAL_LIFETIME_SECONDS
+            return brokerage_connect_response("available", portal_url=url)
+        finally:
+            self._portal_lock.release()
 
     def _snapshot(self, deadline):
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
