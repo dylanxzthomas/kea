@@ -78,6 +78,10 @@ python3 -m backend.market_history \
 
 The read path uses the exact listing's issuer CIK and serves the latest 40 matching `P` and `S` records from up to 12 imported quarters. It preserves as-filed prices and source share classes. Form 4 amendments and original records can both appear. The archived release is quarterly and its rows arrive after filings. The original EDGAR index supplies the full footnotes and any reported currency.
 
+To cover the newer months, the operator can run `backend.owner_insider_recent` with the existing SEC contact, exact symbol, CIK, exchange and SEC cache directory. It inspects the issuer's newer Form 4 and 4/A submissions, confirms the issuer in each original XML, and processes at most twelve previously unretained documents per run. It stores compressed originals and hashes for repeatable verification. The read path merges original-document transactions with the bulk archive and reports the filing metadata check time and any unread coverage. This collector reads public records. It is independent of credentials, broker positions and the model budget.
+
+The existing followed-listing monitor can add one newer ownership document per due poll when an earnings exhibit or management discussion does not use that poll's source slot. The refreshed ownership page retains its last successful rows if the SEC is temporarily unavailable.
+
 To add a released archive, save its official ZIP and run the importer with its actual UTC retrieval time. Keep the source ZIP outside Git.
 
 ```sh

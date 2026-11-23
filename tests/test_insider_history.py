@@ -3,12 +3,14 @@ import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from backend.insider_history import INSIDER_ROUTE, InsiderHistory
 from backend.owner_api import OwnerResearchService
+from backend.owner_insider_recent import read_ownership_xml, refresh_recent_insider
 from backend.owner_listings import LISTINGS_SOURCE, OwnerSECListings
 from backend.research_api import SECClient
 from tests.test_owner_api import request
@@ -22,6 +24,25 @@ NOW = "2026-11-23T12:00:00Z"
 QUARTER = "2026q3"
 SOURCE = "https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/2026q3_form345.zip"
 LISTING = {"symbol": "PLTR", "cik": CIK, "exchange": "Nasdaq", "name": "Palantir Technologies Inc."}
+RECENT = "0001823952-26-000033"
+ANOTHER = "0001823952-26-000034"
+XML = b"""<?xml version="1.0" encoding="UTF-8"?>
+<ownershipDocument>
+  <documentType>4</documentType><issuer><issuerCik>1321655</issuerCik></issuer>
+  <reportingOwner><reportingOwnerId><rptOwnerCik>1823952</rptOwnerCik><rptOwnerName>Authored Reporter</rptOwnerName></reportingOwnerId>
+    <reportingOwnerRelationship><isDirector>1</isDirector><isOfficer>false</isOfficer></reportingOwnerRelationship>
+    <reportingOwnerAddress><rptOwnerStreet1>Excluded address</rptOwnerStreet1></reportingOwnerAddress></reportingOwner>
+  <aff10b5One>true</aff10b5One>
+  <nonDerivativeTable><nonDerivativeTransaction>
+    <securityTitle><value>Common shares</value></securityTitle><transactionDate><value>2026-11-17</value></transactionDate>
+    <transactionCoding><transactionCode>S</transactionCode><equitySwapInvolved>0</equitySwapInvolved></transactionCoding>
+    <transactionAmounts><transactionShares><value>50</value></transactionShares>
+      <transactionPricePerShare><value>145.162</value><footnoteId id="F1"/></transactionPricePerShare>
+      <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+    </transactionAmounts><ownershipNature><directOrIndirectOwnership><value>D</value></directOrIndirectOwnership></ownershipNature>
+  </nonDerivativeTransaction></nonDerivativeTable>
+  <footnotes><footnote id="F1">Authored qualifying text.</footnote></footnotes>
+</ownershipDocument>"""
 
 
 def write_bundle(path, *, complete=True, row_count=2):
@@ -129,3 +150,47 @@ class InsiderHistoryTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(receipt, self.database.read(LISTING))
         self.assertIn(b"Cache-Control: no-store", headers)
+
+    def test_original_xml_checks_issuer_transaction_code_and_parser_boundary(self):
+        arguments = {"cik": CIK, "form": "4", "accession": RECENT, "filed_at": "2026-11-19"}
+        result, = read_ownership_xml(XML, **arguments)
+        self.assertEqual((result["code"], result["shares"], result["price_per_share"], result["ownership"]), ("S", "50", "145.162", "D"))
+        self.assertTrue(result["has_footnotes"])
+        self.assertTrue(result["filing"]["scheduled_plan"])
+        self.assertEqual(result["reporting_owners"], [{"name": "Authored Reporter", "roles": ["Director"], "title": None}])
+        self.assertNotIn("Excluded address", json.dumps(result))
+        for invalid in (XML.replace(b"1321655", b"1321656"), XML.replace(b"<documentType>4<", b"<documentType>5<"),
+                        b'<!DOCTYPE ownershipDocument [<!ENTITY example "unsupported">]>' + XML):
+            with self.assertRaises(ValueError):
+                read_ownership_xml(invalid, **arguments)
+        for ignored in (XML.replace(b"<transactionCode>S<", b"<transactionCode>F<"),
+                        XML.replace(b"<equitySwapInvolved>0<", b"<equitySwapInvolved>1<"),
+                        XML.replace(b"<transactionAcquiredDisposedCode><value>D<", b"<transactionAcquiredDisposedCode><value>A<")):
+            self.assertEqual(read_ownership_xml(ignored, **arguments), [])
+
+    def test_recent_sources_fill_gap_without_erasing_quarterly_history(self):
+        write_bundle(self.archive)
+        self.ingest()
+        sec = Mock()
+        sec.user_agent = "Authored Fixture contact@invalid.invalid"
+        sec.monotonic.return_value = 0
+        source_fields = {"form": ["4", "4", "4"], "accessionNumber": [ANOTHER, RECENT, ACCESSION],
+                         "filingDate": ["2026-11-20", "2026-11-19", "2026-09-17"],
+                         "primaryDocument": ["xslF345X06/another.xml", "ownership.xml", "prior-quarter.xml"]}
+        sec.submissions_snapshot.return_value = SimpleNamespace(retrieved_at=NOW, payload={
+            "cik": CIK, "tickers": ["PLTR"], "filings": {"recent": source_fields}})
+        sec.fetcher.return_value = XML
+        first = refresh_recent_insider(self.database, sec, LISTING, now=lambda: NOW, limit=1)
+        self.assertEqual((first["examined_filings"], first["recent_filings"], first["accepted_trades"]), (1, 2, 1))
+        self.assertTrue(sec.fetcher.call_args.args[0].endswith("/another.xml"))
+        self.assertTrue(self.database.read(LISTING)["recent_check"]["has_unread_reports"])
+        second = refresh_recent_insider(self.database, sec, LISTING, now=lambda: NOW, limit=1)
+        self.assertEqual((second["examined_filings"], second["accepted_this_pass"]), (2, 1))
+        self.assertEqual(sec.fetcher.call_count, 2)
+        merged = self.database.read(LISTING)
+        self.assertFalse(merged["recent_check"]["has_unread_reports"])
+        self.assertEqual(merged["recent_check"]["since"], "2026-10-01")
+        self.assertEqual([row["filing"]["accession"] for row in merged["transactions"]], [ANOTHER, RECENT, AMENDMENT, ACCESSION])
+        self.assertTrue(merged["transactions"][1]["document"]["source_url"].endswith("/ownership.xml"))
+        self.assertEqual(len(merged["transactions"][1]["document"]["sha256"]), 64)
+        self.assertNotIn("document", merged["transactions"][-1])

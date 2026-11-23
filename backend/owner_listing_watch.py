@@ -30,9 +30,10 @@ class ListingWatchFull(ValueError):
 
 
 class OwnerListingWatch:
-    def __init__(self, path, listings, *, documents=None, management=None, now=utc_now):
+    def __init__(self, path, listings, *, documents=None, management=None, insider=None, now=utc_now):
         self.path, self.listings, self.documents, self.now = Path(path), listings, documents, now
         self.management = management
+        self.insider = insider
 
     def _connect(self, *, create=False):
         if create:
@@ -179,9 +180,16 @@ class OwnerListingWatch:
                 UPDATE followed_listing SET observed_at=?,state=?,next_check=?,filings=?
                 WHERE symbol=? AND cik=? AND exchange=? AND enrollment=?
             """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment)).rowcount
-        if written and recent is not None and self.documents is not None and self._enrich_report(cik, recent):
+        if not written or recent is None:
+            return
+        if self.documents is not None and self._enrich_report(cik, recent):
             with closing(self._connect()) as database, database:
                 database.execute("""
                     UPDATE followed_listing SET filings=?
                     WHERE symbol=? AND cik=? AND exchange=? AND enrollment=? AND observed_at=? AND filings=?
                 """, (json.dumps(recent, separators=(",", ":")), symbol, cik, exchange, enrollment, checked, previous))
+        elif self.insider is not None:
+            try:
+                self.insider(symbol, cik, exchange)
+            except (ResearchError, OSError, ValueError, sqlite3.Error, RecursionError):
+                pass

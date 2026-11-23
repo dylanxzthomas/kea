@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 from zipfile import BadZipFile, ZipFile
+import zlib
 
 from .research_api import filing_url, utc_now
 
@@ -46,6 +47,17 @@ CREATE TABLE IF NOT EXISTS insider_trades (
     PRIMARY KEY (quarter, accession, row_id)
 );
 CREATE INDEX IF NOT EXISTS insider_issuer_recent ON insider_trades(cik, filed_at DESC, trade_day DESC);
+CREATE TABLE IF NOT EXISTS insider_direct_filings (
+    cik TEXT NOT NULL, accession TEXT NOT NULL, filed_at TEXT NOT NULL,
+    raw_sha256 TEXT NOT NULL, raw_url TEXT NOT NULL, retrieved_at TEXT NOT NULL, raw_xml BLOB NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (cik, accession)
+);
+CREATE INDEX IF NOT EXISTS insider_direct_recent ON insider_direct_filings(cik, filed_at DESC);
+CREATE TABLE IF NOT EXISTS insider_direct_checks (
+    cik TEXT PRIMARY KEY, checked_at TEXT NOT NULL, since TEXT NOT NULL,
+    examined_filings INTEGER NOT NULL, has_unread_reports INTEGER NOT NULL
+);
 """
 
 
@@ -201,11 +213,44 @@ class InsiderHistory:
                     db.executemany("INSERT INTO insider_trades VALUES (?, ?, ?, ?, ?, ?, ?)", _trades(bundle, quarter, captured))
                 return True
 
+    def archived_through(self):
+        if not self.database.is_file():
+            return None
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            row = db.execute("SELECT quarter FROM insider_archives ORDER BY quarter DESC LIMIT 1").fetchone()
+        return _quarter_end(row[0]) if row else None
+
+    def known_direct_filings(self, cik, since):
+        with closing(sqlite3.connect(self.database, timeout=5)) as db:
+            db.executescript(_SCHEMA)
+            return {row[0] for row in db.execute("SELECT accession FROM insider_direct_filings WHERE cik = ? AND filed_at >= ?", (cik, since))}
+
+    def record_direct_check(self, cik, *, received, since, checked_at, examined_filings, has_unread_reports):
+        with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
+            db.executemany("""
+                INSERT INTO insider_direct_filings VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(cik, accession) DO NOTHING
+            """, [(cik, accession, filed_at, digest, source_url, obtained, zlib.compress(raw),
+                    json.dumps(trades, separators=(",", ":"), ensure_ascii=False))
+                   for accession, filed_at, digest, source_url, obtained, raw, trades in received])
+            db.execute("""
+                INSERT INTO insider_direct_checks VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(cik) DO UPDATE SET checked_at=excluded.checked_at, since=excluded.since,
+                    examined_filings=excluded.examined_filings, has_unread_reports=excluded.has_unread_reports
+                WHERE excluded.since > insider_direct_checks.since
+                    OR (excluded.since = insider_direct_checks.since AND (
+                        excluded.checked_at > insider_direct_checks.checked_at
+                        OR (excluded.checked_at = insider_direct_checks.checked_at
+                            AND excluded.examined_filings > insider_direct_checks.examined_filings)))
+            """, (cik, checked_at, since, examined_filings, int(has_unread_reports)))
+
     def read(self, listing):
         response = {"schema_version": "sec-insider-history-v1", "listing": listing,
                     "status": "unavailable", "archives": [], "transactions": [], "has_more": False}
         if not self.database.is_file():
             return response
+        live = None
+        recent = []
         try:
             with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
                 db.execute("BEGIN")
@@ -221,16 +266,41 @@ class InsiderHistory:
                     SELECT payload FROM distinct_trades WHERE rank = 1
                     ORDER BY filed_at DESC, trade_day DESC, accession DESC, row_id DESC LIMIT 41
                 """, (listing["cik"], archives[-1][0])).fetchall()
+                try:
+                    since = _quarter_end(archives[0][0]).isoformat()
+                    cik = listing["cik"]
+                    live = db.execute("""
+                        SELECT checked_at, since, examined_filings, has_unread_reports FROM insider_direct_checks
+                        WHERE cik = ? AND since = ?
+                    """, (cik, since)).fetchone()
+                    recent = db.execute("""
+                        SELECT accession, raw_sha256, raw_url, retrieved_at, payload FROM insider_direct_filings
+                        WHERE cik = ? AND filed_at >= ? ORDER BY filed_at DESC, accession DESC LIMIT 50
+                    """, (cik, since)).fetchall()
+                except sqlite3.OperationalError:
+                    pass  # Older archives remain readable before the first document refresh.
         except sqlite3.Error:
             return response
-        transactions = [json.loads(record[0]) for record in records[:40]]
+        transactions = [json.loads(record[0]) for record in records]
+        replaced = {record[0] for record in recent}
+        transactions = [row for row in transactions if row["filing"]["accession"] not in replaced]
+        for _, digest, raw_url, retrieved_at, payload in recent:
+            transactions.extend({**row, "document": {"source_url": raw_url, "sha256": digest, "retrieved_at": retrieved_at}}
+                                for row in json.loads(payload))
+        transactions.sort(key=lambda row: (row["filing"]["filed_at"], row["transaction_date"], row["id"]), reverse=True)
+        has_more = len(transactions) > 40 or len(records) == 41
+        transactions = transactions[:40]
         for transaction in transactions:
             filing = transaction["filing"]
             accession = filing["accession"]
             filing["source_url"] = filing_url(listing["cik"], accession, accession + "-index.htm")
-        return {**response, "status": "available", "has_more": len(records) == 41,
+        result = {**response, "status": "available", "has_more": has_more,
                 "archives": [dict(zip(("quarter", "source_url", "sha256", "retrieved_at"), row, strict=True)) for row in archives],
                 "transactions": transactions}
+        if live is not None:
+            result["recent_check"] = {"checked_at": live[0], "since": live[1], "examined_filings": live[2],
+                                      "has_unread_reports": bool(live[3])}
+        return result
 
 
 def main(argv=None):

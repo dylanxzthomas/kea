@@ -17,6 +17,7 @@ from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, MET
 from .insider_history import InsiderHistory
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
+from .owner_insider_recent import refresh_recent_insider
 from .owner_report_context import ListedReportContext
 from .owner_stock_screen import read_reported_screen
 from .research_api import (
@@ -469,6 +470,10 @@ class OwnerSECListings:
 
     def insider_history(self, symbol, cik, exchange):
         return self._insider.read(self.confirmed_listing(symbol, cik, exchange))
+
+    def refresh_followed_insider(self, symbol, cik, exchange):
+        listing = self.confirmed_listing(symbol, cik, exchange)
+        return refresh_recent_insider(self._insider, self._sec, listing, now=self._now, limit=1)
 
     def watched_filings(self, symbol, cik, exchange):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
