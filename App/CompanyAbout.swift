@@ -131,7 +131,7 @@ struct CompanyAboutSection: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if OwnerFinancialHistory.AnnualRevenueMix.supports(cik: company.cik) {
+                if OwnerFinancialHistory.RevenueMix.supports(cik: company.cik) {
                     Button("Revenue breakdown") { showRevenueMix = true }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("company.about.revenueMix")
@@ -157,7 +157,8 @@ private struct CompanyRevenueMixReader: View {
     let profile: CompanyAboutProfile
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
-    @State private var result: (session: UUID, report: OwnerFinancialHistory.AnnualRevenueMix?)?
+    @State private var result: (session: UUID, annual: OwnerFinancialHistory.RevenueMix?, quarterly: OwnerFinancialHistory.RevenueMix?)?
+    @State private var period: FinancialHistorySelection.Period = .quarterly
     @State private var retry = 0
 
     var body: some View {
@@ -169,8 +170,15 @@ private struct CompanyRevenueMixReader: View {
                         Text("Connect to your private desk to see the revenue breakdown.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     } else if let result, result.session == owner.sessionID {
-                        if let report = result.report {
-                            AnnualRevenueMixSection(report: report)
+                        if let report = period == .annual ? result.annual : result.quarterly {
+                            if result.annual != nil && result.quarterly != nil {
+                                Picker("Revenue breakdown period", selection: $period) {
+                                    ForEach(FinancialHistorySelection.Period.allCases) { period in
+                                        Text(period.rawValue).tag(period)
+                                    }
+                                }.pickerStyle(.segmented)
+                            }
+                            RevenueMixSection(report: report).id(report.accession)
                         } else {
                             Text("Kea couldn’t load the reported revenue breakdown.")
                                 .font(.subheadline).foregroundStyle(Palette.muted)
@@ -179,7 +187,7 @@ private struct CompanyRevenueMixReader: View {
                     } else {
                         ProgressView("Reading reported figures")
                     }
-                    if result?.report == nil || result?.session != owner.sessionID || !owner.isConnected,
+                    if (result?.annual == nil && result?.quarterly == nil) || result?.session != owner.sessionID || !owner.isConnected,
                        let url = URL(string: profile.filingURL) {
                         CompactSECFilingLink(title: profile.report, url: url)
                     }
@@ -195,9 +203,10 @@ private struct CompanyRevenueMixReader: View {
                 let session = owner.sessionID
                 result = nil
                 guard owner.isConnected else { return }
-                let report = try? await owner.readFinancialHistory(for: company).annualRevenueMix
+                let history = try? await owner.readFinancialHistory(for: company)
                 guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
-                result = (session, report)
+                period = history?.quarterlyRevenueMix == nil ? .annual : .quarterly
+                result = (session, history?.annualRevenueMix, history?.quarterlyRevenueMix)
             }
         }
     }

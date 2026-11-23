@@ -52,11 +52,13 @@ The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year.
 
 The background financial refresh can inspect one newly published item 2.02 filing per supported issuer. It uses the existing SEC throttle, binds the exhibit through the original index and retains only verified numerical fields and their provenance. The archive remains after filings leave Updates. Reading or refreshing these figures spends no inference budget.
 
-## Annual revenue breakdown
+## Revenue breakdowns
 
 `annual_revenue_mix` is optional. It represents NVIDIA's end markets, Apple's reported net sales categories, or Alphabet's businesses with its hedging adjustment. It carries `kind`, `source_url`, `accession`, `filed_at`, `retrieved_at`, `unit` and `periods`. Periods are ordered newest first and each has `fiscal_year`, `period_start`, `period_end`, `total` and `components`. The totals and components are decimal strings in full USD. Both Alphabet listings share the issuer breakdown.
 
 The source is one retained original 10-K per issuer, with up to three years in the filing's comparable presentation. Eligible facts must match its issuer, annual dates, currency, taxonomy, and exact dimension and member. The disaggregated lines including any reconciliation must add to consolidated revenue. Alphabet's hedging line can be negative and appears as a reconciliation item. Kea calculates growth from the adjacent year if both values are available. The original filing links and retrieval time are independent of Company Facts. [NVIDIA 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm) · [Apple 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) · [Alphabet 10-K](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm)
+
+`quarterly_revenue_mix` is independently optional and adds `fiscal_quarter` to the same structure. It contains the current and matching prior-year quarter from one retained document. Apple's fiscal Q4 category rows come from the original earnings exhibit and reconcile with its consolidated net sales. Alphabet's fiscal Q3 figures use the original 10-Q's exact standalone quarter contexts. Both Alphabet share classes receive the same receipt. The iPhone reader initially shows the quarter when available and displays its original exhibit or filing. Fiscal-year figures remain available through the period control. [Apple earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm) · [Alphabet 10-Q](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm)
 
 ## Availability and operation
 

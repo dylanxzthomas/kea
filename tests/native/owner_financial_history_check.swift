@@ -26,16 +26,16 @@ import Foundation
     }
 
     static func validated(_ object: [String: Any], issuer: ResearchCompany = company,
-                          depth: FinancialHistoryDepth = .recent) throws -> OwnerFinancialHistory {
+                          depth: FinancialHistoryDepth = .recent, checkedAt: String = attempt) throws -> OwnerFinancialHistory {
         let history = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: JSONSerialization.data(withJSONObject: object))
-        try history.validate(for: issuer, now: ISO8601DateFormatter().date(from: attempt)!, depth: depth)
+        try history.validate(for: issuer, now: ISO8601DateFormatter().date(from: checkedAt)!, depth: depth)
         return history
     }
 
     static func mustReject(_ object: [String: Any], issuer: ResearchCompany = company,
-                           depth: FinancialHistoryDepth = .recent) throws {
+                           depth: FinancialHistoryDepth = .recent, checkedAt: String = attempt) throws {
         do {
-            _ = try validated(object, issuer: issuer, depth: depth)
+            _ = try validated(object, issuer: issuer, depth: depth, checkedAt: checkedAt)
             preconditionFailure("Unsafe history receipt accepted")
         } catch OwnerResearchError.invalidResponse { }
     }
@@ -106,6 +106,23 @@ import Foundation
         try mustReject(object, issuer: alphabet)
         object["annual_revenue_mix"] = report.merging(["periods": [prior, first]]) { _, new in new }
         try mustReject(object, issuer: alphabet)
+
+        object["annual_revenue_mix"] = report
+        let later = "2026-11-23T16:00:00Z"
+        let q3 = first.merging(["fiscal_year": 2026, "period_start": "2026-07-01", "period_end": "2026-09-30"]) { _, new in new }
+        let priorQ3 = prior.merging(["fiscal_year": 2025, "period_start": "2025-07-01", "period_end": "2025-09-30"]) { _, new in new }
+        let quarter = report.merging(["fiscal_quarter": 3, "source_url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm",
+                                      "accession": "0001652044-26-000084", "filed_at": "2026-10-29",
+                                      "retrieved_at": later, "periods": [q3, priorQ3]]) { _, new in new }
+        object["quarterly_revenue_mix"] = quarter
+        let both = try validated(object, issuer: alphabet, checkedAt: later)
+        precondition(both.annualRevenueMix?.fiscalQuarter == nil && both.quarterlyRevenueMix?.fiscalQuarter == 3)
+        precondition(both.quarterlyRevenueMix?.periods.first?.periodEnd == "2026-09-30")
+        for badQuarter in [report, quarter.merging(["fiscal_quarter": 4]) { _, new in new },
+                           quarter.merging(["periods": [first, prior]]) { _, new in new }] {
+            object["quarterly_revenue_mix"] = badQuarter
+            try mustReject(object, issuer: alphabet, checkedAt: later)
+        }
     }
 
     private static func verifyEarningsArchive() throws {

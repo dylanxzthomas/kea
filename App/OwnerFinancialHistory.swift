@@ -114,9 +114,10 @@ struct OwnerFinancialHistory: Decodable {
     var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
     var issuerFreeCashFlow: [IssuerCashFlow]? = nil
     var earningsReleases: [OwnerFilingWatch.Item]? = nil
-    var annualRevenueMix: AnnualRevenueMix? = nil
+    var annualRevenueMix: RevenueMix? = nil
+    var quarterlyRevenueMix: RevenueMix? = nil
 
-    struct AnnualRevenueMix: Decodable {
+    struct RevenueMix: Decodable {
         enum Component: String, CaseIterable, Identifiable {
             case dataCenter = "data_center", gaming, visualization = "professional_visualization", automotive, oem = "oem_and_other"
             case iphone, mac, ipad, wearables = "wearables_home_accessories", services
@@ -172,8 +173,8 @@ struct OwnerFinancialHistory: Decodable {
             let components: [String: String]
 
             var id: Int { fiscalYear }
-            var revenue: Decimal? { AnnualRevenueMix.amount(total) }
-            func value(_ component: Component) -> Decimal? { components[component.rawValue].flatMap(AnnualRevenueMix.amount) }
+            var revenue: Decimal? { RevenueMix.amount(total) }
+            func value(_ component: Component) -> Decimal? { components[component.rawValue].flatMap(RevenueMix.amount) }
         }
 
         let kind: Kind
@@ -183,6 +184,12 @@ struct OwnerFinancialHistory: Decodable {
         let retrievedAt: String
         let unit: String
         let periods: [Period]
+        let fiscalQuarter: Int?
+
+        var sourceTitle: String {
+            if fiscalQuarter == nil { return "Original 10-K revenue breakdown" }
+            return kind == .products ? "Original earnings exhibit" : "Original 10-Q revenue breakdown"
+        }
 
         private static func amount(_ raw: String) -> Decimal? {
             guard raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,19})\z"#, options: .regularExpression) != nil else { return nil }
@@ -202,6 +209,7 @@ struct OwnerFinancialHistory: Decodable {
             let filename: String
             let filedAt: String
             let periods: [(Int, String, String)]
+            var fiscalQuarter: Int? = nil
         }
 
         private static let filings: [String: Filing] = [
@@ -213,10 +221,19 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
         ]
 
+        private static let quarterlyFilings: [String: Filing] = [
+            "0000320193": .init(kind: .products, accession: "0000320193-26-000024", filename: "a8-kex991q4202609262026.htm", filedAt: "2026-11-02",
+                                periods: [(2026, "2026-06-28", "2026-09-26"), (2025, "2025-06-29", "2025-09-27")], fiscalQuarter: 4),
+            "0001652044": .init(kind: .businesses, accession: "0001652044-26-000084", filename: "goog-20260930.htm", filedAt: "2026-10-29",
+                                periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+        ]
+
         static func supports(cik: String) -> Bool { filings[cik] != nil }
 
-        func validate(cik: String, now: Date) throws {
-            guard let proof = Self.filings[cik], let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
+        func validate(cik: String, quarterly: Bool, now: Date) throws {
+            let files = quarterly ? Self.quarterlyFilings : Self.filings
+            guard let proof = files[cik], let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
+                  fiscalQuarter == proof.fiscalQuarter,
                   filedAt == proof.filedAt, unit == "USD", periods.first?.fiscalYear == proof.periods.first?.0,
                   (1...proof.periods.count).contains(periods.count),
                   let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),
@@ -592,7 +609,8 @@ struct OwnerFinancialHistory: Decodable {
         if let filedCashFlowStatements { try validateFiledCashFlows(filedCashFlowStatements, now: now) }
         if let issuerFreeCashFlow { try validateIssuerCashFlow(issuerFreeCashFlow, now: now) }
         if let earningsReleases { try validateEarningsReleases(earningsReleases, now: now) }
-        if let annualRevenueMix { try annualRevenueMix.validate(cik: cik, now: now) }
+        if let annualRevenueMix { try annualRevenueMix.validate(cik: cik, quarterly: false, now: now) }
+        if let quarterlyRevenueMix { try quarterlyRevenueMix.validate(cik: cik, quarterly: true, now: now) }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)

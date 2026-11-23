@@ -128,8 +128,10 @@ struct OwnerFinancialHistorySection: View {
                 }.tint(Palette.focus)
             }
         } else {
-            if history.filedCashFlowStatements != nil {
+            if history.filedCashFlowStatements != nil || history.annualRevenueMix != nil || history.quarterlyRevenueMix != nil {
                 periodPicker
+            }
+            if history.filedCashFlowStatements != nil {
                 cashFlowSections(history, depth: depth)
             }
             if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
@@ -149,9 +151,9 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @ViewBuilder private func revenueMix(_ history: OwnerFinancialHistory) -> some View {
-        if period == .annual, let mix = history.annualRevenueMix {
+        if let mix = period == .annual ? history.annualRevenueMix : history.quarterlyRevenueMix {
             DisclosureGroup("Revenue breakdown") {
-                AnnualRevenueMixSection(report: mix).id(company.symbol)
+                RevenueMixSection(report: mix).id(mix.accession)
             }.tint(Palette.focus)
         }
     }
@@ -464,8 +466,8 @@ struct OwnerFinancialHistorySection: View {
     }
 }
 
-struct AnnualRevenueMixSection: View {
-    let report: OwnerFinancialHistory.AnnualRevenueMix
+struct RevenueMixSection: View {
+    let report: OwnerFinancialHistory.RevenueMix
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fiscalYear: Int?
@@ -474,10 +476,12 @@ struct AnnualRevenueMixSection: View {
         if let period = report.periods.first(where: { $0.fiscalYear == fiscalYear }) ?? report.periods.first,
            let total = period.revenue {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: report.kind.title, detail: "Fiscal year ended \(ResearchDate.display(period.periodEnd)) · USD")
+                let prefix = report.fiscalQuarter.map { "Q\($0) ended" } ?? "Fiscal year ended"
+                SectionHeader(title: report.kind.title, detail: "\(prefix) \(ResearchDate.display(period.periodEnd)) · USD")
                 if report.periods.count > 1 {
-                    Picker("Revenue mix fiscal year", selection: Binding(get: { period.fiscalYear }, set: { fiscalYear = $0 })) {
-                        ForEach(report.periods) { year in Text("FY\(String(year.fiscalYear))").tag(year.fiscalYear) }
+                    Picker(report.fiscalQuarter == nil ? "Revenue mix fiscal year" : "Revenue mix quarter",
+                           selection: Binding(get: { period.fiscalYear }, set: { fiscalYear = $0 })) {
+                        ForEach(report.periods) { year in Text(periodLabel(year.fiscalYear)).tag(year.fiscalYear) }
                     }.pickerStyle(.menu).tint(Palette.focus)
                         .accessibilityIdentifier("financials.revenueMix.year")
                 }
@@ -492,16 +496,20 @@ struct AnnualRevenueMixSection: View {
                     }
                 }
                 if let source = URL(string: report.sourceUrl) {
-                    CompactSECFilingLink(title: "Original 10-K revenue breakdown", url: source)
+                    CompactSECFilingLink(title: report.sourceTitle, url: source)
                 }
             }
             .padding(.vertical, 8)
-            .accessibilityIdentifier("financials.revenueMix")
         }
     }
 
-    private func row(_ component: OwnerFinancialHistory.AnnualRevenueMix.Component, value: Decimal, total: Decimal,
-                     period: OwnerFinancialHistory.AnnualRevenueMix.Period) -> some View {
+    private func periodLabel(_ fiscalYear: Int) -> String {
+        if let quarter = report.fiscalQuarter { return "Q\(quarter) FY\(String(fiscalYear))" }
+        return "FY\(String(fiscalYear))"
+    }
+
+    private func row(_ component: OwnerFinancialHistory.RevenueMix.Component, value: Decimal, total: Decimal,
+                     period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
         let share = value / total
         return VStack(alignment: .leading, spacing: 5) {
             ViewThatFits(in: .horizontal) {
@@ -540,12 +548,12 @@ struct AnnualRevenueMixSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func label(_ component: OwnerFinancialHistory.AnnualRevenueMix.Component) -> some View {
+    private func label(_ component: OwnerFinancialHistory.RevenueMix.Component) -> some View {
         Text(component.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
     }
 
-    private func figure(_ value: Decimal, _ component: OwnerFinancialHistory.AnnualRevenueMix.Component,
-                        _ period: OwnerFinancialHistory.AnnualRevenueMix.Period) -> some View {
+    private func figure(_ value: Decimal, _ component: OwnerFinancialHistory.RevenueMix.Component,
+                        _ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
         FinancialNumberText(text: format(value), value: value,
                             contextID: "\(report.accession)|\(period.periodEnd)|\(component.rawValue)|\(report.unit)")
             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)

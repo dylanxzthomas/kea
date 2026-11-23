@@ -15,7 +15,9 @@ import secrets
 import stat
 import threading
 
-from .annual_revenue_mix import REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix
+from .annual_revenue_mix import (
+    QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix, extract_quarterly_revenue_mix,
+)
 from .research_api import (
     CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound,
     company_facts_url, filing_url, utc_now, valid_filing_date, valid_iso_timestamp,
@@ -45,11 +47,16 @@ _NVDA_CASH_FLOW_SLOT = "nvda-fy2026-cash-generation"
 _AAPL_REVENUE_MIX_SLOT = "aapl-fy2026-revenue-mix"
 _GOOG_REVENUE_MIX_SLOT = "goog-fy2025-revenue-mix"
 _REVENUE_MIX_SYMBOLS = {_AAPL_REVENUE_MIX_SLOT: "AAPL", _GOOG_REVENUE_MIX_SLOT: "GOOG"}
+_QUARTERLY_MIX_SLOTS = {"aapl-fy2026-q4-revenue-mix": "AAPL", "goog-fy2026-q3-revenue-mix": "GOOG"}
+_QUARTERLY_MIX_ISSUERS = {QUARTERLY_REVENUE_FILES[symbol][0].cik: slot
+                          for slot, symbol in _QUARTERLY_MIX_SLOTS.items()}
 _FILED_FINANCIALS = {
     _TSM_CASH_FLOW_SLOT: (TSM_FY2025.cik, TSM_FY2025_URL, "sec-tsm-annual-cash-flow-receipt-v1"),
     _NVDA_CASH_FLOW_SLOT: (NVDA_FY2026.cik, NVDA_FY2026_URL, "sec-nvda-fy2026-cash-generation-receipt-v1"),
     **{slot: (REVENUE_MIX_LAYOUTS[symbol].filing.cik, REVENUE_MIX_LAYOUTS[symbol].source_url, "sec-annual-revenue-mix-receipt-v1")
        for slot, symbol in _REVENUE_MIX_SYMBOLS.items()},
+    **{slot: (filing.cik, url, "sec-quarterly-revenue-mix-receipt-v1")
+       for slot, symbol in _QUARTERLY_MIX_SLOTS.items() for filing, url in (QUARTERLY_REVENUE_FILES[symbol],)},
 }
 _FILED_FIELDS = {
     TSM_FY2025.cik: (_TSM_CASH_FLOW_SLOT, {"filed_cash_flow_statements": "reports"}),
@@ -442,6 +449,8 @@ def _verified_bytes(cik, raw, header):
                     record["revenue_mix"] = extract_annual_revenue_mix("NVDA", response, retrieved_at=when)
                 except ValueError:
                     pass  # The two parts of the original filing have independent coverage.
+            elif cik in _QUARTERLY_MIX_SLOTS:
+                record["revenue_mix"] = extract_quarterly_revenue_mix(_QUARTERLY_MIX_SLOTS[cik], response, retrieved_at=when)
             else:
                 record["revenue_mix"] = extract_annual_revenue_mix(_REVENUE_MIX_SYMBOLS[cik], response, retrieved_at=when)
         except (ResearchError, ValueError, RecursionError) as exc:
@@ -619,12 +628,16 @@ class OwnerFinancialHistory:
 
     def _present(self, symbol, record, extended=False):
         result = _reader_record(symbol, record, extended)
-        extra = _FILED_FIELDS.get(record["cik"])
-        if self._receipts is not None and extra is not None:
-            slot, fields = extra
-            receipt = self._receipts.read(slot, self.now())
-            if receipt is not None:
-                result.update({field: deepcopy(receipt[key]) for field, key in fields.items() if key in receipt})
+        if self._receipts is not None:
+            extra = _FILED_FIELDS.get(record["cik"])
+            if extra is not None:
+                slot, fields = extra
+                receipt = self._receipts.read(slot, self.now())
+                if receipt is not None:
+                    result.update({field: deepcopy(receipt[key]) for field, key in fields.items() if key in receipt})
+            slot = _QUARTERLY_MIX_ISSUERS.get(record["cik"])
+            if slot is not None and (receipt := self._receipts.read(slot, self.now())) is not None:
+                result["quarterly_revenue_mix"] = deepcopy(receipt["revenue_mix"])
         if self.earnings_archive is not None:
             releases = self.earnings_archive.releases(record["cik"])
             if releases:
@@ -698,6 +711,14 @@ class OwnerFinancialHistory:
         if symbol not in REVENUE_MIX_LAYOUTS:
             raise FinancialHistoryUnavailable()
         slot = _FILED_FIELDS[REVENUE_MIX_LAYOUTS[symbol].filing.cik][0]
+        record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
+        return record["revenue_mix"]
+
+    def import_quarterly_revenue_mix(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
+        """Retain a separate original report for the same quarter of two fiscal years."""
+        if symbol not in QUARTERLY_REVENUE_FILES:
+            raise FinancialHistoryUnavailable()
+        slot = _QUARTERLY_MIX_ISSUERS[QUARTERLY_REVENUE_FILES[symbol][0].cik]
         record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
         return record["revenue_mix"]
 

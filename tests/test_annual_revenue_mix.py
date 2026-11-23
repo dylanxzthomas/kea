@@ -5,17 +5,22 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
-from backend.annual_revenue_mix import REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix
+from backend.annual_revenue_mix import (
+    QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
+    extract_quarterly_revenue_mix,
+)
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
+from backend.source_documents import ExhibitSelection, IndexedDocument
+from tests.test_earnings_headline import _amount_row, _apple_statement, _response, _row
 from tests.test_financial_history import REVENUE, fact, payload
 
 
 NOW = "2026-11-23T16:00:00Z"
 
 
-def source(symbol, *, include_prior=False, mutation=None):
-    layout = REVENUE_MIX_LAYOUTS[symbol]
+def source(symbol, *, include_prior=False, mutation=None, layout=None):
+    layout = layout or REVENUE_MIX_LAYOUTS[symbol]
     contexts, facts = [], []
     for year, start, end in layout.periods[:2 if include_prior else 1]:
         inputs = [(name, member, layout.member_concept, 30) for name, member in layout.components]
@@ -45,7 +50,36 @@ def source(symbol, *, include_prior=False, mutation=None):
     return FetchResponse(200, (mutation(doc) if mutation else doc).encode(), layout.source_url)
 
 
+def apple_exhibit(*, mutate=lambda html: html):
+    filing, url = QUARTERLY_REVENUE_FILES["AAPL"]
+    indexed = IndexedDocument(filing, ExhibitSelection(url.rsplit("/", 1)[1], 2), url, filing.index_url, "a" * 64, NOW, 100)
+    categories = (
+        _row((0, 3, "(1) Net sales by category:")),
+        _amount_row("iPhone", ("6,000", "5,000", "25,000", "24,000"), dollars=True),
+        _amount_row("Mac", ("1,000", "1,000", "3,000", "3,000"), dollars=False),
+        _amount_row("iPad", ("1,000", "1,000", "3,000", "3,000"), dollars=False),
+        _amount_row("Wearables, Home and Accessories", ("1,000", "800", "3,000", "3,000"), dollars=False),
+        _amount_row("Services", ("3,000", "2,200", "12,000", "9,000"), dollars=False),
+        _amount_row("Total net sales", ("12,000", "10,000", "46,000", "42,000"), dollars=True),
+    )
+    return _response(indexed, mutate(_apple_statement().replace("</table>", "".join(categories) + "</table>")))
+
+
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_apple_quarter_uses_categories_and_ignores_cumulative_amounts(self):
+        report = extract_quarterly_revenue_mix("AAPL", apple_exhibit(), retrieved_at=NOW)
+        self.assertEqual(report["fiscal_quarter"], 4)
+        self.assertEqual([row["total"] for row in report["periods"]], ["12000000000", "10000000000"])
+        self.assertEqual(report["periods"][0]["components"]["iphone"], "6000000000")
+        for mutation in (
+            lambda html: html.replace(">6,000<", ">6,001<", 1),
+            lambda html: html.replace("Three Months Ended", "Nine Months Ended"),
+            lambda html: html.replace("25,000", "25,100"),
+            lambda html: html.replace("September 26,", "September 25,"),
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                extract_quarterly_revenue_mix("AAPL", apple_exhibit(mutate=mutation), retrieved_at=NOW)
+
     def test_exact_periods_and_only_the_intended_disclosed_categories(self):
         expected = {"NVDA": ("end_markets", "150000000"), "AAPL": ("products_and_services", "150000000"),
                     "GOOG": ("business_segments", "83000000")}
@@ -85,6 +119,14 @@ class AnnualRevenueMixTests(unittest.TestCase):
                 service.import_annual_revenue_mix("GOOG", exhibit.body, source_url=exhibit.final_url, retrieved_at=NOW, raw_sha256="0" * 64)
             original = sha256(exhibit.body).hexdigest()
             service.import_annual_revenue_mix("GOOG", exhibit.body, source_url=exhibit.final_url, retrieved_at=NOW, raw_sha256=original)
+            quarter = source("GOOG", layout=_ALPHABET_Q3, include_prior=True)
+            service.import_quarterly_revenue_mix("GOOG", quarter.body, source_url=quarter.final_url, retrieved_at=NOW,
+                                                 raw_sha256=sha256(quarter.body).hexdigest())
             restored = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: NOW)
-            self.assertEqual(restored.history("GOOG")["annual_revenue_mix"], restored.history("GOOGL", extended=True)["annual_revenue_mix"])
-            self.assertNotIn("annual_revenue_mix", restored.history("AAPL"))
+            primary = restored.history("GOOG")
+            alias = restored.history("GOOGL", extended=True)
+            self.assertEqual(primary["annual_revenue_mix"], alias["annual_revenue_mix"])
+            self.assertEqual(primary["quarterly_revenue_mix"], alias["quarterly_revenue_mix"])
+            self.assertEqual(primary["quarterly_revenue_mix"]["fiscal_quarter"], 3)
+            self.assertEqual([line["period_end"] for line in primary["quarterly_revenue_mix"]["periods"]], ["2026-09-30", "2025-09-30"])
+            self.assertNotIn("quarterly_revenue_mix", restored.history("AAPL"))

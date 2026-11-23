@@ -206,11 +206,14 @@ def _check_exhibit(source, response, retrieved_at):
             or response.content_encoding.strip().lower() not in {"", "identity"}
             or _stamp(retrieved_at) < _stamp(source.index_retrieved_at)):
         raise _UnprovedHeadline("A bounded, exact SEC earnings exhibit response is required.")
+    return _exhibit_html(response, source.selection.sequence, source.selection.filename)
+
+
+def _exhibit_html(response, sequence, filename):
     start = _ENVELOPE.match(response.body)
     end = _ENVELOPE_END.search(response.body)
     if (start is None or end is None or start.end() >= end.start()
-            or start[1] != str(source.selection.sequence).encode("ascii")
-            or start[2] != source.selection.filename.encode("ascii")):
+            or start[1] != str(sequence).encode("ascii") or start[2] != filename.encode("ascii")):
         raise _UnprovedHeadline("The exhibit envelope conflicts with the bound index selection.")
     body = response.body[start.end():end.start()]
     if _NESTED_ENVELOPE.search(body):
@@ -303,6 +306,35 @@ def _extract_table(parser, *, apple, metric_label):
             raise _UnprovedHeadline("Alphabet's supplemental statement header is ambiguous.")
     current, prior = _quarter_pair(ends, amounts, current_index=0 if apple else 1)
     return label, current, prior, "USD" if units["usd"] is not None else None
+
+
+def apple_earnings_revenue_categories(response, *, filename, sequence):
+    """Read the category footnote against the same statement's printed column groups."""
+    html = _exhibit_html(response, sequence, filename)
+    issuer, heading, label = _STATEMENTS[_APPLE]
+    parser = _StatementParser(issuer, heading)
+    parser.feed(html)
+    parser.close()
+    _reject_block_page(html, parser.visible_text())
+    _, current, prior, _ = _extract_table(parser, apple=True, metric_label=label)
+    rows = [row for row in parser.rows if row.cells]
+    _, _, count = _quarter_headers(rows[0], rows[1], apple=True)
+    marker = {(0, 3): "(1) Net sales by category:"}
+    matches = [index for index, row in enumerate(rows) if row.cells == marker]
+    fields = (("iphone", "iPhone"), ("mac", "Mac"), ("ipad", "iPad"),
+              ("wearables_home_accessories", "Wearables, Home and Accessories"), ("services", "Services"))
+    if len(matches) != 1 or len(rows) != matches[0] + len(fields) + 2:
+        raise _UnprovedHeadline("A unique and complete Apple category footnote is required.")
+    values = {field: _amounts(rows[matches[0] + offset], title, count, dollars=offset == 1)
+              for offset, (field, title) in enumerate(fields, start=1)}
+    totals = _amounts(rows[-1], "Total net sales", count, dollars=True)
+    if (totals != _amounts(rows[5], label, count, dollars=False)
+            or any(sum(amounts) != total for amounts, total in zip(zip(*values.values()), totals))):
+        raise _UnprovedHeadline("Apple's category footnote does not reconcile to net sales.")
+    return (current.period_end.isoformat(), prior.period_end.isoformat()), tuple(
+        (totals[index] * 1_000_000, {field: amounts[index] * 1_000_000 for field, amounts in values.items()})
+        for index in range(2)
+    )
 
 
 def _nvidia_periods(group, month_days, years):
