@@ -66,6 +66,7 @@
         // Different period lengths (a transition period) aren't compared.
         let transition = metric("revenue", [point("300", "2025-07-01", "2025-12-31", issuer: "2488")])
         precondition(SECPeerComparison.rows(first: calendarA, second: transition, firstListing: nvda, secondListing: amd)[0].status == .differentLength)
+        precondition(SECPeerComparison.rows(first: transition, second: transition, firstListing: nvda, secondListing: amd)[0].status == .differentLength)
 
         // Partial coverage: years only one company reports stay listed, explained.
         let gap = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("300", "2022-01-01", "2022-12-31", issuer: "2488")])

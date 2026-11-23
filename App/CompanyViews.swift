@@ -266,8 +266,7 @@ enum SECPeerComparison {
             if first.unit != second.unit { status = .differentUnit }
             else if first.accountingBasis != second.accountingBasis { status = .differentBasis }
             else if gap > week { status = .differentClose }
-            else if let otherStart = day(other.periodStart), let otherEnd = day(other.periodEnd),
-                    abs(otherEnd.timeIntervalSince(otherStart) - end.timeIntervalSince(start)) > week { status = .differentLength }
+            else if !matchingFullYears(start: start, end: end, other: other) { status = .differentLength }
             else if let x = point.decimal, let y = other.decimal {
                 status = .comparable(difference: x - y, higher: x > y ? firstListing : x < y ? secondListing : nil)
             } else { status = .differentUnit }
@@ -277,6 +276,14 @@ enum SECPeerComparison {
         return rows.sorted { max($0.first?.periodEnd ?? "", $0.second?.periodEnd ?? "") > max($1.first?.periodEnd ?? "", $1.second?.periodEnd ?? "") }
     }
 
+    private static func matchingFullYears(start: Date, end: Date, other: OwnerFinancialHistory.Point) -> Bool {
+        guard let otherStart = day(other.periodStart), let otherEnd = day(other.periodEnd) else { return false }
+        let annualDays: ClosedRange<TimeInterval> = 335...395
+        let period = end.timeIntervalSince(start) / 86_400
+        let otherPeriod = otherEnd.timeIntervalSince(otherStart) / 86_400
+        return annualDays.contains(period) && annualDays.contains(otherPeriod) && abs(period - otherPeriod) <= 7
+    }
+
     /// Why a pair isn't computed, with the actual dates or bases.
     static func explanation(_ row: Row, first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
                             firstListing: SECListing, secondListing: SECListing) -> String? {
@@ -284,7 +291,7 @@ enum SECPeerComparison {
         case .comparable: return nil
         case .differentClose:
             return "Fiscal years close on different dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? "")), so they aren't compared."
-        case .differentLength: return "The reported periods differ in length, so they aren't compared."
+        case .differentLength: return "A direct comparison needs two full fiscal years of similar length."
         case .differentBasis: return "Different accounting bases (\(first.accountingBasis) vs \(second.accountingBasis)), so they aren't compared."
         case .differentUnit: return "Different units, so they aren't compared."
         case .onlyFirst: return "\(secondListing.symbol) has no fiscal year near this one in the checked SEC facts."
