@@ -206,6 +206,19 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func trailingFinancials(for company: ResearchCompany, listing: SECListing?) async throws -> SECTrailingFinancials? {
+        var query = [URLQueryItem(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik)]
+        if let listing {
+            guard listing.valid, listing.symbol == company.symbol, listing.cik == company.cik else {
+                throw OwnerResearchError.invalidResponse
+            }
+            query.append(.init(name: "exchange", value: listing.exchange))
+        }
+        let receipt: SECTrailingFinancials? = try await optionalOwnerRead(path: "owner/v1/trailing-financials", query: query)
+        try receipt?.validate(company: company, now: Date())
+        return receipt
+    }
+
     /// A wider SEC listing's attributed analyst snapshot, by its exact ticker, issuer and venue. Nil from
     /// an older server (or a 404 for this identity); 503 is a failure.
     /// An exact listing's as-filed Form 4 purchases and sales. Nil when this desk has no ownership history

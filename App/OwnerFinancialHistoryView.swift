@@ -80,6 +80,7 @@ struct OwnerFinancialHistorySection: View {
                     ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
                 }
                 .pickerStyle(.segmented)
+                CompanyTrailingFinancialsLink(company: company)
                 switch phase {
                 case .loading:
                     ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
@@ -462,6 +463,142 @@ struct OwnerFinancialHistorySection: View {
         } catch {
             guard current == request, !Task.isCancelled, !(error is CancellationError) else { return }
             result = (current, .failed)
+        }
+    }
+}
+
+struct CompanyTrailingFinancialsLink: View {
+    let company: ResearchCompany
+    var listing: SECListing?
+
+    var body: some View {
+        NavigationLink {
+            CompanyTrailingFinancialsView(company: company, listing: listing)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Trailing 12 months").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Revenue, profit and cash flow from filed results")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("company.financials.trailing")
+    }
+}
+
+private struct CompanyTrailingFinancialsView: View {
+    let company: ResearchCompany
+    let listing: SECListing?
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var attempt = 0
+    @State private var loaded: (session: UUID, report: SECTrailingFinancials.Report?)?
+    @State private var failedSession: UUID?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                SectionHeader(title: company.name)
+                if !owner.isConnected {
+                    Text("Connect Kea to load the latest filed financials.").foregroundStyle(Palette.muted)
+                } else if failedSession == owner.sessionID {
+                    Text("Trailing financials couldn’t load.").foregroundStyle(Palette.muted)
+                    Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                } else if let loaded, loaded.session == owner.sessionID {
+                    if let report = loaded.report {
+                        figures(report)
+                    } else {
+                        Text("A comparable 12-month period is unavailable from the retained filings.").foregroundStyle(Palette.muted)
+                    }
+                } else {
+                    ProgressView("Reading stated results")
+                }
+                if let source = company.edgarURL {
+                    SafariLinkButton(title: "Open SEC company filings", url: source, prominent: false)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Trailing 12 months").navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(owner.sessionID)|\(attempt)") {
+            let session = owner.sessionID
+            guard owner.isConnected else { return }
+            loaded = nil
+            failedSession = nil
+            do {
+                let receipt = try await owner.readTrailingFinancials(for: company, listing: listing)
+                guard !Task.isCancelled, session == owner.sessionID else { return }
+                loaded = (session, receipt?.report)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, session == owner.sessionID else { return }
+                failedSession = session
+            }
+        }
+    }
+
+    private func figures(_ report: SECTrailingFinancials.Report) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text("\(ResearchDate.display(report.periodStart)) to \(ResearchDate.display(report.periodEnd))")
+                .font(.subheadline.weight(.semibold))
+            Text("\(report.unit) billions · \(report.accountingBasis)")
+                .font(.caption).foregroundStyle(Palette.muted)
+            ForEach(report.metrics) { metric in
+                if let value = metric.value {
+                    LabeledContent(metric.id.label, value: number(value / 1_000_000_000))
+                        .font(.subheadline).monospacedDigit()
+                }
+            }
+            if let operating = report.metrics.first(where: { $0.id == .operatingCashFlow })?.value,
+               let outlays = report.metrics.first(where: { $0.id == .capitalExpenditure })?.value {
+                LabeledContent("Free cash flow proxy", value: number((operating - outlays) / 1_000_000_000))
+                    .font(.subheadline).monospacedDigit()
+            }
+            Hairline()
+            Text(report.method == .annual ? "The latest compatible fiscal year is shown as reported." :
+                    "Kea adds the current year to date to the last fiscal year and subtracts the same months from the prior year.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            DisclosureGroup("Exact figures and calculation") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(report.unit).font(.caption).foregroundStyle(Palette.muted)
+                    ForEach(report.metrics) { metric in
+                        Text(exact(metric)).font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    }
+                }.padding(.vertical, 8)
+            }.tint(Palette.focus)
+            original(report.annualFiling, title: "Annual")
+            if let interim = report.interimFiling {
+                original(interim, title: "Interim")
+            }
+            Text("Source checked \(ownerClock(report.retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func number(_ value: Decimal) -> String {
+        value.formatted(.number.precision(.fractionLength(0...3)).locale(locale))
+    }
+
+    private func exact(_ metric: SECTrailingFinancials.Report.Metric) -> String {
+        let decimal = { (raw: String) in
+            SECTrailingFinancials.Report.Metric.amount(raw)?
+                .formatted(.number.precision(.fractionLength(0...8)).locale(locale)) ?? raw
+        }
+        if let current = metric.currentYtd, let previous = metric.priorYtd {
+            return "\(metric.id.label)  \(decimal(metric.annual)) + \(decimal(current)) − \(decimal(previous)) = \(decimal(metric.trailing))"
+        }
+        return "\(metric.id.label)  \(decimal(metric.trailing))"
+    }
+
+    @ViewBuilder private func original(_ filing: SECTrailingFinancials.Report.Filing, title: String) -> some View {
+        if let url = filing.url {
+            CompactSECFilingLink(title: "\(title) Form \(filing.form) · \(ResearchDate.display(filing.filedAt))", url: url)
         }
     }
 }

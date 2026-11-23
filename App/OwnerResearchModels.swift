@@ -1,5 +1,161 @@
 import Foundation
 
+struct SECTrailingFinancials: Decodable {
+    enum Status: String, Decodable { case available, unavailable }
+
+    struct Report: Decodable {
+        enum Method: String, Decodable { case annual, annualPlusYtd = "annual_plus_ytd" }
+
+        struct Filing: Decodable {
+            let accession: String
+            let form: String
+            let filedAt: String
+            let periodStart: String
+            let periodEnd: String
+            let filingUrl: String
+
+            var url: URL? { URL(string: filingUrl) }
+
+            func valid(issuer: Int, observed: Date, annual: Bool) -> Bool {
+                guard let start = Report.day(periodStart), let end = Report.day(periodEnd), let filed = Report.day(filedAt),
+                      start < end, end <= filed, filed <= observed,
+                      accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                      filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/\(accession)-index.html" else { return false }
+                if annual {
+                    return ["10-K", "20-F", "40-F"].contains(form) && (350...380).contains(Report.days(from: start, through: end))
+                }
+                return form == "10-Q" && Report.interimLengths.contains { $0.contains(Report.days(from: start, through: end)) }
+            }
+        }
+
+        struct Metric: Decodable, Identifiable {
+            enum ID: String, Decodable {
+                case revenue, operatingIncome = "operating_income", netIncome = "net_income"
+                case operatingCashFlow = "operating_cash_flow", grossProfit = "gross_profit", capitalExpenditure = "capital_expenditure"
+
+                var label: String {
+                    switch self {
+                    case .revenue: "Revenue"
+                    case .operatingIncome: "Operating income"
+                    case .netIncome: "Net income"
+                    case .operatingCashFlow: "Operating cash flow"
+                    case .grossProfit: "Gross profit"
+                    case .capitalExpenditure: "Capital expenditure"
+                    }
+                }
+
+                var usGaap: Set<String> {
+                    switch self {
+                    case .revenue: ["RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "Revenues"]
+                    case .operatingIncome: ["OperatingIncomeLoss"]
+                    case .netIncome: ["NetIncomeLoss", "ProfitLoss"]
+                    case .operatingCashFlow: ["NetCashProvidedByUsedInOperatingActivities"]
+                    case .grossProfit: ["GrossProfit"]
+                    case .capitalExpenditure: ["PaymentsToAcquirePropertyPlantAndEquipment"]
+                    }
+                }
+
+                var ifrs: Set<String> {
+                    switch self {
+                    case .revenue: ["Revenue"]
+                    case .operatingIncome: ["ProfitLossFromOperatingActivities"]
+                    case .netIncome: ["ProfitLoss"]
+                    case .operatingCashFlow: ["CashFlowsFromUsedInOperatingActivities"]
+                    case .grossProfit: ["GrossProfit"]
+                    case .capitalExpenditure: []
+                    }
+                }
+            }
+
+            let id: ID
+            let concept: String
+            let annual: String
+            let currentYtd: String?
+            let priorYtd: String?
+            let trailing: String
+
+            var value: Decimal? { Self.amount(trailing) }
+
+            static func amount(_ string: String) -> Decimal? {
+                guard string.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+                return Decimal(string: string, locale: Locale(identifier: "en_US_POSIX"))
+            }
+
+            func valid(basis: String, interim: Bool) -> Bool {
+                guard (basis == "US GAAP" ? id.usGaap : id.ifrs).contains(concept),
+                      let annual = Self.amount(annual), let value else { return false }
+                var amounts = [annual, value]
+                if interim {
+                    guard let current = currentYtd.flatMap(Self.amount), let previous = priorYtd.flatMap(Self.amount),
+                          value == annual + current - previous else { return false }
+                    amounts += [current, previous]
+                } else if currentYtd != nil || priorYtd != nil || value != annual {
+                    return false
+                }
+                if id == .revenue { return amounts.allSatisfy { $0 > 0 } }
+                if id == .capitalExpenditure { return amounts.allSatisfy { $0 >= 0 } }
+                return true
+            }
+        }
+
+        let periodStart: String
+        let periodEnd: String
+        let unit: String
+        let accountingBasis: String
+        let method: Method
+        let retrievedAt: String
+        let sourceSha256: String
+        let annualFiling: Filing
+        let interimFiling: Filing?
+        let priorYtdEnd: String?
+        let metrics: [Metric]
+
+        private static let interimLengths = [77...105, 168...196, 259...287]
+        private static func day(_ value: String) -> Date? {
+            guard value.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+        }
+        private static func days(from start: Date, through end: Date) -> Int {
+            Int(end.timeIntervalSince(start) / 86_400) + 1
+        }
+
+        func valid(cik: String, now: Date) -> Bool {
+            guard let issuer = Int(cik), issuer > 0, unit == (cik == "0001046179" ? "TWD" : "USD"),
+                  ["US GAAP", "IFRS"].contains(accountingBasis),
+                  sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  let observed = OwnerFilingCheckValidator.timestamp(retrievedAt), observed <= now.addingTimeInterval(60),
+                  let start = Self.day(periodStart), let end = Self.day(periodEnd),
+                  (350...380).contains(Self.days(from: start, through: end)), now.timeIntervalSince(end) < 551 * 86_400,
+                  annualFiling.valid(issuer: issuer, observed: observed, annual: true),
+                  metrics.first?.id == .revenue, metrics.count <= 6, Set(metrics.map(\.id)).count == metrics.count,
+                  metrics.allSatisfy({ $0.valid(basis: accountingBasis, interim: method == .annualPlusYtd) }) else { return false }
+            if method == .annual {
+                return interimFiling == nil && priorYtdEnd == nil && periodStart == annualFiling.periodStart && periodEnd == annualFiling.periodEnd
+            }
+            guard let interim = interimFiling, interim.valid(issuer: issuer, observed: observed, annual: false),
+                  interim.accession != annualFiling.accession, interim.periodEnd == periodEnd,
+                  let interimStart = Self.day(interim.periodStart), let annualEnd = Self.day(annualFiling.periodEnd),
+                  let annualStart = Self.day(annualFiling.periodStart), let priorEnd = priorYtdEnd.flatMap(Self.day),
+                  interimStart == annualEnd.addingTimeInterval(86_400), start == priorEnd.addingTimeInterval(86_400),
+                  annualStart < priorEnd, priorEnd < annualEnd else { return false }
+            return abs(Self.days(from: interimStart, through: end) - Self.days(from: annualStart, through: priorEnd)) <= 7
+        }
+    }
+
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: Status
+    let report: Report?
+
+    func validate(company: ResearchCompany, now: Date) throws {
+        guard schemaVersion == "sec-trailing-financials-v1", company.symbol == symbol, company.cik == cik,
+              status == .available ? report?.valid(cik: cik, now: now) == true : report == nil else {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+}
+
 struct SECValuationReference: Decodable {
     enum Status: String, Decodable { case available, unavailable, notCovered = "not_covered" }
 

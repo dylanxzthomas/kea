@@ -10,6 +10,7 @@ struct OwnerResearchLoaders {
     var financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var valuationReference: ((ResearchCompany) async throws -> SECValuationReference?)?
+    var trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
@@ -44,6 +45,7 @@ struct OwnerResearchLoaders {
         financialHistory = { try await client.financialHistory(company: $0) }
         extendedFinancialHistory = { try await client.financialHistory(company: $0, depth: .extended) }
         valuationReference = { try await client.valuationReference(for: $0) }
+        trailingFinancials = { try await client.trailingFinancials(for: $0, listing: $1) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
@@ -80,6 +82,7 @@ struct OwnerResearchLoaders {
          financialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          valuationReference: ((ResearchCompany) async throws -> SECValuationReference?)? = nil,
+         trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
@@ -128,6 +131,7 @@ struct OwnerResearchLoaders {
         self.financialHistory = financialHistory
         self.extendedFinancialHistory = extendedFinancialHistory
         self.valuationReference = valuationReference
+        self.trailingFinancials = trailingFinancials
         self.tsmQuarterReport = tsmQuarterReport
         self.antAnnualReport = antAnnualReport
         self.filingWatch = filingWatch
@@ -613,6 +617,22 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, sessionID == session else { throw CancellationError() }
         try result?.validate(company: company, now: now())
         return result
+    }
+
+    func readTrailingFinancials(for company: ResearchCompany, listing: SECListing?) async throws -> SECTrailingFinancials? {
+        try Task.checkCancellation()
+        guard isConnected, let load = loaders?.trailingFinancials else { return nil }
+        if let listing {
+            guard listing.valid, listing.symbol == company.symbol, listing.cik == company.cik else { return nil }
+        } else {
+            guard companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+        }
+        let session = sessionID
+        let receipt = try await load(company, listing)
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        try receipt?.validate(company: company, now: now())
+        return receipt
     }
 
     func readFinancialHistory(for company: ResearchCompany, depth: FinancialHistoryDepth = .recent) async throws -> OwnerFinancialHistory {

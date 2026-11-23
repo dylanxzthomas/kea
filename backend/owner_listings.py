@@ -20,6 +20,7 @@ from .owner_business import ListedBusinessSources
 from .owner_insider_recent import refresh_recent_insider
 from .owner_report_context import ListedReportContext
 from .owner_stock_screen import read_reported_screen
+from .owner_trailing_financials import trailing_financials
 from .owner_valuation_reference import valuation_reference
 from .research_api import (
     MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
@@ -417,6 +418,9 @@ class OwnerSECListings:
 
     def dcf_reference(self, company):
         return valuation_reference(self._history_archive, company, now=self._now())
+
+    def trailing_financials(self, company):
+        return trailing_financials(self._history_archive, company, now=self._now())
 
     def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False):
         cik = listing["cik"]

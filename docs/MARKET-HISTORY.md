@@ -25,6 +25,10 @@ The November 23 backfill increased the active archive to **109,759 observations 
 
 The bulk importer can also seek directly to selected issuer members in the official nightly SEC ZIP. Each partial response must match the same archive version and length. The importer checks each member's ZIP integrity and issuer CIK, retains the exact Company Facts bytes and their digest, and records the archive version and requested coverage. A live check loaded three exact public issuers with 2.53 MB transferred from the 1.43 GB archive. The `backend.market_history_bulk` command takes an existing SEC contact, `--database`, repeated ten-digit `--cik` values, and an optional byte budget. [SEC nightly bulk archive](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
 
+The next November 23 backfill retained 494,965 reported observations across 215 issuers. Continuous acquisition took coverage to 216 issuers at the following live check. The linked stock screens returned 183 issuers with quarterly reported revenue growth, 174 with annual operating margin, 199 with annual operating cash flow margin, and 147 with annual free cash flow margin and matching source operands.
+
+Trailing financials use the original annual amount plus the current year-to-date amount less the same prior-year interval. The two interim values must come from the same filing and concept. This preserves the fiscal basis, avoids combining standalone quarters with year-to-date figures, and allows the reader to verify each value against the original filings. Alphabet's September 2026 report provided USD 357.269 billion in current and USD 289.007 billion in prior-year revenue through September. Combined with the FY2025 annual revenue of USD 402.836 billion, the trailing 12-month figure is USD 471.098 billion. [Alphabet 2025 annual filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm) · [Alphabet September 2026 quarterly filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm)
+
 ```mermaid
 flowchart LR
     SEC["SEC Company Facts"] --> Receipts["Verified issuer snapshots"]

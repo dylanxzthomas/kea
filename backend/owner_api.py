@@ -29,6 +29,7 @@ from .owner_listings import (
     holding_queries, holdings_response, listing_search_response,
 )
 from .owner_stock_screen import STOCK_SCREEN_ROUTE, supported_screen
+from .owner_trailing_financials import TRAILING_FINANCIALS_ROUTE
 from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER,
                            MARKET_PREFIX, MARKET_RANGES,
@@ -377,6 +378,27 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(404, {"error": "No valuation source was verified for this exact issuer."})
                         return
                     self.send_json(200, service.listings.dcf_reference(company))
+                    return
+                if target.path == TRAILING_FINANCIALS_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    if set(values) not in ({"symbol", "cik"}, {"symbol", "cik", "exchange"}) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    if service.listings is None:
+                        self.send_json(404, {"error": "Financial history is unavailable."})
+                        return
+                    symbol, cik = values["symbol"][0], values["cik"][0]
+                    try:
+                        if "exchange" in values:
+                            company = service.listings.confirmed_listing(symbol, cik, values["exchange"][0])
+                        else:
+                            company = COMPANY_BY_SYMBOL.get(symbol)
+                            if company is None or company["cik"] != cik:
+                                raise ListingNotFound("This stock and issuer did not match.")
+                        self.send_json(200, service.listings.trailing_financials(company))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "No verified financial history for this listing identity."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC listing identity is temporarily unavailable."})
                     return
                 if target.path == HOLDINGS_FILINGS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)

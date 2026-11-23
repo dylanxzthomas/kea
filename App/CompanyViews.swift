@@ -1425,6 +1425,8 @@ private struct SECListingReader: View {
     @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
         if receipt.financialsRetrievedAt != nil {
             SECListingFinancials(listing: listing, receipt: receipt)
+            CompanyTrailingFinancialsLink(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                          listing: listing)
             SECListingStatements(listing: listing, receipt: receipt)
             valuation(receipt)
         } else {
