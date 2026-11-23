@@ -32,6 +32,8 @@ Upcoming earnings-calendar events support device-local reminders. The simulator 
 
 Build 13 includes the original TSMC annual statements, long-term dividend history, local reporting reminders and monthly sales results in the calendar. A generic iPhone release compiled and is staged at `.cache/device-builds/Kea-build-13-unsigned-5kg185_5/Kea.app` from `df8f399`. The paired phone remains unavailable and the earlier signing request is pending.
 
+The later private service directory covers 13 listings. Its native HTTPS client verified AMD’s USD 13.377 billion in quarterly revenue for September 26, 2026 and Broadcom’s USD 29.591 billion for August 2, 2026, each with the original 10-Q. These issuers are available for on-demand research and comparison. The automatic filing monitor still covers the five configured issuers. The client also verified a TSMC October monthly revenue result and its original SEC filing in the calendar projection. [AMD 10-Q](https://www.sec.gov/Archives/edgar/data/2488/000000248826000191/amd-20260926.htm) · [Broadcom 10-Q](https://www.sec.gov/Archives/edgar/data/1730168/000173016826000080/avgo-20260802.htm)
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.

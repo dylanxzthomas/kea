@@ -48,7 +48,7 @@ struct TodayView: View {
     private var filter: TodayFilter { TodayFilter(rawValue: filterRaw) ?? .all }
     private var filtered: [ResearchBrief] { store.items.filter { filter.matches($0, isRead: store.isRead($0.id)) } }
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
-    private var showsWatchedCompanies: Bool { owner.isConnected && store.mode != .demo }
+    private var showsWatchedCompanies: Bool { PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode) }
     private var privateDeskOnly: Bool { owner.isConnected && store.mode == nil }
 
     var body: some View {

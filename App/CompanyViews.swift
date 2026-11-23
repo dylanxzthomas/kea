@@ -1353,6 +1353,7 @@ private struct CompanyComparisonDesk: View {
     @Environment(\.dismiss) private var dismiss
     private let openFinancials: (String, Period) -> Void
     private let comparisonLimit = 4
+    private let chipPeers = ["NVDA", "AMD", "AVGO"]
 
     @State private var period: Period
     private enum Filter: Hashable { case preset(ComparisonFilter), saved(String) }
@@ -1360,6 +1361,7 @@ private struct CompanyComparisonDesk: View {
     @State private var filter = Filter.preset(.all)
     @State private var selections: [String]
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
+    @State private var reportSession: UUID?
     @State private var finished = false
     @State private var attempt = 0
     @State private var exportDocument: ComparisonCSVDocument?
@@ -1405,8 +1407,15 @@ private struct CompanyComparisonDesk: View {
             let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
             return ComparisonFigures(sample: metrics)
         }
+        guard owner.isConnected, reportSession == owner.sessionID else { return nil }
         return reports[ticker]?[period]
     }
+
+    private var loadKey: LoadKey {
+        LoadKey(attempt: attempt, companies: companies, session: !demo && owner.isConnected ? owner.sessionID : nil)
+    }
+
+    private var currentReportsFinished: Bool { reportSession == loadKey.session && finished }
 
     var body: some View {
         NavigationStack {
@@ -1452,8 +1461,8 @@ private struct CompanyComparisonDesk: View {
                             }
                         }.font(.subheadline.weight(.semibold))
                         let visible = screenedCompanies
-                        if !demo && !finished { ProgressView("Reading filings…") }
-                        if visible.isEmpty && (finished || demo) {
+                        if !demo && !currentReportsFinished { ProgressView("Reading filings…") }
+                        if visible.isEmpty && (currentReportsFinished || demo) {
                             Text("No companies with available figures meet this filter.").font(.subheadline)
                             if filter != .preset(.all) { Button("Show all companies") { select(.preset(.all)) } }
                         }
@@ -1461,7 +1470,7 @@ private struct CompanyComparisonDesk: View {
                             screenRow(company)
                             Hairline()
                         }
-                        if !demo && finished { Button("Refresh financials") { attempt += 1 } }
+                        if !demo && currentReportsFinished { Button("Refresh financials") { attempt += 1 } }
                     }
                 }.padding(20).readableWidth()
             }.canvasBackground()
@@ -1473,7 +1482,7 @@ private struct CompanyComparisonDesk: View {
                 exportDocument = nil
             }
             .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
-            .task(id: LoadKey(attempt: attempt, companies: companies)) { await load() }
+            .task(id: loadKey) { await load(loadKey) }
             .onAppear {
                 if restoreFilter, let screen = screens.first(where: { $0.id == lastScreenID }) {
                     select(.saved(screen.id))
@@ -1483,7 +1492,11 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    private struct LoadKey: Hashable { let attempt: Int; let companies: [ResearchCompany] }
+    private struct LoadKey: Hashable {
+        let attempt: Int
+        let companies: [ResearchCompany]
+        let session: UUID?
+    }
 
     private var screenedCompanies: [ResearchCompany] {
         if case .preset(let preset) = filter { return companies.filter { preset.includes(figures($0.symbol)) } }
@@ -1580,6 +1593,14 @@ private struct CompanyComparisonDesk: View {
     private var comparisonTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.headline)
+            if selections.count == 1, let ticker = selections.first, chipPeers.contains(ticker) {
+                let supported = Set(companies.map(\.symbol))
+                let peers = chipPeers.filter { $0 != ticker && supported.contains($0) && figures($0) != nil }
+                if !peers.isEmpty {
+                    Button("Add \(peers.joined(separator: " and "))") { selections.append(contentsOf: peers) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }
             if selections.count >= 2 && selections.contains(where: { figures($0) != nil }) {
                 Button("Export comparison CSV") {
                     let rows = selections.map { (ticker: $0, figures: figures($0)) }
@@ -1635,19 +1656,26 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    @MainActor private func load() async {
-        guard !demo, owner.isConnected else { return }
+    @MainActor private func load(_ request: LoadKey) async {
+        guard let session = request.session, request == loadKey else { return }
+        if reportSession != session {
+            reports = [:]
+            reportSession = session
+        }
         finished = false
-        let session = owner.sessionID
+        let selected = Set(selections)
+        let priority = selected.isDisjoint(with: chipPeers) ? selected : selected.union(chipPeers)
+        let ordered = request.companies.filter { priority.contains($0.symbol) }
+            + request.companies.filter { !priority.contains($0.symbol) }
         await withTaskGroup(of: (String, [Period: ComparisonFigures]).self) { group in
-            var pending = companies.makeIterator()
+            var pending = ordered.makeIterator()
             for _ in 0..<2 {
                 if let company = pending.next() {
                     group.addTask { @MainActor in (company.symbol, await comparisonReports(for: company)) }
                 }
             }
             for await (ticker, series) in group {
-                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else {
+                guard !Task.isCancelled, request == loadKey else {
                     group.cancelAll()
                     return
                 }
@@ -1657,7 +1685,7 @@ private struct CompanyComparisonDesk: View {
                 }
             }
         }
-        if !Task.isCancelled { finished = true }
+        if !Task.isCancelled, request == loadKey { finished = true }
     }
 
     @MainActor private func comparisonReports(for company: ResearchCompany) async -> [Period: ComparisonFigures] {
