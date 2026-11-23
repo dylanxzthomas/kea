@@ -29,6 +29,7 @@ _EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 _FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
+_BUSINESS_REPORTS = {"10-K", "20-F", "40-F"}
 _SEARCH_SECONDS = 8
 _DETAIL_SECONDS = 12
 _FIELDS = ("cik", "name", "ticker", "exchange")
@@ -108,7 +109,7 @@ def _search(listings, query):
     return [listing for _, listing in sorted(ranked)[:_LISTING_LIMIT]]
 
 
-def _recent_filings(listing, snapshot):
+def _filed_records(listing, snapshot):
     payload = snapshot.payload
     tickers = payload.get("tickers")
     if (_issuer_cik(payload.get("cik")) != listing["cik"] or type(tickers) is not list
@@ -138,7 +139,48 @@ def _recent_filings(listing, snapshot):
             ambiguous.add(accession)
         records.setdefault(accession, filing)
     return sorted((row for key, row in records.items() if key not in ambiguous),
-                  key=lambda row: (row["filed_at"], row["accession"]), reverse=True)[:_LISTING_LIMIT]
+                  key=lambda row: (row["filed_at"], row["accession"]), reverse=True)
+
+
+def _profile_text(value, limit):
+    if isinstance(value, str) and len(value) <= limit and value.isprintable():
+        return " ".join(value.split()) or None
+    return None
+
+
+def _name_day(value, checked_through):
+    if isinstance(value, str):
+        if valid_filing_date(value):
+            return value if value <= checked_through else None
+        try:
+            _clock(value)
+        except ValueError:
+            return None
+        if value[10:11] == "T" and valid_filing_date(value[:10]) and value[:10] <= checked_through:
+            return value[:10]
+    return None
+
+
+def _company_profile(snapshot, filings):
+    data = snapshot.payload
+    sic = data.get("sic")
+    label = _profile_text(data.get("sicDescription"), 160)
+    industry = {"code": sic, "name": label} if label and isinstance(sic, str) and re.fullmatch(r"[0-9]{4}", sic, re.ASCII) else None
+    business_report = next((row for row in filings if row["form"] in _BUSINESS_REPORTS), None)
+    checked_through = _clock(snapshot.retrieved_at).date().isoformat()
+    raw_names = data.get("formerNames")
+    names = set()
+    if type(raw_names) is list and len(raw_names) <= 2000:
+        for row in raw_names:
+            if not isinstance(row, dict) or (name := _profile_text(row.get("name"), 200)) is None:
+                continue
+            start = _name_day(row.get("from"), checked_through)
+            end = _name_day(row.get("to"), checked_through)
+            if start is None or end is None or start <= end:
+                names.add((name, start, end))
+    top = sorted(names, key=lambda row: (row[2] or row[1] or "", row[1] or "", row[2] or "", row[0]), reverse=True)[:8]
+    return {"industry": industry, "former_names": [{"name": name, "from": start, "to": end} for name, start, end in top],
+            "business_report": business_report}
 
 
 def _issuer_financials(listing, payload, captured_at):
@@ -278,11 +320,13 @@ class OwnerSECListings:
         if listing is None:
             raise ListingNotFound("SEC does not currently associate that ticker and exchange with the selected company.")
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
-                  "financials_retrieved_at": None, "filings": [], "annual_metrics": []}
+                  "financials_retrieved_at": None, "filings": [], "annual_metrics": [], "company_profile": None}
         try:
             snapshot = self._sec.submissions_snapshot(listing, deadline=deadline)
-            record["filings"] = _recent_filings(listing, snapshot)
+            filings = _filed_records(listing, snapshot)
+            record["filings"] = filings[:_LISTING_LIMIT]
             record["filings_retrieved_at"] = snapshot.retrieved_at
+            record["company_profile"] = _company_profile(snapshot, filings)
         except ListingNotFound:
             raise
         except (ResearchError, OSError, ValueError, RecursionError):

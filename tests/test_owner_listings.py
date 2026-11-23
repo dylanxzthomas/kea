@@ -110,6 +110,26 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(request(self.owner, DETAIL)[0], 404)
         self.assertNotIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
 
+    def test_profile_finds_an_original_annual_report_beyond_recent_filings(self):
+        snapshot = self.responses[SUBMISSIONS]
+        former = {"name": "Palantir Technologies Inc", "from": "2005-03-22T05:00:00.000Z", "to": "2011-09-07T04:00:00.000Z"}
+        snapshot.update({"sic": "7372", "sicDescription": "Services-Prepackaged Software", "formerNames": [former, former,
+                         {"name": "Invalid range", "from": "2005-01-01", "to": "2004-01-01"}, {"name": "\x00"}]})
+        recent = snapshot["filings"]["recent"]
+        for value in range(10, 25):
+            recent["accessionNumber"].append(f"{CIK}-26-{value:06}")
+            recent["form"].append("8-K" if value != 24 else "10-K/A")
+            recent["filingDate"].append("2026-09-15")
+            recent["primaryDocument"].append(f"update{value}.htm")
+        result = request(self.owner, DETAIL)[1]
+        self.assertEqual(len(result["filings"]), 12)
+        self.assertFalse(any(row["form"] == "10-K" for row in result["filings"]))
+        profile = result["company_profile"]
+        self.assertEqual(profile["industry"], {"code": "7372", "name": "Services-Prepackaged Software"})
+        self.assertEqual(profile["former_names"], [{"name": former["name"], "from": "2005-03-22", "to": "2011-09-07"}])
+        self.assertEqual(profile["business_report"]["accession"], FILING_ID)
+        self.assertEqual(profile["business_report"]["form"], "10-K")
+
     def test_unavailable_facts_preserve_original_filings_and_clock(self):
         self.responses[FACTS]["cik"] = 123
         status, value, _ = request(self.owner, DETAIL)

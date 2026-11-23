@@ -74,6 +74,7 @@ flowchart TD
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC
     SearchSEC --> SECCompany["Verified SEC listing · annual financials and original filings"]
+    SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
     Portfolio --> Hub
@@ -158,6 +159,7 @@ flowchart TD
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | SEC listing search and reader | Find a listing by symbol or company name. Recheck exact ticker, exchange and SEC issuer before opening published filings and up to five annual periods per available metric | Authenticated `/owner/v1/listings` and `/owner/v1/listing`, official SEC ticker associations, Submissions and Company Facts, and the as-filed SQLite history. Brokerage lookup sends the held ticker and matches the reported MIC to the SEC exchange |
+| Analyst estimates and ratings | Forecast ranges and contributors by annual period, plus dated changes from named firms. Actuals have separate SEC evidence | Private `/owner/v1/analyst` with the optional Financial Modeling Prep adapter, subject to the provider's agreed display rights |
 | Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Company filing browser | Filter an issuer’s recent SEC filings by category or form, sort by date, and open the original document or filing index | Retained private monitor data and an explicit single-company SEC check |
