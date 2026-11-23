@@ -249,7 +249,6 @@ enum SECPeerComparison {
     static func rows(first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
                      firstListing: SECListing, secondListing: SECListing) -> [Row] {
         let week: TimeInterval = 7 * 86_400
-        func day(_ text: String) -> Date? { OwnerFilingCheckValidator.timestamp(text, dateAllowed: true) }
         let a = first.points.sorted { $0.periodEnd > $1.periodEnd }
         var remaining = second.points.sorted { $0.periodEnd > $1.periodEnd }
         var rows: [Row] = []
@@ -276,11 +275,15 @@ enum SECPeerComparison {
         return rows.sorted { max($0.first?.periodEnd ?? "", $0.second?.periodEnd ?? "") > max($1.first?.periodEnd ?? "", $1.second?.periodEnd ?? "") }
     }
 
+    private static func day(_ text: String) -> Date? {
+        OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
+    }
+
     private static func matchingFullYears(start: Date, end: Date, other: OwnerFinancialHistory.Point) -> Bool {
         guard let otherStart = day(other.periodStart), let otherEnd = day(other.periodEnd) else { return false }
-        let annualDays: ClosedRange<TimeInterval> = 335...395
-        let period = end.timeIntervalSince(start) / 86_400
-        let otherPeriod = otherEnd.timeIntervalSince(otherStart) / 86_400
+        let annualDays: ClosedRange<TimeInterval> = 350...380
+        let period = end.timeIntervalSince(start) / 86_400 + 1
+        let otherPeriod = otherEnd.timeIntervalSince(otherStart) / 86_400 + 1
         return annualDays.contains(period) && annualDays.contains(otherPeriod) && abs(period - otherPeriod) <= 7
     }
 
