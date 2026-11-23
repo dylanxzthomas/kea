@@ -8,6 +8,8 @@ The simulator successfully switched the combined account-value chart between USD
 
 The server-side SnapTrade connection portal is read-only and remains disabled without configured Personal credentials. HTTP checks covered explicit authenticated setup, short-lived URL validation, and retention of independent cached histories for different accounts. The existing iPhone remains on build 15 pending a consolidated update.
 
+A combined simulator run verified Portfolio's Connect action, return from the authored read-only consent screen, account reload and the pending-account message. It also verified the price effect for an individual linked account and its disappearance when switching to an account with no comparable quote. The same simulator showed Microsoft's official quarter and annual segment bases from a replay of the real SEC receipts. SnapTrade's live consent requires server credentials and the account owner's action. [Actual Claude connection work](../tasks/CLAUDE-88-READ-ONLY-BROKERAGE-PORTAL-RESULT.md)
+
 Today’s watchlist highlights now lead to up to three exact issuer events and the dated watchlist digest. The simulator opened NVIDIA’s exact event from a secondary card, reached an original filing through the digest, and retained a filing accession query after the source closed. The simulator used authored disclosures.
 
 Portfolio opens directly from Today. The simulator switched between two local portfolios and All portfolios, kept separate holdings in the same ticker, verified combined amounts by currency, and opened a holding inside Today. Company About uses a common structure across 13 listings and includes issuer-sourced brief histories.

@@ -1184,10 +1184,12 @@ private struct LinkedBrokerageAccounts: View {
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
     @State private var connect: ConnectState = .idle
+    @State private var portalAttempt: UUID?
+    @State private var portalSession: UUID?
     /// The short-lived portal link, held only in memory while the browser is open.
     @State private var portal: PortalLink?
 
-    private struct PortalLink: Identifiable { let id = UUID(); let url: URL; let session: UUID }
+    private struct PortalLink: Identifiable { let id = UUID(); let url: URL }
 
     private enum ConnectState: Equatable {
         case idle, opening, returned, tryAgain, unavailable, failed, notConfigured, unsupported
@@ -1274,13 +1276,20 @@ private struct LinkedBrokerageAccounts: View {
         // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
         // counts as success: the accounts are simply read again.
         .fullScreenCover(item: $portal, onDismiss: {
-            guard owner.isConnected else { connect = .idle; return }
+            defer { portalSession = nil }
+            guard owner.isConnected, portalSession == owner.sessionID else { connect = .idle; return }
             connect = .returned
             snapshotPass += 1
         }) { link in SafariView(url: link.url).ignoresSafeArea() }
-        .onChange(of: owner.sessionID) { _, _ in portal = nil; connect = .idle }
+        .onChange(of: owner.sessionID) { _, _ in portalAttempt = nil; portal = nil; connect = .idle }
+        .onDisappear { if portal == nil { portalAttempt = nil } }
         .privacySensitive()
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)|\(snapshotPass)") { await load() }
+        .task(id: portalAttempt) {
+            guard let attempt = portalAttempt else { return }
+            await openPortal()
+            if portalAttempt == attempt { portalAttempt = nil }
+        }
         .task(id: scenePhase == .active ? quoteRequest : nil) {
             guard scenePhase == .active, let request = quoteRequest else { return }
             await trackPrices { await readQuotes(for: request) }
@@ -1360,7 +1369,11 @@ private struct LinkedBrokerageAccounts: View {
     @MainActor private func load() async {
         guard owner.isConnected else { return }
         let session = owner.sessionID
-        state = .loading
+        // Keep the account selector and current quotes visible during a reload.
+        switch state {
+        case .received(let prior, _) where prior == session: break
+        default: state = .loading
+        }
         do {
             let receipt = try await owner.readBrokeragePortfolio()
             try Task.checkCancellation()
@@ -1476,9 +1489,9 @@ private struct LinkedBrokerageAccounts: View {
             if connect == .opening {
                 ProgressView("Opening SnapTrade").frame(minHeight: 44)
             } else {
-                Button(title) { Task { await openPortal() } }
+                Button(title) { if portalAttempt == nil { portalAttempt = UUID() } }
                     .buttonStyle(SecondaryButtonStyle())
-                    .disabled(portal != nil)
+                    .disabled(portal != nil || portalAttempt != nil)
                     .accessibilityIdentifier("brokerage.connect")
             }
             Text("Opens SnapTrade, where you choose a brokerage and grant read-only access. Kea can read holdings and balances but can’t place trades or move money.")
@@ -1502,8 +1515,8 @@ private struct LinkedBrokerageAccounts: View {
         case .tryAgain: "SnapTrade is already opening a connection. Try again in a few seconds."
         case .unavailable: "SnapTrade couldn’t open a connection. Try again."
         case .failed: "The connection couldn’t be opened. Try again."
-        case .notConfigured: "Brokerage connection isn’t set up on this private desk."
-        case .unsupported: "This private desk can’t open SnapTrade from Kea. Link accounts from the SnapTrade dashboard instead."
+        case .notConfigured: "Brokerage access hasn’t been configured for Kea."
+        case .unsupported: "This version of Kea’s server can’t open SnapTrade. Link from the SnapTrade dashboard."
         }
     }
 
@@ -1517,7 +1530,8 @@ private struct LinkedBrokerageAccounts: View {
             switch outcome {
             case .portal(let url):
                 connect = .idle
-                portal = PortalLink(url: url, session: session)
+                portalSession = session
+                portal = PortalLink(url: url)
             case .inProgress: connect = .tryAgain
             case .tryAgain: connect = .tryAgain
             case .unavailable: connect = .unavailable
@@ -1551,6 +1565,16 @@ private struct LinkedBrokerageAccounts: View {
                     LabeledContent("Unrealized change", value: markAmount(gain)).monospacedDigit()
                         .accessibilityHint("Based on average cost for priced positions")
                 }
+                let rows = holdings.compactMap { position -> PortfolioPriceChanges.Holding? in
+                    guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
+                          let exchange = secExchange(for: position) else { return nil }
+                    let identity = HeldSECListing(symbol: position.ticker, exchange: exchange).id
+                    return .init(id: identity, symbol: position.ticker, shares: shares, quote: currentQuote(position))
+                }
+                if let change = PortfolioPriceChanges.estimate(rows) {
+                    PortfolioPriceChangesOverview(change: change, reportedCount: summary.reported,
+                                                  unreadableAccounts: unreadableAccounts)
+                }
             } else {
                 Text("Market prices unavailable").font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -1559,11 +1583,14 @@ private struct LinkedBrokerageAccounts: View {
 
     /// Directory quotes count only for the market source that read them; listing quotes only for the
     /// exact current request, so nothing from an earlier session or response is priced.
-    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
+    private func currentQuote(_ position: BrokeragePortfolioReceipt.Position) -> MarketSnapshot? {
         let known = quotedRequest == quoteRequest ? quotes : [:]
         let listed = listedQuotes.flatMap { owner.isConnected && $0.request == listedQuoteRequest ? $0.quotes : nil } ?? [:]
-        return LinkedPositionMark(position: position, quote: LinkedAccountPricing.quote(
-            for: position, directory: owner.companies, known: known, listed: listed))
+        return LinkedAccountPricing.quote(for: position, directory: owner.companies, known: known, listed: listed)
+    }
+
+    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
+        LinkedPositionMark(position: position, quote: currentQuote(position))
     }
 
     private func markAmount(_ value: Decimal) -> String {
