@@ -216,6 +216,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     private let now: () -> Date
     private var tail: Task<Void, Never>?
     private var blocked = false
+    private var settingsVersion = UUID()
 
     init(center: FilingAlertCenter, files: ResearchFileStore, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.center = center; self.files = files; self.defaults = defaults; self.now = now
@@ -234,8 +235,10 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     /// The only place Kea asks for notification permission: the reader turning the setting on.
     /// Turning it on or off clears the record, so the next monitor read starts quietly.
     func setEnabled(_ on: Bool) async {
+        guard !working else { return }
         working = true
         defer { working = false }
+        settingsVersion = UUID()
         if on {
             var current = await center.authorization()
             if current == .notDetermined { current = await center.requestAuthorization() ? .allowed : .denied }
@@ -255,20 +258,25 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 
     /// Call after a successful, validated `readFilingWatch()`. A failed read should not call this, so the record is kept.
     /// Reads are processed one at a time.
-    func observe(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope?) async {
+    func observe(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool = { true }) async {
+        guard enabled, let scope else { return }
+        let version = settingsVersion
+        let canDeliver = { self.enabled && self.settingsVersion == version && isCurrent() }
         let previous = tail
         let task = Task { @MainActor in
             await previous?.value
-            await self.process(receipt, scope: scope)
+            await self.process(receipt, scope: scope, isCurrent: canDeliver)
         }
         tail = task
         await task.value
     }
 
-    private func process(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope?) async {
-        guard enabled, !blocked, let scope else { return }
+    private func process(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope, isCurrent: () -> Bool) async {
+        guard !blocked, isCurrent() else { return }
         let moment = now()
-        authorization = await center.authorization()
+        let currentAuthorization = await center.authorization()
+        guard isCurrent() else { return }
+        authorization = currentAuthorization
         let allowed = authorization == .allowed
         let firstRead = baseline?.origin != scope.origin
         let before = firstRead ? [] : Set(baseline?.issuers ?? [])
@@ -283,6 +291,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         if !planned.deliver.isEmpty {
             let existing = (await center.deliveredIdentifiers()).union(await center.pendingIdentifiers())
             for entry in planned.deliver {
+                guard isCurrent() else { return }
                 let notice = FilingAlert.notice(for: entry)
                 var sent = existing.contains(notice.identifier)
                 if !sent {
@@ -292,6 +301,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
                     next.entries[index].state = .sent
                 }
             }
+            guard isCurrent() else { return }
             // If this save fails the file still says `queued`; the next read finds the delivered identifier and doesn't repeat it.
             do { try files.save(next, to: Self.filename) } catch { saveFailed = true }
             baseline = next

@@ -21,12 +21,35 @@ struct KeaApp: App {
                 .environmentObject(reportingNotifications)
                 .tint(Palette.accent)
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)
-                .task { store.bootstrap() }
+                .task {
+                    observeFilingReads()
+                    store.bootstrap()
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
             else { ownerStore.refreshAccess() }
         }
+    }
+
+    private func observeFilingReads() {
+        ownerStore.didReadFilingWatch = { [weak ownerStore, weak store] receipt, session in
+            guard let ownerStore, let store, let scope = Self.alertScope(owner: ownerStore, reader: store) else { return }
+            Task { @MainActor [weak ownerStore, weak store] in
+                await FilingAlertStore.shared.observe(receipt, scope: scope) {
+                    guard let ownerStore, let store, ownerStore.sessionID == session else { return false }
+                    return Self.alertScope(owner: ownerStore, reader: store) == scope
+                }
+            }
+        }
+    }
+
+    private static func alertScope(owner: OwnerResearchStore, reader: ResearchStore) -> FilingAlert.Scope? {
+        guard UIApplication.shared.applicationState == .active else { return nil }
+        let watchlist = UserDefaults.standard.data(forKey: PrivateWatchlistSelection.storageKey) ?? Data()
+        let followed = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+        return FilingAlert.Scope.make(origin: owner.returnOrigin, connected: owner.isConnected,
+                                      sampleMode: reader.mode == .demo, setupComplete: reader.onboardingComplete, followed: followed)
     }
 }
 
@@ -41,15 +64,21 @@ final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let event = ReportingReminder.route(from: request.content.userInfo),
-              request.identifier == ReportingReminder.identifier(symbol: event.symbol, eventID: event.eventID) else { return }
-        let route = Route.reportingEvent(symbol: event.symbol, eventID: event.eventID)
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let route: Route
+        if let event = ReportingReminder.route(from: request.content.userInfo),
+           request.identifier == ReportingReminder.identifier(symbol: event.symbol, eventID: event.eventID) {
+            route = .reportingEvent(symbol: event.symbol, eventID: event.eventID)
+        } else if let event = FilingAlert.route(from: request.content.userInfo),
+                  request.identifier == FilingAlert.identifier(eventID: event.eventID) {
+            route = .filingUpdate(symbol: event.symbol, eventID: event.eventID)
+        } else { return }
         await MainActor.run { pendingRoute = route }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.identifier.hasPrefix(ReportingReminder.prefix) ? [.banner, .list, .sound] : []
+        let identifier = notification.request.identifier
+        return identifier.hasPrefix(ReportingReminder.prefix) || identifier.hasPrefix(FilingAlert.prefix) ? [.banner, .list, .sound] : []
     }
 
     func takePendingRoute() -> Route? {

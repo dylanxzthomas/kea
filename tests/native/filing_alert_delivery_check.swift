@@ -9,8 +9,12 @@ import Foundation
     var delivered: Set<String> = []
     var pending: Set<String> = []
     var failNext = 0
+    var authorizationObserved: (() -> Void)?
 
-    func authorization() async -> FilingAlertAuthorization { status }
+    func authorization() async -> FilingAlertAuthorization {
+        authorizationObserved?()
+        return status
+    }
     func requestAuthorization() async -> Bool {
         prompts += 1
         status = grant ? .allowed : .denied
@@ -194,6 +198,11 @@ import Foundation
         // Monitor failures and non-active reads keep the record unchanged.
         let held = store.baseline
         let addedBefore = center.added.count
+        var sameSession = true
+        center.authorizationObserved = { sameSession = false }
+        await store.observe(receipt(current + [msftNew, item("AAPL", apple, 6)]), scope: wider) { sameSession }
+        center.authorizationObserved = nil
+        check(center.added.count == addedBefore && store.baseline == held, "a scope change during notification authorization cannot record or send the old filing")
         await store.observe(receipt(current + [msftNew, item("AAPL", apple, 6)], status: "check_failed"), scope: wider)
         await store.observe(receipt(current + [msftNew, item("AAPL", apple, 6)], status: "starting"), scope: wider)
         check(center.added.count == addedBefore && store.baseline?.entries == held?.entries && store.baseline?.issuers == held?.issuers, "failed checks preserve the record")

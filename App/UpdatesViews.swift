@@ -436,7 +436,7 @@ struct UpdatesConnectionPrompt: View {
         let state = UpdatesReconnect.state(connection: owner.connection, canRemember: owner.canRememberConnection,
                                            rememberedOrigin: owner.rememberedConnectionOrigin,
                                            rememberedWarning: owner.rememberedConnectionWarning)
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             if let failure = state.failure {
                 // The store's sanitized message, unchanged.
                 Label(failure, systemImage: "exclamationmark.triangle")

@@ -18,6 +18,7 @@ FEATURE_SOURCES = {
     "cash_flow_comparison": ("App/CashFlowComparisonViews.swift",),
     "company_cash_generation": ("App/CompanyCashGeneration.swift", "App/CompanyLatestReport.swift",
                                 "App/CompanyScorecardViews.swift", "App/ResearchSamples.swift"),
+    "filing_alert_delivery": ("App/FilingAlertDelivery.swift",),
     "company_dividend_history": ("App/CompanyValuationViews.swift",),
     "reporting_reminder": ("App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift"),
 }

@@ -288,6 +288,7 @@ private struct MarketNewsDesk: View {
                         Text("In-app alerts").tag(true)
                     }.pickerStyle(.segmented)
                     if alertTab {
+                        FilingAlertSetting(sampleMode: provider.isSample, connected: owner.isConnected)
                         Picker("Alert status", selection: $unreadOnly) {
                             Text("All (\(matches.count))").tag(false)
                             Text("Unread (\(unread.count))").tag(true)
