@@ -238,6 +238,93 @@ struct InvestorDigest {
     }
 }
 
+/// A short spoken briefing for one digest day and scope, built only from the entries the digest shows
+/// (and their verified figures). Deterministic: the same entries always produce the same script.
+/// Fictional sample content is labelled in speech and transcript; nothing unknown is said.
+struct DigestBriefingScript: Equatable {
+    struct Segment: Equatable, Identifiable {
+        let id: String
+        /// What the transcript shows.
+        let text: String
+        /// What the speech synthesizer says (figures written out for listening).
+        let speech: String
+        let source: URL?
+    }
+
+    static let itemLimit = 8
+
+    let day: String
+    let isSample: Bool
+    let segments: [Segment]
+    /// Updates beyond `itemLimit` that the briefing points to rather than reads.
+    let omitted: Int
+
+    var transcript: String { segments.map(\.text).joined(separator: "\n\n") }
+    var itemCount: Int { segments.count - 2 }
+    /// Rough listening time at about 150 spoken words a minute.
+    var estimatedMinutes: Int { max(1, Int((Double(segments.map { $0.speech.split(separator: " ").count }.reduce(0, +)) / 150).rounded(.up))) }
+
+    /// nil when the day has no usable disclosures, so nothing is spoken.
+    static func make(groups: [InvestorDigest.Group], day: String, scope: String, isSample: Bool, locale: Locale = .current) -> Self? {
+        let entries = groups.flatMap(\.entries).sorted {
+            ($0.priority, $0.company.symbol, $0.id) < ($1.priority, $1.company.symbol, $1.id)
+        }
+        guard !entries.isEmpty else { return nil }
+        let spokenDay = DigestReportedFigures.day(day, locale: locale)
+        let fiction = isSample ? "Fictional sample. " : ""
+        let count = min(entries.count, itemLimit)
+        let introText = "\(fiction)Kea briefing for \(spokenDay), \(scope). \(count) \(count == 1 ? "update" : "updates"), most material first."
+        var segments = [Segment(id: "intro", text: introText, speech: introText, source: nil)]
+        for entry in entries.prefix(itemLimit) {
+            var text = "\(fiction)\(entry.company.displayName) (\(entry.company.symbol)): \(entry.title)."
+            var speech = "\(fiction)\(entry.company.displayName): \(entry.title)."
+            if let figures = entry.figures, !isSample {
+                text += " " + figures.period + "."
+                speech += " " + spokenPeriod(figures.period) + "."
+                for line in figures.lines {
+                    let change = line.change.map { ", \($0)" } ?? ""
+                    text += " \(line.label) \(line.current), compared with \(line.prior) a year earlier\(change)."
+                    speech += " \(line.label) \(spoken(line.current)), compared with \(spoken(line.prior)) a year earlier\(line.change.map { ", " + spoken($0) } ?? "")."
+                }
+            } else if let detail = entry.detail, entry.figures == nil, entry.priority >= 4 || isSample {
+                // Headlines name their publisher; sample briefs keep their fictional summary.
+                text += " \(detail)"
+                speech += " \(detail)"
+            }
+            segments.append(Segment(id: entry.id, text: text, speech: speech, source: isSample ? nil : entry.source))
+        }
+        let omitted = entries.count - count
+        var closing = omitted > 0 ? "\(omitted) more \(omitted == 1 ? "update is" : "updates are") in the written digest. " : ""
+        closing += isSample ? "End of the fictional sample briefing." : "Original sources are linked in the transcript. End of briefing."
+        segments.append(Segment(id: "closing", text: closing, speech: closing, source: nil))
+        return Self(day: day, isSample: isSample, segments: segments, omitted: omitted)
+    }
+
+    /// "USD 57.01B" → "57.01 billion US dollars"; "+62.5%" → "up 62.5 percent"; "+0.52 per share" → "up 0.52 per share".
+    static func spoken(_ text: String) -> String {
+        var result = text
+        let currencies = ["USD": "US dollars", "TWD": "New Taiwan dollars"]
+        let scales = ["T": "trillion", "B": "billion", "M": "million", "": ""]
+        if let match = result.range(of: #"\b(USD|TWD) (-?[0-9][0-9,]*(?:\.[0-9]+)?)([TBM]?)\b"#, options: .regularExpression) {
+            let parts = result[match].split(separator: " ")
+            let code = String(parts[0]), body = String(parts[1])
+            let suffix = body.last.map { "TBM".contains($0) ? String($0) : "" } ?? ""
+            let number = suffix.isEmpty ? body : String(body.dropLast())
+            let scale = scales[suffix] ?? ""
+            result.replaceSubrange(match, with: [number, scale, currencies[code] ?? code].filter { !$0.isEmpty }.joined(separator: " "))
+        }
+        if let match = result.range(of: #"^[+-][0-9][0-9.,]*"#, options: .regularExpression) {
+            let value = String(result[match])
+            result.replaceSubrange(match, with: (value.hasPrefix("-") ? "down " : "up ") + value.dropFirst())
+        }
+        return result.replacingOccurrences(of: "%", with: " percent").replacingOccurrences(of: " ·", with: ",")
+    }
+
+    private static func spokenPeriod(_ period: String) -> String {
+        period.replacingOccurrences(of: " · compared with ", with: ", compared with the period ended ")
+    }
+}
+
 /// On-demand filing metadata is separate from the automatic monitor and its baseline.
 struct PortfolioFilingLookup {
     struct Outcome {
@@ -291,6 +378,120 @@ struct PortfolioFilingLookup {
 
 #if os(iOS)
 import SwiftUI
+import AVFoundation
+
+/// The app's one spoken-briefing session: a single on-device synthesizer using the shared audio
+/// session (.playback / .spokenAudio). Speech starts only from Play, never restarts on its own, and an
+/// interruption (a call, Siri) leaves it paused for the reader to resume.
+@MainActor final class DigestSpeechSession: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    static let shared = DigestSpeechSession()
+    enum State: Equatable { case idle, speaking, paused, finished }
+
+    @Published private(set) var state = State.idle
+    /// The digest scope and day this speech belongs to.
+    @Published private(set) var key: String?
+    @Published private(set) var script: DigestBriefingScript?
+    @Published private(set) var currentSegment: String?
+    @Published private(set) var problem: String?
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private var segments: [ObjectIdentifier: String] = [:]
+    private var last: ObjectIdentifier?
+    private var interruption: NSObjectProtocol?
+
+    override private init() {
+        super.init()
+        synthesizer.delegate = self
+        interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
+            Task { @MainActor in DigestSpeechSession.shared.interrupted(began: began) }
+        }
+    }
+
+    func isCurrent(_ key: String) -> Bool { self.key == key && state != .idle }
+
+    /// Explicit Play only. Replaces anything already speaking.
+    func play(_ script: DigestBriefingScript, key: String) {
+        stop()
+        guard activate() else { return }
+        self.script = script
+        self.key = key
+        problem = nil
+        state = .speaking
+        let voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        for segment in script.segments {
+            let utterance = AVSpeechUtterance(string: segment.speech)
+            utterance.voice = voice
+            utterance.postUtteranceDelay = 0.3
+            segments[ObjectIdentifier(utterance)] = segment.id
+            last = ObjectIdentifier(utterance)
+            synthesizer.speak(utterance)
+        }
+    }
+
+    func pause() {
+        guard state == .speaking else { return }
+        synthesizer.pauseSpeaking(at: .word)
+        state = .paused
+    }
+
+    func resume() {
+        guard state == .paused, activate() else { return }
+        synthesizer.continueSpeaking()
+        state = .speaking
+    }
+
+    func stop() {
+        if synthesizer.isSpeaking || synthesizer.isPaused { synthesizer.stopSpeaking(at: .immediate) }
+        segments = [:]
+        last = nil
+        currentSegment = nil
+        script = nil
+        key = nil
+        state = .idle
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Stops speech that belongs to another scope or day.
+    func stop(unless key: String) {
+        if self.key != nil, self.key != key { stop() }
+    }
+
+    private func activate() -> Bool {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+            return true
+        } catch {
+            problem = "Audio playback isn’t available right now."
+            return false
+        }
+    }
+
+    private func interrupted(began: Bool) {
+        // Paused on interruption; resuming is always the reader's choice.
+        if began, state == .speaking {
+            synthesizer.pauseSpeaking(at: .immediate)
+            state = .paused
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.currentSegment = self.segments[id] }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            guard id == self.last else { return }
+            self.state = .finished
+            self.currentSegment = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+}
 
 struct InvestorDigestView: View {
     var portfolio: PortfolioDigestScope?
@@ -307,6 +508,7 @@ struct InvestorDigestView: View {
     @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
     @State private var headlinesFailed = false
     @State private var workspace: OwnerWorkspaceStart?
+    @ObservedObject private var speech = DigestSpeechSession.shared
 
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
@@ -445,6 +647,7 @@ struct InvestorDigestView: View {
                     } else {
                         Text("\(groups.reduce(0) { $0 + $1.entries.count }) events · \(groups.count) \(groups.count == 1 ? "company" : "companies")")
                             .font(.footnote).foregroundStyle(Palette.muted)
+                        listen(groups)
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 9) {
                                 Button {
@@ -491,6 +694,10 @@ struct InvestorDigestView: View {
             if let scope = requested, scope == checkScope { await checkHoldings(scope) }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
+        // Speech belongs to one scope and day: changing either stops it, and it never restarts by itself.
+        .onChange(of: speechKey) { _, key in speech.stop(unless: key) }
+        .onAppear { speech.stop(unless: speechKey) }
+        .onDisappear { speech.stop() }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
     }
 
@@ -512,6 +719,68 @@ struct InvestorDigestView: View {
         if let newest = result.combined(with: .init(entries: []), held: held).days.first,
            let day = InvestorDigest.pickerDate(newest) { selectedDate = min(day, .now) }
         requested = nil
+    }
+
+    // MARK: Listen
+
+    /// The scope and day a briefing belongs to.
+    private var speechKey: String {
+        "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(selectedDay)"
+    }
+
+    private var scopeName: String {
+        if let portfolio { return isSample ? "the fictional sample portfolio \(portfolio.name)" : "your portfolio \(portfolio.name)" }
+        return isSample ? "the fictional sample watchlist" : "your watchlist"
+    }
+
+    @ViewBuilder private func listen(_ groups: [InvestorDigest.Group]) -> some View {
+        let key = speechKey
+        let live = speech.isCurrent(key)
+        // The playing briefing keeps its own text; otherwise the script for what's on screen now.
+        if let script = live ? speech.script : DigestBriefingScript.make(groups: groups, day: selectedDay, scope: scopeName, isSample: isSample) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(isSample ? "Fictional sample briefing · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice"
+                              : "Listen · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                HStack(spacing: 16) {
+                    switch live ? speech.state : .idle {
+                    case .speaking:
+                        Button("Pause") { speech.pause() }
+                        Button("Stop", role: .destructive) { speech.stop() }
+                    case .paused:
+                        Button("Resume") { speech.resume() }
+                        Button("Stop", role: .destructive) { speech.stop() }
+                    case .idle, .finished:
+                        Button(live ? "Play again" : "Play briefing") { speech.play(script, key: key) }
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                if let problem = speech.problem { Text(problem).font(.footnote).foregroundStyle(Palette.caution) }
+                DisclosureGroup("Transcript") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(script.segments) { segment in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(segment.text).font(.footnote)
+                                    .fontWeight(live && speech.currentSegment == segment.id ? .semibold : .regular)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let url = segment.source {
+                                    if segment.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
+                                    else { Link("Read issuer update", destination: url).font(.footnote) }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.footnote.weight(.semibold))
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            Text("Nothing to read aloud for this date.").font(.footnote).foregroundStyle(Palette.muted)
+        }
     }
 
     private var managePositions: some View {

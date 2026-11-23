@@ -117,7 +117,7 @@ import Foundation
         let sample = InvestorDigest.sample(briefs: samples + samples, watched: [nvidia])
         precondition(sample.entries.count == 3 && sample.days.count == 3 && sample.entries.allSatisfy { $0.filing == nil && $0.source == nil && $0.company == nvidia })
         try reportedFigureChecks()
-        print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity and reported figures.")
+        print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity, reported figures and the spoken briefing script.")
     }
 
     /// CLAUDE-75: current vs prior-year reported figures from each filing's own verified exhibit.
@@ -210,6 +210,57 @@ import Foundation
         // Scope: figures appear only for watched issuers; samples never carry figures.
         let appleOnly = try digest([release("0001045810-26-000206"), monthly], watched: [apple])
         precondition(appleOnly.entries.isEmpty)
+
+        // MARK: CLAUDE-77 spoken briefing script
+        let groups = paired.groups(on: "2026-11-19")
+        guard let script = DigestBriefingScript.make(groups: groups, day: "2026-11-19", scope: "your watchlist", isSample: false, locale: locale)
+        else { preconditionFailure("script") }
+        precondition(script == DigestBriefingScript.make(groups: groups, day: "2026-11-19", scope: "your watchlist", isSample: false, locale: locale), "deterministic")
+        precondition(script.segments.map(\.id) == ["intro", "sec:\(nvidia.cik):0001045810-26-000200", "sec:\(apple.cik):0000320193-26-000010", "closing"],
+                     "most material first: the earnings release, then the periodic report")
+        precondition(script.segments[0].text == "Kea briefing for Nov 19, 2026, your watchlist. 2 updates, most material first.")
+        let nvdaLine = script.segments[1]
+        precondition(nvdaLine.text == "NVIDIA (NVDA): Quarterly earnings release. Quarter ended Oct 26, 2026 · compared with Oct 26, 2025. "
+                     + "Revenue USD 57.01B, compared with USD 35.08B a year earlier, +62.5% year over year. "
+                     + "Diluted EPS USD 1.30 per diluted share, compared with USD 0.78 per diluted share a year earlier, +0.52 per share.")
+        precondition(nvdaLine.speech.contains("Revenue 57.01 billion US dollars, compared with 35.08 billion US dollars a year earlier, up 62.5 percent year over year.")
+                     && nvdaLine.speech.contains("Diluted EPS 1.30 US dollars per diluted share") && nvdaLine.speech.contains("up 0.52 per share")
+                     && nvdaLine.speech.contains("Quarter ended Oct 26, 2026, compared with the period ended Oct 26, 2025."))
+        precondition(nvdaLine.source?.absoluteString == exhibit && script.segments[2].source?.lastPathComponent == "aapl.htm", "sources sit beside the transcript")
+        precondition(script.segments[2].text == "Apple (AAPL): Quarterly report." && script.segments[2].speech == "Apple: Quarterly report.", "no figures it doesn't have")
+        precondition(script.segments.last?.text == "Original sources are linked in the transcript. End of briefing." && script.omitted == 0 && script.itemCount == 2)
+        precondition(script.estimatedMinutes == 1 && !script.transcript.contains("Fictional"))
+        // No usable disclosures: nothing to say.
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-20", scope: "your watchlist", isSample: false) == nil)
+        // A portfolio scope and the monthly figures.
+        let monthScript = DigestBriefingScript.make(groups: paired.groups(on: "2026-11-10"), day: "2026-11-10", scope: "your portfolio Core", isSample: false, locale: locale)!
+        precondition(monthScript.segments[0].text.hasPrefix("Kea briefing for Nov 10, 2026, your portfolio Core. 1 update"))
+        precondition(monthScript.segments[1].speech.contains("Monthly revenue 330.98 billion New Taiwan dollars, compared with 314.24 billion New Taiwan dollars a year earlier, up 5.3 percent"))
+        // Spoken forms.
+        precondition(DigestBriefingScript.spoken("-3.1% year over year") == "down 3.1 percent year over year")
+        precondition(DigestBriefingScript.spoken("57,006 million (reported)") == "57,006 million (reported)")
+        precondition(DigestBriefingScript.spoken("USD 950M") == "950 million US dollars" && DigestBriefingScript.spoken("USD 12") == "12 US dollars")
+
+        // Fictional samples: labelled in speech and transcript, no sources or figures.
+        let sampleDigest = InvestorDigest.sample(briefs: ResearchSamples.feed(symbols: ["NVDA"], companies: [nvidia]), watched: [nvidia])
+        if let sampleDay = sampleDigest.days.first,
+           let fictional = DigestBriefingScript.make(groups: sampleDigest.groups(on: sampleDay), day: sampleDay, scope: "the fictional sample watchlist", isSample: true, locale: locale) {
+            precondition(fictional.isSample && fictional.segments.dropLast().allSatisfy { $0.text.hasPrefix("Fictional sample.") && $0.speech.hasPrefix("Fictional sample.") })
+            precondition(fictional.segments.allSatisfy { $0.source == nil } && fictional.segments.last?.text == "End of the fictional sample briefing.")
+        } else { preconditionFailure("sample digest has a day to brief") }
+
+        // Short: at most eight updates are read; the rest are pointed to.
+        let many = (1...10).map { index in
+            InvestorDigest.Entry(id: "sec:\(apple.cik):0000320193-26-0000\(String(format: "%02d", index))", day: "2026-11-19", company: apple,
+                                 title: "Form 8-K", detail: nil, priority: 3, filing: nil, source: nil)
+        }
+        let long = DigestBriefingScript.make(groups: [.init(company: apple, entries: many)], day: "2026-11-19", scope: "your watchlist", isSample: false, locale: locale)!
+        precondition(long.itemCount == DigestBriefingScript.itemLimit && long.omitted == 2 && long.segments.last!.text.hasPrefix("2 more updates are in the written digest."))
+        // Issuer headlines keep their publisher attribution.
+        let headline = InvestorDigest.Entry(id: "news:https://example.com/a", day: "2026-11-19", company: apple, title: "Apple announces a product",
+                                            detail: "Apple Newsroom · Published", priority: 4, filing: nil, source: URL(string: "https://example.com/a"))
+        let withNews = DigestBriefingScript.make(groups: [.init(company: apple, entries: [headline])], day: "2026-11-19", scope: "your watchlist", isSample: false, locale: locale)!
+        precondition(withNews.segments[1].text == "Apple (AAPL): Apple announces a product. Apple Newsroom · Published" && withNews.segments[1].source?.host == "example.com")
         let sample = InvestorDigest.sample(briefs: ResearchSamples.feed(symbols: ["NVDA"], companies: [nvidia]), watched: [nvidia])
         precondition(sample.entries.allSatisfy { $0.figures == nil })
     }
