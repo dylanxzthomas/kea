@@ -203,7 +203,9 @@ struct CompanyNoteDraft: Equatable {
                                criteria: Self.lines(criteria), questions: Self.lines(questions),
                                createdAt: existing?.createdAt ?? now, editedAt: existing?.editedAt ?? now)
         if let existing {
-            if note.content != existing.content || note.evidence != existing.evidence { note.editedAt = max(now, existing.createdAt) }
+            let changed = note.thesis != existing.thesis || note.evidence != existing.evidence
+                || note.criteria != existing.criteria || note.questions != existing.questions
+            if changed { note.editedAt = max(now, existing.editedAt) }
         }
         return note.valid ? note : nil
     }
@@ -475,6 +477,8 @@ private struct NotebookIndex: View {
     let sample: Bool
     @ObservedObject var notebook: CompanyNotebookStore
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
     @State private var query = ""
     @State private var editing: NoteEditorTarget?
 
@@ -486,7 +490,9 @@ private struct NotebookIndex: View {
 
     /// Followed companies with a known issuer number; unknown tickers can't take a note.
     private var writable: [Writable] {
-        let source = sample ? store.companies.filter { store.isFollowing($0.symbol) } : store.followedCompanies
+        let source = !sample && owner.isConnected
+            ? PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+            : store.followedCompanies
         return source.compactMap { company in CompanyNoteIdentity(company).map { Writable(identity: $0, name: company.displayName) } }
     }
 
@@ -582,6 +588,8 @@ private struct NoteDetail: View {
     @ObservedObject var notebook: CompanyNotebookStore
     let sample: Bool
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @State private var editing: NoteEditorTarget?
     @State private var confirmingRemoval = false
@@ -632,11 +640,22 @@ private struct NoteDetail: View {
                     Button("Edit note") { editing = .edit(note) }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("notebook.edit")
                     Button("Delete", role: .destructive) { confirmingRemoval = true }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                 }
-                Button("Open \(note.identity.symbol) research") { router.push(.company(note.identity.symbol)) }
+                if let company = registeredCompany(note.identity) {
+                    Button("Open \(company.symbol) research") {
+                        router.push(.companySection(symbol: company.symbol, section: .research))
+                    }
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                }
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading).readableWidth()
         }
+    }
+
+    private func registeredCompany(_ identity: CompanyNoteIdentity) -> ResearchCompany? {
+        let connected = sample || !owner.isConnected ? nil : owner.companies.first { $0.symbol == identity.symbol }
+        let company = connected ?? store.company(identity.symbol)
+        guard let company, CompanyNoteIdentity(company) == identity else { return nil }
+        return company
     }
 
     private func section<Body: View>(_ title: String, @ViewBuilder _ body: () -> Body) -> some View {

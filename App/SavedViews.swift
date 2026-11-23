@@ -23,6 +23,18 @@ struct SavedView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("saved.privateResearch")
                 .accessibilityHint("Opens the exact versions saved from your private desk")
+
+                NavigationLink(value: Route.notebook) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Company notes").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Your theses and supporting evidence")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("saved.notebook")
             }
             .listRowBackground(Color.clear)
             .listRowSeparatorTint(Palette.hairline)

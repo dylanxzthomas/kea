@@ -417,24 +417,35 @@ struct CompanyHub: View {
         companyResearchLink("Earnings & estimates", detail: "Reported EPS and analyst coverage") {
             AnalystCoverageView(company: company)
         }
+        if CompanyNoteIdentity(company) != nil {
+            NavigationLink(value: Route.companyNotebook(symbol: company.symbol)) {
+                companyResearchRow("Company notes", detail: "Keep your thesis, evidence and open questions")
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("company.notebook")
+        }
         if store.mode != nil || !briefs.isEmpty { researchList(limit: nil) }
     }
 
     private func companyResearchLink<Destination: View>(_ title: String, detail: String,
                                                          @ViewBuilder destination: () -> Destination) -> some View {
         NavigationLink(destination: destination) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline).foregroundStyle(Palette.ink)
-                    Text(detail).font(.footnote).foregroundStyle(Palette.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
-            }
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
+            companyResearchRow(title, detail: detail)
         }
         .buttonStyle(RowPressStyle())
+    }
+
+    private func companyResearchRow(_ title: String, detail: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(Palette.ink)
+                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+        }
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private var overview: some View {

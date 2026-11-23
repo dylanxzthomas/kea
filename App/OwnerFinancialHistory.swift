@@ -137,7 +137,7 @@ struct OwnerFinancialHistory: Decodable {
                     case .investing: "Investing cash flow"
                     case .financing: "Financing cash flow"
                     case .capitalExpenditure: "Capital expenditure"
-                    case .dividendsPaid: "Cash dividends paid"
+                    case .dividendsPaid: "Dividend payments"
                     case .repurchases: "Common stock repurchases"
                     }
                 }

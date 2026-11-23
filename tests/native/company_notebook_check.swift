@@ -83,6 +83,15 @@ import Foundation
         check(edited.companyName == "Alphabet Class C", "company name kept from creation")
         check(personal.save(edit, identity: googl, companyName: "Alphabet", replacing: created.id) == nil, "a note can't move to another ticker")
         check(personal.save(edit, identity: goog, companyName: "x", replacing: UUID()) == nil, "editing a missing note writes nothing")
+        var moved = CompanyNoteDraft(edited)
+        moved.questions = moved.criteria + moved.questions
+        moved.criteria = []
+        let later = now.addingTimeInterval(60)
+        let movedNote = moved.note(identity: goog, companyName: "x", replacing: edited, now: later)!
+        check(movedNote.editedAt == later, "moving a line between sections records the edit")
+        moved.thesis += " Revised."
+        check(moved.note(identity: goog, companyName: "x", replacing: movedNote, now: now)?.editedAt == later,
+              "a backwards local clock keeps the latest edit time")
 
         // Alias identity: GOOG and GOOGL notes stay with their own ticker.
         now += 60

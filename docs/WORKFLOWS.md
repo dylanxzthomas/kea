@@ -12,11 +12,12 @@ Kea has four primary tabs. Each retains its own navigation history. Settings is 
 |---|---|---|
 | Scan the companies I follow | Today → Today watchlist → Edit | Local selection and ordering with dated revenue and original source links. The editor shows the separate server monitoring scope. |
 | Review my holdings | Companies → Portfolio → select a portfolio | Local recorded holdings, currency-specific cost and allocation, and attributed gains or losses where compatible quotes exist. Portfolio updates filters disclosures and publisher news to holdings. The explicit SEC check sends only held ticker symbols to the private service. |
-| Research a company | Companies → a ticker → Research or Financials | Original brief, filing, and issuer earnings links. Financials exposes Recent and Long term, balance sheets, and the calculations in Fundamentals. |
+| Research a company | Companies → a ticker → Research or Financials | Original brief, filing, and issuer earnings links. Financials exposes Recent and Long term, cash flow and balance sheets, and the calculations in Fundamentals. |
 | Compare or screen stocks | Companies → Screen and compare stocks, or a company’s Financials → Compare with peers | Up to four peers, retained reporting period, named filter rules, linked filings and a CSV with the exact comparison values. |
-| See what changed | Updates → Watchlist digest, Earnings calendar, or News & alerts | Dated filing events, reporting dates, publisher stories, and matching alerts with local unread state. |
+| See what changed | Updates → Watchlist digest, Earnings calendar, or News & alerts | Dated filing events, reporting dates for watched or covered companies, publisher stories, and matching alerts with local unread state. |
 | Check a share-price target | Updates → Price alerts, or a company’s Overview → Price alerts | Saved, pausable targets and an explicit comparison with a verified USD quote when available. Sample mode lets the user run the same check using fictional prices. |
 | Reopen an exact piece of research | Saved → a brief | Retained version and original evidence, including offline saved research. |
+| Keep my own notes | Company Research → Company notes, or Saved → Company notes | Local thesis, original evidence links, decision criteria and questions. Notes use the exact stock and issuer and can be searched offline. |
 
 ### Route identity and return behavior
 
@@ -34,6 +35,7 @@ These are logical route names, **not registered URL schemes, shipped universal l
 | `earningsCalendar` | Local month, company and reporting-period selection | Opens from Updates and keeps the selected month and filter on return from a company. |
 | `investorDigest` | Private watchlist and reviewed date | Opens dated disclosure and issuer-news receipts with original-source or exact-brief actions. |
 | `priceAlerts(symbol?)` | Optional directory ticker | Opens the general or company-specific rule list and preserves the originating stack. |
+| `companyNotebook(symbol)` and `notebook` | Directory ticker for a company page, or the local archive | Opens company notes or the search index. A return to research checks that the current ticker still names the same issuer. |
 | `alertPreferences(company?)` | Company/event family if applicable | Preference sheet; save returns to the company or Settings. |
 
 The integration owner registers the eventual scheme/domain and validates external route input. Unknown IDs get a recoverable unavailable screen with Companies/Today navigation, not a blank view or unrelated fallback. A deep link must not require that a company is already followed. If a new window/session starts from a link, Back returns to its containing tab; if opened within an existing session, preserve that session's origin.
