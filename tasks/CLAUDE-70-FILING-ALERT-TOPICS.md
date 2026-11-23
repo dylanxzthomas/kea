@@ -1,0 +1,7 @@
+# CLAUDE-70 — Choose which filings can notify
+
+Continue with Opus on included allowance only. Create `claude/kea-filing-alert-topics-70` from CLAUDE-69 commit `12c9367` in this isolated worktree, preserving the prior branch.
+
+In the existing in-app Filing notifications controls, let the user choose Earnings releases, Quarterly reports, Annual reports and Monthly revenue reports. Existing users initially keep all four. The overall notification permission and enable control retain their existing behavior. The settings should make it easy to turn topics on or off without reopening an account or navigating to unrelated screens. Use the existing validated filing kind and observation logic. The ledger still observes eligible filings even while their topic is disabled so re-enabling a topic does not replay previously seen filings. Respect the existing followed-company, exact filing, authorized local delivery, foreground-check and sample-mode boundaries. Keep useful empty-state wording if all topics are off and preserve existing saved rules on decoding.
+
+Own App/FilingAlertDelivery.swift and its focused tests and result note. Core filing-watch schema, Earnings Calendar, App target, backend, connection and device deployment are handled separately. No paid usage, real user notification actions, network or credentials. Validate prior settings, all-disabled, topic re-enable without replay, mixed-topic receipts, exact event routes, and iPhone typecheck. Commit scoped work and report evidence and limitations.

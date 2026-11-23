@@ -11,8 +11,26 @@ enum FilingAlert {
     /// Remembered filing identities. The monitor returns at most 100 items per read.
     static let capacity = 400
 
-    enum Kind: String, Codable, Equatable {
+    enum Kind: String, Codable, Equatable, CaseIterable, Identifiable {
         case earningsRelease, quarterlyReport, annualReport, monthlyRevenue
+        var id: Self { self }
+        /// The topic as the reader chooses it.
+        var topic: String {
+            switch self {
+            case .earningsRelease: "Earnings releases"
+            case .quarterlyReport: "Quarterly reports"
+            case .annualReport: "Annual reports"
+            case .monthlyRevenue: "Monthly revenue reports"
+            }
+        }
+        var forms: String {
+            switch self {
+            case .earningsRelease: "8-K earnings release"
+            case .quarterlyReport: "10-Q"
+            case .annualReport: "10-K, 20-F"
+            case .monthlyRevenue: "TSMC 6-K"
+            }
+        }
         var label: String {
             switch self {
             case .earningsRelease: "Earnings release"
@@ -33,6 +51,23 @@ enum FilingAlert {
         case "10-K", "20-F": .annualReport
         case "6-K": item.verifiedMonthlyRevenue(now: now) != nil ? .monthlyRevenue : nil
         default: nil
+        }
+    }
+
+    /// Which filing types may notify. Stored apart from the on/off setting and the filing record.
+    /// No saved value means every type, so readers from before topics keep all four.
+    enum Topics {
+        static let key = "kea.filingAlerts.topics.v1"
+        static let all = Set(Kind.allCases)
+
+        /// Unknown names are ignored; unreadable data keeps every type rather than silencing alerts.
+        static func decode(_ data: Data?) -> Set<Kind> {
+            guard let data, let names = try? JSONDecoder().decode([String].self, from: data) else { return all }
+            return Set(names.compactMap(Kind.init(rawValue:)))
+        }
+
+        static func encode(_ topics: Set<Kind>) -> Data? {
+            try? JSONEncoder().encode(Kind.allCases.filter(topics.contains).map(\.rawValue))
         }
     }
 
@@ -122,8 +157,11 @@ enum FilingAlert {
     /// Pure planning step. Returns the next baseline and the entries to deliver now (state `.queued`).
     /// Nothing announces on a read that isn't an active monitor check, on an issuer's first checked
     /// read, for an issuer outside the scope, or for a filing that's stale or ineligible.
+    /// A filing whose type is off is still recorded as seen, so turning the type back on never
+    /// announces it later; only filings first seen while their type is on can notify.
     static func plan(_ receipt: OwnerFilingWatch, scope: Scope, baseline previous: Baseline?, now: Date,
-                     deliver: Bool = true) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+                     deliver: Bool = true, topics: Set<Kind> = Topics.all) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+        func wanted(_ kind: Kind?) -> Bool { kind.map(topics.contains) ?? false }
         var next = previous?.origin == scope.origin && previous?.version == 1 ? previous! : Baseline(origin: scope.origin)
         next.issuers = next.issuers.filter(scope.issuers.contains)
         guard receipt.status == .active else { return (next, []) }
@@ -141,13 +179,13 @@ enum FilingAlert {
             if let index = next.entries.firstIndex(where: { $0.eventID == item.eventId }) {
                 // A delivery that didn't complete is retried with the same identifier while still fresh.
                 if next.entries[index].state == .queued {
-                    if deliver && fresh(next.entries[index].publishedAt) { due.append(next.entries[index]) }
+                    if deliver && fresh(next.entries[index].publishedAt) && wanted(next.entries[index].kind) { due.append(next.entries[index]) }
                     else { next.entries[index].state = .seen }
                 }
                 continue
             }
             let kind = kind(of: item, now: now)
-            let announce = deliver && baselined.contains(issuer) && kind != nil && fresh(item.publishedAt)
+            let announce = deliver && baselined.contains(issuer) && wanted(kind) && fresh(item.publishedAt)
             let entry = Baseline.Entry(eventID: item.eventId, issuer: issuer, symbol: item.symbol, form: item.form,
                                        publishedAt: item.publishedAt, kind: kind, state: announce ? .queued : .seen)
             next.entries.append(entry)
@@ -155,7 +193,8 @@ enum FilingAlert {
         }
         // Queued entries the monitor no longer lists still retry while fresh.
         for index in next.entries.indices where next.entries[index].state == .queued && !present.contains(next.entries[index].eventID) {
-            if deliver && fresh(next.entries[index].publishedAt) && scope.issuers.contains(next.entries[index].issuer) {
+            if deliver && fresh(next.entries[index].publishedAt) && scope.issuers.contains(next.entries[index].issuer)
+                && wanted(next.entries[index].kind) {
                 due.append(next.entries[index])
             } else {
                 next.entries[index].state = .seen
@@ -205,6 +244,8 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     static let filename = "filing-alert-baseline.json"
 
     @Published private(set) var enabled: Bool
+    /// Filing types that may notify. Changing them keeps the filing record, so nothing replays.
+    @Published private(set) var topics: Set<FilingAlert.Kind>
     @Published private(set) var authorization: FilingAlertAuthorization = .notDetermined
     @Published private(set) var baseline: FilingAlert.Baseline?
     @Published private(set) var outcome: Outcome?
@@ -221,6 +262,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     init(center: FilingAlertCenter, files: ResearchFileStore, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.center = center; self.files = files; self.defaults = defaults; self.now = now
         enabled = defaults.bool(forKey: Self.enabledKey)
+        topics = FilingAlert.Topics.decode(defaults.data(forKey: FilingAlert.Topics.key))
         switch files.load(FilingAlert.Baseline.self, from: Self.filename) {
         case .loaded(let value): baseline = value
         case .missing: baseline = nil
@@ -249,6 +291,16 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         files.remove(Self.filename)
         baseline = nil
         outcome = nil
+    }
+
+    /// Turns one filing type on or off. Never prompts and never clears the record: filings seen while
+    /// a type was off stay seen, so turning it back on doesn't announce them.
+    func setTopic(_ kind: FilingAlert.Kind, on: Bool) {
+        var next = topics
+        if on { next.insert(kind) } else { next.remove(kind) }
+        guard next != topics else { return }
+        topics = next
+        if let data = FilingAlert.Topics.encode(next) { defaults.set(data, forKey: FilingAlert.Topics.key) }
     }
 
     private func persist(enabled value: Bool) {
@@ -280,7 +332,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         let allowed = authorization == .allowed
         let firstRead = baseline?.origin != scope.origin
         let before = firstRead ? [] : Set(baseline?.issuers ?? [])
-        let planned = FilingAlert.plan(receipt, scope: scope, baseline: baseline, now: moment, deliver: allowed)
+        let planned = FilingAlert.plan(receipt, scope: scope, baseline: baseline, now: moment, deliver: allowed, topics: topics)
         var next = planned.baseline
         // Record the queue before any delivery so a crash or retry can never announce a filing twice.
         do { try files.save(next, to: Self.filename) } catch { outcome = .saveFailed(moment); return }
@@ -292,6 +344,11 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
             let existing = (await center.deliveredIdentifiers()).union(await center.pendingIdentifiers())
             for entry in planned.deliver {
                 guard isCurrent() else { return }
+                // A type turned off while this read was processing doesn't notify; its filing stays recorded as seen.
+                guard entry.kind.map(topics.contains) == true else {
+                    if let index = next.entries.firstIndex(where: { $0.eventID == entry.eventID }) { next.entries[index].state = .seen }
+                    continue
+                }
                 let notice = FilingAlert.notice(for: entry)
                 var sent = existing.contains(notice.identifier)
                 if !sent {
@@ -322,6 +379,9 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
                 : "Off. Turn on to be notified about new earnings releases and periodic reports."
         }
         if authorization == .denied { return "Notifications for Kea are turned off in Settings, so nothing is delivered." }
+        if topics.isEmpty {
+            return "On, but every filing type is off, so nothing will notify. Kea still records new filings, so turning a type back on won't announce ones it has already seen."
+        }
         if !connected { return "On. Kea checks for new filings only when it reads your private filing monitor on this iPhone." }
         func time(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
         switch outcome {
@@ -402,6 +462,22 @@ struct FilingAlertSetting: View {
             Text(store.status(sampleMode: sampleMode, connected: connected))
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if store.enabled && !sampleMode {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notify about").font(.footnote.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    ForEach(FilingAlert.Kind.allCases) { kind in
+                        Toggle(isOn: Binding(get: { store.topics.contains(kind) }, set: { store.setTopic(kind, on: $0) })) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(kind.topic).font(.subheadline)
+                                Text(kind.forms).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(store.working)
+                        .accessibilityIdentifier("alerts.filingTopic.\(kind.rawValue)")
+                    }
+                }
+                .padding(.leading, 12)
+            }
             if !sampleMode && store.authorization == .denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 Button("Open notification settings") { openURL(url) }.font(.footnote.weight(.semibold))
             }

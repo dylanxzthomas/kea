@@ -287,6 +287,98 @@ import Foundation
         check(bounded.baseline.entries.count == FilingAlert.capacity, "record stays bounded")
         check(bounded.baseline.entries.contains { $0.eventID == "sec:\(apple):\(apple)-26-000012" } && bounded.deliver.count == 2, "current filings kept and the new ones due")
 
-        print("Filing alert delivery checks passed: \(passed) assertions (designated types, identity and route, opt-in permission, quiet baselines, share-class and relaunch dedup, origin and issuer scope, failures, retries, crash recovery, bounds).")
+        await topicChecks()
+        print("Filing alert delivery checks passed: \(passed) assertions (designated types, identity and route, opt-in permission, quiet baselines, share-class and relaunch dedup, origin and issuer scope, failures, retries, crash recovery, bounds, filing topics).")
+    }
+
+    /// CLAUDE-70: which filing types may notify.
+    @MainActor static func topicChecks() async {
+        let all = Set(FilingAlert.Kind.allCases)
+        // Prior settings: no saved topics means all four; unreadable data never silences alerts; unknown names are ignored.
+        check(FilingAlert.Topics.decode(nil) == all && FilingAlert.Topics.decode(Data("not json".utf8)) == all, "absent or unreadable topics keep all four")
+        check(FilingAlert.Topics.decode(Data(#"["earningsRelease","pressRelease"]"#.utf8)) == [.earningsRelease], "unknown topic names ignored")
+        check(FilingAlert.Topics.decode(Data("[]".utf8)).isEmpty, "an explicit all-off choice is kept")
+        check(FilingAlert.Topics.decode(FilingAlert.Topics.encode([.annualReport, .monthlyRevenue])) == [.annualReport, .monthlyRevenue], "topics round-trip")
+        check(FilingAlert.Topics.key != FilingAlertStore.enabledKey, "topics stored apart from the on/off setting")
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kea-filing-topics-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "kea-filing-topics-check-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // An existing reader: notifications already on and a saved record, but no topic choice yet.
+        defaults.set(true, forKey: FilingAlertStore.enabledKey)
+        let files = ResearchFileStore(directory: root)
+        let center = FakeFilingCenter()
+        center.status = .allowed
+        let followed = scope(["AAPL", "GOOGL"])
+        let base = [item("AAPL", apple, 1, form: "8-K", published: "2026-11-20", notice: "earnings_release"), item("GOOG", alphabet, 1, published: "2026-11-19")]
+        var store = FilingAlertStore(center: center, files: files, defaults: defaults, now: { now })
+        check(store.enabled && store.topics == all && defaults.data(forKey: FilingAlert.Topics.key) == nil, "existing readers keep all four without a write")
+        await store.observe(receipt(base), scope: followed)
+        check(center.added.isEmpty && store.baseline?.entries.count == 2, "quiet baseline as before")
+
+        // All topics off: new filings are recorded as seen, nothing notifies, and the status says why.
+        for kind in FilingAlert.Kind.allCases { store.setTopic(kind, on: false) }
+        check(store.topics.isEmpty && store.enabled && store.baseline != nil, "turning topics off keeps the setting and the record")
+        let earnings2 = item("AAPL", apple, 20, form: "8-K", published: "2026-11-22", notice: "earnings_release")
+        let quarterly2 = item("GOOG", alphabet, 21, published: "2026-11-22T21:05:00Z")
+        await store.observe(receipt(base + [earnings2, quarterly2]), scope: followed)
+        check(center.added.isEmpty, "all topics off: nothing notifies")
+        check(store.baseline?.entries.filter { $0.state == .seen }.count == 4, "filings are still observed while their topic is off")
+        if case .nothingNew = store.outcome {} else { check(false, "all-off outcome") }
+        check(store.status(sampleMode: false, connected: true).contains("every filing type is off"), "all-off status")
+        check(store.status(sampleMode: true, connected: true).contains("sample"), "sample status unchanged")
+
+        // Re-enabling a topic, even after a relaunch, never replays filings seen while it was off.
+        store.setTopic(.quarterlyReport, on: true)
+        store.setTopic(.earningsRelease, on: true)
+        store = FilingAlertStore(center: center, files: files, defaults: defaults, now: { now })
+        check(store.topics == [.quarterlyReport, .earningsRelease], "topic choice survives relaunch")
+        await store.observe(receipt(base + [earnings2, quarterly2]), scope: followed)
+        check(center.added.isEmpty, "re-enabled topics don't replay already-seen filings")
+
+        // Mixed-topic receipt: only enabled types notify; the rest are recorded as seen.
+        store.setTopic(.earningsRelease, on: false)
+        let earnings3 = item("AAPL", apple, 30, form: "8-K", published: "2026-11-23", notice: "earnings_release")
+        let quarterly3 = item("AAPL", apple, 31, published: "2026-11-23")
+        let annual3 = item("GOOG", alphabet, 32, form: "10-K", published: "2026-11-23")
+        await store.observe(receipt(base + [earnings2, quarterly2, earnings3, quarterly3, annual3]), scope: followed)
+        check(center.added.count == 1 && center.added[0].title == "AAPL · Quarterly report (10-Q)", "only the enabled topic notifies")
+        check(store.baseline?.entries.first { $0.eventID.hasSuffix("-26-000030") }?.state == .seen
+              && store.baseline?.entries.first { $0.eventID.hasSuffix("-26-000032") }?.state == .seen, "other topics recorded as seen")
+        // Exact event route for what was delivered.
+        check(FilingAlert.route(from: center.added[0].userInfo).map { $0.symbol == "AAPL" && $0.eventID == "sec:\(apple):\(apple)-26-000031" } == true,
+              "notification opens its exact filing")
+        // Turning earnings back on later still doesn't announce the earnings release seen while it was off.
+        store.setTopic(.earningsRelease, on: true)
+        await store.observe(receipt(base + [earnings2, quarterly2, earnings3, quarterly3, annual3]), scope: followed)
+        check(center.added.count == 1, "no replay after turning a topic back on")
+
+        // Turning notifications off and on still starts quietly and keeps the topic choice.
+        await store.setEnabled(false)
+        await store.setEnabled(true)
+        check(store.topics == [.quarterlyReport, .earningsRelease] && store.baseline == nil, "on/off behaves as before and keeps topics")
+
+        // Planning: a queued retry whose topic is now off is not delivered and becomes seen.
+        let entry = FilingAlert.Baseline.Entry(eventID: "sec:\(apple):\(apple)-26-000040", issuer: apple, symbol: "AAPL", form: "10-Q",
+                                               publishedAt: "2026-11-23", kind: .quarterlyReport, state: .queued)
+        let queued = FilingAlert.Baseline(origin: "https://desk.example.test", issuers: [apple, alphabet], entries: [entry])
+        let retry = FilingAlert.plan(receipt([item("AAPL", apple, 40, published: "2026-11-23")]), scope: followed, baseline: queued,
+                                     now: now, topics: [.earningsRelease])
+        check(retry.deliver.isEmpty && retry.baseline.entries.first?.state == .seen, "a queued retry for a disabled topic isn't sent")
+        let retryOn = FilingAlert.plan(receipt([item("AAPL", apple, 40, published: "2026-11-23")]), scope: followed, baseline: queued, now: now)
+        check(retryOn.deliver.count == 1, "default topics keep earlier retry behavior")
+        // Planning itself gates new filings by topic (the store's delivery check is a second guard).
+        let fresh10Q = item("AAPL", apple, 42, published: "2026-11-23")
+        let gated = FilingAlert.plan(receipt([fresh10Q]), scope: followed, baseline: queued, now: now, topics: [.annualReport])
+        check(!gated.deliver.contains { $0.eventID.hasSuffix("-26-000042") }
+              && gated.baseline.entries.first { $0.eventID.hasSuffix("-26-000042") }?.state == .seen, "a new filing of a disabled topic is planned as seen")
+        let open = FilingAlert.plan(receipt([fresh10Q]), scope: followed, baseline: queued, now: now, topics: [.quarterlyReport])
+        check(open.deliver.contains { $0.eventID.hasSuffix("-26-000042") }, "a new filing of an enabled topic is planned for delivery")
+        // Ineligible forms never notify whatever the topics.
+        let amended = FilingAlert.plan(receipt([item("AAPL", apple, 41, form: "10-Q/A", published: "2026-11-23")]), scope: followed,
+                                       baseline: queued, now: now, topics: all)
+        check(!amended.deliver.contains { $0.eventID.hasSuffix("-26-000041") }, "amendments still never notify")
     }
 }
