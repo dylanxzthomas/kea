@@ -163,11 +163,12 @@ struct SECListingDetailReceipt: Decodable {
         let endGap = (end.timeIntervalSince(previousEnd) / 86_400).rounded()
         guard currentMonths == expectedMonths, previousMonths == expectedMonths, abs(endGap - startGap) <= 7,
               (349...381).contains(startGap), (349...381).contains(endGap),
-              (1...5).contains(report.metrics.count), Set(report.metrics.map(\.id)).count == report.metrics.count else { return false }
+              (1...5).contains(report.metrics.count), Set(report.metrics.map(\.id)).count == report.metrics.count,
+              Set(report.metrics.map { $0.unit.prefix(3) }).count == 1 else { return false }
         let allowed = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
         return report.metrics.allSatisfy { metric in
             guard let definition = allowed.first(where: { $0.rawValue == metric.id }) else { return false }
-            return metric.label == definition.label && metric.unit == (definition == .dilutedEPS ? "USD/shares" : "USD")
+            return metric.label == definition.label && validFinancialUnit(metric.unit, perShare: definition == .dilutedEPS)
                 && ["US GAAP", "IFRS"].contains(metric.accountingBasis) && metric.amounts != nil
         }
     }
@@ -184,6 +185,10 @@ struct SECListingDetailReceipt: Decodable {
     }
 
     private static let amountPattern = #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#
+    private static func validFinancialUnit(_ value: String, perShare: Bool) -> Bool {
+        let pattern = perShare ? #"\A[A-Z]{3}/shares\z"# : #"\A[A-Z]{3}\z"#
+        return value.range(of: pattern, options: .regularExpression) != nil
+    }
     private static let annualForms = ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
     private static let interimForms = ["10-Q", "10-Q/A"]
 
@@ -293,7 +298,7 @@ struct SECListingDetailReceipt: Decodable {
         let counts = Dictionary(grouping: metrics, by: \.id).mapValues(\.count)
         return metrics.filter { metric in
             guard counts[metric.id] == 1, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
-                  metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
+                  Self.validFinancialUnit(metric.unit, perShare: kind == .dilutedEPS), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
                   (1...quarterlyLimit).contains(metric.points.count), Set(metric.points.map(\.periodEnd)).count == metric.points.count,
                   Set(metric.points.map(\.periodStart)).count == metric.points.count else { return false }
             return metric.points.allSatisfy { point in
@@ -412,7 +417,7 @@ struct SECListingDetailReceipt: Decodable {
         let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
         for metric in annualMetrics {
             guard let figureClock, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
-                  metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
+                  Self.validFinancialUnit(metric.unit, perShare: kind == .dilutedEPS), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
                   !metric.points.isEmpty, metric.points.count <= annualLimit, Set(metric.points.map(\.periodEnd)).count == metric.points.count else {
                 throw OwnerResearchError.invalidResponse
             }

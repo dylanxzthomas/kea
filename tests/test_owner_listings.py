@@ -300,3 +300,16 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(extended["financials_depth"], "extended")
         self.assertEqual((len(extended["annual_metrics"][0]["points"]), len(extended["quarterly_metrics"][0]["points"])), (10, 40))
         self.assertEqual(extended["quarterly_metrics"][0]["points"][:12], recent["quarterly_metrics"][0]["points"])
+
+    def test_reporting_currency_is_preserved_and_ambiguous_currency_is_withheld(self):
+        tags = self.responses[FACTS]["facts"]["us-gaap"]
+        units = tags["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]
+        units["EUR"] = units.pop("USD")
+        tags["EarningsPerShareDiluted"]["units"]["EUR/shares"] = tags["EarningsPerShareDiluted"]["units"].pop("USD/shares")
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Listing-Currency: 2"]
+        self.assertEqual(request(self.owner, DETAIL)[1]["annual_metrics"], [])
+        result = request(self.owner, DETAIL, headers=headers)[1]
+        self.assertEqual([row["unit"] for row in result["annual_metrics"]], ["EUR", "EUR/shares"])
+        self.assertEqual([row["unit"] for row in result["quarterly_metrics"]], ["EUR"])
+        units["USD"] = units["EUR"]
+        self.assertEqual(request(self.owner, DETAIL, headers=headers)[1]["annual_metrics"], [])

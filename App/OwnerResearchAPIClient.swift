@@ -146,7 +146,7 @@ final class OwnerResearchAPIClient {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
         let receipt: SECListingDetailReceipt? = try await optionalOwnerRead(path: "owner/v1/listing", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange)
-        ], headers: ["Kea-Listing-History": "2"])
+        ], headers: ["Kea-Listing-History": "2", "Kea-Listing-Currency": "2"])
         try receipt?.validate(expected: listing, now: Date())
         return receipt
     }
@@ -164,7 +164,7 @@ final class OwnerResearchAPIClient {
         let receipt: SECListingStatementReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-report", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik),
             .init(name: "exchange", value: listing.exchange), .init(name: "accession", value: filing.accession)
-        ])
+        ], headers: ["Kea-Listing-Currency": "2"])
         try receipt?.validate(listing: listing, filing: filing, now: Date())
         return receipt
     }

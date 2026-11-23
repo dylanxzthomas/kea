@@ -12,7 +12,7 @@ import tempfile
 import threading
 
 from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, METRICS, SUPPLEMENTAL_METRICS,
-                                _balance_sheets, _cash_flow_statements, _metric_history, _point)
+                                _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _metric_history, _point)
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
 from .research_api import (
@@ -36,6 +36,7 @@ _EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z", re.ASCII)
+_CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 _FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
 _REPORT_FORMS = _FORMS - {"6-K", "6-K/A", "8-K", "8-K/A"}
 _BUSINESS_REPORTS = {"10-K", "20-F", "40-F"}
@@ -263,19 +264,59 @@ def _collect_changes(groups, projection, facts, cik, as_of):
         })
 
 
-def _issuer_financials(listing, payload, captured_at, *, compared_accession=None, extended=False):
+def _listing_currency(facts, cik, as_of, *, accession=None):
+    if cik in _PRESENTATION_CURRENCY:
+        return _PRESENTATION_CURRENCY[cik]
+    # Use currencies attached to verified financial statements for the newest period and filing.
+    # SEC can include two currencies for the same period. A tie stays unresolved.
+    latest = None
+    options = set()
+    for metric in METRICS:
+        for taxonomy, concepts in (("us-gaap", metric.us_gaap), ("ifrs-full", metric.ifrs)):
+            group = facts.get(taxonomy)
+            if not isinstance(group, dict):
+                continue
+            for concept in concepts:
+                tag = group.get(concept)
+                units = tag.get("units") if isinstance(tag, dict) else None
+                if not isinstance(units, dict):
+                    continue
+                for currency, rows in units.items():
+                    if not _CURRENCY.fullmatch(currency) or not isinstance(rows, list):
+                        continue
+                    for row in rows:
+                        if accession is not None and (not isinstance(row, dict) or row.get("accn") != accession):
+                            continue
+                        matched = _point(row, cik, as_of)
+                        if matched is None:
+                            continue
+                        _, point = matched
+                        timing = (point["period_end"], point["filed_at"])
+                        if latest is None or timing > latest:
+                            latest, options = timing, {currency}
+                        elif timing == latest:
+                            options.add(currency)
+    if latest is None:
+        return "USD"  # The readers still require an actual tagged USD value for every displayed line.
+    return next(iter(options)) if len(options) == 1 else None
+
+
+def _issuer_financials(listing, payload, captured_at, *, compared_accession=None, extended=False, as_reported=False):
     if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
         raise ValueError("SEC facts do not match the selected issuer.")
     facts = payload["facts"]
     cik = listing["cik"]
     as_of = captured_at[:10]
     result = _empty_financial_fields(captured_at)
+    currency = _listing_currency(facts, cik, as_of, accession=compared_accession) if as_reported else None
+    if as_reported and currency is None:
+        return result
     annual_limit = EXTENDED_ANNUAL_LIMIT if extended else 5
     quarter_limit = DEEP_QUARTERLY_LIMIT if extended else 12
     changes = {"annual": {}, "quarterly": {}}
     for metric in _ISSUER_METRICS:
-        projection = _metric_history(metric, facts, cik, as_of, accession=compared_accession)
-        if projection["unit"] not in {"USD", "USD/shares"}:
+        projection = _metric_history(metric, facts, cik, as_of, accession=compared_accession, currency=currency)
+        if projection["unit"] is None or (not as_reported and projection["unit"] not in {"USD", "USD/shares"}):
             continue
         info = {key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
         if projection["annual"] and compared_accession is None:
@@ -284,8 +325,8 @@ def _issuer_financials(listing, payload, captured_at, *, compared_accession=None
             result["quarterly_metrics"].append(info | {"points": projection["quarterly"][:quarter_limit]})
         _collect_changes(changes, projection, facts, cik, as_of)
     if compared_accession is None:
-        for key, statements in (("balance_sheets", _balance_sheets(facts, cik, as_of)),
-                                ("cash_flow_statements", _cash_flow_statements(facts, cik, as_of))):
+        for key, statements in (("balance_sheets", _balance_sheets(facts, cik, as_of, currency=currency)),
+                                ("cash_flow_statements", _cash_flow_statements(facts, cik, as_of, currency=currency))):
             if any(statements.values()):
                 result[key] = {"annual": statements["annual"][:5], "quarterly": statements["quarterly"][:12]}
     if any(changes.values()):
@@ -380,7 +421,7 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False):
+    def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False):
         cik = listing["cik"]
         now = self._now()
         url = f"{SEC_FACTS_BASE}{cik}.json"
@@ -392,7 +433,7 @@ class OwnerSECListings:
                 try:
                     captured_at = header["retrieved_at"]
                     previous = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at,
-                                                  compared_accession=compared_accession, extended=extended)
+                                                  compared_accession=compared_accession, extended=extended, as_reported=as_reported)
                     if _clock(now) - _clock(captured_at) <= _FACTS_TTL:
                         return previous
                 except (ValueError, AttributeError, DecimalException, RecursionError):
@@ -401,7 +442,7 @@ class OwnerSECListings:
             raw = self._download(url, deadline, MAX_COMPANY_FACTS_BYTES)
             captured_at = self._now()
             reported = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at,
-                                          compared_accession=compared_accession, extended=extended)
+                                          compared_accession=compared_accession, extended=extended, as_reported=as_reported)
         except SECNotFound:
             return previous if previous is not None else _empty_financial_fields(self._now())
         except (ResearchError, OSError, ValueError, AttributeError, DecimalException, RecursionError):
@@ -441,7 +482,7 @@ class OwnerSECListings:
                                                   allow_cached=False)
         return snapshot.retrieved_at, _filed_records(listing, snapshot)[:_LISTING_LIMIT]
 
-    def report_changes(self, symbol, cik, exchange, accession):
+    def report_changes(self, symbol, cik, exchange, accession, *, as_reported=False):
         if not isinstance(accession, str) or _ACCESSION.fullmatch(accession) is None:
             raise ValueError("Choose an exact SEC report.")
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
@@ -450,7 +491,7 @@ class OwnerSECListings:
         filing = next((entry for entry in _filed_records(listing, snapshot) if entry["accession"] == accession), None)
         if filing is None or filing["form"] not in _REPORT_FORMS:
             raise ListingNotFound("The SEC did not confirm a statement report with this identity.")
-        facts = self._reported_financial_fields(listing, deadline, compared_accession=accession)
+        facts = self._reported_financial_fields(listing, deadline, compared_accession=accession, as_reported=as_reported)
         kind = "quarterly" if filing["form"] in {"10-Q", "10-Q/A"} else "annual"
         report = facts.get("reported_changes", {}).get(kind)
         if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filing["filed_at"], filing["form"]):
@@ -460,7 +501,7 @@ class OwnerSECListings:
                 "financials_retrieved_at": checked, "comparison": report,
                 "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
 
-    def detail(self, symbol, cik, exchange, *, extended=False):
+    def detail(self, symbol, cik, exchange, *, extended=False, as_reported=False):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
         listing = self._confirmed(symbol, cik, exchange, deadline)
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
@@ -480,7 +521,7 @@ class OwnerSECListings:
             raise
         except (ResearchError, OSError, ValueError, RecursionError):
             return record
-        record.update(self._reported_financial_fields(listing, deadline, extended=extended))
+        record.update(self._reported_financial_fields(listing, deadline, extended=extended, as_reported=as_reported))
         return record
 
     def index_company_business(self, listing, documents):

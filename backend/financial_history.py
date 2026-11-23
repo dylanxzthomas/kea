@@ -170,12 +170,12 @@ def _latest_points(rows, cik, as_of):
     return retained
 
 
-def _metric_history(metric, facts, cik, as_of, *, accession=None):
+def _metric_history(metric, facts, cik, as_of, *, accession=None, currency=None):
     record = {
         "id": metric.identifier, "label": metric.label, "status": "unavailable", "accounting_basis": None,
         "taxonomy": None, "concept": None, "unit": None, "annual": [], "quarterly": [],
     }
-    currency = _PRESENTATION_CURRENCY.get(cik, "USD")
+    currency = currency or _PRESENTATION_CURRENCY.get(cik, "USD")
     unit = f"{currency}/shares" if metric.per_share else currency
     best = None
     for taxonomy, concepts in (("us-gaap", metric.us_gaap), ("ifrs-full", metric.ifrs)):
@@ -245,8 +245,8 @@ def _filing_key(raw):
     return None
 
 
-def _balance_sheets(facts, cik, as_of):
-    currency = _PRESENTATION_CURRENCY.get(cik, "USD")
+def _balance_sheets(facts, cik, as_of, *, currency=None):
+    currency = currency or _PRESENTATION_CURRENCY.get(cik, "USD")
     by_period = {"annual": {}, "quarterly": {}}
     for taxonomy, tags in _BALANCE_TAGS.items():
         concepts = facts.get(taxonomy)
@@ -316,8 +316,8 @@ _CASH_FLOW_TAGS = {
 _CASH_OUTLAYS = {"capital_expenditure", "dividends_paid", "repurchases"}
 
 
-def _cash_flow_statements(facts, cik, as_of):
-    currency = _PRESENTATION_CURRENCY.get(cik, "USD")
+def _cash_flow_statements(facts, cik, as_of, *, currency=None):
+    currency = currency or _PRESENTATION_CURRENCY.get(cik, "USD")
     by_period = {"annual": {}, "quarterly": {}}
     for taxonomy, tags in _CASH_FLOW_TAGS.items():
         concepts = facts.get(taxonomy)

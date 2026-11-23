@@ -396,11 +396,22 @@ enum SECListingSeries {
     /// "USD 130.5B" or "USD 2.94 per diluted share"; exact digits stay available in the row.
     static func valueText(_ point: OwnerFinancialHistory.Point, unit: String, locale: Locale = .current) -> String {
         guard let amount = point.decimal else { return point.value }
-        if unit == "USD/shares" { return "USD \(amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale))) per diluted share" }
-        return "USD \(amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+        return amountText(amount, unit: unit, locale: locale)
     }
 
-    static func unitText(_ unit: String) -> String { unit == "USD/shares" ? "US dollars per diluted share" : "US dollars" }
+    static func amountText(_ amount: Decimal, unit: String, locale: Locale) -> String {
+        let currency = unit.prefix(3)
+        if unit.hasSuffix("/shares") {
+            return "\(currency) \(amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale))) per diluted share"
+        }
+        return "\(currency) \(amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+    }
+
+    static func unitText(_ unit: String) -> String {
+        let code = unit.prefix(3)
+        let currency = code == "USD" ? "US dollars" : String(code)
+        return unit.hasSuffix("/shares") ? "\(currency) per diluted share" : currency
+    }
 }
 
 /// Labels for as-filed statement periods. Interim cash flows are named by their complete cumulative range.
@@ -928,8 +939,7 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func amountText(_ amount: Decimal, _ metric: SECListingDetailReceipt.Metric) -> String {
-        if metric.unit == "USD/shares" { return "USD \(amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale))) per share" }
-        return "USD \(amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+        SECListingSeries.amountText(amount, unit: metric.unit, locale: locale)
     }
 
     private func chart(_ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric, peer: SECListing) -> some View {
@@ -1116,11 +1126,7 @@ private struct SECReportedChangeFigures: View {
     }
 
     private func amount(_ value: Decimal, unit: String) -> String {
-        if unit == "USD/shares" {
-            return value.formatted(.currency(code: "USD").precision(.fractionLength(2...4)).locale(locale)) + " per share"
-        }
-        let number = value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
-        return "USD \(number)"
+        SECListingSeries.amountText(value, unit: unit, locale: locale)
     }
 }
 
