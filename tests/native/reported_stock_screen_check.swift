@@ -1,0 +1,69 @@
+import Foundation
+
+@main enum ReportedStockScreenCheck {
+    static let now = OwnerFilingCheckValidator.timestamp("2026-11-23T21:50:00Z")!
+    static let pltr = ["symbol": "PLTR", "name": "Authored Palantir", "cik": "0001321655", "exchange": "Nasdaq"]
+    static let accession = "0001321655-26-000049"
+    static let filing = "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000049/\(accession)-index.html"
+
+    static func snapshot(metric: ReportedScreenMetric, change: [String: Any] = [:], rowChange: [String: Any] = [:]) -> Data {
+        let row: [String: Any] = [
+            "listing": pltr, "basis": "US GAAP", "unit": "USD", "percent": metric == .revenueGrowth ? "50.000000" : "25.000000",
+            "revenue": "1800000000", "operating_income": metric == .operatingMargin ? "450000000" : NSNull(),
+            "previous_revenue": metric == .revenueGrowth ? "1200000000" : NSNull(),
+            "previous_start": metric == .revenueGrowth ? "2025-07-01" : NSNull(),
+            "previous_end": metric == .revenueGrowth ? "2025-09-30" : NSNull(),
+            "period_start": "2026-07-01", "period_end": "2026-09-30", "form": "10-Q", "accession": accession,
+            "filed_at": "2026-11-04", "source_url": filing, "observed_at": "2026-11-22T15:00:00Z",
+        ]
+        let envelope: [String: Any] = [
+            "schema_version": "sec-reported-screen-v1", "metric": metric.rawValue, "period": "quarterly",
+            "catalog_retrieved_at": "2026-11-22T15:00:00Z", "as_of": "2026-11-23T21:49:00Z", "oldest_period_end": "2026-05-22",
+            "archived_issuers": 50, "considered_issuers": 50, "evaluated_listed": 47, "matched": 1,
+            "results": [row.merging(rowChange) { _, after in after }],
+        ]
+        return try! JSONSerialization.data(withJSONObject: envelope.merging(change) { _, after in after })
+    }
+
+    static func read(_ data: Data, metric: ReportedScreenMetric, period: ReportedScreenPeriod = .quarterly) throws -> ReportedStockScreenReceipt {
+        let receipt = try ResearchJSON.decoder.decode(ReportedStockScreenReceipt.self, from: data)
+        try receipt.validate(metric: metric, period: period, now: now)
+        return receipt
+    }
+
+    static func main() throws {
+        let growth = try read(snapshot(metric: .revenueGrowth), metric: .revenueGrowth)
+        precondition(growth.results[0].signedRate == 50 && growth.results[0].priorRevenue == 1_200_000_000)
+        precondition(growth.results[0].filing?.absoluteString == filing && growth.results[0].id == "0001321655:PLTR:Nasdaq")
+        let margin = try read(snapshot(metric: .operatingMargin), metric: .operatingMargin)
+        precondition(margin.results[0].signedRate == 25 && margin.results[0].reportedOperatingIncome == 450_000_000)
+        let negative = try read(snapshot(metric: .operatingMargin, rowChange: ["operating_income": "-90000000", "percent": "-5.000000"]), metric: .operatingMargin)
+        precondition(negative.results[0].signedRate == -5)
+
+        for changed in [
+            ["percent": "98.000000"], ["priorRevenue": NSNull(), "previous_revenue": "0"],
+            ["previous_start": "2025-01-01"], ["unit": "USD/shares"], ["form": "8-K"], ["operating_income": "1000"],
+            ["filed_at": "2026-09-01"], ["observed_at": "2026-11-24T11:00:00Z"], ["revenue": "0"],
+            ["source_url": filing.replacingOccurrences(of: "/1321655/", with: "/1045810/")],
+            ["source_url": filing.replacingOccurrences(of: "-index.html", with: ".htm")],
+        ] as [[String: Any]] {
+            precondition((try? read(snapshot(metric: .revenueGrowth, rowChange: changed), metric: .revenueGrowth)) == nil)
+        }
+        for changed in [["matched": 2], ["archived_issuers": 2], ["period": "annual"], ["schema_version": "other"],
+                        ["oldest_period_end": "2026-10-01"], ["as_of": "2026-11-24T00:00:00Z"]] as [[String: Any]] {
+            precondition((try? read(snapshot(metric: .revenueGrowth, change: changed), metric: .revenueGrowth)) == nil)
+        }
+        precondition((try? read(snapshot(metric: .revenueGrowth), metric: .operatingMargin)) == nil)
+        let empty = try read(snapshot(metric: .revenueGrowth, change: ["matched": 0, "results": []]), metric: .revenueGrowth)
+        precondition(empty.results.isEmpty && empty.evaluatedListed == 47)
+        if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasSuffix(".json") {
+            let captured = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+            let rows = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: captured)
+            for row in rows {
+                try row.validate(metric: row.metric, period: row.period, now: Date())
+                print("\(row.metric.rawValue) \(row.period.rawValue) \(row.matched) original SEC issuer receipts")
+            }
+        }
+        print("Reported stock screen checks passed for exact formulas, fiscal intervals, issuer sources, losses, coverage and units.")
+    }
+}

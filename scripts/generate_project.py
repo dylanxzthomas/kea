@@ -100,7 +100,7 @@ info = {
     "CFBundleDisplayName": "Kea", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-    "LSRequiresIPhoneOS": True, "UILaunchStoryboardName": "LaunchScreen",
+    "LSRequiresIPhoneOS": True, "UIBackgroundModes": ["audio"], "UILaunchStoryboardName": "LaunchScreen",
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],

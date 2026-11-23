@@ -203,6 +203,14 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func reportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt? {
+        let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: [
+            .init(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue),
+        ])
+        try receipt?.validate(metric: metric, period: period, now: Date())
+        return receipt
+    }
+
     func heldSECFilings(_ listings: [HeldSECListing]) async throws -> HeldSECFilingReceipt? {
         guard (1...10).contains(listings.count), Set(listings.map(\.id)).count == listings.count,
               listings.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }

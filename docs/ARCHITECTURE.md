@@ -63,6 +63,9 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
+    Directory --> ReportedScreen["Stock screener · reported revenue growth and operating margin"]
+    ReportedScreen --> ScreenArchive["Retained SEC facts · SQLite and verified issuer directory"]
+    ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
     PortfolioHome --> LinkedAccounts
@@ -169,8 +172,8 @@ flowchart TD
 |---|---|---|
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
-| SEC listing search and reader | Find a listing by symbol or company name. Recheck exact ticker, exchange and SEC issuer before opening published filings and up to five annual periods per available metric | Authenticated `/owner/v1/listings` and `/owner/v1/listing`, official SEC ticker associations, Submissions and Company Facts, and the as-filed SQLite history. Brokerage lookup sends the held ticker and matches the reported MIC to the SEC exchange |
-| Analyst estimates and ratings | Forecast ranges and contributors by annual period, plus dated changes from named firms. Actuals have separate SEC evidence | Private `/owner/v1/analyst` with the optional Financial Modeling Prep adapter, subject to the provider's agreed display rights |
+| SEC listing search and reader | Find a listing by symbol or company name. Recheck exact ticker, exchange and SEC issuer before opening published filings and up to ten annual and forty quarterly periods per available metric | Authenticated `/owner/v1/listings` and `/owner/v1/listing`, official SEC ticker associations, Submissions and Company Facts, and the as-filed SQLite history. Brokerage lookup sends the held ticker and matches the reported MIC to the SEC exchange |
+| Analyst estimates and ratings | Forecast ranges and contributors by annual period, plus dated changes from named firms. Actuals have separate SEC evidence | Private `/owner/v1/analyst` and `/owner/v1/listing-analyst` with the optional Financial Modeling Prep adapter, subject to the provider's agreed display rights |
 | Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Company filing browser | Filter an issuer’s recent SEC filings by category or form, sort by date, and open the original document or filing index | Retained private monitor data and an explicit single-company SEC check |
@@ -180,6 +183,7 @@ flowchart TD
 | FilingAlertDelivery and ReportingNotificationDelegate | Track previously seen eligible filing IDs per private origin and deliver new followed filings from validated foreground reads after the user opts in | Local preferences and iOS notifications. A notification opens the exact filing route with a reconnect action when needed |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | Screener scope | Apply existing presets and saved criteria to all covered, followed or portfolio listings | Local preferences for the selected scope, exact private watchlist identities and local portfolio ticker membership. The screener filters existing comparison data |
+| ReportedStockScreenView | Rank recent company fundamentals with source periods, units and original report links. Open an individual result as its exact listing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from the existing SQLite archive and resolves current listing identity using the verified SEC directory |
 | Saved comparisons | Reopen, rename and remove named sets of up to four listings with their Annual or Quarterly period | Local preferences store exact tickers, SEC issuer identities and the chosen period. Current private data fills the reopened comparison |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |

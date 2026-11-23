@@ -1,0 +1,165 @@
+import SwiftUI
+
+struct ReportedStockScreenView: View {
+    let originTab: AppTab
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+    @AppStorage("reportedStockScreen.metric") private var metric = ReportedScreenMetric.revenueGrowth
+    @AppStorage("reportedStockScreen.period") private var period = ReportedScreenPeriod.quarterly
+    @State private var retry = 0
+    @State private var shown: (Request, Phase)?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let connected: Bool
+        let metric: ReportedScreenMetric
+        let period: ReportedScreenPeriod
+        let retry: Int
+    }
+
+    private enum Phase {
+        case available(ReportedStockScreenReceipt)
+        case unsupported
+        case failed
+    }
+
+    private var request: Request {
+        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: period, retry: retry)
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                Picker("Rank by", selection: $metric) {
+                    ForEach(ReportedScreenMetric.allCases) { item in Text(item.label).tag(item) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("screen.metric")
+                Picker("Fiscal period", selection: $period) {
+                    ForEach(ReportedScreenPeriod.allCases) { item in Text(item.label).tag(item) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("screen.period")
+                Text(metric.explanation).font(.footnote).foregroundStyle(Palette.muted)
+                if !owner.isConnected {
+                    SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
+                    Button("Open connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                } else if let shown, shown.0 == request {
+                    switch shown.1 {
+                    case .available(let receipt): results(receipt)
+                    case .unsupported:
+                        SectionHeader(title: "Stock screening unavailable", detail: "This connection does not have the SEC stock screen.")
+                    case .failed:
+                        SectionHeader(title: "The SEC archive couldn’t be read.")
+                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                    }
+                } else {
+                    ProgressView("Reading reported financials…")
+                }
+            }
+            .padding(20)
+            .readableWidth()
+        }
+        .navigationTitle("Stock screener")
+        .navigationBarTitleDisplayMode(.inline)
+        .canvasBackground()
+        .refreshable { await fetch(request) }
+        .task(id: request) { await fetch(request) }
+    }
+
+    @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt) -> some View {
+        SectionHeader(title: metric.label,
+                      detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
+        Text("Periods vary by company. Latest eligible \(period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
+            .font(.caption).foregroundStyle(Palette.muted)
+        if receipt.consideredIssuers < receipt.archivedIssuers {
+            Text("The screen checked the \(receipt.consideredIssuers) most recently archived companies.")
+                .font(.caption).foregroundStyle(Palette.muted)
+        }
+        if receipt.results.isEmpty {
+            Text("No recent filings supplied comparable figures for this screen.").font(.subheadline)
+        }
+        ForEach(receipt.results) { row in
+            Hairline()
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    router.push(.secListing(row.listing), in: originTab)
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { issuer(row); Spacer(minLength: 16); score(row) }
+                        VStack(alignment: .leading, spacing: 5) { issuer(row); score(row) }
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("screen.company.\(row.listing.id)")
+                Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                DisclosureGroup("Figures and source") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        figure("Revenue", row.reportedRevenue, unit: row.unit)
+                        if let before = row.previousEnd {
+                            figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
+                        } else {
+                            figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        }
+                        Text("\(ResearchDate.display(row.periodStart)) to \(ResearchDate.display(row.periodEnd)) · Filed \(ResearchDate.display(row.filedAt))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                        if let source = row.filing {
+                            CompactSECFilingLink(title: "Original \(row.form)", url: source)
+                                .accessibilityIdentifier("screen.filing.\(row.accession)")
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.footnote.weight(.medium))
+                .accessibilityIdentifier("screen.figures.\(row.listing.id)")
+            }
+        }
+        if receipt.results.count < receipt.matched {
+            Text("Showing the highest \(receipt.results.count) of \(receipt.matched) ranked companies.")
+                .font(.caption).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func issuer(_ row: ReportedStockScreenReceipt.Result) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.listing.symbol).font(.headline)
+            Text(row.listing.name).font(.subheadline).foregroundStyle(Palette.muted)
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func score(_ row: ReportedStockScreenReceipt.Result) -> some View {
+        HStack(spacing: 8) {
+            if let rate = row.signedRate {
+                Text((rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale)))
+                    .font(.display(.title3, weight: .semibold)).monospacedDigit()
+            }
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+        }.fixedSize()
+    }
+
+    @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
+        if let value {
+            Text("\(label) · \(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))")
+                .font(.subheadline).monospacedDigit()
+        }
+    }
+
+    private func fetch(_ key: Request) async {
+        guard key.connected, key == request else { return }
+        do {
+            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period)
+            guard !Task.isCancelled, key == request else { return }
+            shown = (key, result.map(Phase.available) ?? .unsupported)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, key == request else { return }
+            shown = (key, .failed)
+        }
+    }
+}

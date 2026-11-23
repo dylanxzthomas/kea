@@ -1,5 +1,123 @@
 import Foundation
 
+enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
+    case revenueGrowth = "revenue_growth", operatingMargin = "operating_margin"
+    var id: Self { self }
+    var label: String { self == .revenueGrowth ? "Revenue growth" : "Operating margin" }
+    var explanation: String {
+        switch self {
+        case .revenueGrowth: "Revenue compared with the matching period a year earlier, using both figures in one filing."
+        case .operatingMargin: "Operating income as a share of revenue for the same reported period."
+        }
+    }
+}
+
+enum ReportedScreenPeriod: String, Codable, CaseIterable, Identifiable {
+    case quarterly, annual
+    var id: Self { self }
+    var label: String { self == .quarterly ? "Quarterly" : "Annual" }
+    var window: ClosedRange<Int> { self == .quarterly ? 77...105 : 350...380 }
+}
+
+struct ReportedStockScreenReceipt: Decodable {
+    struct Result: Decodable, Identifiable {
+        let listing: SECListing
+        let basis: String
+        let unit: String
+        let percent: String
+        let revenue: String
+        let operatingIncome: String?
+        let previousRevenue: String?
+        let previousStart: String?
+        let previousEnd: String?
+        let periodStart: String
+        let periodEnd: String
+        let form: String
+        let accession: String
+        let filedAt: String
+        let sourceUrl: String
+        let observedAt: String
+
+        var id: String { listing.id }
+        var filing: URL? { listing.originalURL(sourceUrl, accession: accession) }
+        var signedRate: Decimal? { Self.amount(percent) }
+        var reportedRevenue: Decimal? { Self.amount(revenue) }
+        var reportedOperatingIncome: Decimal? { operatingIncome.flatMap(Self.amount) }
+        var priorRevenue: Decimal? { previousRevenue.flatMap(Self.amount) }
+
+        private static func amount(_ raw: String) -> Decimal? {
+            guard raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+
+        func validate(metric: ReportedScreenMetric, period: ReportedScreenPeriod, minimumDay: Date, asOf: Date) -> Bool {
+            guard listing.valid, ["US GAAP", "IFRS"].contains(basis), unit.count == 3,
+                  unit.allSatisfy({ $0.isASCII && $0.isUppercase }),
+                  filing?.lastPathComponent == accession + "-index.html",
+                  let start = Self.day(periodStart), let end = Self.day(periodEnd), let filed = Self.day(filedAt),
+                  let obtained = OwnerFilingCheckValidator.timestamp(observedAt),
+                  minimumDay <= end, end <= filed, filed <= obtained, obtained <= asOf,
+                  let rate = signedRate, let amount = reportedRevenue, amount > 0 else { return false }
+            let forms = period == .annual ? ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"] : ["10-Q", "10-Q/A"]
+            let length = Self.days(from: start, to: end) + 1
+            guard forms.contains(form), period.window.contains(length) else { return false }
+            let calculated: Decimal
+            switch metric {
+            case .revenueGrowth:
+                guard operatingIncome == nil, let prior = priorRevenue, prior > 0,
+                      let previousStart, let beforeStart = Self.day(previousStart),
+                      let previousEnd, let beforeEnd = Self.day(previousEnd),
+                      (349...381).contains(Self.days(from: beforeStart, to: start)),
+                      (349...381).contains(Self.days(from: beforeEnd, to: end)),
+                      abs(length - (Self.days(from: beforeStart, to: beforeEnd) + 1)) <= 7,
+                      period.window.contains(Self.days(from: beforeStart, to: beforeEnd) + 1) else { return false }
+                calculated = (amount - prior) / prior * 100
+            case .operatingMargin:
+                guard previousRevenue == nil, previousStart == nil, previousEnd == nil,
+                      let income = reportedOperatingIncome else { return false }
+                calculated = income / amount * 100
+            }
+            return !calculated.isNaN && abs(calculated - rate) <= Decimal(string: "0.000001")!
+        }
+
+        private static func day(_ value: String) -> Date? {
+            guard value.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+        }
+
+        private static func days(from lower: Date, to upper: Date) -> Int {
+            Int(upper.timeIntervalSince(lower) / 86_400)
+        }
+    }
+
+    let schemaVersion: String
+    let metric: ReportedScreenMetric
+    let period: ReportedScreenPeriod
+    let catalogRetrievedAt: String
+    let asOf: String
+    let oldestPeriodEnd: String
+    let archivedIssuers: Int
+    let consideredIssuers: Int
+    let evaluatedListed: Int
+    let matched: Int
+    let results: [Result]
+
+    func validate(metric requested: ReportedScreenMetric, period requestedPeriod: ReportedScreenPeriod, now: Date) throws {
+        guard schemaVersion == "sec-reported-screen-v1", metric == requested, period == requestedPeriod,
+              let checked = OwnerFilingCheckValidator.timestamp(asOf), checked <= now.addingTimeInterval(300),
+              let catalog = OwnerFilingCheckValidator.timestamp(catalogRetrievedAt), catalog <= checked,
+              oldestPeriodEnd.count == 10, let lower = OwnerFilingCheckValidator.timestamp(oldestPeriodEnd, dateAllowed: true), lower <= checked,
+              archivedIssuers >= 0, consideredIssuers == min(archivedIssuers, 150),
+              (0...consideredIssuers).contains(evaluatedListed), (0...evaluatedListed).contains(matched),
+              results.count == min(matched, 50), Set(results.map(\.listing.cik)).count == results.count,
+              results.allSatisfy({ $0.validate(metric: metric, period: period, minimumDay: lower, asOf: checked) }) else {
+            throw OwnerResearchError.invalidResponse
+        }
+        let ranked = results.compactMap(\.signedRate)
+        guard zip(ranked, ranked.dropFirst()).allSatisfy({ $0.0 >= $0.1 }) else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 /// Routing stores a listing identity, never a caller-supplied filing link.
 struct SECListing: Codable, Hashable, Identifiable {
     let symbol: String

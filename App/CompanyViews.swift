@@ -27,12 +27,15 @@ struct CompaniesView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !watchlist.usesPrivateDesk { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
-                    Button("Portfolio") { showsPortfolio = true }
+                    Button("Stock screener") { router.push(.reportedStockScreen, in: .companies) }
                         .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("companies.portfolio")
+                        .accessibilityIdentifier("companies.stockScreen")
                     Button("Screen and compare stocks") { showsComparison = true }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("companies.compare")
+                    Button("Portfolio") { showsPortfolio = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("companies.portfolio")
                 }
 
                 if following.isEmpty && others.isEmpty && !searchesSEC {
