@@ -98,7 +98,7 @@ final class OwnerResearchAPIClient {
         var query = [URLQueryItem(name: "symbol", value: company.symbol)]
         if depth == .extended { query.append(.init(name: "history", value: depth.rawValue)) }
         let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: query,
-                                                         headers: ["Kea-Earnings-Archive": "2", "Kea-Revenue-Breakdown": "2"])
+                                                         headers: ["Kea-Earnings-Archive": "2", "Kea-Revenue-Breakdown": "2", "Kea-Financial-History": "2"])
         try value.validate(for: company, depth: depth)
         return value
     }

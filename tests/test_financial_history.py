@@ -15,7 +15,7 @@ from backend.owner_api import OwnerResearchService
 from backend.research_api import (
     CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
 )
-from tests.test_owner_api import request
+from tests.test_owner_api import TOKEN, request
 from tests.test_nvda_annual_cash_flow import filing as nvda_filing, totals as nvda_totals
 from tests.test_tsm_annual_cash_flow import (
     FILING, RETRIEVED, REVENUE as TSM_REVENUE, fact as tsm_fact, response as tsm_filing, totals as tsm_totals,
@@ -283,7 +283,7 @@ class FinancialHistoryTests(unittest.TestCase):
                        suffix=f"{year:06}") for year in range(2012, 2026)]
         quarter = [fact(100 + number, start=f"{year}-{start}", end=f"{year}-{end}", filed=f"{year}-{filed}",
                         suffix=f"{year}{number:02}", form="10-Q")
-                   for year in range(2016, 2026)
+                   for year in range(2011, 2026)
                    for number, (start, end, filed) in enumerate([("01-01", "03-31", "05-01"),
                                                                   ("04-01", "06-30", "08-01"),
                                                                   ("07-01", "09-30", "11-01")], start=1)]
@@ -301,18 +301,24 @@ class FinancialHistoryTests(unittest.TestCase):
             live = service()
             short_status, brief, _ = request(live, TARGET)
             long_status, extended, _ = request(live, TARGET + "&history=extended")
-            self.assertEqual((short_status, long_status), (200, 200))
+            deep_headers = ["Authorization: Bearer " + TOKEN, "Kea-Financial-History: 2"]
+            deep_status, deep, _ = request(live, TARGET + "&history=extended", headers=deep_headers)
+            self.assertEqual((short_status, long_status, deep_status), (200, 200, 200))
             self.assertEqual(set(brief), set(extended))
-            windows = [(brief["metrics"][0], extended["metrics"][0]),
-                       (brief["supplemental_metrics"][0], extended["supplemental_metrics"][0]),
-                       (brief["balance_sheets"], extended["balance_sheets"]),
-                       (brief["cash_flow_statements"], extended["cash_flow_statements"])]
-            for short, full in windows:
+            self.assertEqual(set(extended), set(deep))
+            windows = [(brief["metrics"][0], extended["metrics"][0], deep["metrics"][0]),
+                       (brief["supplemental_metrics"][0], extended["supplemental_metrics"][0], deep["supplemental_metrics"][0]),
+                       (brief["balance_sheets"], extended["balance_sheets"], deep["balance_sheets"]),
+                       (brief["cash_flow_statements"], extended["cash_flow_statements"], deep["cash_flow_statements"])]
+            for short, full, archival in windows:
                 self.assertEqual((len(full["annual"]), len(full["quarterly"])), (10, 20))
                 self.assertEqual(short["annual"], full["annual"][:5])
                 self.assertEqual(short["quarterly"], full["quarterly"][:8])
+                self.assertEqual(archival["annual"], full["annual"])
+                self.assertEqual(len(archival["quarterly"]), 40)
+                self.assertEqual(archival["quarterly"][:20], full["quarterly"])
             self.assertEqual(request(service(), TARGET + "&history=extended")[:2], (200, extended))
-            self.assertEqual(request(live, TARGET)[:2], (200, brief))
+            self.assertEqual(request(live, TARGET, headers=deep_headers)[:2], (200, brief))
             self.assertEqual(fetch.call_count, 1)
             for history in ("", "long", "extended&history=extended"):
                 self.assertEqual(request(live, TARGET + "&history=" + history)[0], 400)

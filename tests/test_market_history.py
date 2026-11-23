@@ -55,3 +55,11 @@ class MarketHistoryTests(unittest.TestCase):
             self.assertEqual(observations("2026-04-15", concept="Expenses"), [])
             with self.assertRaises(ValueError):
                 observations("2026-04-15", known_by="2026-05-01T10:00:00+01:00")
+            (directory / f"company-facts-{NVDA}.receipt").unlink()
+            def unexpected_network(*_args, **_kwargs):
+                self.fail("Archived Company Facts should serve without a source refresh")
+            restored = OwnerFinancialHistory(SECClient(fetcher=unexpected_network), receipt_dir=directory,
+                                             now=lambda: next_capture, archive_lookup=archive.latest_snapshot)
+            response = restored.history("NVDA", extended=True, deep=True)
+            self.assertEqual(response["retrieved_at"], next_capture)
+            self.assertEqual(response["metrics"][0]["annual"][0]["value"], "60")

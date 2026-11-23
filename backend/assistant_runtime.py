@@ -487,7 +487,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     sec = SECClient(config.user_agent, cache_dir=config.sec_cache_dir)
     config.sec_cache_dir.mkdir(mode=0o700, exist_ok=True)
     documents = DocumentClient(config.user_agent, throttle=sec.throttle)
-    financials = OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir)
+    market_history = MarketHistory(config.sec_cache_dir / "market-history.sqlite3")
+    financials = OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir, archive_lookup=market_history.latest_snapshot)
     jobs = JobStore(config.job_db)
     def budget():
         _active_period(config, utc_now())

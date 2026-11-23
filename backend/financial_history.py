@@ -36,6 +36,7 @@ ANNUAL_LIMIT = 5
 QUARTERLY_LIMIT = 8
 EXTENDED_ANNUAL_LIMIT = 10
 EXTENDED_QUARTERLY_LIMIT = 20
+DEEP_QUARTERLY_LIMIT = 40
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z")
 _ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 _QUARTERLY_FORMS = {"10-Q", "10-Q/A"}
@@ -153,7 +154,7 @@ def _latest_points(rows, cik, as_of):
         period, point = candidate
         groups[period].setdefault(point["period_end"], []).append(point)
     retained = {}
-    for period, limit in (("annual", EXTENDED_ANNUAL_LIMIT), ("quarterly", EXTENDED_QUARTERLY_LIMIT)):
+    for period, limit in (("annual", EXTENDED_ANNUAL_LIMIT), ("quarterly", DEEP_QUARTERLY_LIMIT)):
         points = []
         for end in sorted(groups[period], reverse=True):
             group = groups[period][end]
@@ -291,7 +292,7 @@ def _latest_statements(by_period):
             if all(row["values"] == latest[0]["values"] and row["accounting_basis"] == latest[0]["accounting_basis"]
                    and row.get("period_start") == latest[0].get("period_start") for row in latest):
                 retained.append(max(latest, key=lambda row: row["accession"]))
-        result[period] = retained[:EXTENDED_ANNUAL_LIMIT if period == "annual" else EXTENDED_QUARTERLY_LIMIT]
+        result[period] = retained[:EXTENDED_ANNUAL_LIMIT if period == "annual" else DEEP_QUARTERLY_LIMIT]
     return result
 
 
@@ -357,12 +358,14 @@ def _cash_flow_statements(facts, cik, as_of):
     return _latest_statements(by_period)
 
 
-def _window(record, extended):
-    if extended:
+def _window(record, extended, *, deep=False):
+    if extended and deep:
         return record
+    annual_limit = EXTENDED_ANNUAL_LIMIT if extended else ANNUAL_LIMIT
+    quarterly_limit = EXTENDED_QUARTERLY_LIMIT if extended else QUARTERLY_LIMIT
 
     def short(series):
-        return {**series, "annual": series["annual"][:ANNUAL_LIMIT], "quarterly": series["quarterly"][:QUARTERLY_LIMIT]}
+        return {**series, "annual": series["annual"][:annual_limit], "quarterly": series["quarterly"][:quarterly_limit]}
 
     limited = {**record, "metrics": [short(series) for series in record["metrics"]]}
     if "supplemental_metrics" in record:
@@ -373,12 +376,12 @@ def _window(record, extended):
     return limited
 
 
-def _reader_record(symbol, record, extended=False):
+def _reader_record(symbol, record, extended=False, *, deep=False):
     # Results are caller-owned. A client narrowing its view never mutates the cached full series.
-    return {"symbol": symbol, **deepcopy(_window(record, extended))}
+    return {"symbol": symbol, **deepcopy(_window(record, extended, deep=deep))}
 
 
-def _projection(cik, raw, retrieved_at, *, extended=False):
+def _projection(cik, raw, retrieved_at, *, extended=False, deep=False):
     facts = {}
     if raw is not None:
         if not valid_iso_timestamp(retrieved_at):
@@ -405,7 +408,7 @@ def _projection(cik, raw, retrieved_at, *, extended=False):
         **({"supplemental_metrics": supplemental} if supplemental else {}),
         **({"balance_sheets": balances} if any(balances.values()) else {}),
         **({"cash_flow_statements": cash_flows} if any(cash_flows.values()) else {}),
-    }, extended)
+    }, extended, deep=deep)
 
 
 def _receipt_clock(value):
@@ -457,7 +460,7 @@ def _verified_bytes(cik, raw, header):
         except (ResearchError, ValueError, RecursionError) as exc:
             raise FinancialHistoryUnavailable() from exc
         return record
-    projected = _projection(cik, raw, header["retrieved_at"], extended=True)
+    projected = _projection(cik, raw, header["retrieved_at"], extended=True, deep=True)
     if projected["status"] != "available":
         raise FinancialHistoryUnavailable()
     return projected
@@ -580,11 +583,12 @@ class _FinancialReceipts:
 
 class OwnerFinancialHistory:
     """Bound cold SEC reads and serve retained figures while background work refreshes them."""
-    def __init__(self, sec_client, *, receipt_dir=None, now=None):
+    def __init__(self, sec_client, *, receipt_dir=None, now=None, archive_lookup=None):
         self.client = sec_client
         self.now = now if now is not None else utc_now
         self._receipts = _FinancialReceipts(receipt_dir) if receipt_dir is not None else None
         self.earnings_archive = OwnerEarningsArchive(receipt_dir, now=self.now) if receipt_dir is not None else None
+        self._archive_lookup = archive_lookup
         self._lock = threading.Lock()
         self._cache = {}
         self._in_flight = set()
@@ -614,7 +618,7 @@ class OwnerFinancialHistory:
             raise FinancialHistoryUnavailable() from exc
         if type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES:
             raise FinancialHistoryUnavailable()
-        return raw, _projection(cik, raw, self.now(), extended=True)
+        return raw, _projection(cik, raw, self.now(), extended=True, deep=True)
 
     @contextmanager
     def _acquisition(self, cik):
@@ -639,8 +643,8 @@ class OwnerFinancialHistory:
         except (OSError, RuntimeError) as exc:
             raise FinancialHistoryUnavailable() from exc
 
-    def _present(self, symbol, record, extended=False):
-        result = _reader_record(symbol, record, extended)
+    def _present(self, symbol, record, extended=False, *, deep=False):
+        result = _reader_record(symbol, record, extended, deep=deep)
         if self._receipts is not None:
             extra = _FILED_FIELDS.get(record["cik"])
             if extra is not None:
@@ -657,19 +661,28 @@ class OwnerFinancialHistory:
                 result["earnings_releases"] = releases
         return result
 
-    def history(self, symbol, *, extended=False):
+    def history(self, symbol, *, extended=False, deep=False):
         cik = COMPANY_BY_SYMBOL[symbol]["cik"]
         fresh = self._fresh(cik)
         if fresh is not None:
-            return self._present(symbol, fresh, extended)
+            return self._present(symbol, fresh, extended, deep=deep)
         with self._lock:
             entry = self._cache.get(cik)
         fallback = entry[1] if entry is not None and entry[1]["status"] == "available" else None
-        if self._receipts is not None:
-            stored = self._receipts.read(cik, self.now())
-            if stored is not None or fallback is not None:
-                record = self._remember(cik, stored if stored is not None else fallback)
-                return self._present(symbol, record, extended)
+        now = self.now()
+        stored = self._receipts.read(cik, now) if self._receipts is not None else None
+        if stored is None and fallback is None and self._archive_lookup is not None:
+            snapshot = self._archive_lookup(cik, now)
+            if snapshot is not None:
+                header, raw = snapshot
+                try:
+                    verified = _receipt_header(cik, **header, now=now)
+                    stored = _verified_bytes(cik, raw, verified)
+                except FinancialHistoryUnavailable:
+                    pass
+        if stored is not None or (self._receipts is not None and fallback is not None):
+            record = self._remember(cik, stored if stored is not None else fallback)
+            return self._present(symbol, record, extended, deep=deep)
         try:
             with self._acquisition(cik):
                 record = self._fresh(cik)
@@ -685,7 +698,7 @@ class OwnerFinancialHistory:
             if fallback is None:
                 raise
             record = self._remember(cik, fallback)
-        return self._present(symbol, record, extended)
+        return self._present(symbol, record, extended, deep=deep)
 
     def prewarm(self, symbol):
         """Refresh one issuer using the longer public-source deadline."""

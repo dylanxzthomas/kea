@@ -171,7 +171,8 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let oldFinancials = try await api.financialHistory(company: calendarIssuer, depth: .extended)
         let financialRequest = OwnerOfflineHTTP.captured.last!
         check(oldFinancials.earningsReleases == nil && financialRequest.value(forHTTPHeaderField: "Kea-Earnings-Archive") == "2"
-              && financialRequest.url?.query == "symbol=NVDA&history=extended", "Peer archive capability preserves the existing Financials route and accepts older responses")
+              && financialRequest.value(forHTTPHeaderField: "Kea-Financial-History") == "2"
+              && financialRequest.url?.query == "symbol=NVDA&history=extended", "Financials capabilities preserve the existing route and accept older responses")
 
         let clockFormatter = ISO8601DateFormatter()
         let when = clockFormatter.string(from: clock.addingTimeInterval(86_400))

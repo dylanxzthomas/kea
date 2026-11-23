@@ -3,15 +3,17 @@ from contextlib import closing
 from decimal import Decimal
 import argparse
 import gzip
+from io import BytesIO
 import json
 from pathlib import Path
 import sqlite3
+import zlib
 
 from .financial_history import (
     METRICS, SUPPLEMENTAL_METRICS, _ACCESSION, _ANNUAL_FORMS, _BALANCE_TAGS, _CASH_FLOW_TAGS,
     _QUARTERLY_FORMS, _FinancialReceipts, _exact_number, _filing_key, _receipt_clock,
 )
-from .research_api import COMPANIES_BY_CIK, filing_url, utc_now, valid_filing_date
+from .research_api import COMPANIES_BY_CIK, MAX_COMPANY_FACTS_BYTES, filing_url, utc_now, valid_filing_date
 
 
 _TAGS = {
@@ -32,6 +34,7 @@ CREATE TABLE IF NOT EXISTS sec_company_snapshot (
     compressed_json BLOB NOT NULL,
     PRIMARY KEY (cik, sha256)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sec_company_snapshot_by_date ON sec_company_snapshot (cik, retrieved_at DESC);
 CREATE TABLE IF NOT EXISTS sec_reported_fact (
     cik TEXT NOT NULL,
     taxonomy TEXT NOT NULL,
@@ -148,6 +151,24 @@ class MarketHistory:
                 SELECT cik, COUNT(*), MIN(period_end), MAX(period_end), COUNT(DISTINCT accession)
                 FROM sec_reported_fact GROUP BY cik ORDER BY cik
             """).fetchall()
+
+    def latest_snapshot(self, cik, now):
+        """Supply a bounded copy for the reader to revalidate when its primary receipt is unavailable."""
+        try:
+            with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
+                snapshot = connection.execute("""
+                    SELECT sha256, retrieved_at, source_url, compressed_json FROM sec_company_snapshot
+                    WHERE cik = ? AND retrieved_at <= ? AND length(compressed_json) <= ?
+                    ORDER BY retrieved_at DESC, sha256 LIMIT 1
+                """, (cik, now, MAX_COMPANY_FACTS_BYTES)).fetchone()
+            if snapshot is None:
+                return None
+            digest, retrieved_at, source_url, compressed = snapshot
+            with gzip.GzipFile(fileobj=BytesIO(compressed)) as content:
+                raw = content.read(MAX_COMPANY_FACTS_BYTES + 1)
+            return {"source_url": source_url, "retrieved_at": retrieved_at, "raw_sha256": digest}, raw
+        except (sqlite3.Error, OSError, EOFError, TypeError, zlib.error):
+            return None
 
     def series(self, cik, taxonomy, concept, unit, *, through_filing_date, known_by=None):
         """Return reported versions visible by filing date, optionally bounded by verified acquisition."""

@@ -10,7 +10,7 @@ enum FinancialHistoryDepth: String, CaseIterable, Identifiable {
         case (.recent, false): 5
         case (.recent, true): 8
         case (.extended, false): 10
-        case (.extended, true): 20
+        case (.extended, true): 40
         }
     }
 }

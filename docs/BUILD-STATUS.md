@@ -2,6 +2,10 @@
 
 ## November 23 stock research development
 
+Today’s watchlist highlights now lead to up to three exact issuer events and the dated watchlist digest. The simulator opened NVIDIA’s exact event from a secondary card, reached an original filing through the digest, and retained a filing accession query after the source closed. The simulator used authored disclosures.
+
+The stock history archive contains 28,406 observations across 621 filings for 11 issuers. The backend and iPhone client negotiate up to forty quarterly entries in Long term Financials while preserving the shorter window for existing clients. Checked official receipts show forty NVIDIA quarterly revenue observations, twenty-seven Apple observations and twenty-six Alphabet observations. The available periods are shown as filed. The seed's balance-sheet and cash-flow observations cover up to forty quarters for NVIDIA, Apple and AMD. The Financials fallback can revalidate the archived original if a primary receipt is missing. The source checks ran locally against retained originals. [Historical data](MARKET-HISTORY.md)
+
 The active development build adds reported watchlist revenue on Today, a local portfolio, stock comparison and a saved screener, issuer disclosures and in-app alert rules, and company financial statements, fundamentals, earnings documents, and valuation. The charts, earnings calls, and consensus screens have labeled fictional samples. The architecture diagram maps those routes, stores, and data sources. [Architecture](ARCHITECTURE.md#native-app-routes-and-data-sources)
 
 The existing private service now serves expanded SEC Financials. Native HTTPS verification returned eight quarterly diluted EPS observations each for NVIDIA, Apple, and Alphabet. TSMC and Anthropic did not have compatible quarterly EPS in those receipts. Apple’s expanded response also included balance-sheet history. The filing monitor remained reachable after the update. The service retained its existing private address and ledger.
