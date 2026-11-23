@@ -66,6 +66,21 @@
                           flow("2026-01-26", "2026-07-27", form: "10-Q", filed: "2026-08-27", accession: "0001045810-26-000150"),
                           flow("2026-01-26", "2026-10-26", form: "10-Q", filed: "2026-11-19", accession: "0001045810-26-000200")]]
         let full = receipt(["balance_sheets": sheets, "cash_flow_statements": flows])
+        let yearPair: [String: Any] = [
+            "period_start": "2025-01-27", "period_end": "2026-01-25", "previous_start": "2024-01-29", "previous_end": "2025-01-26",
+            "filed_at": "2026-02-25", "form": "10-K", "accession": "0001045810-26-000030",
+            "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000030/annual.htm",
+            "metrics": [["id": "revenue", "label": "Revenue", "unit": "USD", "accounting_basis": "US GAAP", "current": "1500", "previous": "1200"]]
+        ]
+        let withChange = receipt(["reported_changes": ["annual": yearPair, "quarterly": "invalid"]])
+        precondition(withChange.reportedChange(for: .annual, now: now)?.metrics.first?.amounts?.prior == 1200)
+        precondition(withChange.reportedChange(for: .quarterly, now: now) == nil)
+        for (key, value) in [("filing_url", "https://www.sec.gov/Archives/edgar/data/111/000104581026000030/annual.htm"),
+                             ("previous_start", "2024-07-29"), ("filed_at", "2027-01-01")] {
+            var invalid = yearPair
+            invalid[key] = value
+            precondition(receipt(["reported_changes": ["annual": invalid]]).reportedChange(for: .annual, now: now) == nil)
+        }
         let b = full.validatedBalanceSheets(now: now), c = full.validatedCashFlows(now: now)
         precondition(b.annual.map(\.asOf) == ["2026-01-25", "2025-01-26"] && b.interim.map(\.asOf) == ["2026-07-27"])
         precondition(b.annual[0].values["cash"] == "8589000000")

@@ -81,6 +81,7 @@ struct SECListingDetailReceipt: Decodable {
     /// unreadable values are ignored, so annual, quarterly and About stay usable.
     var balanceSheets: LossyStatements<OwnerFinancialHistory.BalanceSheets>? = nil
     var cashFlowStatements: LossyStatements<OwnerFinancialHistory.CashFlowStatements>? = nil
+    var reportedChanges: LossyStatements<ReportedChanges>? = nil
 
     struct LossyStatements<Value: Decodable>: Decodable {
         let value: Value?
@@ -94,6 +95,72 @@ struct SECListingDetailReceipt: Decodable {
         var annual: [Report] = []
         var interim: [Report] = []
         var isEmpty: Bool { annual.isEmpty && interim.isEmpty }
+    }
+
+    struct ReportedChanges: Decodable {
+        enum Period: String, CaseIterable, Identifiable {
+            case annual, quarterly
+            var id: Self { self }
+            var title: String { rawValue.capitalized }
+        }
+
+        struct Report: Decodable {
+            struct Metric: Decodable, Identifiable {
+                let id: String
+                let label: String
+                let unit: String
+                let accountingBasis: String
+                let current: String
+                let previous: String
+
+                var amounts: (current: Decimal, prior: Decimal)? {
+                    let locale = Locale(identifier: "en_US_POSIX")
+                    guard [current, previous].allSatisfy({ $0.range(of: SECListingDetailReceipt.amountPattern, options: .regularExpression) != nil }),
+                          let current = Decimal(string: current, locale: locale),
+                          let prior = Decimal(string: previous, locale: locale) else { return nil }
+                    return (current, prior)
+                }
+            }
+
+            let periodStart: String
+            let periodEnd: String
+            let previousStart: String
+            let previousEnd: String
+            let filedAt: String
+            let accession: String
+            let form: String
+            let filingUrl: String
+            let metrics: [Metric]
+        }
+
+        let annual: LossyStatements<Report>?
+        let quarterly: LossyStatements<Report>?
+
+        subscript(period: Period) -> Report? { (period == .annual ? annual : quarterly)?.value }
+    }
+
+    func reportedChange(for period: ReportedChanges.Period, now: Date) -> ReportedChanges.Report? {
+        guard let report = reportedChanges?.value?[period], let checked = statementClock(now: now),
+              let filed = Self.statementDay(report.filedAt), filed <= checked,
+              let start = Self.statementDay(report.periodStart), let end = Self.statementDay(report.periodEnd), end <= filed,
+              let previousStart = Self.statementDay(report.previousStart), let previousEnd = Self.statementDay(report.previousEnd),
+              (period == .annual ? Self.annualForms : Self.interimForms).contains(report.form),
+              listing.originalURL(report.filingUrl, accession: report.accession) != nil else { return nil }
+        let currentMonths = Self.cashFlowMonths(start: start, end: end, interim: period == .quarterly)
+        let previousMonths = Self.cashFlowMonths(start: previousStart, end: previousEnd, interim: period == .quarterly)
+        let expectedMonths = period == .annual ? 12 : 3
+        let startGap = (start.timeIntervalSince(previousStart) / 86_400).rounded()
+        let endGap = (end.timeIntervalSince(previousEnd) / 86_400).rounded()
+        guard currentMonths == expectedMonths, previousMonths == expectedMonths, abs(endGap - startGap) <= 7,
+              (349...381).contains(startGap), (349...381).contains(endGap),
+              (1...5).contains(report.metrics.count), Set(report.metrics.map(\.id)).count == report.metrics.count else { return nil }
+        let allowed = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
+        guard report.metrics.allSatisfy({ metric in
+            guard let definition = allowed.first(where: { $0.rawValue == metric.id }) else { return false }
+            return metric.label == definition.label && metric.unit == (definition == .dilutedEPS ? "USD/shares" : "USD")
+                && ["US GAAP", "IFRS"].contains(metric.accountingBasis) && metric.amounts != nil
+        }) else { return nil }
+        return report
     }
 
     private func statementClock(now: Date) -> Date? {

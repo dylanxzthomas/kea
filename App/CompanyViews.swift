@@ -1036,6 +1036,85 @@ private struct SECPeerComparisonSection: View {
     }
 }
 
+private struct SECReportedChangesSection: View {
+    let receipt: SECListingDetailReceipt
+    @Environment(\.locale) private var locale
+    @State private var preferred = SECListingDetailReceipt.ReportedChanges.Period.quarterly
+
+    var body: some View {
+        let now = Date()
+        let annual = receipt.reportedChange(for: .annual, now: now)
+        let quarterly = receipt.reportedChange(for: .quarterly, now: now)
+        let comparison = (preferred == .quarterly ? quarterly ?? annual : annual ?? quarterly)
+        if let comparison {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "What changed", detail: "Current and prior-year figures from the same SEC filing.")
+                if annual != nil && quarterly != nil {
+                    Picker("Reporting period", selection: $preferred) {
+                        ForEach(SECListingDetailReceipt.ReportedChanges.Period.allCases) { period in
+                            Text(period.title).tag(period)
+                        }
+                    }.pickerStyle(.segmented)
+                }
+                Text("\(interval(comparison.periodStart, comparison.periodEnd)) vs \(interval(comparison.previousStart, comparison.previousEnd))")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(comparison.metrics) { metric in
+                    if let amounts = metric.amounts {
+                        metricRow(metric, current: amounts.current, prior: amounts.prior)
+                    }
+                }
+                if let source = receipt.listing.originalURL(comparison.filingUrl, accession: comparison.accession) {
+                    CompactSECFilingLink(title: "Original \(comparison.form) · Filed \(ResearchDate.display(comparison.filedAt))", url: source)
+                }
+            }
+        }
+    }
+
+    private func interval(_ start: String, _ end: String) -> String {
+        "\(ResearchDate.display(start)) – \(ResearchDate.display(end))"
+    }
+
+    private func metricRow(_ metric: SECListingDetailReceipt.ReportedChanges.Report.Metric, current: Decimal, prior: Decimal) -> some View {
+        let difference = current - prior
+        let direction: String = difference > 0 ? "Increase" : difference < 0 ? "Decrease" : "No change"
+        let magnitude = difference < 0 ? -difference : difference
+        let comparison: String
+        if difference == 0 {
+            comparison = direction
+        } else if prior > 0 && current >= 0 {
+            let fraction = magnitude / prior
+            comparison = "\(direction) \(fraction.formatted(.percent.precision(.fractionLength(0...1)).locale(locale)))"
+        } else {
+            comparison = "\(direction) \(amount(magnitude, unit: metric.unit))"
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(metric.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(amount(current, unit: metric.unit)).font(.headline).monospacedDigit()
+                    Spacer(minLength: 8)
+                    Text(comparison).font(.footnote.weight(.semibold))
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(amount(current, unit: metric.unit)).font(.headline).monospacedDigit()
+                    Text(comparison).font(.footnote.weight(.semibold))
+                }
+            }
+            Text("Prior year \(amount(prior, unit: metric.unit)) · \(metric.accountingBasis)")
+                .font(.caption).foregroundStyle(Palette.muted)
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func amount(_ value: Decimal, unit: String) -> String {
+        if unit == "USD/shares" {
+            return value.formatted(.currency(code: "USD").precision(.fractionLength(2...4)).locale(locale)) + " per share"
+        }
+        let number = value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+        return "USD \(number)"
+    }
+}
+
 private struct SECListingReader: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1062,6 +1141,7 @@ private struct SECListingReader: View {
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
                 case .loaded(let receipt):
+                    SECReportedChangesSection(receipt: receipt)
                     about(receipt)
                     // The detailed sections stay one tap away.
                     HStack(spacing: 16) {
