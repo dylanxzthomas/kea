@@ -16,7 +16,7 @@ import stat
 import threading
 
 from .annual_revenue_mix import (
-    QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix, extract_quarterly_revenue_mix,
+    EXPANDED_MIX_SYMBOLS, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, extract_annual_revenue_mix, extract_quarterly_revenue_mix,
 )
 from .research_api import (
     CACHE_TTL_SECONDS, COMPANY_BY_SYMBOL, MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound,
@@ -47,9 +47,11 @@ _TSM_CASH_FLOW_SLOT = "tsm-annual-cash-flow"
 _NVDA_CASH_FLOW_SLOT = "nvda-fy2026-cash-generation"
 _AAPL_REVENUE_MIX_SLOT = "aapl-fy2026-revenue-mix"
 _GOOG_REVENUE_MIX_SLOT = "goog-fy2025-revenue-mix"
-_REVENUE_MIX_SYMBOLS = {_AAPL_REVENUE_MIX_SLOT: "AAPL", _GOOG_REVENUE_MIX_SLOT: "GOOG"}
+_REVENUE_MIX_SYMBOLS = {_AAPL_REVENUE_MIX_SLOT: "AAPL", _GOOG_REVENUE_MIX_SLOT: "GOOG",
+                        **{f"{symbol.lower()}-annual-revenue-mix": symbol for symbol in EXPANDED_MIX_SYMBOLS}}
 _QUARTERLY_MIX_SLOTS = {"aapl-fy2026-q4-revenue-mix": "AAPL", "goog-fy2026-q3-revenue-mix": "GOOG",
-                        "nvda-fy2027-q3-revenue-mix": "NVDA", "tsm-fy2026-q3-revenue-mix": "TSM"}
+                        "nvda-fy2027-q3-revenue-mix": "NVDA", "tsm-fy2026-q3-revenue-mix": "TSM",
+                        **{f"{symbol.lower()}-quarterly-revenue-mix": symbol for symbol in EXPANDED_MIX_SYMBOLS}}
 _QUARTERLY_MIX_ISSUERS = {QUARTERLY_REVENUE_FILES[symbol][0].cik: slot
                           for slot, symbol in _QUARTERLY_MIX_SLOTS.items()}
 _FILED_FINANCIALS = {

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock
 
 from backend.annual_revenue_mix import (
-    QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
+    EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
     extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
@@ -225,3 +225,38 @@ class AnnualRevenueMixTests(unittest.TestCase):
             self.assertEqual(primary["quarterly_revenue_mix"]["fiscal_quarter"], 3)
             self.assertEqual([line["period_end"] for line in primary["quarterly_revenue_mix"]["periods"]], ["2026-09-30", "2025-09-30"])
             self.assertNotIn("quarterly_revenue_mix", restored.history("AAPL"))
+
+    def test_expanded_mix_uses_exact_segment_basis_and_does_not_reach_old_readers(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            client = Mock()
+            client.monotonic.return_value = 0
+            client.company_facts.side_effect = lambda cik, **_: payload(cik, us_gaap={REVENUE: {"units": {"USD": [fact(42)]}}})
+            history = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: NOW)
+            legacy_headers = ["Authorization: Bearer " + TOKEN, "Kea-Revenue-Breakdown: 2"]
+            modern_headers = [*legacy_headers, "Kea-Company-Revenue-Mix: 3"]
+            for symbol in sorted(EXPANDED_MIX_SYMBOLS):
+                annual = source(symbol, include_prior=True)
+                quarter_number, quarter_layout = QUARTERLY_INLINE_MIX[symbol]
+                quarter = source(symbol, layout=quarter_layout, include_prior=True)
+                for retain, original in ((history.import_annual_revenue_mix, annual), (history.import_quarterly_revenue_mix, quarter)):
+                    retain(symbol, original.body, source_url=original.final_url, retrieved_at=NOW, raw_sha256=sha256(original.body).hexdigest())
+                restored = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: NOW)
+                owner = OwnerResearchService(Mock(), owner_inspection=True, financial_history=restored)
+                route = "/owner/v1/financials?symbol=" + symbol
+                status, legacy, _ = request(owner, route, headers=legacy_headers)
+                self.assertEqual(status, 200)
+                self.assertNotIn("annual_revenue_mix", legacy)
+                self.assertNotIn("quarterly_revenue_mix", legacy)
+                status, modern, _ = request(owner, route, headers=modern_headers)
+                self.assertEqual(status, 200)
+                annual_mix, quarter_mix = modern.pop("annual_revenue_mix"), modern.pop("quarterly_revenue_mix")
+                self.assertEqual(modern, legacy)
+                self.assertEqual(annual_mix["source_url"], annual.final_url)
+                self.assertEqual(quarter_mix["source_url"], quarter.final_url)
+                self.assertEqual(quarter_mix["fiscal_quarter"], quarter_number)
+                self.assertEqual([period["fiscal_year"] for period in quarter_mix["periods"]], [p[0] for p in quarter_layout.periods])
+                if symbol == "MSFT":
+                    self.assertEqual(set(quarter_mix["periods"][0]["components"]), {"agents_and_infra", "devices_and_consumer"})
+                    self.assertEqual(set(annual_mix["periods"][0]["components"]),
+                                     {"productivity_and_business_processes", "intelligent_cloud", "more_personal_computing"})

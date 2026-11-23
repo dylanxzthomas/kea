@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from .annual_revenue_mix import EXPANDED_MIX_SYMBOLS
 from .earnings_headline import PEER_EARNINGS_SYMBOLS
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
@@ -158,16 +159,19 @@ class OwnerResearchService:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
-    def financials(self, symbol, *, extended=False, peer_earnings=False, revenue_mix=False, deep=False):
+    def financials(self, symbol, *, extended=False, peer_earnings=False, revenue_mix=False, expanded_revenue_mix=False, deep=False):
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         result = self.financial_history.history(symbol, extended=extended, deep=deep)
+        hidden = set()
         if not peer_earnings and symbol in PEER_EARNINGS_SYMBOLS:
             # Older iPhone builds reject unfamiliar issuers in the optional archive.
-            return {field: value for field, value in result.items() if field != "earnings_releases"}
+            hidden.add("earnings_releases")
         if not revenue_mix and symbol == "TSM":
-            return {field: value for field, value in result.items() if field != "quarterly_revenue_mix"}
-        return result
+            hidden.add("quarterly_revenue_mix")
+        if not expanded_revenue_mix and symbol in EXPANDED_MIX_SYMBOLS:
+            hidden.update(("annual_revenue_mix", "quarterly_revenue_mix"))
+        return {field: value for field, value in result.items() if field not in hidden} if hidden else result
 
     def market(self, symbol, period):
         if self.market_data is None:
@@ -431,9 +435,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     try:
                         peer_earnings = self.headers.get_all("Kea-Earnings-Archive", []) == ["2"]
                         revenue_mix = self.headers.get_all("Kea-Revenue-Breakdown", []) == ["2"]
+                        expanded_revenue_mix = self.headers.get_all("Kea-Company-Revenue-Mix", []) == ["3"]
                         deep = self.headers.get_all("Kea-Financial-History", []) == ["2"]
                         self.send_json(200, service.financials(values["symbol"][0], extended="history" in values,
-                                                               peer_earnings=peer_earnings, revenue_mix=revenue_mix, deep=deep))
+                                                               peer_earnings=peer_earnings, revenue_mix=revenue_mix,
+                                                               expanded_revenue_mix=expanded_revenue_mix, deep=deep))
                     except FinancialHistoryBusy:
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)
                     except Exception:

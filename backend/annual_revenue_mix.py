@@ -17,6 +17,14 @@ _SALES = "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
 _REVENUE = "us-gaap:Revenues"
 _HEDGING = "us-gaap:RevenueNotFromContractWithCustomer"
 _PRODUCTS = "srt:ProductOrServiceAxis"
+_SEGMENTS = "us-gaap:StatementBusinessSegmentsAxis"
+
+_AMAZON_CATEGORIES = (
+    ("online_stores", "amzn:OnlineStoresMember"), ("physical_stores", "amzn:PhysicalStoresMember"),
+    ("seller_services", "amzn:ThirdPartySellerServicesMember"), ("advertising_services", "us-gaap:AdvertisingMember"),
+    ("subscription_services", "amzn:SubscriptionServicesMember"), ("aws", "amzn:AmazonWebServicesMember"),
+    ("other_sales", "amzn:OtherServicesMember"),
+)
 
 
 @dataclass(frozen=True)
@@ -55,12 +63,33 @@ REVENUE_MIX_LAYOUTS = {
     ),
     "GOOG": RevenueMixLayout(
         FilingIdentity("0001652044", "0001652044-26-000018", "10-K", "goog-20251231.htm", "2026-02-05"),
-        'xmlns:goog="http://www.google.com/20251231"', "us-gaap:StatementBusinessSegmentsAxis", "business_segments",
+        'xmlns:goog="http://www.google.com/20251231"', _SEGMENTS, "business_segments",
         ((2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")),
         (("google_services", "goog:GoogleServicesMember"), ("google_cloud", "goog:GoogleCloudMember"),
          ("other_bets", "us-gaap:AllOtherSegmentsMember")), _SALES, _REVENUE, frozenset({"hedging"}), hedging=True,
     ),
+    "AMZN": RevenueMixLayout(
+        FilingIdentity("0001018724", "0001018724-26-000004", "10-K", "amzn-20251231.htm", "2026-02-06"),
+        'xmlns:amzn="http://www.amazon.com/20251231"', _PRODUCTS, "amazon_sales_categories",
+        ((2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")),
+        _AMAZON_CATEGORIES, _SALES, _SALES,
+    ),
+    "META": RevenueMixLayout(
+        FilingIdentity("0001326801", "0001628280-26-003942", "10-K", "meta-20251231.htm", "2026-01-29"),
+        'xmlns:meta="http://www.facebook.com/20251231"', _SEGMENTS, "meta_business_segments",
+        ((2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")),
+        (("family_of_apps", "meta:FamilyOfAppsMember"), ("reality_labs", "meta:RealityLabsMember")), _SALES, _SALES,
+    ),
+    "MSFT": RevenueMixLayout(
+        FilingIdentity("0000789019", "0001193125-26-323660", "10-K", "msft-20260630.htm", "2026-07-29"),
+        'xmlns:msft="http://www.microsoft.com/20260630"', _SEGMENTS, "microsoft_fy2026_segments",
+        ((2026, "2025-07-01", "2026-06-30"), (2025, "2024-07-01", "2025-06-30"), (2024, "2023-07-01", "2024-06-30")),
+        (("productivity_and_business_processes", "msft:ProductivityAndBusinessProcessesMember"),
+         ("intelligent_cloud", "msft:IntelligentCloudMember"), ("more_personal_computing", "msft:MorePersonalComputingMember")),
+        _SALES, _SALES,
+    ),
 }
+EXPANDED_MIX_SYMBOLS = frozenset({"AMZN", "META", "MSFT"})
 
 _APPLE_Q4_EXHIBIT = "a8-kex991q4202609262026.htm"
 _APPLE_Q4_FILING = FilingIdentity("0000320193", "0000320193-26-000024", "8-K", "aapl-20261102.htm", "2026-11-02")
@@ -85,11 +114,35 @@ _ALPHABET_Q3 = replace(
     periods=((2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")),
     plain=frozenset({"hedging", "other_bets"}),
 )
+_Q3_PERIODS = ((2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30"))
+QUARTERLY_INLINE_MIX = {
+    "GOOG": (3, _ALPHABET_Q3),
+    "AMZN": (3, replace(
+        REVENUE_MIX_LAYOUTS["AMZN"],
+        filing=FilingIdentity("0001018724", "0001018724-26-000040", "10-Q", "amzn-20260930.htm", "2026-10-30"),
+        issuer_namespace='xmlns:amzn="http://www.amazon.com/20260930"', periods=_Q3_PERIODS,
+        components=tuple((name, "amzn:AdvertisingServicesMember" if name == "advertising_services" else member)
+                         for name, member in _AMAZON_CATEGORIES),
+    )),
+    "META": (3, replace(
+        REVENUE_MIX_LAYOUTS["META"],
+        filing=FilingIdentity("0001326801", "0001628280-26-066773", "10-Q", "meta-20260930.htm", "2026-10-22"),
+        issuer_namespace='xmlns:meta="http://www.facebook.com/20260930"', periods=_Q3_PERIODS,
+        plain=frozenset({"reality_labs"}),
+    )),
+    "MSFT": (1, replace(
+        REVENUE_MIX_LAYOUTS["MSFT"],
+        filing=FilingIdentity("0000789019", "0001193125-26-436133", "10-Q", "msft-20260930.htm", "2026-10-28"),
+        issuer_namespace='xmlns:msft="http://www.microsoft.com/20260930"', kind="microsoft_fy2027_segments",
+        periods=((2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")),
+        components=(("agents_and_infra", "msft:AgentsAndInfraMember"), ("devices_and_consumer", "msft:DevicesAndConsumerMember")),
+    )),
+}
 QUARTERLY_REVENUE_FILES = {
     "AAPL": (_APPLE_Q4_FILING, _APPLE_Q4_FILING.document_url(_APPLE_Q4_EXHIBIT)),
-    "GOOG": (_ALPHABET_Q3.filing, _ALPHABET_Q3.source_url),
     "NVDA": (_NVIDIA_Q3_FILING, _NVIDIA_Q3_FILING.document_url(_NVIDIA_Q3_EXHIBIT)),
     "TSM": (_TSM_Q3_FILING, _TSM_Q3_FILING.document_url(_TSM_Q3_EXHIBIT)),
+    **{symbol: (layout.filing, layout.source_url) for symbol, (_, layout) in QUARTERLY_INLINE_MIX.items()},
 }
 
 
@@ -101,8 +154,9 @@ def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
 
 
 def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
-    if symbol == "GOOG":
-        return _inline_revenue_mix(_ALPHABET_Q3, response, retrieved_at, quarter=3)
+    if symbol in QUARTERLY_INLINE_MIX:
+        quarter, layout = QUARTERLY_INLINE_MIX[symbol]
+        return _inline_revenue_mix(layout, response, retrieved_at, quarter=quarter)
     if symbol not in QUARTERLY_REVENUE_FILES:
         raise ValueError("The original quarterly filing is not supported.")
     filing, source = QUARTERLY_REVENUE_FILES[symbol]
