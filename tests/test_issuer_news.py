@@ -9,11 +9,14 @@ from backend.issuer_news import IssuerNewsProvider, SOURCES, parse_headlines
 NOW = "2026-11-23T12:00:00Z"
 APPLE = "https://www.apple.com/au/newsroom/2026/11/sample-release/"
 NVIDIA = "https://nvidianews.nvidia.com/news/sample-release"
+AMD = "https://ir.amd.com/news-events/press-releases/detail/1307/sample-release"
 ATOM = f"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Sample release</title>
 <updated>2026-11-20T02:00:00+02:00</updated><link href="{APPLE}"/>
 <link rel="enclosure" href="https://www.apple.com/image.jpg"/><content>Not retained</content></entry></feed>""".encode()
 RSS = f"""<rss><channel><item><title>Another release</title><link>{NVIDIA}</link>
 <pubDate>Fri, 20 Nov 2026 11:00:00 GMT</pubDate><description>Not retained</description></item></channel></rss>""".encode()
+AMD_RSS = RSS.replace(NVIDIA.encode(), AMD.encode()).replace(
+    b"Fri, 20 Nov 2026 11:00:00 GMT", b"Mon, 16 Nov 26 14:00:00 -0500")
 
 
 class IssuerNewsTests(unittest.TestCase):
@@ -27,6 +30,13 @@ class IssuerNewsTests(unittest.TestCase):
         self.assertEqual(nvidia["timestamp_kind"], "published")
         self.assertEqual(set(nvidia), set(apple))
         self.assertNotIn("Not retained", str(apple) + str(nvidia))
+
+    def test_amd_publisher_rss_dates_and_original_article_paths(self):
+        amd, = parse_headlines("AMD", AMD_RSS, NOW)
+        self.assertEqual(amd, dict(symbol="AMD", publisher="AMD Investor Relations", title="Another release",
+                                   url=AMD, timestamp="2026-11-16T19:00:00Z", timestamp_kind="published"))
+        with self.assertRaises(ValueError):
+            parse_headlines("AMD", RSS, NOW)
 
     def test_rejects_unbound_links_and_malformed_metadata(self):
         for raw in (ATOM.replace(APPLE.encode(), b"https://www.apple.com.evil.example/newsroom/2026/11/x/"),

@@ -5,6 +5,7 @@ import Foundation
 private final class OwnerOfflineHTTP: URLProtocol {
     static var data = Data()
     static var status = 200
+    static var legacyIssuerNews = false
     static var mime = "application/json"
     static var responseURL: URL?
     static var captured: [URLRequest] = []
@@ -12,7 +13,8 @@ private final class OwnerOfflineHTTP: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.captured.append(request)
-        let response = HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": Self.mime, "Set-Cookie": "discard=private; Path=/", "Cache-Control": "public, max-age=3600"])!
+        let unsupportedPublisher = Self.legacyIssuerNews && request.url?.query?.contains("AMD") == true
+        let response = HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: unsupportedPublisher ? 400 : Self.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": Self.mime, "Set-Cookie": "discard=private; Path=/", "Cache-Control": "public, max-age=3600"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
         client?.urlProtocol(self, didLoad: Self.data)
         client?.urlProtocolDidFinishLoading(self)
@@ -194,6 +196,40 @@ private final class OwnerOfflineHTTP: URLProtocol {
         OwnerOfflineHTTP.status = 404
         let unsupported = try await api.filingWatch()
         check(unsupported == nil, "Older owner server can omit automatic filing watch")
+
+        OwnerOfflineHTTP.status = 200
+        let time = ISO8601DateFormatter().string(from: clock)
+        let nvidiaFeed: [String: Any] = [
+            "symbol": "NVDA", "publisher": "NVIDIA Newsroom", "feed_url": "https://nvidianews.nvidia.com/cats/press_release.xml",
+            "status": "available", "retrieved_at": time,
+        ]
+        let amdFeed: [String: Any] = [
+            "symbol": "AMD", "publisher": "AMD Investor Relations", "feed_url": "https://ir.amd.com/news-events/press-releases/rss",
+            "status": "available", "retrieved_at": time,
+        ]
+        var amdHeadline = [ "symbol": "AMD", "publisher": "AMD Investor Relations", "title": "Example issuer headline",
+                            "url": "https://ir.amd.com/news-events/press-releases/detail/1/sample-release",
+                            "timestamp": time, "timestamp_kind": "published" ]
+        func headlineData(_ feeds: [[String: Any]], _ headlines: [[String: String]]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["schema_version": "issuer-news-v1", "sources": feeds, "items": headlines])
+        }
+        OwnerOfflineHTTP.data = try headlineData([amdFeed, nvidiaFeed], [amdHeadline])
+        let expanded = try await api.issuerHeadlines(symbols: ["NVDA", "AMD"])
+        check(expanded?.items.first?.url.host == "ir.amd.com" && OwnerOfflineHTTP.captured.last?.url?.query == "symbols=AMD,NVDA",
+              "AMD shares the authenticated publisher endpoint with existing issuers")
+        amdHeadline["timestamp_kind"] = "updated"
+        OwnerOfflineHTTP.data = try headlineData([amdFeed], [amdHeadline])
+        do { _ = try await api.issuerHeadlines(symbols: ["AMD"]); preconditionFailure("AMD update timestamp accepted") }
+        catch OwnerResearchError.invalidResponse { count += 1 }
+        OwnerOfflineHTTP.data = try headlineData([nvidiaFeed], [])
+        OwnerOfflineHTTP.legacyIssuerNews = true
+        let olderNews = try await api.issuerHeadlines(symbols: ["NVDA", "AMD"])
+        try olderNews?.validate(requested: ["NVDA", "AMD"], now: clock)
+        check(olderNews?.sources.first(where: { $0.symbol == "AMD" })?.status == .unavailable
+                && olderNews?.sources.first(where: { $0.symbol == "NVDA" })?.status == .available
+                && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,NVDA", "symbols=NVDA"],
+              "An older owner service still supplies the original publishers and reports AMD unavailable")
+        OwnerOfflineHTTP.legacyIssuerNews = false
 
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {
             OwnerOfflineHTTP.status = status; OwnerOfflineHTTP.data = Data("secret-provider-body-must-not-leak".utf8)

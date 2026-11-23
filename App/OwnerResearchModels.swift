@@ -25,13 +25,24 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://www\.apple\.com/au/newsroom/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/\z"#),
         "NVDA": (name: "NVIDIA Newsroom", feed: "https://nvidianews.nvidia.com/cats/press_release.xml",
                  article: #"\Ahttps://nvidianews\.nvidia\.com/news/[a-zA-Z0-9-]{1,300}/?\z"#),
+        "AMD": (name: "AMD Investor Relations", feed: "https://ir.amd.com/news-events/press-releases/rss",
+                article: #"\Ahttps://ir\.amd\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
     ]
 
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
+    static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
 
     let schemaVersion: String
     let sources: [Source]
     let items: [Headline]
+
+    func includingUnavailableSources(_ symbols: Set<String>) -> Self {
+        let missing = symbols.subtracting(sources.map(\.symbol)).sorted().compactMap { symbol -> Source? in
+            guard let publisher = Self.publishers[symbol] else { return nil }
+            return Source(symbol: symbol, publisher: publisher.name, feedUrl: publisher.feed, status: .unavailable, retrievedAt: nil)
+        }
+        return Self(schemaVersion: schemaVersion, sources: sources + missing, items: items)
+    }
 
     func validate(requested: Set<String>, now: Date) throws {
         let deadline = now.addingTimeInterval(300)
@@ -56,6 +67,7 @@ struct IssuerHeadlineReceipt: Decodable {
             guard let retrieved, headlines.count <= 12 else { throw OwnerResearchError.invalidResponse }
             for headline in headlines {
                 guard headline.publisher == known.name, !headline.title.isEmpty, headline.title.count <= 500,
+                      source.symbol == "AAPL" || headline.timestampKind == .published,
                       headline.url.absoluteString.range(of: known.article, options: .regularExpression) != nil,
                       let date = OwnerFilingCheckValidator.timestamp(headline.timestamp),
                       date <= deadline, date <= retrieved.addingTimeInterval(300) else { throw OwnerResearchError.invalidResponse }

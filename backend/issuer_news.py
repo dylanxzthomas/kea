@@ -26,6 +26,8 @@ SOURCES = {
                    re.compile(r"https://www\.apple\.com/au/newsroom/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/")),
     "NVDA": Source("NVIDIA Newsroom", "https://nvidianews.nvidia.com/cats/press_release.xml",
                    re.compile(r"https://nvidianews\.nvidia\.com/news/[a-zA-Z0-9-]{1,300}/?")),
+    "AMD": Source("AMD Investor Relations", "https://ir.amd.com/news-events/press-releases/rss",
+                  re.compile(r"https://ir\.amd\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?")),
 }
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MAX_BYTES = 1_000_000
@@ -78,7 +80,7 @@ def parse_headlines(symbol, raw, retrieved_at):
     root = ET.fromstring(xml)
     if symbol == "AAPL" and root.tag == _ATOM + "feed":
         entries = root.findall(_ATOM + "entry")
-    elif symbol == "NVDA" and root.tag == "rss" and len(root.findall("channel")) == 1:
+    elif symbol in SOURCES and symbol != "AAPL" and root.tag == "rss" and len(root.findall("channel")) == 1:
         entries = root.findall("channel/item")
     else:
         raise ValueError("Unexpected publisher feed.")
@@ -153,7 +155,7 @@ class IssuerNewsProvider:
 
     def headlines(self, symbols):
         if not isinstance(symbols, (tuple, list)) or not 1 <= len(symbols) <= len(SOURCES):
-            raise ValueError("Choose one or two supported issuer news feeds.")
+            raise ValueError("Choose at least one supported issuer news feed.")
         if any(not isinstance(s, str) or s not in SOURCES for s in symbols) or len(set(symbols)) != len(symbols):
             raise ValueError("Unsupported or repeated issuer news feed.")
         pending = []

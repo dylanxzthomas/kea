@@ -208,7 +208,8 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != {"symbols"} or len(values["symbols"]) != 1:
                         raise ValueError()
                     symbols = values["symbols"][0].split(",")
-                    if not 1 <= len(symbols) <= 2 or len(set(symbols)) != len(symbols) or any(symbol not in ISSUER_NEWS_SOURCES for symbol in symbols):
+                    if (not 1 <= len(symbols) <= len(ISSUER_NEWS_SOURCES)
+                            or len(set(symbols)) != len(symbols) or any(symbol not in ISSUER_NEWS_SOURCES for symbol in symbols)):
                         raise ValueError()
                     if service.issuer_news is None:
                         self.send_json(404, {"error": "Issuer headlines are not configured."})

@@ -107,6 +107,19 @@ final class OwnerResearchAPIClient {
             throw OwnerResearchError.invalidResponse
         }
         do {
+            return try await requestHeadlines(symbols)
+        } catch OwnerResearchError.serverStatus(400) where !symbols.isSubset(of: IssuerHeadlineReceipt.originalSymbols) {
+            let original = symbols.intersection(IssuerHeadlineReceipt.originalSymbols)
+            if original.isEmpty {
+                let empty = IssuerHeadlineReceipt(schemaVersion: "issuer-news-v1", sources: [], items: [])
+                return empty.includingUnavailableSources(symbols)
+            }
+            return try await requestHeadlines(original)?.includingUnavailableSources(symbols)
+        }
+    }
+
+    private func requestHeadlines(_ symbols: Set<String>) async throws -> IssuerHeadlineReceipt? {
+        do {
             let receipt: IssuerHeadlineReceipt = try await get(path: "owner/v1/issuer-news", query: [
                 .init(name: "symbols", value: symbols.sorted().joined(separator: ",")),
             ])

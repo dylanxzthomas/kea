@@ -108,12 +108,12 @@ class OwnerAPITests(unittest.TestCase):
 
     def test_issuer_headlines_read_is_authenticated_and_issuer_bounded(self):
         from backend.issuer_news import IssuerNewsProvider
-        from tests.test_issuer_news import RSS, NOW as NEWS_CLOCK
+        from tests.test_issuer_news import AMD_RSS, ATOM, RSS, NOW as NEWS_CLOCK
 
         calls = []
         def fetch(source):
             calls.append(source.publisher)
-            return RSS
+            return {"NVIDIA Newsroom": RSS, "AMD Investor Relations": AMD_RSS, "Apple Newsroom Australia": ATOM}[source.publisher]
         news = IssuerNewsProvider(fetcher=fetch, now=lambda: NEWS_CLOCK)
         self.addCleanup(news.close)
         service = api.OwnerResearchService(self.reader, owner_inspection=True, issuer_news=news)
@@ -127,6 +127,10 @@ class OwnerAPITests(unittest.TestCase):
         self.assertEqual((status, payload["schema_version"]), (200, "issuer-news-v1"))
         self.assertEqual([row["symbol"] for row in payload["items"]], ["NVDA"])
         self.assertEqual(calls, ["NVIDIA Newsroom"])
+        status, payload, _ = request(service, "/owner/v1/issuer-news?symbols=AAPL,AMD,NVDA")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["symbol"] for row in payload["items"]], ["NVDA", "AAPL", "AMD"])
+        self.assertCountEqual(calls, ["NVIDIA Newsroom", "AMD Investor Relations", "Apple Newsroom Australia"])
 
     def save(self, version):
         with PilotStore(self.path) as store:
