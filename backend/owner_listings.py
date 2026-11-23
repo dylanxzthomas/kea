@@ -29,7 +29,8 @@ _EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 _FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
-_DETAIL_SECONDS = 8
+_SEARCH_SECONDS = 8
+_DETAIL_SECONDS = 12
 _FIELDS = ("cik", "name", "ticker", "exchange")
 _ISSUER_METRICS = (*METRICS, next(metric for metric in SUPPLEMENTAL_METRICS if metric.identifier == "diluted_eps"))
 
@@ -228,7 +229,7 @@ class OwnerSECListings:
         if (not isinstance(query, str) or not 0 < len(query) <= _QUERY_LENGTH or not query.strip()
                 or not query.isprintable() or not any(ch.isalnum() for ch in query)):
             raise ValueError("Choose a ticker or company name.")
-        catalog = self._current(self._sec.monotonic() + _DETAIL_SECONDS)
+        catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
         if catalog is None:
             return listing_search_response()
         captured_at, listings = catalog
