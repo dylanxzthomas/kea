@@ -4,6 +4,7 @@ enum MarketNewsTopic: String, CaseIterable, Codable, Identifiable {
     case earnings = "Earnings"
     case operations = "Operations"
     case outlook = "Outlook"
+    case filings = "Filings"
     var id: Self { self }
 }
 
@@ -16,6 +17,13 @@ struct MarketStory: Identifiable, Equatable {
     let date: Date
     let publisher: String
     var original: URL? = nil
+    var exhibit: URL?
+    var publication: String?
+    var briefVersion: String?
+    var publicationLabel: String {
+        if let publication, publication.count == 10 { return publication }
+        return date.formatted(date: .abbreviated, time: publication == nil ? .omitted : .shortened)
+    }
 }
 
 struct MarketNewsRule: Codable, Equatable, Identifiable {
@@ -64,18 +72,82 @@ struct SampleMarketNews: MarketNewsProvider {
     }
 }
 
+/// Private filings are already retained by the monitor. Opening the news reader never
+/// starts generation. The reader links to a ready brief through its normal validated route.
+struct IssuerDisclosureNews: MarketNewsProvider {
+    let isSample = false
+    let name = "Issuer disclosures"
+    let load: @MainActor () async throws -> [MarketStory]
+
+    func stories() async throws -> [MarketStory] { try await load() }
+
+    static func stories(from watch: OwnerFilingWatch, companies: [ResearchCompany], now: Date) throws -> [MarketStory] {
+        try watch.validate(companies: companies, now: now)
+        var items = watch.items
+        if let monthly = watch.retainedMonthlyItem(now: now), !items.contains(where: { $0.eventId == monthly.eventId }) {
+            items.append(monthly)
+        }
+        return items.compactMap { item in
+            guard let issuer = companies.first(where: { $0.symbol == item.symbol }),
+                  let url = URL(string: item.sourceUrl),
+                  let date = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { return nil }
+            let topic: MarketNewsTopic
+            let title: String
+            let body: String
+            var exhibit: URL?
+            if let month = item.verifiedMonthlyRevenue(now: now) {
+                topic = .earnings
+                title = "Monthly revenue report"
+                body = "For the month ended \(month.currentEnd), reported sales were TWD \(month.currentTWD.formatted(.number))."
+            } else if let quarter = item.verifiedRevenue(now: now) {
+                topic = .earnings
+                title = "Quarterly earnings release"
+                exhibit = quarter.exhibit
+                let currency = quarter.currency.map { "\($0) " } ?? ""
+                let change = (quarter.changePercent / 100).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)))
+                body = "For the quarter ended \(quarter.current.periodEnd), reported revenue was \(currency)\(quarter.current.amountMillions.formatted(.number)) million, \(change) year over year."
+            } else {
+                switch (item.form, item.noticeKind) {
+                case (_, .earningsRelease): (topic, title) = (.earnings, "Earnings release")
+                case (_, .acquisitionOrDisposition): (topic, title) = (.operations, "Acquisition or disposition report")
+                case (_, .directorOrOfficerNotice): (topic, title) = (.operations, "Director or officer notice")
+                case ("10-Q", _): (topic, title) = (.earnings, "Quarterly report")
+                case ("10-K", _), ("20-F", _): (topic, title) = (.earnings, "Annual report")
+                default: (topic, title) = (.filings, "Form \(item.form)")
+                }
+                body = "\(issuer.name) filed Form \(item.form) with the SEC."
+            }
+            return MarketStory(id: item.eventId, symbol: item.symbol, topic: topic, headline: "\(item.symbol) · \(title)",
+                               body: body, date: date, publisher: issuer.name, original: url,
+                               exhibit: exhibit, publication: item.publishedAt, briefVersion: item.status == .ready ? item.versionId : nil)
+        }
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
 struct MarketNewsEntry: View {
-    var provider: any MarketNewsProvider = SampleMarketNews()
+    var provider: (any MarketNewsProvider)?
+    @EnvironmentObject private var owner: OwnerResearchStore
+    private var source: any MarketNewsProvider {
+        if let provider { return provider }
+        guard owner.isConnected else { return SampleMarketNews() }
+        let session = owner.sessionID
+        return IssuerDisclosureNews {
+            guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
+            guard let watch = try await owner.readFilingWatch() else { throw OwnerFilingCheckError.unavailable }
+            guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
+            return try IssuerDisclosureNews.stories(from: watch, companies: owner.companies, now: Date())
+        }
+    }
     @State private var showing = false
     var body: some View {
         Button { showing = true } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("News & alerts").font(.headline).foregroundStyle(Palette.ink)
-                    Text(provider.isSample ? "Explore sample articles and watchlist alerts" : "Read articles and watchlist alerts").font(.footnote).foregroundStyle(Palette.muted)
+                    Text(source.isSample ? "Explore sample articles and watchlist alerts" : "Issuer disclosures and watchlist alerts").font(.footnote).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
@@ -84,7 +156,8 @@ struct MarketNewsEntry: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
-        .sheet(isPresented: $showing) { MarketNewsDesk(provider: provider) }
+        .sheet(isPresented: $showing) { MarketNewsDesk(provider: source).id(owner.sessionID) }
+        .onChange(of: owner.sessionID) { _, _ in showing = false }
     }
 }
 
@@ -124,9 +197,9 @@ private struct MarketNewsDesk: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if provider.isSample { Text("Sample news · Fictional articles").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted) }
+                    Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
                     Picker("News view", selection: $alertTab) {
-                        Text("Articles").tag(false)
+                        Text(provider is IssuerDisclosureNews ? "Disclosures" : "Articles").tag(false)
                         Text("In-app alerts").tag(true)
                     }.pickerStyle(.segmented)
                     if alertTab {
@@ -151,7 +224,7 @@ private struct MarketNewsDesk: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("\(story.symbol) · \(story.topic.rawValue)").font(.footnote).foregroundStyle(Palette.muted)
                                 Text(story.headline).font(.headline).foregroundStyle(Palette.ink)
-                                Text(story.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(Palette.muted)
+                                Text(story.publicationLabel).font(.caption).foregroundStyle(Palette.muted)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
                         Hairline()
@@ -222,18 +295,28 @@ private struct MarketNewsDesk: View {
 private struct MarketArticleView: View {
     let story: MarketStory
     let isSample: Bool
+    @State private var workspace: OwnerWorkspaceStart?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(isSample ? "Sample article · Fictional" : story.publisher).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text(isSample ? "Sample article · Fictional" : (story.publication != nil ? "Issuer disclosure · SEC" : story.publisher)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
                 Text(story.headline).font(.display(.title2)).foregroundStyle(Palette.ink)
-                Text("\(story.publisher) · \(story.date.formatted(date: .abbreviated, time: .omitted))")
+                Text("\(story.publisher) · \(story.publicationLabel)")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 Text(story.body).font(.body).foregroundStyle(Palette.ink)
-                if let url = story.original, url.scheme == "https" { Link("Read original article", destination: url) }
+                if let version = story.briefVersion {
+                    Button("Read Kea brief") { workspace = OwnerWorkspaceStart(route: .draft(symbol: story.symbol, versionID: version, preferSaved: false)) }.buttonStyle(SecondaryButtonStyle())
+                }
+                if let exhibit = story.exhibit, exhibit != story.original {
+                    Link("Read earnings exhibit", destination: exhibit)
+                }
+                if let url = story.original, url.scheme == "https" {
+                    Link(story.publication != nil ? "Read original SEC filing" : "Read original article", destination: url)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }.canvasBackground().navigationTitle(story.symbol).navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
     }
 }
 #endif

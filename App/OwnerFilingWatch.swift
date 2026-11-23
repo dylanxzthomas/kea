@@ -164,6 +164,14 @@ struct OwnerFilingWatch: Decodable, Equatable {
         return tsmMonthlyRevenue?.verifiedMonthlyRevenue(now: now)
     }
 
+    /// The feed can include a retained monthly filing outside the monitor's rolling event list.
+    func retainedMonthlyItem(now: Date) -> Item? {
+        guard latestTSMMonthlyRevenue(now: now) != nil, let item = tsmMonthlyRevenue,
+              (item.status == .ready) == (item.versionId != nil),
+              item.versionId.map(OwnerResearchValidator.versionID) ?? true else { return nil }
+        return item
+    }
+
     var newestReady: Item? {
         items.lazy.filter { $0.status == .ready }.max { Self.published($0) < Self.published($1) }
     }
