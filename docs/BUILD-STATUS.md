@@ -1,5 +1,13 @@
 # Kea build status
 
+## November 23 stock research development
+
+The active development build adds reported watchlist revenue on Today, a local portfolio, stock comparison and a saved screener, issuer disclosures and in-app alert rules, and company financial statements, fundamentals, earnings documents, and valuation. The charts, earnings calls, and consensus screens have labeled fictional samples. The architecture diagram maps those routes, stores, and data sources. [Architecture](ARCHITECTURE.md#native-app-routes-and-data-sources)
+
+The existing private service now serves expanded SEC Financials. Native HTTPS verification returned eight quarterly diluted EPS observations each for NVIDIA, Apple, and Alphabet. TSMC and Anthropic did not have compatible quarterly EPS in those receipts. Apple’s expanded response also included balance-sheet history. The filing monitor remained reachable after the update. The service retained its existing private address and ledger.
+
+The stock research revision has built for the simulator and for a generic iPhone target. Simulator walkthroughs passed for chart ranges, comparisons, a saved screen, positions and relaunch, news article reading and alert persistence, earnings call search, fundamentals and valuation scenarios. Physical iPhone verification of these additions is pending. The physical installation recorded below remains build 7.
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.
