@@ -3,10 +3,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from backend.documents import FetchResponse
 from backend.owner_listing_watch import LISTING_WATCH_ROUTE, MAX_FOLLOWS, ListingWatchFull, OwnerListingWatch
 from backend.owner_listings import ListingNotFound
 from backend.research_api import ResearchError
 from tests.test_assistant_api import AssistantFixture, request
+from tests.test_source_documents import index, row
 
 
 LISTING = {"symbol": "PLTR", "cik": "0001321655", "exchange": "Nasdaq"}
@@ -16,6 +18,9 @@ BASELINE = {"form": "10-Q", "accession": "0001321655-26-000046", "filed_at": "20
 NEW_REPORT = {"form": "8-K", "accession": "0001321655-26-000064", "filed_at": "2026-11-23",
               "document_url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000064/results.htm",
               "notice_kind": "earnings_release"}
+EXHIBIT_ROOT = NEW_REPORT["document_url"].rsplit("/", 1)[0] + "/"
+EXHIBIT_INDEX = EXHIBIT_ROOT + NEW_REPORT["accession"] + "-index.htm"
+EXHIBIT_URL = EXHIBIT_ROOT + "official-release.htm"
 
 
 class ListingWatchTests(unittest.TestCase):
@@ -78,6 +83,50 @@ class ListingWatchTests(unittest.TestCase):
         self.watch.tick()
         entry = self.watch.snapshot()["results"][0]
         self.assertEqual((entry["status"], entry["filings"]), ("starting", []))
+
+    def _exhibit_index(self, *, url=EXHIBIT_URL, extra=""):
+        path = url.removeprefix("https://www.sec.gov")
+        rows = row(1, "results.htm", "8-K", href=NEW_REPORT["document_url"].removeprefix("https://www.sec.gov"))
+        rows += row(2, "official-release.htm", "EX-99.1", href=path) + extra
+        return FetchResponse(200, index(rows=rows, cik=LISTING["cik"], accession=NEW_REPORT["accession"]), EXHIBIT_INDEX)
+
+    def test_earnings_link_comes_from_exact_index_and_is_retained_without_refetch(self):
+        self.watch.documents = Mock()
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [BASELINE, NEW_REPORT])
+
+        def acquire(url, **options):
+            self.assertEqual(url, EXHIBIT_INDEX)
+            self.assertEqual(options["published_at"], NEW_REPORT["filed_at"])
+            self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [NEW_REPORT, BASELINE])
+            return self._exhibit_index(), self.now
+
+        self.watch.documents._acquire.side_effect = acquire
+        self.watch.tick()
+        filings = [{**NEW_REPORT, "earnings_exhibit_url": EXHIBIT_URL}, BASELINE]
+        self.assertEqual(self.watch.snapshot()["results"][0]["filings"], filings)
+        self.now = "2026-11-23T20:30:00Z"
+        self.watch.tick()
+        self.assertEqual(self.watch.snapshot()["results"][0]["filings"], filings)
+        self.watch.documents._acquire.assert_called_once()
+
+    def test_ambiguous_or_cross_filing_exhibit_is_skipped_without_losing_filings(self):
+        self.watch.documents = Mock()
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [BASELINE, NEW_REPORT])
+        self.watch.documents._acquire.side_effect = [
+            (self._exhibit_index(url=EXHIBIT_URL.replace("1321655/", "123456/")), self.now),
+            (self._exhibit_index(extra=row(3, "another.htm", "EX-99.1")), "2026-11-24T20:00:00Z"),
+        ]
+        self.watch.tick()
+        self.now = "2026-11-23T20:30:00Z"
+        self.watch.tick()
+        self.watch.documents._acquire.assert_called_once()
+        self.now = "2026-11-24T20:00:00Z"
+        self.watch.tick()
+        self.assertEqual(self.watch.documents._acquire.call_count, 2)
+        entry = self.watch.snapshot()["results"][0]
+        self.assertEqual((entry["status"], entry["filings"]), ("watching", [NEW_REPORT, BASELINE]))
 
     def test_exact_identity_cap_and_no_unknown_post_fields(self):
         for index in range(MAX_FOLLOWS):

@@ -9,8 +9,10 @@ import re
 import sqlite3
 from uuid import uuid4
 
+from .owner_earnings_archive import resolve_earnings_exhibit
 from .owner_listings import ListingNotFound, _clock
 from .research_api import ResearchError, utc_now
+from .source_documents import FilingIdentity
 
 
 LISTING_WATCH_ROUTE = "/owner/v1/listing-watch"
@@ -18,6 +20,8 @@ MAX_FOLLOWS = 20
 POLL_INTERVAL = timedelta(minutes=30)
 _RETRY_INTERVAL = timedelta(minutes=5)
 _MAX_FILINGS = 12
+_EXHIBIT_RETRY = timedelta(days=1)
+_EXHIBIT_CHECK = "_earnings_index_checked_at"
 
 
 class ListingWatchFull(ValueError):
@@ -25,8 +29,8 @@ class ListingWatchFull(ValueError):
 
 
 class OwnerListingWatch:
-    def __init__(self, path, listings, *, now=utc_now):
-        self.path, self.listings, self.now = Path(path), listings, now
+    def __init__(self, path, listings, *, documents=None, now=utc_now):
+        self.path, self.listings, self.documents, self.now = Path(path), listings, documents, now
 
     def _connect(self, *, create=False):
         if create:
@@ -92,9 +96,41 @@ class OwnerListingWatch:
                 """, (MAX_FOLLOWS,)).fetchall()
             results = [{"listing": {"symbol": symbol, "cik": cik, "exchange": exchange, "name": name},
                         "followed_at": followed, "filings_retrieved_at": checked, "status": state,
-                        "filings": json.loads(filings)}
+                        "filings": [{key: value for key, value in item.items() if key != _EXHIBIT_CHECK}
+                                    for item in json.loads(filings)]}
                        for symbol, cik, exchange, name, followed, checked, state, filings in rows]
         return {"schema_version": "sec-listing-watch-v1", "results": results}
+
+    @staticmethod
+    def _retain_filings(previous, filings):
+        retained = {item["accession"]: item for item in json.loads(previous)}
+        for item in filings:
+            earlier = retained.get(item["accession"], {})
+            if {key: val for key, val in earlier.items() if key not in {_EXHIBIT_CHECK, "earnings_exhibit_url"}} != item:
+                retained[item["accession"]] = dict(item)
+        return sorted(retained.values(), key=lambda item: (item["filed_at"], item["accession"]), reverse=True)[:_MAX_FILINGS]
+
+    def _read_earnings_exhibit(self, cik, filings):
+        """Enrich at most one report per poll, preferring the newest unread filing."""
+        attempt = self.now()
+        earliest = _clock(attempt) - _EXHIBIT_RETRY
+        candidate = next((item for item in filings if item["form"] == "8-K"
+                          and item.get("notice_kind") == "earnings_release"
+                          and "earnings_exhibit_url" not in item
+                          and (_EXHIBIT_CHECK not in item or _clock(item[_EXHIBIT_CHECK]) <= earliest)), None)
+        if candidate is None:
+            return False
+        candidate[_EXHIBIT_CHECK] = attempt
+        try:
+            filename = candidate["document_url"].rsplit("/", 1)[-1]
+            filing = FilingIdentity(cik, candidate["accession"], candidate["form"], filename, candidate["filed_at"])
+            if candidate["document_url"] == filing.document_url(filename):
+                exhibit = resolve_earnings_exhibit(filing, self.documents)
+                if exhibit is not None and exhibit.source_url != candidate["document_url"]:
+                    candidate["earnings_exhibit_url"] = exhibit.source_url
+        except (ResearchError, OSError, ValueError, RecursionError):
+            pass
+        return True
 
     def tick(self):
         """Poll at most one due listing, outside any database transaction."""
@@ -108,6 +144,7 @@ class OwnerListingWatch:
         if due is None:
             return
         symbol, cik, exchange, enrollment, followed, checked, previous = due
+        recent = None
         try:
             received, filings = self.listings.watched_filings(symbol, cik, exchange)
         except ListingNotFound:
@@ -116,17 +153,21 @@ class OwnerListingWatch:
             state, interval = "unavailable", _RETRY_INTERVAL
         else:
             if _clock(checked or followed) <= _clock(received) <= _clock(self.now()):
-                retained = {item["accession"]: item for item in json.loads(previous)}
-                retained.update((item["accession"], item) for item in filings)
-                recent = sorted(retained.values(), key=lambda item: (item["filed_at"], item["accession"]), reverse=True)
+                recent = self._retain_filings(previous, filings)
                 checked = received
-                previous = json.dumps(recent[:_MAX_FILINGS], separators=(",", ":"))
+                previous = json.dumps(recent, separators=(",", ":"))
                 state, interval = "watching", POLL_INTERVAL
             else:
                 state, interval = "unavailable", _RETRY_INTERVAL
         next_check = (_clock(self.now()) + interval).isoformat(timespec="seconds").replace("+00:00", "Z")
         with closing(self._connect()) as database, database:
-            database.execute("""
+            written = database.execute("""
                 UPDATE followed_listing SET observed_at=?,state=?,next_check=?,filings=?
                 WHERE symbol=? AND cik=? AND exchange=? AND enrollment=?
-            """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment))
+            """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment)).rowcount
+        if written and recent is not None and self.documents is not None and self._read_earnings_exhibit(cik, recent):
+            with closing(self._connect()) as database, database:
+                database.execute("""
+                    UPDATE followed_listing SET filings=?
+                    WHERE symbol=? AND cik=? AND exchange=? AND enrollment=? AND observed_at=? AND filings=?
+                """, (json.dumps(recent, separators=(",", ":")), symbol, cik, exchange, enrollment, checked, previous))

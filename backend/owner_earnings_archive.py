@@ -120,13 +120,20 @@ def _write(directory, name, cik, items):
             pass
 
 
-def _acquire(filing, documents):
+def resolve_earnings_exhibit(filing, documents):
+    """Resolve a unique SEC-indexed exhibit without reading or inferring its figures."""
     index, indexed_at = documents._acquire(filing.index_url, published_at=filing.published_at, max_bytes=MAX_INDEX_BYTES)
     selection = _unique_exhibit(index)
     if selection is None:
         return None
-    bound = bind_exhibit(index.body, index_url=index.final_url, retrieved_at=indexed_at,
-                         content_type=index.content_type, filing=filing, selection=selection)
+    return bind_exhibit(index.body, index_url=index.final_url, retrieved_at=indexed_at,
+                        content_type=index.content_type, filing=filing, selection=selection)
+
+
+def _acquire(filing, documents):
+    bound = resolve_earnings_exhibit(filing, documents)
+    if bound is None:
+        return None
     exhibit, received = documents._acquire(bound.source_url, published_at=filing.published_at, max_bytes=_MAX_EXHIBIT_BYTES)
     return extract_earnings_headline(bound, exhibit, retrieved_at=received)
 

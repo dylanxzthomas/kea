@@ -623,7 +623,11 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     issuer_news = IssuerNewsProvider()
     issuer_calendar = IssuerCalendar()
     listings = OwnerSECListings(sec, history_archive=market_history)
-    listing_watch = OwnerListingWatch(config.job_db.with_name(config.job_db.name + ".listed-watch.sqlite3"), listings) if watch is not None else None
+    listing_watch = None
+    if watch is not None:
+        listing_documents = DocumentClient(config.user_agent, throttle=sec.throttle, stream_budget_seconds=8.0)
+        listing_watch = OwnerListingWatch(config.job_db.with_name(config.job_db.name + ".listed-watch.sqlite3"),
+                                         listings, documents=listing_documents)
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
                                 financial_history=financials,

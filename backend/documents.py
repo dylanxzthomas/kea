@@ -301,7 +301,7 @@ class DocumentClient:
     The optional fetcher receives (Request, timeout=..., max_bytes=...) and must
     return FetchResponse. It is intended for controlled transports/offline tests,
     not arbitrary URL access. All returned fields are checked again here.
-    A background generation worker can opt into a longer whole-document budget.
+    A caller can choose a shorter budget for indexes or a longer one for background generation.
     The same socket, content, URL and byte limits still apply.
     """
     def __init__(
@@ -311,7 +311,7 @@ class DocumentClient:
         stream_budget_seconds: float = STREAM_BUDGET_SECONDS,
     ):
         if (type(stream_budget_seconds) not in (int, float)
-                or not STREAM_BUDGET_SECONDS <= stream_budget_seconds <= AUTOMATIC_STREAM_BUDGET_SECONDS):
+                or not SOCKET_TIMEOUT_SECONDS <= stream_budget_seconds <= AUTOMATIC_STREAM_BUDGET_SECONDS):
             raise DocumentError("A bounded SEC document streaming time budget is required.")
         self.user_agent = user_agent
         self.throttle = throttle if throttle is not None else _DEFAULT_THROTTLE

@@ -389,7 +389,7 @@ class ClientTests(unittest.TestCase):
                          {"timeout": doc.SOCKET_TIMEOUT_SECONDS, "max_bytes": doc.MAX_DOCUMENT_BYTES})
 
     def test_stream_budget_requires_an_explicit_bounded_number(self):
-        for budget in (True, None, "75", 29, 76, float("nan"), float("inf")):
+        for budget in (True, None, "75", 4, 76, float("nan"), float("inf")):
             with self.subTest(budget=budget), self.assertRaises(doc.DocumentError):
                 self.client(Mock(), stream_budget_seconds=budget)
 
