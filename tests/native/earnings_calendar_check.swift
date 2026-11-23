@@ -121,6 +121,92 @@ import Foundation
         precondition(results[0].monthlyReport?.currentTWD == 130_000_000)
         precondition(EarningsCalendarEvent.inMonth(results, month: now, symbol: tsm.symbol, upcoming: false, calendar: calendar).count == 1)
         precondition(EarningsCalendarEvent.monthlyResults(verifiedTSM, companies: [company], now: now).isEmpty)
-        print("Earnings calendar passed coverage, attribution, filtering, navigation dates and duplicate handling.")
+        try portfolioChecks()
+        print("Earnings calendar passed coverage, attribution, filtering, navigation dates, duplicate handling and named portfolio scopes.")
+    }
+
+    /// CLAUDE-72: a named portfolio scope. Authored books and directory entries only; no user positions.
+    static func portfolioChecks() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-11-23T15:00:00Z")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let directory = ResearchCompany.initial
+        func listing(_ symbol: String) -> ResearchCompany { directory.first { $0.symbol == symbol }! }
+        let tsm = listing("TSM"), goog = listing("GOOG"), googl = listing("GOOGL"), aapl = listing("AAPL")
+        let priority = ["NVDA", "TSM", "AAPL", "GOOG"].map(listing)
+        let covered = EarningsCalendarEvent.coveredCompanies(priority: priority, directory: directory)
+        precondition(!covered.contains(googl), "only one Alphabet class is in calendar coverage")
+
+        // The persisted identity: a prefix no ticker has; All, Following and tickers keep their meaning.
+        var page = EarningsCalendarPage(filter: EarningsCalendarPage.portfolioFilter("book-1"), month: now, upcoming: true)
+        precondition(page.portfolioID == "book-1" && page.companies(covered: covered, following: covered).isEmpty, "never read as a ticker")
+        let restored = try JSONDecoder().decode(EarningsCalendarPage.self, from: JSONEncoder().encode(page))
+        precondition(restored.portfolioID == "book-1")
+        for legacy in ["all", "following", "TSM", "BRK.B", "portfolio:"] {
+            page.filter = legacy
+            precondition(page.portfolioID == nil, "\(legacy) keeps its meaning")
+        }
+        page.filter = "TSM"
+        precondition(page.companies(covered: covered, following: []) == [tsm])
+        page.filter = "all"
+        precondition(page.companies(covered: covered, following: []) == covered)
+
+        // Exact directory binding, issuer coverage, share classes, uncovered and unknown holdings.
+        let core = CalendarPortfolio(id: "book-1", name: "Core", symbols: ["GOOGL", "TSM", "COST", "VOO", "tsm", "TSM"])
+        let empty = CalendarPortfolio(id: "book-2", name: "Ideas", symbols: [])
+        let outside = CalendarPortfolio(id: "book-3", name: "Index", symbols: ["VOO", "SPY"])
+        let books = [core, empty, outside]
+        let scope = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: books, directory: directory, covered: covered, sample: false)
+        precondition(scope.state == .ready(name: "Core"))
+        precondition(scope.companies == covered.filter { $0 == tsm || $0 == goog }, "a GOOGL holding finds the covered Alphabet issuer")
+        let costCovered = covered.contains { $0.symbol == "COST" }
+        let expectedUncovered: [String] = costCovered ? [] : ["COST"]
+        precondition(scope.uncovered == expectedUncovered && scope.unknown == ["VOO", "tsm"])
+        let outsideList = (expectedUncovered + ["VOO", "tsm"]).sorted().joined(separator: ", ")
+        precondition(scope.coverageNote == "Without calendar coverage: " + outsideList + ".")
+        precondition(scope.emptyMessage == nil)
+
+        // One event per issuer filing, even when both share classes are in scope.
+        let both = EarningsCalendarPortfolioScope.resolve(id: "x", portfolios: [CalendarPortfolio(id: "x", name: "Alphabet", symbols: ["GOOG", "GOOGL"])],
+                                                           directory: directory, covered: covered + [googl], sample: false)
+        precondition(Set(both.companies.map(\.symbol)) == ["GOOG", "GOOGL"])
+        let filing = "sec:\(goog.cik):0001652044-26-000010"
+        let events = [EarningsCalendarEvent(id: filing, symbol: "GOOG", date: now, kind: .filing, periodEnd: "2026-09-30", source: nil),
+                      EarningsCalendarEvent(id: filing, symbol: "GOOGL", date: now, kind: .filing, periodEnd: "2026-09-30", source: nil),
+                      EarningsCalendarEvent(id: "sec:\(aapl.cik):0000320193-26-000010", symbol: "AAPL", date: now, kind: .filing, periodEnd: nil, source: nil)]
+        let scoped = EarningsCalendarPortfolioScope.scoped(events, to: both.companies)
+        precondition(scoped.map(\.id) == [filing], "share-class events deduplicated per filing; unheld issuers excluded")
+
+        // Confirmed upcoming dates and identities come from the existing schedule, unchanged.
+        let schedule = EarningsCalendarEvent.issuerSchedule(companies: covered, now: now)
+        let upcomingTSM = EarningsCalendarPortfolioScope.scoped(schedule, to: scope.companies)
+        precondition(!upcomingTSM.isEmpty && upcomingTSM.allSatisfy { $0.symbol == "TSM" && $0.source?.host == "investor.tsmc.com" })
+        precondition(upcomingTSM.map(\.id) == schedule.filter { $0.symbol == "TSM" }.map(\.id), "same event identities as the All scope")
+        let inMonth = EarningsCalendarEvent.inMonth(upcomingTSM, month: ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z")!, symbol: nil,
+                                                    upcoming: true, calendar: calendar)
+        precondition(inMonth.count == 1)
+
+        // Explicit states that never widen.
+        let none = EarningsCalendarPortfolioScope.resolve(id: "book-2", portfolios: books, directory: directory, covered: covered, sample: false)
+        precondition(none.state == .empty(name: "Ideas") && none.companies.isEmpty && none.emptyMessage == "Ideas has no holdings yet.")
+        let index = EarningsCalendarPortfolioScope.resolve(id: "book-3", portfolios: books, directory: directory, covered: covered, sample: false)
+        precondition(index.companies.isEmpty && index.emptyMessage == "None of Index's holdings have calendar coverage." && index.unknown == ["SPY", "VOO"])
+        let removed = EarningsCalendarPortfolioScope.resolve(id: "gone", portfolios: books, directory: directory, covered: covered, sample: false)
+        precondition(removed.state == .missing && removed.companies.isEmpty && removed.emptyMessage?.contains("no longer saved") == true)
+        let unreadable = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: nil, directory: directory, covered: covered, sample: false)
+        precondition(unreadable.state == .unreadable && unreadable.companies.isEmpty && unreadable.emptyMessage != nil)
+        let loading = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: [], loading: true, directory: directory, covered: covered, sample: false)
+        precondition(loading.state == .loading && loading.companies.isEmpty && loading.emptyMessage == nil)
+        // Renamed: the id still binds, with the new name.
+        let renamed = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: [CalendarPortfolio(id: "book-1", name: "Long term", symbols: core.symbols)],
+                                                             directory: directory, covered: covered, sample: false)
+        precondition(renamed.state == .ready(name: "Long term") && renamed.companies == scope.companies)
+        // Sample mode never uses private holdings, whatever is saved.
+        let sample = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: books, directory: directory, covered: covered, sample: true)
+        precondition(sample.state == .sample && sample.companies.isEmpty && sample.emptyMessage?.contains("sample") == true)
+        // A ticker listed twice in the directory is ambiguous, not guessed.
+        let doubled = directory + [ResearchCompany(symbol: "TSM", name: "Impostor", cik: "0000000001")]
+        let ambiguous = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: books, directory: doubled, covered: covered, sample: false)
+        precondition(!ambiguous.companies.contains(tsm) && ambiguous.unknown.contains("TSM"))
     }
 }

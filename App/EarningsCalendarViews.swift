@@ -11,7 +11,100 @@ struct EarningsCalendarPage: Codable, Equatable {
             let issuers = Set(following.map(\.cik))
             return covered.filter { issuers.contains($0.cik) }
         }
+        // A portfolio scope is resolved separately against the local book; never read as a ticker.
+        if portfolioID != nil { return [] }
         return covered.filter { $0.symbol == filter }
+    }
+
+    /// Portfolio scopes are stored as `portfolio:<book id>`, a prefix no ticker can have, so saved
+    /// ticker, All and Following selections keep their meaning.
+    static let portfolioPrefix = "portfolio:"
+    static func portfolioFilter(_ id: String) -> String { portfolioPrefix + id }
+    var portfolioID: String? {
+        guard filter.hasPrefix(Self.portfolioPrefix), filter.count > Self.portfolioPrefix.count else { return nil }
+        return String(filter.dropFirst(Self.portfolioPrefix.count))
+    }
+}
+
+/// A locally saved portfolio as the calendar needs it: its id, name and held tickers.
+struct CalendarPortfolio: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let symbols: [String]
+}
+
+/// Which covered companies a named portfolio puts in the calendar. Holdings bind to the validated
+/// directory by exact ticker, then to calendar coverage by SEC issuer, so a holding in either share
+/// class finds the issuer's events. Nothing widens silently: an unusable book lists nothing.
+struct EarningsCalendarPortfolioScope: Equatable {
+    enum State: Equatable {
+        case ready(name: String)
+        case empty(name: String)
+        /// The saved book id is gone (removed, or another device's book).
+        case missing
+        /// The local portfolio file couldn't be read.
+        case unreadable
+        /// Still reading the local file; nothing listed meanwhile.
+        case loading
+        /// Private holdings never scope the fictional sample calendar.
+        case sample
+    }
+
+    let state: State
+    /// Covered calendar companies held by the book, in covered order.
+    let companies: [ResearchCompany]
+    /// Held tickers in the directory whose issuer has no calendar coverage.
+    let uncovered: [String]
+    /// Held tickers that aren't exactly one listing in the validated directory.
+    let unknown: [String]
+
+    static func resolve(id: String, portfolios: [CalendarPortfolio]?, loading: Bool = false, directory: [ResearchCompany],
+                        covered: [ResearchCompany], sample: Bool) -> Self {
+        if sample { return .init(state: .sample, companies: [], uncovered: [], unknown: []) }
+        if loading { return .init(state: .loading, companies: [], uncovered: [], unknown: []) }
+        guard let portfolios else { return .init(state: .unreadable, companies: [], uncovered: [], unknown: []) }
+        guard let book = portfolios.first(where: { $0.id == id }) else { return .init(state: .missing, companies: [], uncovered: [], unknown: []) }
+        var seen = Set<String>()
+        let held = book.symbols.filter { seen.insert($0).inserted }
+        guard !held.isEmpty else { return .init(state: .empty(name: book.name), companies: [], uncovered: [], unknown: []) }
+        var issuers = Set<String>(), uncovered: [String] = [], unknown: [String] = []
+        let coveredIssuers = Set(covered.map(\.cik))
+        for symbol in held {
+            let listings = directory.filter { $0.symbol == symbol }
+            guard listings.count == 1, !listings[0].cik.isEmpty else { unknown.append(symbol); continue }
+            let cik = listings[0].cik
+            if coveredIssuers.contains(cik) { issuers.insert(cik) } else { uncovered.append(symbol) }
+        }
+        return .init(state: .ready(name: book.name), companies: covered.filter { issuers.contains($0.cik) },
+                     uncovered: uncovered.sorted(), unknown: unknown.sorted())
+    }
+
+    /// A short, honest explanation when the scope lists nothing, or nil.
+    var emptyMessage: String? {
+        switch state {
+        case .loading: return nil
+        case .sample: return "Portfolio scopes use your own holdings, so they aren't used in the sample calendar."
+        case .unreadable: return "Saved portfolios couldn't be read on this device, so this scope can't be applied."
+        case .missing: return "This portfolio is no longer saved on this device."
+        case .empty(let name): return "\(name) has no holdings yet."
+        case .ready(let name):
+            guard companies.isEmpty else { return nil }
+            return "None of \(name)'s holdings have calendar coverage."
+        }
+    }
+
+    /// e.g. "Without calendar coverage: SPY, VOO."
+    var coverageNote: String? {
+        let outside = (uncovered + unknown).sorted()
+        guard !outside.isEmpty else { return nil }
+        return "Without calendar coverage: \(outside.joined(separator: ", "))."
+    }
+
+    /// One row per event even when several held share classes reach the same issuer.
+    static func scoped(_ events: [EarningsCalendarEvent], to companies: [ResearchCompany]) -> [EarningsCalendarEvent] {
+        let symbols = Set(companies.map(\.symbol))
+        var ids = Set<String>()
+        return events.filter { symbols.contains($0.symbol) && ids.insert($0.id).inserted }
     }
 }
 
@@ -264,6 +357,8 @@ struct EarningsCalendarView: View {
     @State private var selectedSource: SourceLink?
     @State private var expandedResults: Set<String> = []
     @Environment(\.locale) private var locale
+    private enum PortfolioRead { case loading, loaded([CalendarPortfolio]), unreadable }
+    @State private var portfolioRead = PortfolioRead.loading
 
     private struct SourceLink: Identifiable {
         let url: URL
@@ -310,11 +405,36 @@ struct EarningsCalendarView: View {
         return store.companies.filter { store.isFollowing($0.symbol) }
     }
     private var missingCompany: Bool {
-        page.filter != "all" && page.filter != "following" && !companies.contains { $0.symbol == page.filter }
+        page.filter != "all" && page.filter != "following" && page.portfolioID == nil && !companies.contains { $0.symbol == page.filter }
+    }
+    private var savedPortfolios: [CalendarPortfolio] {
+        if case .loaded(let books) = portfolioRead { return books }
+        return []
+    }
+    /// The named portfolio scope, when one is selected. Uses the local book and the validated directory only.
+    private var portfolioScope: EarningsCalendarPortfolioScope? {
+        guard let id = page.portfolioID else { return nil }
+        let directory = owner.isConnected ? owner.companies : store.companies
+        let books: [CalendarPortfolio]?
+        switch portfolioRead {
+        case .loaded(let saved): books = saved
+        case .unreadable: books = nil
+        case .loading: books = []
+        }
+        let loading: Bool = { if case .loading = portfolioRead { return true } else { return false } }()
+        return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies, sample: sample)
     }
     private var scopedEvents: [EarningsCalendarEvent] {
+        if let portfolioScope { return EarningsCalendarPortfolioScope.scoped(events, to: portfolioScope.companies) }
         let symbols = Set(page.companies(covered: companies, following: followed).map(\.symbol))
         return events.filter { symbols.contains($0.symbol) }
+    }
+
+    /// Reads the locally saved portfolios once; held tickers only.
+    private func readPortfolios() {
+        let book = PositionBook()
+        portfolioRead = book.loadError ? .unreadable
+            : .loaded(book.portfolios.map { CalendarPortfolio(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol)) })
     }
     private var request: Request? {
         guard owner.isConnected, !sample else { return nil }
@@ -364,8 +484,19 @@ struct EarningsCalendarView: View {
                     Text("All covered companies").tag("all")
                     Text("Following").tag("following")
                     if missingCompany { Text("\(page.filter) · outside coverage").tag(page.filter) }
+                    if !sample && !savedPortfolios.isEmpty {
+                        Section("Portfolios") {
+                            ForEach(savedPortfolios) { book in Text(book.name).tag(EarningsCalendarPage.portfolioFilter(book.id)) }
+                        }
+                    }
+                    if let id = page.portfolioID, sample || !savedPortfolios.contains(where: { $0.id == id }) {
+                        Text("Unavailable portfolio").tag(page.filter)
+                    }
                     ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
                 }.pickerStyle(.menu)
+                if let note = portfolioScope?.coverageNote {
+                    Text(note).font(.footnote).foregroundStyle(Palette.muted)
+                }
                 if page.filter == "following" && !followed.isEmpty {
                     let issuers = Set(companies.map(\.cik))
                     let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
@@ -394,6 +525,7 @@ struct EarningsCalendarView: View {
         }
         .onChange(of: sample) { _, _ in selectedSource = nil }
         .task(id: request) { await load(request) }
+        .task { if case .loading = portfolioRead { readPortfolios() } }
         .refreshable {
             guard let request else { return }
             await load(request)
@@ -401,7 +533,12 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if missingCompany {
+        if let portfolioScope, let message = portfolioScope.emptyMessage {
+            Text(message).foregroundStyle(Palette.muted)
+            Button("Show all covered companies") { page.filter = "all" }
+        } else if portfolioScope?.state == .loading {
+            ProgressView("Reading portfolios")
+        } else if missingCompany {
             Text("This company is outside calendar coverage.").foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
         } else if page.filter == "following" && page.companies(covered: companies, following: followed).isEmpty {
