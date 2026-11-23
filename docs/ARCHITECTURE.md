@@ -59,8 +59,10 @@ flowchart TD
     Directory --> Portfolio["Portfolio · named local accounts and cost basis"]
     Directory --> Hub["Company overview · company switcher"]
     Portfolio --> Hub
+    Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     Watch --> Hub
-    Compare --> Financials["Company Financials · metric and period"]
+    Compare --> Financials["Company Financials · metric, period and history range"]
+    Compare --> CSV["Comparison CSV · exact values and source links"]
     Hub --> Financials
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
@@ -81,6 +83,8 @@ flowchart TD
     Desk --> Evidence
     Digest --> Desk
     Digest --> Evidence
+    HoldingsDigest --> Desk
+    HoldingsDigest --> Evidence
     Desk --> Ask["Cited follow-up"]
     Research --> Desk
     Sources --> Evidence
@@ -103,12 +107,12 @@ flowchart TD
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events by day, and links to the original filings | Device preferences and validated filing monitor receipts. Server monitoring coverage is shown separately |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates where covered | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and a separate fictional calendar |
-| Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
-| SavedCompanyScreen and CompanyScorecardView | Screen thresholds, reporting period, sort order, and inspectable operating metrics | Locally saved screen and the same validated company history used by Financials |
-| PortfolioPositions | Named portfolios, share quantities, average cost, cost basis by currency and attributed value where quotes are available | Local holdings and optional market adapter. Sample positions stay in memory |
+| Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and source links. Comparisons can be saved as a CSV with exact values |
+| SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period and sort order, and inspectable operating and free cash flow margins | Local screen preferences and validated company history |
+| PortfolioPositions | Named portfolios, cost basis and attributed valuation by currency, plus a digest for held companies | Holdings stay on the device. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
-| MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, disclosure events, original documents, available Kea briefs and matching alert rules | Private filing monitor, Apple and NVIDIA publisher feeds, and local rule persistence. Bundled fictional articles serve sample mode |
+| MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple and NVIDIA publisher feeds, and local rules and read history. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 

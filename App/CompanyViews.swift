@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Directory
 
@@ -1299,6 +1300,30 @@ private struct NamedCompanyScreen: Identifiable, Codable, Equatable {
     }
 }
 
+private enum CompanyComparisonExport {
+    static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
+        let header = "Ticker,Period,Period end,Currency or unit,Accounting basis,Revenue,Revenue growth percent,Operating margin percent,Original source,Data mode"
+        let lines = rows.map { row in
+            let values = row.figures
+            return [field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
+                    field(values?.basis ?? ""), number(values?.revenue), number(values?.growth.map { $0 * 100 }),
+                    number(values?.operatingMargin.map { $0 * 100 }), field(values?.filing?.absoluteString ?? ""),
+                    field(sample ? "Fictional sample" : "Reported figures")].joined(separator: ",")
+        }
+        return ([header] + lines).joined(separator: "\r\n") + "\r\n"
+    }
+
+    private static func field(_ value: String) -> String {
+        let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first
+        let safe = first.map { "=+-@".contains($0) } == true ? "'" + value : value
+        return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
+    private static func number(_ amount: Decimal?) -> String {
+        amount.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
+    }
+}
+
 private struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1315,6 +1340,9 @@ private struct CompanyComparisonDesk: View {
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
     @State private var finished = false
     @State private var attempt = 0
+    @State private var exportDocument: ComparisonCSVDocument?
+    @State private var exporting = false
+    @State private var exportFailed = false
 
     @State private var samplePreview = false
     @State private var editingScreen = false
@@ -1417,6 +1445,12 @@ private struct CompanyComparisonDesk: View {
             }.canvasBackground()
             .navigationTitle("Screen and compare").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
+                          defaultFilename: "Kea-comparison") { result in
+                if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { exportFailed = true }
+                exportDocument = nil
+            }
+            .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
             .task(id: LoadKey(attempt: attempt, companies: companies)) { await load() }
             .onAppear {
                 if restoreFilter, let screen = screens.first(where: { $0.id == lastScreenID }) {
@@ -1524,6 +1558,14 @@ private struct CompanyComparisonDesk: View {
     private var comparisonTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.headline)
+            if selections.count >= 2 && selections.contains(where: { figures($0) != nil }) {
+                Button("Export comparison CSV") {
+                    let rows = selections.map { (ticker: $0, figures: figures($0)) }
+                    exportDocument = ComparisonCSVDocument(text: CompanyComparisonExport.csv(period: period, sample: demo, rows: rows))
+                    exporting = true
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
             if selections.count == comparisonLimit {
                 Text("\(comparisonLimit) companies selected").font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -1610,4 +1652,18 @@ private struct CompanyComparisonDesk: View {
         }
         return result
     }
+}
+
+private struct ComparisonCSVDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.commaSeparatedText]
+    private let data: Data
+
+    init(text: String) { data = Data(text.utf8) }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
