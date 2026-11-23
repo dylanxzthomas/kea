@@ -1,6 +1,7 @@
 """Private, optional market data from Alpaca's IEX feed."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import date, datetime, time as wall_time, timedelta, timezone
 from decimal import Decimal
 from http.client import HTTPException
@@ -10,6 +11,7 @@ import threading
 import time
 from urllib import error, request
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
 from .research import _instant
@@ -17,6 +19,8 @@ from .research_api import COMPANY_BY_SYMBOL, NoRedirect, RequestThrottle, utc_no
 
 
 MARKET_PREFIX = "/owner/v1/market/"
+LISTING_MARKET_ROUTE = "/owner/v1/listing-market"
+LISTING_QUOTES_ROUTE = "/owner/v1/listing-quotes"
 MARKET_RANGES = {"1D": (7, "5Min"), "1W": (7, "30Min"), "1M": (30, "1Day"),
                  "3M": (90, "1Day"), "1Y": (365, "1Day")}
 _FEED = "Alpaca IEX"
@@ -27,6 +31,9 @@ _MAX_POINTS = 650
 _MAX_BODY = 384_000
 _MAX_PAGES = 3
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{1,512}\Z", re.ASCII)
+_EQUITY_TICKER = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
+_QUOTE_LIMIT = 128
+_CHART_LIMIT = 64
 
 
 def market_response(ticker, period, *, status="not_configured", feed=None, snapshot=None, points=()):
@@ -112,9 +119,34 @@ class OwnerMarketData:
 
     def __init__(self, client, *, now=utc_now, monotonic=time.monotonic):
         self._client, self._now, self._monotonic = client, now, monotonic
-        self._snapshot_cache = {}
-        self._chart_cache = {}
-        self._ticker_locks = {ticker: threading.Lock() for ticker in COMPANY_BY_SYMBOL}
+        self._snapshot_cache = OrderedDict()
+        self._chart_cache = OrderedDict()
+        self._ticker_locks = WeakValueDictionary()
+        self._cache_lock = threading.Lock()
+
+    def _ticker_lock(self, ticker):
+        with self._cache_lock:
+            lock = self._ticker_locks.get(ticker)
+            if lock is None:
+                lock = threading.Lock()
+                self._ticker_locks[ticker] = lock
+            return lock
+
+    def _fresh(self, cache, key):
+        with self._cache_lock:
+            value = cache.get(key)
+            if value is not None and self._monotonic() < value[0]:
+                cache.move_to_end(key)
+                return value
+            return None
+
+    def _remember(self, cache, key, value, ttl):
+        with self._cache_lock:
+            cache[key] = (self._monotonic() + ttl, value)
+            cache.move_to_end(key)
+            limit = _QUOTE_LIMIT if cache is self._snapshot_cache else _CHART_LIMIT
+            if len(cache) > limit:
+                cache.popitem(last=False)
 
     def _snapshot(self, ticker):
         response = self._client.get("snapshots", {"symbols": ticker})
@@ -146,20 +178,30 @@ class OwnerMarketData:
         if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
                 or any(ticker not in COMPANY_BY_SYMBOL for ticker in tickers)):
             raise ValueError("Select an exact group of supported market tickers.")
+        return self.read_listing_quotes(tickers)
+
+    def read_listing_quotes(self, tickers):
+        """The owner service verifies SEC identity before reaching these market reads."""
+        if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
+                or any(not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None for ticker in tickers)):
+            raise ValueError("Select a bounded group of validated listing tickers.")
         locked, missing, received = [], [], {}
         failures = (OSError, HTTPException, KeyError, ArithmeticError, TypeError, ValueError, RecursionError)
         try:
             for ticker in tickers:
-                cached = self._snapshot_cache.get(ticker)
-                if cached is not None and self._monotonic() < cached[0]:
+                cached = self._fresh(self._snapshot_cache, ticker)
+                if cached is not None:
                     received[ticker] = cached[1]
-                elif self._ticker_locks[ticker].acquire(blocking=False):
-                    locked.append(ticker)
-                    cached = self._snapshot_cache.get(ticker)
-                    if cached is not None and self._monotonic() < cached[0]:
-                        received[ticker] = cached[1]
-                    else:
-                        missing.append(ticker)
+                    continue
+                lock = self._ticker_lock(ticker)
+                if not lock.acquire(blocking=False):
+                    continue
+                locked.append(lock)
+                cached = self._fresh(self._snapshot_cache, ticker)
+                if cached is not None:
+                    received[ticker] = cached[1]
+                else:
+                    missing.append(ticker)
             if missing:
                 try:
                     response = self._client.get("snapshots", {"symbols": ",".join(missing)})
@@ -170,11 +212,11 @@ class OwnerMarketData:
                         snapshot = self._parse_snapshot(ticker, response[ticker])
                     except failures:
                         snapshot = None
-                    self._snapshot_cache[ticker] = (self._monotonic() + (15 if snapshot else 8), snapshot)
+                    self._remember(self._snapshot_cache, ticker, snapshot, 15 if snapshot else 8)
                     received[ticker] = snapshot
         finally:
-            for ticker in locked:
-                self._ticker_locks[ticker].release()
+            for lock in locked:
+                lock.release()
         return quote_batch_response(market_response(ticker, "1D", status="available" if received.get(ticker) else "unavailable",
                                                     feed=_FEED, snapshot=received.get(ticker)) for ticker in tickers)
 
@@ -227,21 +269,26 @@ class OwnerMarketData:
         return tuple((_stamp(stamp), float(close)) for stamp, close in sorted(points.items()))
 
     def _cached(self, cache, key, load, *, ttl, missing):
-        value = cache.get(key)
-        if value is not None and self._monotonic() < value[0]:
+        value = self._fresh(cache, key)
+        if value is not None:
             return value[1]
         try:
             fresh = load()
         except (OSError, HTTPException, KeyError, ArithmeticError, TypeError, ValueError, RecursionError):
             fresh = missing
             ttl = 8
-        cache[key] = (self._monotonic() + ttl, fresh)
+        self._remember(cache, key, fresh, ttl)
         return fresh
 
     def read(self, ticker, period):
-        if ticker not in COMPANY_BY_SYMBOL or period not in MARKET_RANGES:
+        if ticker not in COMPANY_BY_SYMBOL:
             raise ValueError("Unsupported market ticker or chart range.")
-        lock = self._ticker_locks[ticker]
+        return self.read_listing(ticker, period)
+
+    def read_listing(self, ticker, period):
+        if not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None or period not in MARKET_RANGES:
+            raise ValueError("Unsupported market ticker or chart range.")
+        lock = self._ticker_lock(ticker)
         if not lock.acquire(timeout=2):
             return market_response(ticker, period, status="unavailable", feed=_FEED)
         try:
@@ -251,9 +298,10 @@ class OwnerMarketData:
             # A fresh trading date can change the one-day chart's selection
             # independently of the chart TTL. Store that date alongside it.
             day = _ny_day(_instant(snapshot[0])) if period == "1D" and snapshot else None
-            cached_chart = self._chart_cache.get(cache_key)
-            if cached_chart is not None and cached_chart[1][0] != day:
-                self._chart_cache.pop(cache_key)
+            with self._cache_lock:
+                cached_chart = self._chart_cache.get(cache_key)
+                if cached_chart is not None and cached_chart[1][0] != day:
+                    self._chart_cache.pop(cache_key)
             _, points = self._cached(
                 self._chart_cache, cache_key, lambda: (day, self._points(ticker, period, now, snapshot)),
                 ttl=25 if period == "1D" else 120, missing=(day, ()),

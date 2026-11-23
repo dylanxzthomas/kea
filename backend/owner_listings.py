@@ -1,4 +1,5 @@
 """Read-only company discovery and issuer records from the SEC's public stock listing data."""
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from hashlib import sha256
@@ -355,21 +356,26 @@ class OwnerSECListings:
                 pass  # Storage availability does not invalidate a verified source response.
         return reported
 
-    def _confirmed(self, symbol, cik, exchange, deadline):
+    def _confirmed(self, symbol, cik, exchange, deadline, *, market=False):
         if (not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol)
                 or not isinstance(cik, str) or not _CIK.fullmatch(cik) or int(cik) == 0
                 or not isinstance(exchange, str) or exchange not in _EXCHANGES):
             raise ValueError("Choose an exact SEC listing.")
         catalog = self._current(deadline)
-        if catalog is None:
+        if catalog is None or (market and _clock(self._now()) - _clock(catalog[0]) > _CATALOG_TTL):
             raise ResearchError("The SEC catalog is unavailable.")
         listing = catalog[1].get((symbol, cik, exchange))
         if listing is None:
             raise ListingNotFound("SEC does not currently associate that ticker and exchange with the selected company.")
+        if market and sum(key[0] == symbol for key in catalog[1]) != 1:
+            raise ListingNotFound("The exact market symbol is ambiguous.")
         return listing
 
     def confirmed_listing(self, symbol, cik, exchange):
         return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS)
+
+    def confirmed_market_listing(self, symbol, cik, exchange):
+        return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS, market=True)
 
     def watched_filings(self, symbol, cik, exchange):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
@@ -413,21 +419,13 @@ class OwnerSECListings:
     def holdings_filings(self, identities):
         result = holdings_response(identities)
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
-        catalog = self._current(deadline)
-        if catalog is None:
+        matches = self._held_listings(identities, deadline)
+        if matches is None:
             return result
-        by_identity = {(ticker.replace(".", "-"), exchange): [] for ticker, exchange in identities}
-        for listing in catalog[1].values():
-            key = (listing["symbol"].replace(".", "-"), listing["exchange"])
-            if key in by_identity:
-                by_identity[key].append(listing)
-        for row in result["results"]:
-            key = (row["requested_symbol"].replace(".", "-"), row["exchange"])
-            matches = by_identity[key]
-            if len(matches) != 1:
+        for row, listing in zip(result["results"], matches, strict=True):
+            if listing is None:
                 row["status"] = "unconfirmed"
                 continue
-            listing = matches[0]
             try:
                 snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES)
                 filings = _filed_records(listing, snapshot)
@@ -438,3 +436,20 @@ class OwnerSECListings:
             else:
                 row.update(status="available", listing=listing, filings_retrieved_at=snapshot.retrieved_at, filings=filings[:3])
         return result
+
+    def match_market_holdings(self, identities):
+        return self._held_listings(identities, self._sec.monotonic() + _SEARCH_SECONDS, market=True)
+
+    def _held_listings(self, identities, deadline, *, market=False):
+        catalog = self._current(deadline)
+        if catalog is None or (market and _clock(self._now()) - _clock(catalog[0]) > _CATALOG_TTL):
+            return None
+        keys = [(ticker.replace(".", "-"), exchange) for ticker, exchange in identities]
+        candidates = {key: [] for key in keys}
+        ticker_count = Counter(key[0] for key in catalog[1]) if market else None
+        for listing in catalog[1].values():
+            key = (listing["symbol"].replace(".", "-"), listing["exchange"])
+            if key in candidates:
+                candidates[key].append(listing)
+        matches = [candidates[key][0] if len(candidates[key]) == 1 else None for key in keys]
+        return [listing if (listing is None or ticker_count is None or ticker_count[listing["symbol"]] == 1) else None for listing in matches]

@@ -8,6 +8,7 @@ from unittest.mock import Mock
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
+from backend.owner_market import LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, OwnerMarketData
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
 from tests.test_owner_api import request
 
@@ -200,3 +201,39 @@ class SECListingTests(unittest.TestCase):
         recent, annual = value["results"][0]["filings"]
         self.assertEqual((recent["form"], recent["notice_kind"]), ("8-K", "earnings_release"))
         self.assertNotIn("notice_kind", annual)
+
+    def test_market_listing_rejects_wrong_identity_and_stale_catalog(self):
+        route = f"{LISTING_MARKET_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&range=1M"
+        self.assertEqual(request(self.owner, route, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, route.replace(CIK, "0000000001"))[0], 404)
+        self.assertEqual(request(self.owner, route.replace("1M", "3Y"))[0], 400)
+        status, receipt, _ = request(self.owner, route)
+        self.assertEqual((status, receipt["schema_version"]), (200, "sec-listing-market-v1"))
+        self.assertEqual((receipt["listing"]["cik"], receipt["market"]["status"]), (CIK, "not_configured"))
+        self.now = "2026-11-25T12:00:00Z"
+        self.responses[LISTINGS_SOURCE] = ResearchError("fixture outage")
+        self.assertEqual(request(self.owner, route)[0], 503)
+
+    def test_market_batch_uses_only_unique_verified_provider_symbols(self):
+        client = Mock()
+        client.get.return_value = {
+            "PLTR": {"latestTrade": {"t": "2026-11-23T10:00:00Z", "p": 10}},
+            "BRK-B": {"latestTrade": {"t": "2026-11-23T10:01:00Z", "p": 200}},
+        }
+        owner = OwnerResearchService(Mock(), listings=self.listings, owner_inspection=True,
+                                     market_data=OwnerMarketData(client, now=lambda: self.now))
+        route = LISTING_QUOTES_ROUTE + "?listing=PLTR%40Nasdaq&listing=PLTR%40NYSE&listing=BRK.B%40NYSE"
+        status, receipt, _ = request(owner, route)
+        self.assertEqual((status, receipt["schema_version"]), (200, "sec-listing-quotes-v1"))
+        first, unknown, alias = receipt["results"]
+        self.assertEqual((first["market"]["ticker"], first["market"]["price"]), ("PLTR", 10))
+        self.assertEqual((unknown["status"], unknown["market"]), ("unconfirmed", None))
+        self.assertEqual((alias["requested_symbol"], alias["market"]["ticker"], alias["market"]["price"]), ("BRK.B", "BRK-B", 200))
+        client.get.assert_called_once_with("snapshots", {"symbols": "PLTR,BRK-B"})
+
+    def test_market_refuses_ticker_ambiguity_even_for_exact_listing(self):
+        self.responses[LISTINGS_SOURCE] = {**CATALOG, "data": [*CATALOG["data"], ["PLTR", "NYSE", "Unrelated fixture stock", 2]]}
+        route = f"{LISTING_MARKET_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&range=1M"
+        self.assertEqual(request(self.owner, route)[0], 404)
+        receipt = request(self.owner, LISTING_QUOTES_ROUTE + "?listing=PLTR%40Nasdaq")[1]
+        self.assertEqual((receipt["results"][0]["status"], receipt["results"][0]["market"]), ("unconfirmed", None))

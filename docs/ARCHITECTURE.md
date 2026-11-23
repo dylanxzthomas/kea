@@ -76,8 +76,11 @@ flowchart TD
     HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC
-    SearchSEC --> SECCompany["Verified SEC listing · annual financials and original filings"]
+    SearchSEC --> SECCompany["Verified SEC listing · original company profile and filings"]
+    SECCompany --> ListingFinancials["Listed financials · annual, quarterly and as-filed statements"]
+    ListingFinancials --> DCF
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
+    Compare --> ComparisonSEC
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
     Portfolio --> Hub
@@ -105,7 +108,7 @@ flowchart TD
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
     Calls --> ReportingReminder
-    Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
+    Research --> Estimates["Earnings and estimates · reported EPS and optional attributed analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
     Sources --> FilingBrowser["Company filing browser · forms and dates"]
@@ -300,7 +303,7 @@ Job uniqueness is `(task_type, company, source_packet_hash, pipeline_policy_vers
 
 During the target pilot, use one worker with concurrency one. A persistent per-provider next-request slot serializes SEC request starts conservatively to at most one per second across workers; all deployment processes must share that limit. This extends the current prototype's **per-process** throttle. Separate API reads from source polling so opening a feed does not block for eight sequential network calls. Reader requests return cached published records plus current coverage status.
 
-The private Mac service checks the five enrolled issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. The public feed refreshes independently.
+The private Mac service checks the configured research issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. An independent listing watch stores up to 20 explicitly selected ticker, issuer and venue identities. It checks one due follow per minute at most and retains verified original filings across outages. The listing watch itself submits no generation jobs. The public feed refreshes independently.
 
 News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Filing notifications use the device’s permission and the reader's selected filing types. Kea checks for alerts while the app is open. The first successful read establishes a quiet baseline. The ledger keeps tracking eligible filings for disabled topics to preserve a consistent baseline when they are re-enabled. Daily delivery while Kea is closed needs remote push infrastructure.
 

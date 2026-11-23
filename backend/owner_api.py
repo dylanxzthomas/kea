@@ -25,7 +25,8 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response, quote_batch_response
+from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
+                           OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
     project_owner_draft, project_summary,
@@ -177,6 +178,29 @@ class OwnerResearchService:
             return quote_batch_response(market_response(ticker, "1D") for ticker in tickers)
         return self.market_data.read_quotes(tickers)
 
+    def listing_market(self, symbol, cik, exchange, period):
+        if self.listings is None:
+            raise ResearchError("SEC listing market identity is unavailable.")
+        listing = self.listings.confirmed_market_listing(symbol, cik, exchange)
+        result = market_response(symbol, period) if self.market_data is None else self.market_data.read_listing(symbol, period)
+        return {"schema_version": "sec-listing-market-v1", "listing": listing, "market": result}
+
+    def listing_quotes(self, identities):
+        matches = self.listings.match_market_holdings(identities) if self.listings is not None else None
+        quotes = {}
+        if matches is not None:
+            symbols = list(dict.fromkeys(listing["symbol"] for listing in matches if listing is not None))
+            if symbols:
+                values = ([market_response(ticker, "1D") for ticker in symbols] if self.market_data is None
+                          else self.market_data.read_listing_quotes(symbols)["quotes"])
+                quotes = {value["ticker"]: value for value in values}
+        rows = []
+        for (symbol, exchange), listing in zip(identities, matches if matches is not None else [None] * len(identities), strict=True):
+            rows.append({"requested_symbol": symbol, "exchange": exchange, "listing": listing,
+                         "status": "confirmed" if listing is not None else "unconfirmed" if matches is not None else "unavailable",
+                         "market": quotes[listing["symbol"]] if listing is not None else None})
+        return {"schema_version": "sec-listing-quotes-v1", "results": rows}
+
     def brokerage_portfolio(self):
         if self.brokerage is None:
             return brokerage_response("not_configured")
@@ -239,6 +263,24 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if len(tickers) > len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers) or any(ticker not in COMPANY_BY_SYMBOL for ticker in tickers):
                         raise ValueError()
                     self.send_json(200, service.market_quotes(tickers))
+                    return
+                if target.path == LISTING_MARKET_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+                    required = ("symbol", "cik", "exchange", "range")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()) or values["range"][0] not in MARKET_RANGES:
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.listing_market(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "The SEC did not confirm this listing's exact market identity."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC listing market identity is temporarily unavailable."})
+                    return
+                if target.path == LISTING_QUOTES_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
+                    if set(values) != {"listing"}:
+                        raise ValueError()
+                    self.send_json(200, service.listing_quotes(holding_queries(values["listing"])))
                     return
                 if target.path == BROKERAGE_ROUTE:
                     if target.query:
