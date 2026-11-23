@@ -151,6 +151,30 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    /// Followed SEC listings and their last checked filings; nil from an older server.
+    func listingWatch() async throws -> SECListingWatchReceipt? {
+        let receipt: SECListingWatchReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-watch", query: [])
+        try receipt?.validate(now: Date())
+        return receipt
+    }
+
+    /// Follows or unfollows one exact listing (idempotent) and returns the whole updated receipt.
+    /// nil when the server doesn't support following or can't find the listing (404).
+    func setListingWatch(_ listing: SECListing, followed: Bool) async throws -> SECListingWatchReceipt? {
+        guard listing.valid else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable { let symbol: String; let cik: String; let exchange: String; let followed: Bool }
+        let body = try JSONEncoder().encode(Body(symbol: listing.symbol, cik: listing.cik, exchange: listing.exchange, followed: followed))
+        do {
+            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch", body: body, accepted: [200])
+            try receipt.validate(now: Date())
+            return receipt
+        }
+        catch OwnerResearchError.draftUnavailable { return nil }
+        catch OwnerQuestionError.conflict { throw SECListingWatchError.limitReached }
+        catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
+        catch OwnerResearchError.serverStatus(503) { throw SECListingWatchError.unavailable }
+    }
+
     func analystSnapshot(for company: ResearchCompany) async throws -> AnalystWireSnapshot? {
         let receipt: AnalystWireSnapshot? = try await optionalOwnerRead(path: "owner/v1/analyst", query: [.init(name: "symbol", value: company.symbol)])
         try receipt?.validate(expected: company, now: Date())

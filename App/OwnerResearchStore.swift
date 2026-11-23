@@ -15,6 +15,8 @@ struct OwnerResearchLoaders {
     var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
+    var listingWatch: (() async throws -> SECListingWatchReceipt?)?
+    var setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)?
     var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
@@ -37,6 +39,8 @@ struct OwnerResearchLoaders {
         marketQuotes = { try await client.marketQuotes(symbols: $0) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
+        listingWatch = { try await client.listingWatch() }
+        setListingWatch = { try await client.setListingWatch($0, followed: $1) }
         analystSnapshot = { try await client.analystSnapshot(for: $0) }
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
@@ -62,6 +66,8 @@ struct OwnerResearchLoaders {
          marketQuotes: (([String]) async throws -> [MarketSnapshot]?)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
+         listingWatch: (() async throws -> SECListingWatchReceipt?)? = nil,
+         setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)? = nil,
          analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
@@ -72,6 +78,8 @@ struct OwnerResearchLoaders {
         self.marketQuotes = marketQuotes
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
+        self.listingWatch = listingWatch
+        self.setListingWatch = setListingWatch
         self.analystSnapshot = analystSnapshot
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
@@ -603,6 +611,73 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate(now: now())
+        return result
+    }
+
+    // MARK: Followed SEC listings
+
+    /// The latest validated follow receipt, tagged with the session that read it and a revision that
+    /// advances only when a follow change completes.
+    struct ListingWatchState {
+        let session: UUID
+        let receipt: SECListingWatchReceipt
+        let revision: Int
+    }
+    @Published private(set) var listingWatchState: ListingWatchState?
+    /// false once this session's server said it doesn't support following; nil until known.
+    @Published private(set) var listingWatchSupported: (session: UUID, supported: Bool)?
+    private var listingWatchRevision = 0
+
+    /// This session's follow receipt only; another session's is never shown.
+    var currentListingWatch: SECListingWatchReceipt? {
+        guard isConnected, let state = listingWatchState, state.session == sessionID else { return nil }
+        return state.receipt
+    }
+
+    var listingWatchUnsupported: Bool {
+        listingWatchSupported.map { $0.session == sessionID && !$0.supported } ?? false
+    }
+
+    /// Reads followed listings. A read that started before a follow change finished never replaces that change.
+    @discardableResult
+    func readListingWatch() async throws -> SECListingWatchReceipt? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.listingWatch else { return nil }
+        let session = sessionID, revision = listingWatchRevision
+        let result = try await loader()
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard let result else {
+            listingWatchSupported = (session, false)
+            return nil
+        }
+        try result.validate(now: now())
+        listingWatchSupported = (session, true)
+        if revision == listingWatchRevision {
+            listingWatchState = .init(session: session, receipt: result, revision: revision)
+        }
+        return result
+    }
+
+    /// Follows or unfollows exactly `listing`. The returned receipt must add or remove exactly that
+    /// listing for this unchanged session; otherwise nothing changes here.
+    func setListingFollowed(_ listing: SECListing, followed: Bool) async throws -> SECListingWatchReceipt {
+        try Task.checkCancellation()
+        guard listing.valid, isConnected, let loader = loaders?.setListingWatch else { throw SECListingWatchError.unsupported }
+        let session = sessionID
+        let result = try await loader(listing, followed)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard let result else {
+            listingWatchSupported = (session, false)
+            throw SECListingWatchError.unsupported
+        }
+        try result.validate(now: now())
+        guard result.isFollowing(listing) == followed,
+              !followed || result.entry(for: listing)?.listing == listing else { throw SECListingWatchError.mismatch }
+        listingWatchSupported = (session, true)
+        listingWatchRevision += 1
+        listingWatchState = .init(session: session, receipt: result, revision: listingWatchRevision)
         return result
     }
 

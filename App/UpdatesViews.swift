@@ -22,6 +22,23 @@ struct UpdatesView: View {
                     MarketNewsEntry()
                     Hairline()
                     updateTool("Price alerts", detail: "Set and check share-price thresholds", route: .priceAlerts(symbol: nil))
+                    if owner.isConnected && store.mode != .demo {
+                        Hairline()
+                        NavigationLink { FollowedListingFilingsView() } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Followed stock filings").font(.headline).foregroundStyle(Palette.ink)
+                                    Text("SEC filings for the listed companies you follow").font(.footnote).foregroundStyle(Palette.muted)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(Palette.muted).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityIdentifier("updates.followedListings")
+                    }
                 }
                 filingsSection
                 if owner.isConnected {
@@ -517,3 +534,95 @@ enum UpdatesReconnect {
     }
 }
 // END FOUNDATION UPDATES RECONNECT
+
+
+/// Filings Kea's server last checked for the SEC listings the reader follows, grouped by exact issuer.
+/// Private to the connected desk; nothing here is generated, summarized or notified.
+struct FollowedListingFilingsView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var failed = false
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Companies you follow from their SEC pages. Your private desk’s server checks their filings; only you see this list.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if !owner.isConnected {
+                    Text("Connect your private desk to see followed filings.").foregroundStyle(Palette.muted)
+                } else if owner.listingWatchUnsupported {
+                    Text("Following filings isn’t available on this private desk.").foregroundStyle(Palette.muted)
+                } else if let receipt = owner.currentListingWatch {
+                    if receipt.results.isEmpty {
+                        Text("You aren’t following any listed companies yet. Search for a company in Companies, open it, and choose Follow filings.")
+                            .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(receipt.results) { entry in group(entry); Hairline() }
+                    if failed { Text("Couldn’t refresh. Showing the last list read in this session.").font(.footnote).foregroundStyle(Palette.caution) }
+                } else if failed {
+                    Text("Followed filings couldn’t be read.").foregroundStyle(Palette.muted)
+                    Button("Try again") { Task { await refresh() } }
+                } else {
+                    ProgressView("Reading followed filings")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Followed stock filings")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await refresh() }
+        .task(id: owner.sessionID) { await refresh() }
+    }
+
+    private func refresh() async {
+        guard owner.isConnected else { return }
+        do { _ = try await owner.readListingWatch(); failed = false }
+        catch is CancellationError { return }
+        catch { failed = true }
+    }
+
+    @ViewBuilder private func group(_ entry: SECListingWatchReceipt.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { router.push(.secListing(entry.listing), in: .updates) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.listing.name).font(.headline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        Text("\(entry.listing.symbol) · \(entry.listing.exchange)").font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            Text(SECListingWatchText.status(entry, clock: ownerClock))
+                .font(.caption).foregroundStyle(entry.status == .watching ? Palette.muted : Palette.caution)
+                .fixedSize(horizontal: false, vertical: true)
+            if entry.filingsRetrievedAt != nil && entry.filings.isEmpty {
+                Text("No recent filings of the monitored forms were found.").font(.footnote).foregroundStyle(Palette.muted)
+            }
+            let filings = entry.filings.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
+            let shown = expanded.contains(entry.id) ? filings : Array(filings.prefix(4))
+            ForEach(shown) { filing in row(filing, entry: entry) }
+            if filings.count > shown.count {
+                Button("Show all \(filings.count) filings") { expanded.insert(entry.id) }.font(.footnote.weight(.semibold))
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ filing: SECListingDetailReceipt.Filing, entry: SECListingWatchReceipt.Entry) -> some View {
+        if let url = entry.listing.originalURL(filing.documentUrl, accession: filing.accession) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SECListingWatchText.label(filing)).font(.subheadline.weight(.semibold))
+                let relation = SECListingWatchText.relation(filedAt: filing.filedAt, followedAt: entry.followedAt)
+                Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                CompactSECFilingLink(title: "Original \(filing.form)", url: url)
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+}

@@ -737,6 +737,65 @@ private struct SECListingStatements: View {
     }
 }
 
+/// Follow or unfollow one exact listing's filings on the private desk. Following is always an explicit tap,
+/// explained first; the control reflects the server's saved state and its latest check.
+private struct SECListingFollowControl: View {
+    let listing: SECListing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var confirming = false
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        let receipt = owner.currentListingWatch
+        let entry = receipt?.entry(for: listing)
+        VStack(alignment: .leading, spacing: 4) {
+            if owner.listingWatchUnsupported && entry == nil {
+                Text("Following filings isn’t available on this private desk.").font(.caption).foregroundStyle(Palette.muted)
+            } else if receipt != nil || owner.listingWatchSupported?.session == owner.sessionID {
+                HStack(spacing: 12) {
+                    if entry != nil {
+                        Button { Task { await set(false) } } label: { Label("Following filings", systemImage: "checkmark") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityHint("Stops server monitoring of this company’s filings")
+                    } else {
+                        Button("Follow filings") { confirming = true }.buttonStyle(SecondaryButtonStyle())
+                    }
+                    if working { ProgressView().controlSize(.small) }
+                }
+                .disabled(working)
+                .accessibilityIdentifier("sec.listing.follow")
+                if let entry {
+                    Text(SECListingWatchText.status(entry, clock: ownerClock) + " New filings appear in Updates.")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                if let problem { Text(problem).font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
+        .confirmationDialog("Follow \(listing.symbol) filings?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Follow filings") { Task { await set(true) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your private desk’s server will check \(listing.name)’s SEC filings and list them under Updates → Followed stock filings. It doesn’t send notifications or write research.")
+        }
+        .task(id: owner.sessionID) {
+            guard owner.isConnected, owner.currentListingWatch == nil else { return }
+            _ = try? await owner.readListingWatch()
+        }
+    }
+
+    private func set(_ followed: Bool) async {
+        guard !working else { return }
+        working = true
+        problem = nil
+        defer { working = false }
+        do { _ = try await owner.setListingFollowed(listing, followed: followed) }
+        catch let error as SECListingWatchError { problem = error.message }
+        catch is CancellationError { return }
+        catch { problem = SECListingWatchError.unavailable.message }
+    }
+}
+
 /// Compare this SEC listing with a peer chosen through the authenticated listing search.
 private struct SECPeerComparisonSection: View {
     let first: SECListing
@@ -994,6 +1053,7 @@ private struct SECListingReader: View {
                 Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)")
                     .font(.subheadline).foregroundStyle(Palette.muted)
+                SECListingFollowControl(listing: listing)
                 switch state {
                 case .loading: ProgressView("Reading SEC records")
                 case .missing:

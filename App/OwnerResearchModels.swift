@@ -594,6 +594,139 @@ struct HeldSECFilingReceipt: Decodable {
     }
 }
 
+/// `sec-listing-watch-v1`: SEC listings the reader explicitly follows, and the filings Kea's server
+/// last checked for each. Monitoring is server-side only; nothing here is a notification or research.
+struct SECListingWatchReceipt: Decodable {
+    enum Status: String, Decodable {
+        /// Followed; the first check hasn't produced a result yet.
+        case starting
+        /// Verified at `filingsRetrievedAt`.
+        case watching
+        /// The latest refresh couldn't verify filings; dated prior results may remain.
+        case unavailable
+        /// The listing is no longer verified; dated prior results may remain.
+        case unconfirmed
+    }
+
+    struct Entry: Decodable, Identifiable {
+        let listing: SECListing
+        let followedAt: String
+        let filingsRetrievedAt: String?
+        let status: Status
+        let filings: [SECListingDetailReceipt.Filing]
+        var id: String { listing.id }
+    }
+
+    let schemaVersion: String
+    let results: [Entry]
+
+    static let listingLimit = 20
+    static let filingLimit = 12
+    static let forms: Set<String> = ["10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"]
+
+    func entry(for listing: SECListing) -> Entry? { results.first { $0.listing.id == listing.id } }
+    func isFollowing(_ listing: SECListing) -> Bool { entry(for: listing) != nil }
+
+    func validate(now: Date) throws {
+        let latest = now.addingTimeInterval(300)
+        guard schemaVersion == "sec-listing-watch-v1", results.count <= Self.listingLimit,
+              Set(results.map(\.listing.id)).count == results.count else { throw OwnerResearchError.invalidResponse }
+        for result in results {
+            guard result.listing.valid, let followed = OwnerFilingCheckValidator.timestamp(result.followedAt), followed <= latest,
+                  result.filings.count <= Self.filingLimit, Set(result.filings.map(\.accession)).count == result.filings.count else {
+                throw OwnerResearchError.invalidResponse
+            }
+            guard let stamp = result.filingsRetrievedAt else {
+                // No completed check yet (or the first one failed): nothing to show, and never "watching".
+                guard result.filings.isEmpty, result.status != .watching else { throw OwnerResearchError.invalidResponse }
+                continue
+            }
+            guard result.status != .starting, let retrieved = OwnerFilingCheckValidator.timestamp(stamp),
+                  retrieved <= latest, retrieved >= followed else { throw OwnerResearchError.invalidResponse }
+            for filing in result.filings {
+                guard Self.forms.contains(filing.form), filing.filedAt.count == 10,
+                      let filed = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true), filed <= retrieved,
+                      filing.noticeKind == nil || ["8-K", "8-K/A"].contains(filing.form),
+                      result.listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else {
+                    throw OwnerResearchError.invalidResponse
+                }
+            }
+        }
+    }
+}
+
+enum SECListingWatchError: Error, Equatable {
+    /// An older server, or a listing the server can't follow (404).
+    case unsupported
+    /// The follow limit was reached (409).
+    case limitReached
+    /// The server couldn't update or verify right now (503).
+    case unavailable
+    /// The returned receipt didn't add or remove exactly the requested listing.
+    case mismatch
+
+    var message: String {
+        switch self {
+        case .unsupported: "Following filings isn’t available for this listing on this private desk."
+        case .limitReached: "You’re following the most companies this desk allows (\(SECListingWatchReceipt.listingLimit)). Unfollow one to add another."
+        case .unavailable: "The private desk couldn’t update following right now. Try again."
+        case .mismatch: "The private desk didn’t confirm this change, so nothing was changed here."
+        }
+    }
+}
+
+/// Plain-language text for followed listings. Prior results are always dated, never called current.
+enum SECListingWatchText {
+    enum Relation: Equatable { case before, sameDay, after }
+
+    /// A date-only filing on the follow day can't be shown to come after the follow.
+    static func relation(filedAt: String, followedAt: String) -> Relation? {
+        guard filedAt.count == 10, OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true) != nil,
+              let followed = OwnerFilingCheckValidator.timestamp(followedAt) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let parts = calendar.dateComponents([.year, .month, .day], from: followed)
+        let followDay = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        return filedAt < followDay ? .before : filedAt == followDay ? .sameDay : .after
+    }
+
+    static func relationText(_ relation: SECListingWatchText.Relation) -> String {
+        switch relation {
+        case .before: "Filed before you followed"
+        case .sameDay: "Filed the day you followed"
+        case .after: "Filed after you followed"
+        }
+    }
+
+    static func label(_ filing: SECListingDetailReceipt.Filing) -> String {
+        let amended = filing.form.hasSuffix("/A")
+        let base: String
+        switch (filing.form.replacingOccurrences(of: "/A", with: ""), filing.noticeKind) {
+        case ("8-K", .earningsRelease?): base = "Earnings release"
+        case ("8-K", .financialStatementNotice?): base = "Financial statement notice"
+        case ("8-K", .acquisitionOrDisposition?): base = "Acquisition or disposition"
+        case ("8-K", .directorOrOfficerNotice?): base = "Director or officer change"
+        case ("8-K", _): base = "Current report"
+        case ("10-K", _), ("20-F", _), ("40-F", _): base = "Annual report"
+        case ("10-Q", _): base = "Quarterly report"
+        case ("6-K", _): base = "Foreign issuer report"
+        default: base = "SEC filing"
+        }
+        return amended ? "Amended \(base.prefix(1).lowercased() + base.dropFirst())" : base
+    }
+
+    /// One honest line for each state, with the time of any prior result.
+    static func status(_ entry: SECListingWatchReceipt.Entry, clock: (String) -> String) -> String {
+        let prior = entry.filingsRetrievedAt.map { " Showing the check from \(clock($0))." } ?? ""
+        switch entry.status {
+        case .starting: return "Following. The server’s first filing check hasn’t finished yet."
+        case .watching: return "Checked \(entry.filingsRetrievedAt.map(clock) ?? "")."
+        case .unavailable: return "The latest filing check couldn’t be verified.\(prior.isEmpty ? " No earlier result is available." : prior)"
+        case .unconfirmed: return "This listing couldn’t be confirmed at the latest check.\(prior.isEmpty ? " No earlier result is available." : prior)"
+        }
+    }
+}
+
 struct IssuerCalendarReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case checked, stale, unavailable }
