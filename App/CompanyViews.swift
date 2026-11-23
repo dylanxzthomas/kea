@@ -667,6 +667,23 @@ struct CompanyHub: View {
     @ViewBuilder private var financials: some View {
         CompanyValuationEntry(company: company, isSample: isDemo)
         Hairline()
+        NavigationLink {
+            CompanyScorecardView(company: company)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Fundamentals").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Growth, operating margin and cash generation")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        Hairline()
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
             VStack(alignment: .leading, spacing: 16) {
@@ -740,8 +757,8 @@ struct CompanyHub: View {
             if !briefs.isEmpty { coverageRow("Briefs with citations", "\(briefs.count) on this device") }
             coverageRow("Business overview", isDemo ? "Fictional example" : (CompanyAboutProfile.lookup(company) == nil ? "Original filings" : "Issuer report in About"))
             coverageRow("Financial figures", isDemo ? "Fictional example" : "SEC history in Financials")
-            coverageRow("Prices", marketSource == nil || isDemo ? "No connected feed" : "See Overview for feed and time")
-            coverageRow("Estimates, transcripts", "No connected feed")
+            coverageRow("Prices", isDemo ? "Fictional chart" : marketSource == nil ? "No connected feed" : "See Overview for feed and time")
+            coverageRow("Earnings documents", isDemo ? "Fictional call and Q&A" : "See Research for available releases")
         }
     }
 
@@ -1185,12 +1202,38 @@ private struct ComparisonFigures {
 }
 
 private enum ComparisonFilter: String, CaseIterable {
-    case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
+    case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%", custom = "My screen"
     func includes(_ figures: ComparisonFigures?) -> Bool {
         switch self {
         case .all: true
         case .growth: figures?.growth.map { $0 >= Decimal(1) / 10 } ?? false
         case .profitable: figures?.operatingMargin.map { $0 > 0 } ?? false
+        case .custom: false
+        }
+    }
+}
+
+private struct SavedCompanyScreen: Codable, Equatable {
+    enum Sort: String, CaseIterable, Codable { case ticker = "Ticker", growth = "Revenue growth", margin = "Operating margin" }
+
+    var period: FinancialHistorySelection.Period = .annual
+    var growth: Int? = 10
+    var margin: Int? = nil
+    var sort: Sort = .growth
+
+    func includes(_ figures: ComparisonFigures?) -> Bool {
+        func meets(_ floor: Int?, value: Decimal?) -> Bool {
+            guard let floor else { return true }
+            return value.map { $0 >= Decimal(floor) / 100 } ?? false
+        }
+        return meets(growth, value: figures?.growth) && meets(margin, value: figures?.operatingMargin)
+    }
+
+    func sortValue(_ figures: ComparisonFigures?) -> Decimal? {
+        switch sort {
+        case .ticker: nil
+        case .growth: figures?.growth
+        case .margin: figures?.operatingMargin
         }
     }
 }
@@ -1210,6 +1253,10 @@ private struct CompanyComparisonDesk: View {
     @State private var attempt = 0
 
     @State private var samplePreview = false
+    @State private var editingScreen = false
+    @State private var screenDraft = SavedCompanyScreen()
+    @AppStorage("kea.comparison.savedScreen") private var screenData = Data()
+    private var savedScreen: SavedCompanyScreen? { try? JSONDecoder().decode(SavedCompanyScreen.self, from: screenData) }
     private var demo: Bool { store.mode == .demo || samplePreview }
     private var companies: [ResearchCompany] { demo ? store.companies : owner.priorityCompanies }
     private func figures(_ ticker: String) -> ComparisonFigures? {
@@ -1241,7 +1288,11 @@ private struct CompanyComparisonDesk: View {
                                 ForEach(ComparisonFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                             }.pickerStyle(.menu)
                         }
-                        let visible = companies.filter { filter.includes(figures($0.symbol)) }
+                        Button(savedScreen == nil ? "Create a screen" : "Edit my screen") {
+                            screenDraft = savedScreen ?? SavedCompanyScreen(period: period)
+                            editingScreen = true
+                        }.font(.subheadline.weight(.semibold))
+                        let visible = screenedCompanies
                         if !demo && !finished { ProgressView("Reading filings…") }
                         if visible.isEmpty && (finished || demo) {
                             Text("No companies with available figures meet this filter.").font(.subheadline)
@@ -1258,10 +1309,71 @@ private struct CompanyComparisonDesk: View {
             .navigationTitle("Screen and compare").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task(id: LoadKey(attempt: attempt, companies: companies)) { await load() }
+            .onChange(of: filter) { _, next in
+                guard next == .custom else { return }
+                if let savedScreen { period = savedScreen.period }
+                else {
+                    filter = .all
+                    screenDraft = SavedCompanyScreen(period: period)
+                    editingScreen = true
+                }
+            }
+            .sheet(isPresented: $editingScreen) { screenEditor }
         }
     }
 
     private struct LoadKey: Hashable { let attempt: Int; let companies: [ResearchCompany] }
+
+    private var screenedCompanies: [ResearchCompany] {
+        guard filter == .custom, let savedScreen else { return companies.filter { filter.includes(figures($0.symbol)) } }
+        return companies.filter { savedScreen.includes(figures($0.symbol)) }.sorted { left, right in
+            switch (savedScreen.sortValue(figures(left.symbol)), savedScreen.sortValue(figures(right.symbol))) {
+            case let (lhs?, rhs?) where lhs != rhs: return lhs > rhs
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return left.symbol < right.symbol
+            }
+        }
+    }
+
+    private var screenEditor: some View {
+        NavigationStack {
+            Form {
+                Picker("Reporting period", selection: $screenDraft.period) {
+                    ForEach(Period.allCases) { period in Text(period.rawValue).tag(period) }
+                }
+                threshold("Minimum revenue growth", value: $screenDraft.growth)
+                threshold("Minimum operating margin", value: $screenDraft.margin)
+                Picker("Sort by", selection: $screenDraft.sort) {
+                    ForEach(SavedCompanyScreen.Sort.allCases, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
+                }
+            }
+            .navigationTitle("My stock screen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingScreen = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let data = try? JSONEncoder().encode(screenDraft) else { return }
+                        screenData = data
+                        period = screenDraft.period
+                        filter = .custom
+                        editingScreen = false
+                    }
+                }
+            }
+        }
+    }
+
+    private func threshold(_ title: String, value: Binding<Int?>) -> some View {
+        Section {
+            Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? 0 : nil }))
+            if let current = value.wrappedValue {
+                Stepper("\(current)%", value: Binding(get: { value.wrappedValue ?? 0 }, set: { value.wrappedValue = $0 }),
+                        in: -100...500, step: 5)
+            }
+        }
+    }
 
     private func screenRow(_ company: ResearchCompany) -> some View {
         let data = figures(company.symbol)

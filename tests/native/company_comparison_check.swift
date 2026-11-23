@@ -31,6 +31,11 @@
         precondition(sample.filing == nil && sample.growth == Decimal(36) / 100 && sample.operatingMargin! < 0)
         let second = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "COST"))!
         precondition(second.growth! < 0 && second.operatingMargin! > 0)
+        let screen = SavedCompanyScreen(period: .quarterly, growth: 25, margin: -20, sort: .margin)
+        precondition(screen.includes(available) && screen.includes(sample) && !screen.includes(nil) && !screen.includes(second))
+        precondition(screen.sortValue(available) == available.operatingMargin)
+        let stored = try! JSONEncoder().encode(screen)
+        precondition(try! JSONDecoder().decode(SavedCompanyScreen.self, from: stored) == screen)
         print("Stock screening and comparison projection passed.")
     }
 }
