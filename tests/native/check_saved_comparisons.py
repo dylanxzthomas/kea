@@ -16,6 +16,9 @@ def main():
     # Static guarantees in the SwiftUI desk:
     # 1. Sample mode never shows or uses saved comparisons.
     assert "if !demo { savedComparisons }" in desk, "saved comparisons must stay out of sample mode"
+    selection = desk[desk.index("private var selections: [String]"):desk.index("@State private var reports:")]
+    assert "demo ? sampleSelections : privateSelections" in selection
+    assert "if demo { sampleSelections = newValue }" in selection and "else { privateSelections = newValue }" in selection
     # 2. Saved comparisons keep their own storage; scope and screen code don't touch them, and they don't touch scope or screens.
     saved_code = desk[desk.index("// MARK: Saved comparisons"):desk.index("// MARK: Scope")]
     scope_code = desk[desk.index("// MARK: Scope"):desk.index("private var screenEditor")]

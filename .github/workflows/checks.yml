@@ -58,6 +58,10 @@ jobs:
         run: python3 scripts/check_owner_native.py
       - name: Check stock screener scope and portfolio isolation
         run: python3 tests/native/check_screener_scope.py
+      - name: Check comparison figures and saved company groups
+        run: |
+          python3 tests/native/check_company_comparison.py
+          python3 tests/native/check_saved_comparisons.py
       - name: Check company notebook persistence and identity
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library App/ResearchModels.swift App/ResearchAPI.swift App/ResearchPersistence.swift App/CompanyNotebookViews.swift tests/native/company_notebook_check.swift -o "$RUNNER_TEMP/company-notebook-check"

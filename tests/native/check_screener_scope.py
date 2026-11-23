@@ -26,10 +26,9 @@ def main():
     # 2. Figures load for every covered company regardless of scope, so changing scope reads nothing new.
     load_key = desk[desk.index("private var loadKey"):desk.index("private var currentReportsFinished")]
     assert "scope" not in load_key.lower(), "scope must not change what is loaded"
-    # 3. Only the initializer, the existing row and table controls, and reopening a saved comparison
-    #    (CLAUDE-68) mutate selections; scope adds none.
+    # 3. Only the existing controls and reopening a saved comparison mutate the active selection.
     mutations = re.findall(r"selections(?:\.append|\.removeAll|\s*=[^=])", desk)
-    assert len(mutations) == 6, f"unexpected selections mutations: {mutations}"
+    assert len(mutations) == 5, f"unexpected selections mutations: {mutations}"
     reopen = desk[desk.index("private func reopen(_ group: SavedComparison)"):desk.index("private func commitName")]
     assert "selections = tickers" in reopen
     # 4. Saved screens and the active screen keep their own storage keys.

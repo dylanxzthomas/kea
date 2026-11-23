@@ -1600,7 +1600,15 @@ private struct CompanyComparisonDesk: View {
     private enum Filter: Hashable { case preset(ComparisonFilter), saved(String) }
     private let restoreFilter: Bool
     @State private var filter = Filter.preset(.all)
-    @State private var selections: [String]
+    @State private var privateSelections: [String]
+    @State private var sampleSelections: [String]
+    private var selections: [String] {
+        get { demo ? sampleSelections : privateSelections }
+        nonmutating set {
+            if demo { sampleSelections = newValue }
+            else { privateSelections = newValue }
+        }
+    }
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
     @State private var reportSession: UUID?
     @State private var finished = false
@@ -1621,7 +1629,7 @@ private struct CompanyComparisonDesk: View {
     @State private var portfolioRead = PortfolioRead.loading
     /// Saved comparisons: names, exact listings and periods only. Never shown or used in sample mode.
     @AppStorage(SavedComparison.storageKey) private var groupData = Data()
-    private struct Reopened: Equatable { let name: String; let tickers: [String]; let unavailable: [SavedComparison.Listing] }
+    private struct Reopened: Equatable { let id: String; let tickers: [String]; let unavailable: [SavedComparison.Listing] }
     @State private var reopened: Reopened?
     private enum Naming: Identifiable, Equatable {
         case save, rename(String)
@@ -1636,7 +1644,9 @@ private struct CompanyComparisonDesk: View {
         self.openFinancials = openFinancials
         restoreFilter = initialTicker == nil
         _period = State(initialValue: initialPeriod)
-        _selections = State(initialValue: initialTicker.map { [$0] } ?? [])
+        let initialSelection = initialTicker.map { [$0] } ?? []
+        _privateSelections = State(initialValue: initialSelection)
+        _sampleSelections = State(initialValue: initialSelection)
     }
 
     private var screens: [NamedCompanyScreen] { NamedCompanyScreen.library(from: screenData) }
@@ -1853,11 +1863,11 @@ private struct CompanyComparisonDesk: View {
                 .accessibilityLabel(groups.isEmpty ? "Save this comparison" : "Saved comparisons, \(groups.count)")
             }
         }
-        if let reopened, reopened.tickers == selections {
+        if let reopened, reopened.tickers == selections, let group = groups.first(where: { $0.id == reopened.id }) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Opened \(reopened.name)").font(.footnote.weight(.semibold))
+                Text("Opened \(group.name)").font(.footnote.weight(.semibold))
                 ForEach(reopened.unavailable, id: \.self) { listing in
-                    Text("\(listing.symbol) (SEC issuer \(listing.cik)) isn't available for comparison now. It wasn't replaced.")
+                    Text("\(listing.symbol) is currently unavailable for this saved comparison.")
                         .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1872,7 +1882,7 @@ private struct CompanyComparisonDesk: View {
         period = result.period
         let tickers = Array(result.tickers.prefix(comparisonLimit))
         selections = tickers
-        reopened = Reopened(name: group.name, tickers: tickers, unavailable: result.unavailable)
+        reopened = Reopened(id: group.id, tickers: tickers, unavailable: result.unavailable)
     }
 
     private func commitName() {
