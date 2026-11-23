@@ -44,6 +44,49 @@ def _admission_priority(item):
     return int(item["form"] in _PERIODIC_FORMS or (item["form"] == "8-K" and item.get("notice_kind") == "earnings_release"))
 
 
+def _verified_eps(item, revenue, eps, read_at):
+    """Project EPS only from the exact Apple quarter exhibit supporting its sibling revenue."""
+    if (item.get("symbol") != "AAPL" or item.get("form") != "8-K"
+            or not isinstance(revenue, dict) or not isinstance(eps, dict)
+            or set(eps) != {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency",
+                            "unit_label", "current", "prior"}
+            or eps["schema_version"] != "sec-earnings-diluted-eps-v1"
+            or revenue.get("schema_version") != "sec-earnings-revenue-v1"
+            or eps["unit_label"] != "reported dollars per diluted share" or eps["currency"] not in (None, "USD")
+            or any(eps[k] != revenue.get(k) for k in ("exhibit_url", "source_sha256", "retrieved_at", "currency"))):
+        return None
+    event = item["event_id"]
+    cik = COMPANY_BY_SYMBOL["AAPL"]["cik"]
+    if not re.fullmatch(r"sec:" + cik + r":[0-9]{10}-[0-9]{2}-[0-9]{6}", event):
+        return None
+    directory = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{event[-20:].replace('-', '')}/"
+    url = eps["exhibit_url"]
+    if (not isinstance(url, str) or not url.startswith(directory) or url == item["source_url"]
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,196}\.html?", url[len(directory):])
+            or not isinstance(eps["source_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", eps["source_sha256"])):
+        return None
+    try:
+        published = _instant(item["published_at"], date_allowed=True)
+        retrieved = _instant(eps["retrieved_at"])
+        if not published <= retrieved <= read_at + timedelta(minutes=5):
+            return None
+        ends = []
+        for period in ("current", "prior"):
+            point, sibling = eps[period], revenue[period]
+            if (not isinstance(point, dict) or set(point) != {"period_end", "amount_per_share"}
+                    or not isinstance(sibling, dict) or point["period_end"] != sibling.get("period_end")
+                    or not isinstance(point["period_end"], str) or len(point["period_end"]) != 10
+                    or not isinstance(point["amount_per_share"], str)
+                    or not re.fullmatch(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}", point["amount_per_share"])):
+                return None
+            ends.append(_instant(point["period_end"], date_allowed=True).date())
+        if not 0 <= (published.date() - ends[0]).days <= 90 or not 357 <= (ends[0] - ends[1]).days <= 372:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return eps
+
+
 def _tsm_monthly_filing(item):
     accession = item["filing_id"].removeprefix(f"sec:{_TSM_CIK}:")
     filename = item["primary_url"].rsplit("/", 1)[-1]
@@ -428,6 +471,15 @@ class OwnerFilingWatch:
             "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
             "currency": report.currency, "current": period(report.current), "prior": period(report.prior),
         }}
+        if report.diluted_eps is not None:
+            eps = report.diluted_eps
+            encoded = {"schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": report.source.source_url,
+                       "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
+                       "currency": eps.currency, "unit_label": eps.unit_label}
+            for name, point in (("current", eps.current), ("prior", eps.prior)):
+                encoded[name] = {"period_end": point.period_end.isoformat(), "amount_per_share": format(point.amount, "f")}
+            if _verified_eps(item, receipt["revenue"], encoded, _instant(self.now())) is not None:
+                receipt["eps"] = encoded
         if item.get("earnings") != receipt:
             item["earnings"] = receipt
             self._save(state)
@@ -469,13 +521,17 @@ class OwnerFilingWatch:
         if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
         earnings = item.get("earnings")
-        if isinstance(earnings, dict) and set(earnings) == {"expires_at", "revenue"}:
+        if isinstance(earnings, dict) and set(earnings) in ({"expires_at", "revenue"}, {"expires_at", "revenue", "eps"}):
             policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
             if policy is not None:
                 expiries = (earnings["expires_at"], policy.template.source_permissions.expires_at)
                 try:
                     if all(expiry is None or read_at < _instant(expiry) for expiry in expiries):
                         figures["reported_revenue"] = earnings["revenue"]
+                        if "eps" in earnings:
+                            eps = _verified_eps(item, earnings["revenue"], earnings["eps"], read_at)
+                            if eps is not None:
+                                figures["reported_eps"] = eps
                 except (TypeError, ValueError):
                     pass
         return figures
@@ -499,7 +555,7 @@ class OwnerFilingWatch:
             version = self._existing(assistant, item, version_ids=versions.get(event, ()))
             is_ready = version is not None and not found_ready
             if index < VISIBLE_ITEMS or is_ready or has_figure:
-                projected = {key: value for key, value in item.items() if key != "earnings"}
+                projected = {key: value for key, value in item.items() if key not in {"earnings", "reported_eps"}}
                 projected.update(figures, version_id=version)
                 if index < VISIBLE_ITEMS:
                     recent.append(projected)

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
 from backend.documents import DocumentError
-from backend.earnings_headline import EarningsHeadline, ReportedQuarterRevenue
+from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
 from backend.owner_filing_watch import OwnerFilingWatch, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
 from backend.owner_jobs import MAX_QUEUED, JobStore
@@ -501,6 +501,32 @@ class OwnerFilingWatchTests(unittest.TestCase):
             "current": {"period_end": "2026-09-26", "amount_millions": "120"},
             "prior": {"period_end": "2025-09-27", "amount_millions": "100"},
         })
+        self.assertNotIn("reported_eps", item)  # Pre-EPS receipts still serve revenue.
+        eps = ReportedDilutedEPS(ReportedQuarterEPS(date(2026, 9, 26), Decimal("2.10")),
+                                 ReportedQuarterEPS(date(2025, 9, 27), Decimal("1.85")), None)
+        with_eps = replace(headline(filing), diluted_eps=eps)
+        watch().retain_earnings(with_eps, expires_at=expires)
+        expected = {"schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": filing.document_url("release.htm"),
+                    "source_sha256": "b" * 64, "retrieved_at": self.now(), "currency": None,
+                    "unit_label": "reported dollars per diluted share",
+                    "current": {"period_end": "2026-09-26", "amount_per_share": "2.10"},
+                    "prior": {"period_end": "2025-09-27", "amount_per_share": "1.85"}}
+        new_item = watch().snapshot(self.service)["items"][0]
+        self.assertEqual(new_item["reported_eps"], expected)
+        self.assertEqual({k: v for k, v in new_item.items() if k != "reported_eps"}, item)
+        original = watch()._load()
+        for bad in ({"exhibit_url": filing.document_url("unrelated.htm")}, {"retrieved_at": "wrong"},
+                    {"currency": "USD"}, {"source_sha256": "c" * 64}, {"unit_label": "millions"},
+                    {"current": {"period_end": "2026-09-26", "amount_per_share": "2100000"}},
+                    {"prior": {"period_end": "2024-09-27", "amount_per_share": "1.85"}}):
+            state = watch()._load()
+            state["items"][0]["earnings"]["eps"] = expected | bad
+            watch()._save(state)
+            self.assertEqual(watch().snapshot(self.service)["items"][0], item)
+        watch()._save(original)
+        old_filing = FilingIdentity(AAPL, filing_id(AAPL, 7).split(":")[-1], "8-K", "cover.htm", published)
+        watch().retain_earnings(replace(headline(old_filing), diluted_eps=eps), expires_at=expires)
+        self.assertEqual(watch()._load(), original)
         self.clock += timedelta(minutes=5)
         self.assertEqual(self.service.filing_watch.snapshot(self.service)["items"][0], before)
         self.assertFalse(self.generation.submit.called)

@@ -22,6 +22,12 @@ TSMC's standard monthly Form 6-K has a separate model-free path. The watch check
 
 Company Financials and the Overview revenue card share verified SEC Company Facts receipts that survive a backend restart. TSMC’s quarterly comparison also retains its verified Form 6-K exhibit independently of the ordinary annual facts. The refresh starts shortly after startup and runs every four hours. It checks the watched companies first, then the other supported issuers, with one Company Facts read per issuer. Financials shows the original retrieval time, and the Overview names the reported fiscal period and links the filing. A public-source outage can leave the previous receipt visible with its original dates. This refresh uses the official SEC source and shares its throttle with filing checks. It makes no AI request.
 
+## Quarterly diluted earnings per share
+
+An existing watched Apple 8-K can carry optional `reported_eps` under `owner-filing-watch-v1`. Its schema is `sec-earnings-diluted-eps-v1`. The fields `exhibit_url`, `source_sha256`, `retrieved_at` and nullable `currency` identify the same original exhibit as the revenue figure. The `unit_label` is “reported dollars per diluted share.” Both `current` and `prior` contain `period_end` and a decimal string `amount_per_share` in units of one share. Kea reads the printed three-month diluted EPS row directly. The release with accession 0000320193-26-000024 printed 2.10 and 1.85 for its respective quarters. Its dollar symbols did not specify an ISO currency.
+
+Projection checks the issuer, accession-bound exhibit, hash, retrieval time, units and exact matching quarterly dates. The stored capture expiry and the current source-policy expiry both apply at read time. Earlier revenue-only checkpoints remain readable. Replaying a retained exhibit can enrich its existing event under the watch worker lock. An older filing absent from the watch belongs in company history and replaying it does not create a notification.
+
 ## Candidate selection
 
 `backend.filing_watch.plan_filing_watch` takes a bounded receipt from the server's `check_disclosures`, a CIK-keyed map of configured `AutoIssuerPolicy` values, and an explicit publication window. It returns a frozen result per checked issuer. This step uses the existing SEC metadata, filing identity and curated rule types.
