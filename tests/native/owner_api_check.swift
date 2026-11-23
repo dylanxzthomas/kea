@@ -5,7 +5,7 @@ import Foundation
 private final class OwnerOfflineHTTP: URLProtocol {
     static var data = Data()
     static var status = 200
-    static var legacyIssuerNews = false
+    static var rejectedIssuerSymbols = Set<String>()
     static var mime = "application/json"
     static var responseURL: URL?
     static var captured: [URLRequest] = []
@@ -13,7 +13,9 @@ private final class OwnerOfflineHTTP: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.captured.append(request)
-        let unsupportedPublisher = Self.legacyIssuerNews && request.url?.query?.contains("AMD") == true
+        let issuerSymbols = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+            .first(where: { $0.name == "symbols" })?.value?.split(separator: ",").map(String.init) ?? []
+        let unsupportedPublisher = !Self.rejectedIssuerSymbols.isDisjoint(with: issuerSymbols)
         let response = HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: unsupportedPublisher ? 400 : Self.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": Self.mime, "Set-Cookie": "discard=private; Path=/", "Cache-Control": "public, max-age=3600"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
         client?.urlProtocol(self, didLoad: Self.data)
@@ -222,14 +224,33 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.issuerHeadlines(symbols: ["AMD"]); preconditionFailure("AMD update timestamp accepted") }
         catch OwnerResearchError.invalidResponse { count += 1 }
         OwnerOfflineHTTP.data = try headlineData([nvidiaFeed], [])
-        OwnerOfflineHTTP.legacyIssuerNews = true
+        OwnerOfflineHTTP.rejectedIssuerSymbols = ["AMD"]
         let olderNews = try await api.issuerHeadlines(symbols: ["NVDA", "AMD"])
         try olderNews?.validate(requested: ["NVDA", "AMD"], now: clock)
         check(olderNews?.sources.first(where: { $0.symbol == "AMD" })?.status == .unavailable
                 && olderNews?.sources.first(where: { $0.symbol == "NVDA" })?.status == .available
                 && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,NVDA", "symbols=NVDA"],
               "An older owner service still supplies the original publishers and reports AMD unavailable")
-        OwnerOfflineHTTP.legacyIssuerNews = false
+        let broadcomFeed: [String: Any] = [
+            "symbol": "AVGO", "publisher": "Broadcom Investor Relations", "feed_url": "https://investors.broadcom.com/rss/news-releases.xml",
+            "status": "available", "retrieved_at": time,
+        ]
+        let broadcomHeadline = ["symbol": "AVGO", "publisher": "Broadcom Investor Relations", "title": "Example issuer headline",
+                                "url": "https://investors.broadcom.com/news-releases/news-release-details/sample-release",
+                                "timestamp": time, "timestamp_kind": "published"]
+        OwnerOfflineHTTP.rejectedIssuerSymbols = []
+        OwnerOfflineHTTP.data = try headlineData([broadcomFeed], [broadcomHeadline])
+        let broadcomNews = try await api.issuerHeadlines(symbols: ["AVGO"])
+        check(broadcomNews?.items.first?.url.absoluteString == broadcomHeadline["url"], "Broadcom opens the verified publisher article")
+        OwnerOfflineHTTP.rejectedIssuerSymbols = ["AVGO"]
+        OwnerOfflineHTTP.data = try headlineData([amdFeed, nvidiaFeed], [])
+        let previousNews = try await api.issuerHeadlines(symbols: ["AMD", "AVGO", "NVDA"])
+        try previousNews?.validate(requested: ["AMD", "AVGO", "NVDA"], now: clock)
+        check(previousNews?.sources.first(where: { $0.symbol == "AVGO" })?.status == .unavailable
+                && previousNews?.sources.first(where: { $0.symbol == "AMD" })?.status == .available
+                && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,AVGO,NVDA", "symbols=AMD,NVDA"],
+              "A server without Broadcom still supplies AMD and NVIDIA")
+        OwnerOfflineHTTP.rejectedIssuerSymbols = []
 
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {
             OwnerOfflineHTTP.status = status; OwnerOfflineHTTP.data = Data("secret-provider-body-must-not-leak".utf8)

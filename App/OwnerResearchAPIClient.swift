@@ -106,16 +106,20 @@ final class OwnerResearchAPIClient {
         guard !symbols.isEmpty, symbols.isSubset(of: IssuerHeadlineReceipt.supportedSymbols) else {
             throw OwnerResearchError.invalidResponse
         }
-        do {
-            return try await requestHeadlines(symbols)
-        } catch OwnerResearchError.serverStatus(400) where !symbols.isSubset(of: IssuerHeadlineReceipt.originalSymbols) {
-            let original = symbols.intersection(IssuerHeadlineReceipt.originalSymbols)
-            if original.isEmpty {
+        let candidates = [symbols] + IssuerHeadlineReceipt.earlierPublisherSets.map(symbols.intersection)
+        var attempted = Set<Set<String>>()
+        for requested in candidates where attempted.insert(requested).inserted {
+            if requested.isEmpty {
                 let empty = IssuerHeadlineReceipt(schemaVersion: "issuer-news-v1", sources: [], items: [])
                 return empty.includingUnavailableSources(symbols)
             }
-            return try await requestHeadlines(original)?.includingUnavailableSources(symbols)
+            do {
+                return try await requestHeadlines(requested)?.includingUnavailableSources(symbols)
+            } catch OwnerResearchError.serverStatus(400) where !requested.isSubset(of: IssuerHeadlineReceipt.originalSymbols) {
+                continue
+            }
         }
+        throw OwnerResearchError.invalidResponse
     }
 
     private func requestHeadlines(_ symbols: Set<String>) async throws -> IssuerHeadlineReceipt? {

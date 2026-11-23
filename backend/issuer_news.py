@@ -28,6 +28,8 @@ SOURCES = {
                    re.compile(r"https://nvidianews\.nvidia\.com/news/[a-zA-Z0-9-]{1,300}/?")),
     "AMD": Source("AMD Investor Relations", "https://ir.amd.com/news-events/press-releases/rss",
                   re.compile(r"https://ir\.amd\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?")),
+    "AVGO": Source("Broadcom Investor Relations", "https://investors.broadcom.com/rss/news-releases.xml",
+                   re.compile(r"https://investors\.broadcom\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
 }
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MAX_BYTES = 1_000_000

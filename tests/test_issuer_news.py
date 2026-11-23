@@ -10,6 +10,7 @@ NOW = "2026-11-23T12:00:00Z"
 APPLE = "https://www.apple.com/au/newsroom/2026/11/sample-release/"
 NVIDIA = "https://nvidianews.nvidia.com/news/sample-release"
 AMD = "https://ir.amd.com/news-events/press-releases/detail/1307/sample-release"
+AVGO = "https://investors.broadcom.com/news-releases/news-release-details/sample-release"
 ATOM = f"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Sample release</title>
 <updated>2026-11-20T02:00:00+02:00</updated><link href="{APPLE}"/>
 <link rel="enclosure" href="https://www.apple.com/image.jpg"/><content>Not retained</content></entry></feed>""".encode()
@@ -37,6 +38,16 @@ class IssuerNewsTests(unittest.TestCase):
                                    url=AMD, timestamp="2026-11-16T19:00:00Z", timestamp_kind="published"))
         with self.assertRaises(ValueError):
             parse_headlines("AMD", RSS, NOW)
+
+    def test_broadcom_publisher_rss_uses_original_release_and_publication_time(self):
+        raw = RSS.replace(NVIDIA.encode(), AVGO.encode()).replace(
+            b"Fri, 20 Nov 2026 11:00:00 GMT", b"Mon, 09 Nov 2026 09:00:08 -0500")
+        headline, = parse_headlines("AVGO", raw, NOW)
+        self.assertEqual(headline, dict(symbol="AVGO", publisher="Broadcom Investor Relations", title="Another release",
+                                         url=AVGO, timestamp="2026-11-09T14:00:08Z", timestamp_kind="published"))
+        for replacement in (NVIDIA, AVGO + "?outside=1", AVGO.replace("investors.", "evil.")):
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                parse_headlines("AVGO", raw.replace(AVGO.encode(), replacement.encode()), NOW)
 
     def test_rejects_unbound_links_and_malformed_metadata(self):
         for raw in (ATOM.replace(APPLE.encode(), b"https://www.apple.com.evil.example/newsroom/2026/11/x/"),
