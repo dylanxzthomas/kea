@@ -81,10 +81,15 @@ struct CompaniesView: View {
 struct CompanyRow: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
 
     var body: some View {
-        HStack(spacing: 14) {
+        // At accessibility sizes the follow control moves under the name, so the name has the
+        // row's width and a single word such as "Microsoft" is not hyphenated. The text keeps
+        // its size; ordinary sizes keep the side-by-side row.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 14))
+        layout {
             Button { router.push(.company(company.symbol)) } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
