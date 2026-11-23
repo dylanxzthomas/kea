@@ -1,0 +1,9 @@
+# CLAUDE-64 · Make reported earnings useful in one glance
+
+Use the Claude Code desktop session on Opus and included allowance only. Preserve your Saved search commit `04a6068`. In this Claude checkout work on `claude/kea-reported-earnings-scorecard-64` from `3a66f10` in the shared repo.
+
+Own `App/AnalystCoverageViews.swift` and focused standalone Swift tests. Make Company → Research → Earnings & estimates show comparable **reported** quarterly revenue and diluted EPS with a clear fiscal quarter and original SEC link, plus a previous-year comparison where the exact evidence permits. Today the screen mainly lists EPS and a missing-estimates notice. An investor should see useful filed results first and be able to move among recent quarters.
+
+Use the already validated Financials history fetched by this screen. Require exact symbol and SEC issuer. Group revenue and diluted EPS only when fiscal interval, source accession, filing URL, accounting basis and currency agree. Retain and disclose partial coverage. Any prior-year calculation must match a genuine reported prior fiscal quarter with compatible duration, currency and basis, and preserve both exact source links. Keep the existing separate earnings-exhibit EPS path and its original link. If a valid comparison for a metric cannot be established, leave it unavailable. Keep analyst estimates exactly separate and sample data labeled and isolated. Add a compact, locally selected quarter control and clear source access in the existing SwiftUI design.
+
+Do not change any backend/contracts, model budgets, browser, routing, credentials, physical deployment or project export. Do not paste production data, inspect private user data, use a paid call or consume usage credits. Run a focused Foundation test and iOS typecheck. Commit on your branch and report the exact files, commit and behavior to walk through. Codex owns source ingestion and release integration in parallel.

@@ -36,7 +36,7 @@ import Foundation
         precondition(CoverageEarningsPoint.reported(in: history, for: .init(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")).isEmpty)
         precondition(CoverageEarningsPoint.reported(in: nil, for: apple).isEmpty)
         let issuerReports = ResearchCompany.initial.flatMap(IssuerEarningsPeriod.forCompany)
-        precondition(issuerReports.count == 10 && issuerReports.allSatisfy { ResearchDate.parse($0.eventDate) != nil && !$0.documents.isEmpty })
+        precondition(issuerReports.count == 15 && issuerReports.allSatisfy { ResearchDate.parse($0.eventDate) != nil && !$0.documents.isEmpty })
         precondition(issuerReports.flatMap(\.documents).allSatisfy { $0.url.scheme == "https" && $0.url.query == nil })
         precondition(IssuerEarningsPeriod.forCompany(.init(symbol: "AAPL", name: "Other company", cik: "0000000001")).isEmpty)
         let publicApple = CoveredEPSExhibit.latest(in: nil, company: apple, now: ResearchDate.parse("2026-11-23")!)
