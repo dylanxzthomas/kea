@@ -1,14 +1,22 @@
 # Canonical native research workflows
 
-Updated November 18, 2026. **Implementation specification, not a claim of completed functionality.** Read with [ARCHITECTURE.md](ARCHITECTURE.md), [API-CONTRACT.md](API-CONTRACT.md), [PRODUCT.md](PRODUCT.md) and [BRAND-AND-UX.md](BRAND-AND-UX.md). This file owns journeys, transitions and UI acceptance behavior; executable shared contracts own payload details.
+Updated November 23, 2026. The table below describes the current development checkout. See [BUILD-STATUS.md](BUILD-STATUS.md) for simulator and iPhone verification. Read with [ARCHITECTURE.md](ARCHITECTURE.md), [API-CONTRACT.md](API-CONTRACT.md), [PRODUCT.md](PRODUCT.md), and [BRAND-AND-UX.md](BRAND-AND-UX.md).
 
 ## Product and navigation
 
 Build a full company-research experience using Seeking Alpha's product workflow as a reference, with original native interaction, branding, writing and permitted data. **Design and execution can be the primary differentiation; novel AI features are unnecessary.** Do not reduce the app to filings, a chat box, a thesis journal or a contract calculator. Preserve expert depth through progressive disclosure instead of removing financial evidence.
 
-Target primary tabs: **Today, Companies, Saved**. Settings is a secondary toolbar destination. Each tab keeps its own navigation/scroll state. Today opens events/research; Companies supports following and first-time investigation; Saved preserves research for return. The working product name remains **Research**; no brand name or trademark is approved.
+Kea has four primary tabs. Each retains its own navigation history. Settings is a toolbar destination. Company detail resolves current and locally saved research, and a saved private brief opens its exact retained version.
 
-The native app now implements Today / Companies / Saved, with Settings secondary. Company detail resolves current and locally saved items. API v1 is unchanged; independently fetched detail, universal links and immutable remote version lookup remain future work.
+| Investor goal | Current route | Result |
+|---|---|---|
+| Scan the companies I follow | Today → Today watchlist → Edit | Local selection and ordering with dated revenue and original source links. The editor shows the separate server monitoring scope. |
+| Review my holdings | Companies → Portfolio → select a portfolio | Local recorded holdings, currency-specific cost and allocation, and attributed gains or losses where compatible quotes exist. Portfolio updates filters disclosures and publisher news to holdings. The explicit SEC check sends only held ticker symbols to the private service. |
+| Research a company | Companies → a ticker → Research or Financials | Original brief, filing, and issuer earnings links. Financials exposes Recent and Long term, balance sheets, and the calculations in Fundamentals. |
+| Compare or screen stocks | Companies → Screen and compare stocks, or a company’s Financials → Compare with peers | Up to four peers, retained reporting period, named filter rules, linked filings and a CSV with the exact comparison values. |
+| See what changed | Updates → Watchlist digest, Earnings calendar, or News & alerts | Dated filing events, reporting dates, publisher stories, and matching alerts with local unread state. |
+| Check a share-price target | Updates → Price alerts, or a company’s Overview → Price alerts | Saved, pausable targets and an explicit comparison with a verified USD quote when available. Sample mode lets the user run the same check using fictional prices. |
+| Reopen an exact piece of research | Saved → a brief | Retained version and original evidence, including offline saved research. |
 
 ### Route identity and return behavior
 
@@ -18,9 +26,14 @@ These are logical route names, **not registered URL schemes, shipped universal l
 |---|---|---|
 | `today` | Filters and prior scroll anchor | Restore the previous feed after reader dismissal. |
 | `company(symbol)` | Server-supported symbol/company identity | Company home, with origin retained if opened from Today. |
+| `companySection(symbol, section)` | Registered company and one native company section | Opens Research, Financials or Sources directly and retains the originating tab. |
+| `companyFinancials(symbol, selection)` | Registered company, period and metric | Preserves the comparison period when opening a peer and returning. |
 | `brief(id, version?)` | Stable brief ID; optional immutable version | Reader. Resolve independently of the currently loaded feed. |
 | `evidence(id, locator?)` | Stable evidence ID; optional supported locator | Sheet over the current reader; dismissal restores paragraph position. |
 | `saved` | Local saved item/version | Open saved snapshot even if the latest service version is unavailable. |
+| `earningsCalendar` | Local month, company and reporting-period selection | Opens from Updates and keeps the selected month and filter on return from a company. |
+| `investorDigest` | Private watchlist and reviewed date | Opens dated disclosure and issuer-news receipts with original-source or exact-brief actions. |
+| `priceAlerts(symbol?)` | Optional directory ticker | Opens the general or company-specific rule list and preserves the originating stack. |
 | `alertPreferences(company?)` | Company/event family if applicable | Preference sheet; save returns to the company or Settings. |
 
 The integration owner registers the eventual scheme/domain and validates external route input. Unknown IDs get a recoverable unavailable screen with Companies/Today navigation, not a blank view or unrelated fallback. A deep link must not require that a company is already followed. If a new window/session starts from a link, Back returns to its containing tab; if opened within an existing session, preserve that session's origin.
