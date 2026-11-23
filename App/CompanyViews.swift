@@ -2791,6 +2791,16 @@ private struct CompanyComparisonDesk: View {
                         }.pickerStyle(.segmented)
                         if !demo { savedComparisons }
                         if !selections.isEmpty { comparisonTable }
+                        if !demo, let symbol = selections.first,
+                           let company = companies.first(where: { $0.symbol == symbol }) {
+                            NavigationLink {
+                                ListedPeerComparison(company: company)
+                            } label: {
+                                Label("Compare \(symbol) with another listed stock", systemImage: "chart.line.uptrend.xyaxis")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("comparison.listedPeer")
+                        }
                         HStack {
                             Text("Screener").font(.headline)
                             Spacer()
@@ -3329,6 +3339,56 @@ private struct CompanyComparisonDesk: View {
             }
         }
         return result
+    }
+}
+
+private struct ListedPeerComparison: View {
+    let company: ResearchCompany
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var state = StateOfRead.loading
+    @State private var attempt = 0
+
+    private enum StateOfRead {
+        case loading, unavailable, failed, loaded(SECListingDetailReceipt)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch state {
+                case .loading:
+                    ProgressView("Reading \(company.symbol) SEC records")
+                case .unavailable:
+                    Text("SEC listing figures for \(company.symbol) are unavailable. You can still compare research companies on the previous screen.")
+                        .foregroundStyle(Palette.muted)
+                case .failed:
+                    Text("The SEC records couldn’t be read.")
+                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                case .loaded(let receipt):
+                    SECPeerComparisonSection(first: receipt.listing, firstReceipt: receipt)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Compare \(company.symbol)").navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(attempt)") {
+            state = .loading
+            guard owner.isConnected else { state = .unavailable; return }
+            do {
+                let search = try await owner.searchSECListings(company.symbol)
+                try Task.checkCancellation()
+                guard let search, search.status == .available else { state = .failed; return }
+                let matches = search.listings.filter { $0.symbol == company.symbol && $0.cik == company.cik }
+                guard matches.count == 1, let listing = matches.first else { state = .unavailable; return }
+                let receipt = try await owner.readSECListing(listing)
+                try Task.checkCancellation()
+                state = receipt.map(StateOfRead.loaded) ?? .unavailable
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { state = .failed }
+            }
+        }
     }
 }
 
