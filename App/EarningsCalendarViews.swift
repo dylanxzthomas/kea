@@ -153,6 +153,12 @@ struct EarningsCalendarView: View {
     @State private var preview = false
     @State private var attempt = 0
     @State private var report: Report?
+    @State private var selectedSource: SourceLink?
+
+    private struct SourceLink: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
 
     private struct Request: Equatable {
         let session: UUID
@@ -273,6 +279,10 @@ struct EarningsCalendarView: View {
         .canvasBackground()
         .navigationTitle("Earnings calendar")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $selectedSource) { source in
+            SafariView(url: source.url).ignoresSafeArea()
+        }
+        .onChange(of: sample) { _, _ in selectedSource = nil }
         .task(id: request) { await load(request) }
         .refreshable {
             guard let request else { return }
@@ -321,10 +331,13 @@ struct EarningsCalendarView: View {
                 eventLabel(event)
             }
             if let source = event.source {
-                if event.kind == .monthlySales {
-                    SafariLinkButton(title: "TSMC investor calendar", url: source, prominent: false)
-                } else if event.kind == .earningsCall {
-                    SafariLinkButton(title: "Broadcom call announcement", url: source, prominent: false)
+                if event.kind == .monthlySales || event.kind == .earningsCall {
+                    Button { selectedSource = SourceLink(url: source) } label: {
+                        Label(event.kind == .monthlySales ? "TSMC investor calendar" : "Broadcom call announcement",
+                              systemImage: "safari")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityHint("Opens the original investor relations announcement")
                 } else {
                     CompactSECFilingLink(title: "Original SEC document", url: source)
                 }

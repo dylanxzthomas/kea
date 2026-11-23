@@ -219,13 +219,12 @@ struct InvestorDigestView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
-    @State private var date = Date()
+    @State private var selectedDate: Date?
     @State private var load: (session: UUID, watch: OwnerFilingWatch?)?
     @State private var requestID = UUID()
     @State private var failed = false
     @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
     @State private var headlinesFailed = false
-    @State private var selectedInitialDate = false
     @State private var workspace: OwnerWorkspaceStart?
 
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
@@ -241,7 +240,12 @@ struct InvestorDigestView: View {
     }
 
     private var isSample: Bool { portfolio?.isSample ?? (store.mode == .demo) }
-    private var selectedDay: String { InvestorDigest.day(date) }
+    private var digestDate: Date {
+        let now = Date()
+        let latest = digest?.days.first.flatMap(InvestorDigest.pickerDate)
+        return selectedDate ?? min(latest ?? now, now)
+    }
+    private var selectedDay: String { InvestorDigest.day(digestDate) }
     private var current: OwnerFilingWatch? {
         guard !isSample, owner.isConnected, load?.session == owner.sessionID else { return nil }
         return load?.watch
@@ -299,7 +303,8 @@ struct InvestorDigestView: View {
                     Text(portfolio.name).font(.headline)
                     Text(portfolio.symbols.sorted().joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
                 }
-                DatePicker("Update day", selection: $date, in: ...Date(), displayedComponents: .date)
+                DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDate = $0 }),
+                           in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
                 if isSample {
                     Text("Sample digest · fictional events").font(.subheadline.weight(.semibold))
@@ -400,10 +405,6 @@ struct InvestorDigestView: View {
             if headlines?.session != owner.sessionID || !hasPublisher { headlines = nil; headlinesFailed = false }
             workspace = nil
             if !watched.isEmpty { await refresh() }
-            if portfolio != nil, !selectedInitialDate, let newest = digest?.days.first, let latest = InvestorDigest.pickerDate(newest) {
-                date = latest
-                selectedInitialDate = true
-            }
         }
         .task(id: requested) {
             if let scope = requested, scope == checkScope { await checkHoldings(scope) }
@@ -428,7 +429,7 @@ struct InvestorDigestView: View {
             lookup = (scope, result)
         }
         if let newest = result.combined(with: .init(entries: []), held: held).days.first,
-           let day = InvestorDigest.pickerDate(newest) { date = day }
+           let day = InvestorDigest.pickerDate(newest) { selectedDate = min(day, .now) }
         requested = nil
     }
 
@@ -438,7 +439,7 @@ struct InvestorDigestView: View {
 
     private func dayButton(_ text: String, _ day: String) -> some View {
         Button("\(text) · \(ResearchDate.display(day))") {
-            if let target = InvestorDigest.pickerDate(day) { date = target }
+            if let target = InvestorDigest.pickerDate(day) { selectedDate = min(target, .now) }
         }.buttonStyle(SecondaryButtonStyle())
     }
 

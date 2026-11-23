@@ -82,7 +82,7 @@ flowchart TD
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
     ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]
     ReportingEvent --> Research
-    Updates --> Digest["Watchlist digest · saved companies and filing changes by day"]
+    Updates --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
     Updates --> News
     Updates --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]
@@ -117,7 +117,7 @@ flowchart TD
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
-| Private watchlist and InvestorDigestView | Local company selection and ordering, retained events by day, and links to the original filings | Device preferences and validated filing monitor receipts. Server monitoring coverage is shown separately |
+| Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, dated TSMC and Broadcom investor calendars, and separate sample and real calendar state |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
@@ -127,7 +127,7 @@ flowchart TD
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
-| MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple and NVIDIA publisher feeds, and local rules and read history. Sample state is separate |
+| MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple, NVIDIA and AMD publisher feeds, and local rules and read history. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | PriceAlertsView | Pausable USD targets evaluated by an explicit check against a compatible timestamped trade | Local rules and optional market adapter. Fictional quotes and rules remain separate |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
