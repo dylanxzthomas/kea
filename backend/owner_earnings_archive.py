@@ -14,7 +14,7 @@ import stat
 
 from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
-from .earnings_headline import EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline
+from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
 from .owner_filing_watch import _sec_notice_kinds, _verified_eps
 from .planned_source_acquisition import _unique_exhibit
@@ -22,7 +22,6 @@ from .research_api import COMPANY_BY_SYMBOL, ResearchError, utc_now
 from .source_documents import MAX_INDEX_BYTES, FilingIdentity, _stamp, bind_exhibit
 
 
-EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA")
 _SYMBOLS_BY_CIK = {COMPANY_BY_SYMBOL[symbol]["cik"]: symbol for symbol in EARNINGS_ARCHIVE_SYMBOLS}
 _SCHEMA = "sec-earnings-archive-v1"
 _MAX_REPORTS = 4

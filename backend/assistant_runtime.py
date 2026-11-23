@@ -28,7 +28,7 @@ from .issuer_news import IssuerNewsProvider
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
-from .owner_filing_watch import OwnerFilingWatch, WATCH_SYMBOLS
+from .owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
@@ -47,8 +47,8 @@ AUTO_SCHEMA = "curated-auto-policies-v1"
 MAX_CONFIG_BYTES = 16_000
 FINANCIAL_REFRESH_SECONDS = 4 * 60 * 60
 _WATCHED_CIKS = {COMPANY_BY_SYMBOL[symbol]["cik"] for symbol in WATCH_SYMBOLS}
-# These additions have on-demand coverage without additional recurring SEC requests.
-_ON_DEMAND_FINANCIALS = frozenset({"AMD", "AVGO"})
+# Peer Company Facts stay on demand. Filed earnings reuse the monitored submissions.
+_ON_DEMAND_FINANCIALS = frozenset(PEER_WATCH_SYMBOLS)
 _OTHER_FINANCIAL_ISSUERS = {company["cik"]: symbol for symbol, company in COMPANY_BY_SYMBOL.items()
                             if company["cik"] not in _WATCHED_CIKS and symbol not in _ON_DEMAND_FINANCIALS}
 FINANCIAL_REFRESH_SYMBOLS = (*WATCH_SYMBOLS, *_OTHER_FINANCIAL_ISSUERS.values())
@@ -403,13 +403,14 @@ class AssistantRuntime:
         delay = 15
         owner = self.service.owner
         while not self._financial_stop.wait(delay):
-            for symbol in FINANCIAL_REFRESH_SYMBOLS:
+            for symbol in (*FINANCIAL_REFRESH_SYMBOLS, *PEER_WATCH_SYMBOLS):
                 if self._financial_stop.is_set():
                     return
-                try:
-                    owner.financial_history.prewarm(symbol)
-                except (FinancialHistoryUnavailable, FinancialHistoryBusy):
-                    pass
+                if symbol not in _ON_DEMAND_FINANCIALS:
+                    try:
+                        owner.financial_history.prewarm(symbol)
+                    except (FinancialHistoryUnavailable, FinancialHistoryBusy):
+                        pass
                 if self._background_documents is not None and not self._financial_stop.is_set():
                     archive = owner.financial_history.earnings_archive
                     if archive is not None:

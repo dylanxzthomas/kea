@@ -48,7 +48,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         return _stamp(self.clock)
 
     def test_diluted_eps_must_keep_the_supported_issuer_and_exact_exhibit(self):
-        for symbol in ("NVDA", "GOOG", "AAPL", "AMD"):
+        for symbol in ("NVDA", "GOOG", "AAPL", "AMD", "AVGO", "TSM"):
             with self.subTest(symbol=symbol):
                 cik = COMPANY_BY_SYMBOL[symbol]["cik"]
                 parent = FilingIdentity(cik, f"{cik}-26-000009", "8-K", "cover.htm", "2026-11-17")
@@ -61,7 +61,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
                 for label, end in (("current", "2026-10-25"), ("prior", "2025-10-26")):
                     revenue[label] = {"period_end": end, "amount_millions": "100"}
                     eps[label] = {"period_end": end, "amount_per_share": "1.20"}
-                self.assertEqual(_verified_eps(row, revenue, eps, self.clock), None if symbol == "AMD" else eps)
+                self.assertEqual(_verified_eps(row, revenue, eps, self.clock), None if symbol == "TSM" else eps)
                 other = dict(row, event_id=filing_id(NVDA if symbol != "NVDA" else AAPL, 9))
                 self.assertIsNone(_verified_eps(other, revenue, eps, self.clock))
                 self.assertIsNone(_verified_eps(row, revenue, dict(eps, exhibit_url=row["source_url"]), self.clock))

@@ -8,7 +8,7 @@ import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
-from .earnings_headline import EarningsHeadline, earnings_figures
+from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
@@ -50,7 +50,7 @@ def _admission_priority(item):
 def _verified_eps(item, revenue, eps, read_at):
     """Project EPS only from the exact quarter exhibit supporting its sibling revenue."""
     symbol = item.get("symbol")
-    if (symbol not in {"AAPL", "GOOG", "NVDA"} or item.get("form") != "8-K"
+    if (symbol not in EARNINGS_ARCHIVE_SYMBOLS or item.get("form") != "8-K"
             or not isinstance(revenue, dict) or not isinstance(eps, dict)
             or set(eps) != {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency",
                             "unit_label", "current", "prior"}
@@ -514,7 +514,7 @@ class OwnerFilingWatch:
         filing = report.source.filing
         state = self._load()
         item = next((row for row in state["items"] if row["event_id"] == filing.filing_id), None)
-        if (item is None or item["form"] != "8-K" or item["symbol"] not in {"AAPL", "GOOG", "NVDA"}
+        if (item is None or item["form"] != "8-K" or item["symbol"] not in EARNINGS_ARCHIVE_SYMBOLS
                 or item["published_at"] != filing.published_at
                 or item["source_url"] != filing.document_url(filing.primary_filename)
                 or report.scale != 1_000_000):

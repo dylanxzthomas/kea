@@ -16,6 +16,8 @@ from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDo
 _APPLE = "0000320193"
 _ALPHABET = "0001652044"
 _NVIDIA = "0001045810"
+_AMD = "0000002488"
+_BROADCOM = "0001730168"
 _ACQUIRED = "2026-11-22T18:37:24Z"
 _INDEX_ACQUIRED = "2026-11-22T18:37:21Z"
 _APPLE_UNIT = "(In millions, except number of shares, which are reflected in thousands, and per-share amounts)"
@@ -44,8 +46,8 @@ def _row(*cells, width=24):
     return "<tr>" + "".join(parts) + "</tr>"
 
 
-def _amount_row(label, values, *, dollars, first_column=3, width=24, label_start=0):
-    cells = [(label_start, first_column, label)]
+def _amount_row(label, values, *, dollars, first_column=3, width=24, label_start=0, label_end=None):
+    cells = [(label_start, first_column if label_end is None else label_end, label)]
     for column, amount in zip(range(first_column, width, 6), values):
         if dollars:
             cells.append((column, column + 1, "$"))
@@ -93,6 +95,59 @@ def _nvidia_statement(*, current="12,000", gross="9,000"):
             f"<div>(In millions, except per share data)</div><div>(Unaudited)</div><table>{''.join(rows)}</table>")
 
 
+def _peer_statement(*, amd):
+    heading = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
+    if amd:
+        issuer = "ADVANCED MICRO DEVICES, INC."
+        units = "(Millions except per share amounts and percentages) (Unaudited)"
+        label, cumulative = "Three Months Ended", "Nine Months Ended"
+        ends = ("September 26,2026", "June 27,2026", "September 27,2025")
+    else:
+        issuer = "BROADCOM INC."
+        heading += " — UNAUDITED"
+        units = "(IN MILLIONS, EXCEPT PER SHARE DATA)"
+        label, cumulative = "Fiscal Quarter Ended", "Three Fiscal Quarters Ended"
+        ends = ("August 2,2026", "May 3,2026", "August 3,2025")
+
+    def row(name):
+        return _row((0, 3, name), width=33)
+
+    def amounts(name, values, *, dollars=False):
+        return _amount_row(name, values, dollars=dollars, first_column=6, width=33, label_end=3)
+
+    revenue = ("13,000", "11,000", "9,000", "35,000", "27,000")
+    cost = ("6,000", "5,000", "4,000", "15,000", "12,000")
+    gross = ("7,000", "6,000", "5,000", "20,000", "15,000")
+    net = ("2,428", "2,297", "1,243", "6,108", "2,824")
+    shares = ("1,661", "1,659", "1,641", "1,657", "1,632")
+    rows = [
+        _row((6, 21, label), (24, 33, cumulative), width=33),
+        _row(*((start, start + 3, value) for start, value in zip(range(6, 33, 6), (*ends, ends[0], ends[2]))), width=33),
+        amounts("Net revenue", revenue, dollars=True),
+    ]
+    if amd:
+        rows += [row("Cost of sales"), row("Amortization of acquisition-related intangibles"),
+                 amounts("Total cost of sales", cost), amounts("Gross profit", gross),
+                 amounts("Income from continuing operations, net of tax", ("2,428", "2,305", "1,172", "6,105", "2,649")),
+                 amounts("Income (loss) from discontinued operations, net of tax", ("—", "(8)", "71", "3", "175")),
+                 amounts("Net income", net, dollars=True), row("Earnings per share:"),
+                 row("Basic earnings from continuing operations"), row("Basic earnings from discontinued operations"),
+                 amounts("Basic earnings per share", ("1.48", "1.40", "0.76", "3.74", "1.74"), dollars=True),
+                 amounts("Diluted earnings from continuing operations", ("1.46", "1.39", "0.71", "3.69", "1.62"), dollars=True),
+                 amounts("Diluted earnings from discontinued operations", ("—", "(0.01)", "0.04", "—", "0.11"), dollars=True),
+                 amounts("Diluted earnings per share", ("1.46", "1.38", "0.75", "3.69", "1.73"), dollars=True),
+                 row("Shares used in per share calculation")]
+    else:
+        rows += [row("Cost of revenue:"), row("Cost of revenue"), row("Amortization"), row("Restructuring charges"),
+                 amounts("Total cost of revenue", cost), amounts("Gross margin", gross),
+                 amounts("Net income", net, dollars=True), row("Net income per share:"),
+                 amounts("Basic", ("1.48", "1.40", "0.76", "3.74", "1.74"), dollars=True),
+                 amounts("Diluted", ("1.46", "1.38", "0.76", "3.69", "1.73"), dollars=True),
+                 row("Weighted-average shares used in per share calculations:")]
+    rows += [amounts("Basic", shares), amounts("Diluted", shares)]
+    return f"<div>{issuer}</div><div>{heading}</div><div>{units}</div><table>{''.join(rows)}</table>"
+
+
 def _response(source, statement):
     header = f"<DOCUMENT>\n<TYPE>EX-99.1\n<SEQUENCE>{source.selection.sequence}\n<FILENAME>{source.selection.filename}"
     body = (header + "\n<DESCRIPTION>EX-99.1\n<TEXT>\n<html><body>" + statement
@@ -101,6 +156,26 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_peer_consolidated_statements_bind_year_ago_and_diluted_not_sequential_or_adjusted(self):
+        for cik, amd, prior in ((_AMD, True, "0.75"), (_BROADCOM, False, "0.76")):
+            with self.subTest(cik=cik):
+                source = _source(cik)
+                statement = _peer_statement(amd=amd)
+                proof = extract_earnings_headline(source, _response(source, statement), retrieved_at=_ACQUIRED)
+                self.assertEqual((proof.current.amount, proof.prior.amount, proof.currency),
+                                 (Decimal("13000"), Decimal("9000"), "USD"))
+                self.assertEqual((proof.diluted_eps.current.amount, proof.diluted_eps.prior.amount),
+                                 (Decimal("1.46"), Decimal(prior)))
+                contaminated = statement.replace("13,000", "14,000")
+                self.assertIsNone(extract_earnings_headline(source, _response(source, contaminated), retrieved_at=_ACQUIRED))
+                mislabeled = statement.replace(">Diluted earnings per share<" if amd else ">Diluted<", ">Adjusted<", 1)
+                proof = extract_earnings_headline(source, _response(source, mislabeled), retrieved_at=_ACQUIRED)
+                self.assertIsNone(proof.diluted_eps)
+        amd = _source(_AMD)
+        components_disagree = _peer_statement(amd=True).replace(">0.71<", ">0.70<")
+        proof = extract_earnings_headline(amd, _response(amd, components_disagree), retrieved_at=_ACQUIRED)
+        self.assertIsNone(proof.diluted_eps)
+
     def test_nvidia_eps_requires_diluted_values_from_the_consolidated_share_rows(self):
         source = _source(_NVIDIA)
         geometry = {"first_column": 9, "width": 30}

@@ -12,10 +12,15 @@ from .source_documents import IndexedDocument, _stamp
 _APPLE = "0000320193"
 _ALPHABET = "0001652044"
 _NVIDIA = "0001045810"
+_AMD = "0000002488"
+_BROADCOM = "0001730168"
+EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", "AMD", "AVGO")
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
     _NVIDIA: ("NVIDIA CORPORATION", "CONDENSED CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
+    _AMD: ("ADVANCED MICRO DEVICES, INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS", "Net revenue"),
+    _BROADCOM: ("BROADCOM INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS — UNAUDITED", "Net revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -26,6 +31,8 @@ _NVIDIA_TABLE_WIDTH = 30
 _NVIDIA_PERIOD_COLUMNS = ((9, 12), (15, 18), (21, 24), (27, 30))
 _NVIDIA_QUARTER_GROUP = (9, 18)
 _NVIDIA_TOTALS_GROUP = (21, 30)
+_PEER_TABLE_WIDTH = 33
+_PEER_PERIOD_COLUMNS = ((6, 9), (12, 15), (18, 21), (24, 27), (30, 33))
 _TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "td", "th"}
 _MONTHS = ("January", "February", "March", "April", "May", "June",
            "July", "August", "September", "October", "November", "December")
@@ -256,18 +263,27 @@ def _quarter_headers(groups, periods, *, apple):
 
 
 def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS,
-             number_pattern=_AMOUNT, label_start=0):
+             number_pattern=_AMOUNT, label_start=0, label_end=None, accounting=False):
     offsets = [column[0] for column in period_columns[:count]]
     symbols = {(offset, offset + 1): "$" for offset in offsets} if dollars else {}
     columns = [(offset + int(dollars), offset + 2) for offset in offsets]
-    expected = {(label_start, period_columns[0][0]): label, **symbols}
+    expected = {(label_start, period_columns[0][0] if label_end is None else label_end): label, **symbols}
     if (row.width != width or set(row.cells) != (set(expected) | set(columns))
             or any(row.cells[coord] != text for coord, text in expected.items())):
         raise _UnprovedHeadline("The statement values do not occupy the exact reported columns.")
     amounts = [row.cells[column] for column in columns]
-    if any(not number_pattern.fullmatch(value) for value in amounts):
-        raise _UnprovedHeadline("The reported values must use the supported number format.")
-    return tuple(Decimal(value.replace(",", "")) for value in amounts)
+    parsed = []
+    for value in amounts:
+        if accounting and value == "—":
+            parsed.append(Decimal(0))
+            continue
+        negative = accounting and value.startswith("(") and value.endswith(")")
+        digits = value[1:-1] if negative else value
+        if not number_pattern.fullmatch(digits):
+            raise _UnprovedHeadline("The reported values must use the supported number format.")
+        amount = Decimal(digits.replace(",", ""))
+        parsed.append(-amount if negative else amount)
+    return tuple(parsed)
 
 
 def _quarter_pair(ends, amounts, *, current_index):
@@ -390,7 +406,7 @@ _PER_SHARE_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\Z", re.ASCII)
 def _confirmed_eps(ends, diluted, net_millions, diluted_shares, currency, *, current_index, shares_per_million=1):
     # Allow half a displayed unit for both net income and shares, and half a cent for EPS.
     for eps, net, shares in zip(diluted, net_millions, diluted_shares):
-        bound = shares * Decimal("0.005") + Decimal(shares_per_million) / 2 + eps / 2
+        bound = shares * Decimal("0.005") + Decimal(shares_per_million) / 2 + abs(eps) / 2
         if shares <= 0 or abs(eps * shares - net * shares_per_million) > bound:
             return None
     prior_index = 1 - current_index
@@ -470,26 +486,134 @@ def _alphabet_diluted_eps(parser, currency):
     return _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], currency, current_index=1)
 
 
+def _peer_periods(groups, periods, *, amd):
+    label = "Three Months Ended" if amd else "Fiscal Quarter Ended"
+    totals = ({"Six Months Ended", "Nine Months Ended", "Year Ended"} if amd else
+              {"Two Fiscal Quarters Ended", "Three Fiscal Quarters Ended", "Fiscal Year Ended"})
+    if (groups.width != _PEER_TABLE_WIDTH or periods.width != _PEER_TABLE_WIDTH
+            or set(groups.cells) != {(6, 21), (24, 33)} or groups.cells[(6, 21)] != label
+            or groups.cells[(24, 33)] not in totals or set(periods.cells) != set(_PEER_PERIOD_COLUMNS)):
+        raise _UnprovedHeadline("The consolidated peer statement must identify quarter and cumulative columns.")
+    labels = [periods.cells[column] for column in _PEER_PERIOD_COLUMNS]
+    parsed = [_FULL_DATE.fullmatch(value) for value in labels[:3]]
+    if labels[3:] != [labels[0], labels[2]] or any(value is None for value in parsed):
+        raise _UnprovedHeadline("The peer quarter dates cannot be bound to their columns.")
+    current, sequential, year_ago = (date(int(value[3]), _MONTHS.index(value[1]) + 1, int(value[2]))
+                                     for value in parsed)
+    if (not 84 <= (current - sequential).days <= 105
+            or any(value.weekday() != (5 if amd else 6) for value in (current, sequential, year_ago))):
+        raise _UnprovedHeadline("The peer's stand-alone fiscal quarters must be in the published order.")
+    return label, (current, year_ago)
+
+
+def _peer_amounts(row, label, *, dollars, number_pattern=_AMOUNT, accounting=False):
+    return _amounts(row, label, 5, dollars=dollars, width=_PEER_TABLE_WIDTH,
+                    period_columns=_PEER_PERIOD_COLUMNS, label_end=3, number_pattern=number_pattern, accounting=accounting)
+
+
+def _amd_eps_components(rows, i, ends, diluted, net, shares):
+    # AMD reports continuing and discontinued amounts per share separately.
+    # Their sum can differ by a cent from dividing rounded total income by shares.
+    if rows[i - 8].cells.get((0, 3)) != "Net income":
+        return None
+    continuing_net = _peer_amounts(rows[i - 10], "Income from continuing operations, net of tax", dollars=False)
+    discontinued_label = rows[i - 9].cells.get((0, 3))
+    if discontinued_label not in {"Income (loss) from discontinued operations, net of tax",
+                                  "(Loss) income from discontinued operations, net of tax"}:
+        return None
+    discontinued_net = _peer_amounts(rows[i - 9], discontinued_label, dollars=False, accounting=True)
+    continuing = _peer_amounts(rows[i - 3], "Diluted earnings from continuing operations", dollars=True,
+                               number_pattern=_PER_SHARE_AMOUNT)
+    discontinued = _peer_amounts(rows[i - 2], "Diluted earnings from discontinued operations", dollars=True,
+                                 number_pattern=_PER_SHARE_AMOUNT, accounting=True)
+    for k in (0, 2):
+        if (continuing_net[k] + discontinued_net[k] != net[k] or continuing[k] + discontinued[k] != diluted[k]):
+            return None
+    for amounts, incomes in ((continuing, continuing_net), (discontinued, discontinued_net)):
+        if _confirmed_eps(ends, amounts[:3:2], incomes[:3:2], shares[:3:2], "USD", current_index=0) is None:
+            return None
+    return ReportedDilutedEPS(ReportedQuarterEPS(ends[0], diluted[0]), ReportedQuarterEPS(ends[1], diluted[2]), "USD")
+
+
+def _peer_diluted_eps(rows, ends, *, amd):
+    share_header = ("Shares used in per share calculation" if amd else
+                    "Weighted-average shares used in per share calculations:")
+    shares_headers = [i for i, row in enumerate(rows) if row.cells == {(0, 3): share_header}]
+    income = [row for row in rows if row.cells.get((0, 3)) == "Net income"]
+    if len(shares_headers) != 1 or len(income) != 1:
+        return None
+    i = shares_headers[0]
+    if not (10 if amd else 8) <= i < len(rows) - 2:
+        return None
+    if amd:
+        if rows[i - 7].cells != {(0, 3): "Earnings per share:"}:
+            return None
+        basic_label, eps_label = "Basic earnings per share", "Diluted earnings per share"
+        basic_index = i - 4
+    elif rows[i - 4].cells == {(0, 3): "Diluted income per share:"}:
+        if rows[i - 8].cells != {(0, 3): "Basic income per share:"}:
+            return None
+        basic_label = eps_label = "Net income per share"
+        basic_index = i - 5
+    else:
+        if rows[i - 3].cells != {(0, 3): "Net income per share:"}:
+            return None
+        basic_label, eps_label = "Basic", "Diluted"
+        basic_index = i - 2
+    try:
+        net = _peer_amounts(income[0], "Net income", dollars=True)
+        _peer_amounts(rows[basic_index], basic_label, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        diluted = _peer_amounts(rows[i - 1], eps_label, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        _peer_amounts(rows[i + 1], "Basic", dollars=False)
+        shares = _peer_amounts(rows[i + 2], "Diluted", dollars=False)
+        confirmed = _confirmed_eps(ends, diluted[:3:2], net[:3:2], shares[:3:2], "USD", current_index=0)
+        if amd and confirmed is None:
+            return _amd_eps_components(rows, i, ends, diluted, net, shares)
+        return confirmed
+    except _UnprovedHeadline:
+        return None
+
+
+def _extract_peer_table(parser, *, amd):
+    units = ("(Millions except per share amounts and percentages) (Unaudited)" if amd else
+             "(IN MILLIONS, EXCEPT PER SHARE DATA)")
+    if parser.in_statement or parser.table_depth or parser.unit_label != units:
+        raise _UnprovedHeadline("No complete peer consolidated statement with known units was verified.")
+    rows = [row for row in parser.rows if row.cells]
+    if len(rows) < 9 or sum(row.cells.get((0, 3)) == "Net revenue" for row in rows) != 1:
+        raise _UnprovedHeadline("A unique revenue row in the consolidated peer statement is required.")
+    label, ends = _peer_periods(*rows[:2], amd=amd)
+    amounts = _peer_amounts(rows[2], "Net revenue", dollars=True)
+    cogs = _peer_amounts(rows[5 if amd else 7], "Total cost of sales" if amd else "Total cost of revenue", dollars=False)
+    gross = _peer_amounts(rows[6 if amd else 8], "Gross profit" if amd else "Gross margin", dollars=False)
+    if any(revenue - cost != profit for revenue, cost, profit in zip(amounts, cogs, gross)):
+        raise _UnprovedHeadline("The reported peer revenue, cost and gross profit do not reconcile.")
+    current, prior = _quarter_pair(ends, amounts[:3:2], current_index=0)
+    return label, current, prior, "USD", _peer_diluted_eps(rows, ends, amd=amd)
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
         html = _check_exhibit(source, response, retrieved_at)
         issuer, heading, metric_label = _STATEMENTS[source.filing.cik]
-        nvidia = source.filing.cik == _NVIDIA
-        parser = _StatementParser(issuer, heading, width=_NVIDIA_TABLE_WIDTH if nvidia else _TABLE_WIDTH,
-                                  separate_audit_label=nvidia)
+        cik = source.filing.cik
+        width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
+        parser = _StatementParser(issuer, heading, width=width, separate_audit_label=cik == _NVIDIA)
         parser.feed(html)
         parser.close()
         _reject_block_page(html, parser.visible_text())
-        if nvidia:
+        if cik in {_AMD, _BROADCOM}:
+            label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
+        elif cik == _NVIDIA:
             label, current, prior, currency = _extract_nvidia_table(parser)
+            eps = _nvidia_diluted_eps(parser, currency)
         else:
-            label, current, prior, currency = _extract_table(parser, apple=source.filing.cik == _APPLE, metric_label=metric_label)
+            label, current, prior, currency = _extract_table(parser, apple=cik == _APPLE, metric_label=metric_label)
+            eps = _apple_diluted_eps(parser, currency) if cik == _APPLE else _alphabet_diluted_eps(parser, currency)
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
-        eps_reader = {_APPLE: _apple_diluted_eps, _ALPHABET: _alphabet_diluted_eps, _NVIDIA: _nvidia_diluted_eps}[source.filing.cik]
-        eps = eps_reader(parser, currency)
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
                                 label, current, prior, 1_000_000, currency, parser.unit_label, eps)
     except ValueError:
