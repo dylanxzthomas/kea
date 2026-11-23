@@ -172,6 +172,42 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let financialRequest = OwnerOfflineHTTP.captured.last!
         check(oldFinancials.earningsReleases == nil && financialRequest.value(forHTTPHeaderField: "Kea-Earnings-Archive") == "2"
               && financialRequest.url?.query == "symbol=NVDA&history=extended", "Peer archive capability preserves the existing Financials route and accepts older responses")
+
+        let clockFormatter = ISO8601DateFormatter()
+        let when = clockFormatter.string(from: clock.addingTimeInterval(86_400))
+        let checkedAt = clockFormatter.string(from: clock)
+        let avgoSource: [String: Any] = ["symbol": "AVGO", "source_url": IssuerCalendarReceipt.sourcesBySymbol["AVGO"]!,
+                                          "status": "checked", "checked_at": checkedAt]
+        let amdSource: [String: Any] = ["symbol": "AMD", "source_url": IssuerCalendarReceipt.sourcesBySymbol["AMD"]!,
+                                         "status": "checked", "checked_at": checkedAt]
+        let avgoEvent: [String: Any] = ["id": "avgo-fy2026-q4-call", "symbol": "AVGO", "kind": "earnings_call",
+                                         "starts_at": when, "period_end": NSNull(), "fiscal_period": "Fiscal 2026 · Q4",
+                                         "source_url": "https://investors.broadcom.com/events/event-details/fictional-test-call"]
+        func calendarFixture(_ sources: [[String: Any]], _ events: [[String: Any]]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["schema_version": "issuer-calendar-v1", "sources": sources, "events": events])
+        }
+        OwnerOfflineHTTP.data = try calendarFixture([amdSource, avgoSource], [avgoEvent])
+        let confirmed = try await api.reportingCalendar(symbols: ["AVGO", "AMD"])
+        check(confirmed?.sources.count == 2 && confirmed?.events.first?.id == "avgo-fy2026-q4-call"
+              && OwnerOfflineHTTP.captured.last?.url?.path == "/owner/v1/reporting-calendar"
+              && OwnerOfflineHTTP.captured.last?.url?.query == "symbols=AMD,AVGO", "Native calendar accepts a confirmed call and a checked empty issuer")
+        for invalid in [
+            try calendarFixture([amdSource], [avgoEvent]),
+            try calendarFixture([amdSource, avgoSource.merging(["status": "unavailable"]) { _, new in new }], [avgoEvent]),
+            try calendarFixture([amdSource, avgoSource], [avgoEvent.merging(["source_url": "https://example.org/event"]) { _, new in new }]),
+            try calendarFixture([amdSource, avgoSource], [avgoEvent, avgoEvent]),
+        ] {
+            OwnerOfflineHTTP.data = invalid
+            var rejected = false
+            do { _ = try await api.reportingCalendar(symbols: ["AVGO", "AMD"]) }
+            catch OwnerResearchError.invalidResponse { rejected = true }
+            check(rejected, "Native calendar rejects a mismatched issuer, source, state or duplicate event")
+        }
+        OwnerOfflineHTTP.status = 404
+        let oldCalendar = try await api.reportingCalendar(symbols: ["AMD"])
+        check(oldCalendar == nil, "An older server leaves the confirmed calendar connector unavailable")
+        OwnerOfflineHTTP.status = 200
+
         let event = "sec:\(issuer.cik):0001045810-26-999999"
         let item: [String: Any] = [
             "symbol": issuer.symbol, "event_id": event, "form": "10-Q",
