@@ -1250,9 +1250,12 @@ private struct ComparisonFigures: ScreenableFigures {
     let operatingMargin: Decimal?
     let filing: URL?
     let cash: CashGeneration
+    /// Diluted EPS for exactly this period, or why it's missing.
+    let eps: Result<ComparisonEPS, ComparisonEPS.Missing>
     var freeCashMargin: Decimal? { cash.ratio }
 
-    init?(history: OwnerFinancialHistory, quarterly: Bool) {
+    /// `company` binds EPS to the displayed listing; the receipt must name it exactly.
+    init?(history: OwnerFinancialHistory, quarterly: Bool, company: ResearchCompany? = nil) {
         let selection: FinancialHistorySelection.Period = quarterly ? .quarterly : .annual
         guard let sales = history.reportedRevenue(period: selection), sales.status == .available,
               let point = (quarterly ? sales.quarterly : sales.annual).first, let amount = point.decimal,
@@ -1272,6 +1275,13 @@ private struct ComparisonFigures: ScreenableFigures {
         }
         operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
         cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis, period: selection)
+        eps = ComparisonEPS.find(in: history, company: company, interval: (point.periodStart, point.periodEnd), quarterly: quarterly)
+    }
+
+    /// EPS from a separate validated statement (another accession) keeps its own source link.
+    var epsSource: URL? {
+        guard case .success(let value) = eps else { return nil }
+        return value.source == filing ? nil : value.source
     }
 
     init(report: CompanyLatestReport) {
@@ -1283,6 +1293,7 @@ private struct ComparisonFigures: ScreenableFigures {
         operatingMargin = nil
         filing = report.current.filingURL
         cash = .unavailable(.notInReport)
+        eps = .failure(.notInReport)
     }
 
     init?(sample metrics: [SampleCompanyProfile.Metric], symbol: String, period selection: FinancialHistorySelection.Period) {
@@ -1295,6 +1306,109 @@ private struct ComparisonFigures: ScreenableFigures {
         operatingMargin = metrics.first { $0.id == "operating-margin" }.map { $0.current / 100 }
         filing = nil
         cash = CashGeneration(sample: symbol, period: selection)
+        eps = .failure(.sample)
+    }
+}
+
+/// One company's reported diluted EPS for the exact fiscal interval its comparison figures show.
+/// A per-company observation only: never ranked, summed or turned into implied share counts.
+struct ComparisonEPS: Equatable {
+    enum Missing: String, Error, Equatable {
+        case notReported = "No diluted EPS in this company's SEC data."
+        case noMatchingPeriod = "No diluted EPS for this exact period."
+        case conflicting = "Diluted EPS filings disagree for this period, so none is shown."
+        case notInReport = "This period's report doesn't include diluted EPS."
+        case otherListing = "Diluted EPS isn't bound to this listing."
+        case sample = "The fictional sample has no EPS."
+
+        /// For a comparison table cell.
+        var short: String {
+            switch self {
+            case .notReported: "Not reported"
+            case .noMatchingPeriod: "Not for this period"
+            case .conflicting: "Filings disagree"
+            case .notInReport: "Not in this report"
+            case .otherListing: "Unavailable"
+            case .sample: "None (fictional)"
+            }
+        }
+    }
+
+    struct Prior: Equatable {
+        let periodEnd: String
+        let value: Decimal
+        /// Current minus prior, per diluted share, both in this series' unit and basis.
+        let change: Decimal
+        let source: URL
+    }
+
+    let periodStart: String
+    let periodEnd: String
+    let value: Decimal
+    let currency: String
+    let basis: String
+    let accession: String
+    let source: URL
+    /// Nil when no single comparable prior-year period exists.
+    let prior: Prior?
+
+    var unit: String { "\(currency) per diluted share" }
+
+    /// - Parameters:
+    ///   - history: the same validated receipt the figures came from; it must name `company` exactly.
+    ///   - interval: the displayed revenue period (start, end) to bind to.
+    static func find(in history: OwnerFinancialHistory, company: ResearchCompany?, interval: (start: String, end: String),
+                     quarterly: Bool) -> Result<Self, Missing> {
+        if let company, history.symbol != company.symbol || history.cik != company.cik { return .failure(.otherListing) }
+        guard let metric = history.allMetrics.first(where: { $0.id == .dilutedEPS && $0.status == .available }),
+              let unit = metric.unit, unit.hasSuffix("/shares"), let basis = metric.accountingBasis, !basis.isEmpty else {
+            return .failure(.notReported)
+        }
+        let currency = String(unit.dropLast(7))
+        guard currency.count == 3, currency.allSatisfy({ $0.isASCII && $0.isUppercase }) else { return .failure(.notReported) }
+        let points = quarterly ? metric.quarterly : metric.annual
+        let exact = points.filter { $0.periodStart == interval.start && $0.periodEnd == interval.end }
+        let usable = exact.compactMap { point -> (OwnerFinancialHistory.Point, Decimal, URL)? in
+            guard let value = point.decimal, let url = secURL(point.filingUrl) else { return nil }
+            return (point, value, url)
+        }
+        guard !exact.isEmpty else { return .failure(.noMatchingPeriod) }
+        guard let first = usable.first else { return .failure(.noMatchingPeriod) }
+        guard usable.allSatisfy({ $0.1 == first.1 }) else { return .failure(.conflicting) }
+        return .success(Self(periodStart: interval.start, periodEnd: interval.end, value: first.1, currency: currency, basis: basis,
+                             accession: first.0.accession, source: first.2, prior: prior(of: first.0, value: first.1, in: points)))
+    }
+
+    /// Exactly one period of the same series ending a year earlier (±7 days) with a duration within 7 days.
+    private static func prior(of current: OwnerFinancialHistory.Point, value: Decimal, in points: [OwnerFinancialHistory.Point]) -> Prior? {
+        guard let start = day(current.periodStart), let end = day(current.periodEnd) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let expected = calendar.date(byAdding: .year, value: -1, to: end) else { return nil }
+        let week: TimeInterval = 7 * 86_400, length = end.timeIntervalSince(start)
+        var candidates: [String: (OwnerFinancialHistory.Point, Decimal, URL)] = [:]
+        var conflicting = false
+        for point in points {
+            guard let otherStart = day(point.periodStart), let otherEnd = day(point.periodEnd),
+                  abs(otherEnd.timeIntervalSince(expected)) <= week, abs(otherEnd.timeIntervalSince(otherStart) - length) <= week,
+                  let amount = point.decimal, let url = secURL(point.filingUrl) else { continue }
+            let key = point.periodStart + "|" + point.periodEnd
+            if let existing = candidates[key], existing.1 != amount { conflicting = true }
+            candidates[key] = candidates[key] ?? (point, amount, url)
+        }
+        guard !conflicting, candidates.count == 1, let match = candidates.values.first else { return nil }
+        return Prior(periodEnd: match.0.periodEnd, value: match.1, change: value - match.1, source: match.2)
+    }
+
+    private static func day(_ value: String) -> Date? {
+        guard value.count == 10 else { return nil }
+        return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+    }
+
+    private static func secURL(_ value: String) -> URL? {
+        guard let url = URL(string: value), url.scheme == "https", url.host == "www.sec.gov",
+              url.user == nil, url.password == nil, url.query == nil else { return nil }
+        return url
     }
 }
 
@@ -1316,16 +1430,32 @@ private enum ComparisonFilter: String, CaseIterable {
 private enum CompanyComparisonExport {
     static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
         let header = (["Ticker", "Period", "Period end", "Currency or unit", "Accounting basis", "Revenue", "Revenue growth percent",
-                       "Operating margin percent", "Original source", "Data mode"] + CashGeneration.csvHeader).joined(separator: ",")
+                       "Operating margin percent", "Original source", "Data mode"] + CashGeneration.csvHeader
+                      + ["Diluted EPS", "EPS unit", "EPS accounting basis", "EPS prior-year period end", "EPS prior-year change per share",
+                         "EPS original source", "EPS note"]).joined(separator: ",")
         let lines = rows.map { row in
             let values = row.figures
             return ([field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
                     field(values?.basis ?? ""), number(values?.revenue), number(values?.growth.map { $0 * 100 }),
                     number(values?.operatingMargin.map { $0 * 100 }), field(values?.filing?.absoluteString ?? ""),
                     field(sample ? "Fictional sample" : "Reported figures")]
-                + (values?.cash.csvValues ?? CashGeneration.unavailable(.noSameFilingCashFlow).csvValues).map(field)).joined(separator: ",")
+                + (values?.cash.csvValues ?? CashGeneration.unavailable(.noSameFilingCashFlow).csvValues).map(field)
+                + epsValues(values?.eps)).joined(separator: ",")
         }
         return ([header] + lines).joined(separator: "\r\n") + "\r\n"
+    }
+
+    /// The EPS shown in the comparison, its unit, basis, comparable prior and original source; or why it's missing.
+    private static func epsValues(_ eps: Result<ComparisonEPS, ComparisonEPS.Missing>?) -> [String] {
+        switch eps {
+        case .success(let value)?:
+            return [number(value.value), field(value.unit), field(value.basis), field(value.prior?.periodEnd ?? ""),
+                    number(value.prior?.change), field(value.source.absoluteString), field(value.prior == nil ? "No comparable prior-year period" : "")]
+        case .failure(let missing)?:
+            return ["", "", "", "", "", "", field(missing.rawValue)]
+        case nil:
+            return ["", "", "", "", "", "", field("No figures")]
+        }
     }
 
     private static func field(_ value: String) -> String {
@@ -2121,6 +2251,20 @@ private struct CompanyComparisonDesk: View {
                     valueRow("Free cash flow margin") { figures in
                         figures.cash.ratio.map { formatPercent($0) + (figures.cash.margin?.sample == true ? " (fictional)" : "") } ?? "Unavailable"
                     }
+                    valueRow("Diluted EPS") { figures in
+                        switch figures.eps {
+                        case .success(let eps):
+                            let amount = "\(eps.currency) \(eps.value.formatted(.number.precision(.fractionLength(2...4))))"
+                            return eps.basis == figures.basis ? amount : "\(amount) (\(eps.basis))"
+                        case .failure(let missing): return missing.short
+                        }
+                    }
+                    valueRow("EPS vs prior year") { figures in
+                        guard case .success(let eps) = figures.eps else { return "—" }
+                        guard let prior = eps.prior else { return "No comparable prior" }
+                        let change = prior.change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)))
+                        return "\(change) from \(prior.value.formatted(.number.precision(.fractionLength(2...4)))) (\(ResearchDate.display(prior.periodEnd)))"
+                    }
                     valueRow("Basis") { $0.basis }
                     if !samplePreview {
                         GridRow {
@@ -2133,6 +2277,15 @@ private struct CompanyComparisonDesk: View {
                             Text("Source").font(.caption)
                             ForEach(selections, id: \.self) { ticker in
                                 if let url = figures(ticker)?.filing { CompactSECFilingLink(title: "Filing", url: url) }
+                                else { Text("—") }
+                            }
+                        }
+                        GridRow {
+                            Text("EPS source").font(.caption)
+                            ForEach(selections, id: \.self) { ticker in
+                                let data = figures(ticker)
+                                if let url = data?.epsSource { CompactSECFilingLink(title: "EPS filing", url: url) }
+                                else if case .success = data?.eps { Text("Same filing").foregroundStyle(Palette.muted) }
                                 else { Text("—") }
                             }
                         }
@@ -2150,6 +2303,21 @@ private struct CompanyComparisonDesk: View {
                 }.font(.subheadline).padding(.vertical, 4)
             }
             cashNotes
+            epsNotes
+        }
+    }
+
+    /// Why a selected company has no EPS, and what the EPS row is (and isn't).
+    @ViewBuilder private var epsNotes: some View {
+        let notes = selections.compactMap { ticker -> String? in
+            guard case .failure(let missing)? = figures(ticker)?.eps, missing != .sample else { return nil }
+            return "\(ticker): \(missing.rawValue)"
+        }
+        if selections.contains(where: { if case .success = figures($0)?.eps { return true } else { return false } }) || !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Diluted EPS is each company's own reported figure for the period shown, with the prior-year change from the same series. It isn't ranked across companies.")
+                ForEach(notes, id: \.self) { Text($0) }
+            }.font(.footnote).foregroundStyle(Palette.muted)
         }
     }
 
@@ -2209,7 +2377,7 @@ private struct CompanyComparisonDesk: View {
         let history = try? await owner.readFinancialHistory(for: company)
         var result: [Period: ComparisonFigures] = [:]
         for period in Period.allCases {
-            result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly) }
+            result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly, company: company) }
         }
         if let supplemental = await owner.supplementalReport(for: company) {
             let period: Period = supplemental.quarterly ? .quarterly : .annual
