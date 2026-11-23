@@ -19,9 +19,45 @@ import Foundation
         let stored = try JSONEncoder().encode(rules)
         let restored = try JSONDecoder().decode([MarketNewsRule].self, from: stored)
         precondition(restored == rules && Set(restored.map(\.id)).count == rules.count)
+        try verifyReadAlerts(stories)
         try verifyDisclosureProjection()
         try verifyIssuerHeadlines()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
+    }
+
+    private static func verifyReadAlerts(_ sample: [MarketStory]) throws {
+        let watched: Set<String> = ["NVDA", "TSM"]
+        let anyTopic = MarketNewsRule(symbol: nil, topic: nil)
+        let matches = sample.filter { anyTopic.matches($0, watched: watched) }
+        var state = MarketStoryReads(data: Data(), scope: .sample)
+        precondition(matches.count == 2 && !state.isRead(matches[0]))
+        state.mark([matches[0]])
+        precondition(matches.filter { !state.isRead($0) }.map(\.id) == [matches[1].id])
+        state.mark(matches)
+        state.mark([matches[0]])
+        let bytes = try state.encoded()
+        let restored = MarketStoryReads(data: bytes, scope: .sample)
+        precondition(restored.seen.count == 2 && matches.allSatisfy(restored.isRead))
+        precondition(sample.filter { !anyTopic.matches($0, watched: watched) }.allSatisfy { !restored.isRead($0) })
+        precondition(MarketStoryReads(data: bytes, scope: .live).seen.isEmpty)
+        var live = MarketStoryReads(data: Data(), scope: .live)
+        func story(_ id: String, source: String, title: String = "Repeated title") -> MarketStory {
+            .init(id: id, symbol: "AAPL", topic: .companyNews, headline: title, body: "",
+                  date: Date(timeIntervalSince1970: 0), publisher: "Issuer", original: URL(string: source))
+        }
+        let filing = story("sec:123", source: "https://www.sec.gov/Archives/document.htm")
+        let article = story("news:123", source: "https://example.com/one")
+        live.mark([article, filing])
+        precondition(live.isRead(story("news:123", source: "https://example.com/one", title: "Updated title")))
+        precondition(!live.isRead(story("news:123", source: "https://example.com/two")))
+        let liveBytes = try live.encoded()
+        precondition(MarketStoryReads(data: liveBytes, scope: .sample).seen.isEmpty)
+        precondition(MarketStoryReads(data: liveBytes, scope: .live).isRead(filing))
+        let batch = (0...MarketStoryReads.capacity).map { story("news:\($0)", source: "https://example.com/\($0)") }
+        live.mark(batch)
+        precondition(live.seen.count == MarketStoryReads.capacity && live.isRead(batch[0]) && !live.isRead(batch.last!))
+        precondition(MarketStoryReads(data: Data("invalid".utf8), scope: .live).seen.isEmpty)
+        print("Read alerts survived serialization, filtered matching stories, isolated sample/live and source IDs, and capped history.")
     }
 
     private static func verifyIssuerHeadlines() throws {

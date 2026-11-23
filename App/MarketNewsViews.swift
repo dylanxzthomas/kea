@@ -9,7 +9,7 @@ enum MarketNewsTopic: String, CaseIterable, Codable, Identifiable {
     var id: Self { self }
 }
 
-struct MarketStory: Identifiable, Equatable {
+struct MarketStory: Identifiable, Hashable {
     let id: String
     let symbol: String
     let topic: MarketNewsTopic
@@ -30,6 +30,42 @@ struct MarketStory: Identifiable, Equatable {
         if let publication, publication.count == 10 { return publication }
         return date.formatted(date: .abbreviated, time: publication == nil ? .omitted : .shortened)
     }
+}
+
+/// Stores identities only. SEC accession and publisher URL retain their original source
+/// identity even if two publishers use the same headline or a title changes later.
+struct MarketStoryReads {
+    enum Scope: String, Codable { case sample, live }
+    struct Identity: Hashable, Codable {
+        let story: String
+        let source: String
+        init(_ item: MarketStory) {
+            story = item.id
+            source = item.original?.absoluteString ?? item.publisher
+        }
+    }
+    private struct Storage: Codable { let scope: Scope; let recent: [Identity] }
+    static let capacity = 512
+    let scope: Scope
+    private var recent: [Identity]
+    private(set) var seen: Set<Identity>
+
+    init(data: Data, scope: Scope) {
+        self.scope = scope
+        let saved = try? JSONDecoder().decode(Storage.self, from: data)
+        recent = saved?.scope == scope ? Array((saved?.recent ?? []).prefix(Self.capacity)) : []
+        seen = Set(recent)
+    }
+    func isRead(_ story: MarketStory) -> Bool { seen.contains(Identity(story)) }
+
+    /// The first element is the most recent (or newest matching alert for a bulk action).
+    mutating func mark(_ stories: [MarketStory]) {
+        var unique: Set<Identity> = []
+        let ordered = (stories.map(Identity.init) + recent).filter { unique.insert($0).inserted }
+        recent = Array(ordered.prefix(Self.capacity))
+        seen = Set(recent)
+    }
+    func encoded() throws -> Data { try JSONEncoder().encode(Storage(scope: scope, recent: recent)) }
 }
 
 struct MarketNewsSnapshot {
@@ -200,6 +236,10 @@ private struct MarketNewsDesk: View {
     @State private var failed = false
     @State private var latestRequest: UUID?
     @State private var alertTab = false
+    @State private var unreadOnly = false
+    @State private var openedStory: MarketStory?
+    @AppStorage("kea.market-news.sample.read.v1") private var sampleRead = Data()
+    @AppStorage("kea.market-news.live.read.v1") private var liveRead = Data()
     @State private var filter = "All companies"
     @State private var editing = false
     @State private var ruleSymbol = ""
@@ -218,16 +258,28 @@ private struct MarketNewsDesk: View {
     private var rules: [MarketNewsRule] {
         (try? JSONDecoder().decode([MarketNewsRule].self, from: provider.isSample ? sampleRules : liveRules)) ?? []
     }
-    private var visible: [MarketStory] {
-        articles.filter { story in
-            if alertTab { return rules.contains { $0.matches(story, watched: watched) } }
-            if filter == "My watchlist" { return watched.contains(story.symbol) }
-            return filter == "All companies" || story.symbol == filter
-        }.sorted { $0.date > $1.date }
+    private var reads: MarketStoryReads {
+        MarketStoryReads(data: provider.isSample ? sampleRead : liveRead, scope: provider.isSample ? .sample : .live)
+    }
+
+    private func markRead(_ stories: [MarketStory]) {
+        var state = reads
+        state.mark(stories)
+        guard let data = try? state.encoded() else { return }
+        if provider.isSample { sampleRead = data } else { liveRead = data }
     }
 
     var body: some View {
         NavigationStack {
+            let state = reads
+            let currentRules = rules
+            let watchlist = watched
+            let sorted = articles.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+            let matches = sorted.filter { item in currentRules.contains { $0.matches(item, watched: watchlist) } }
+            let unread = matches.filter { !state.isRead($0) }
+            let visible = alertTab ? (unreadOnly ? unread : matches) : sorted.filter { story in
+                filter == "All companies" || (filter == "My watchlist" ? watchlist.contains(story.symbol) : story.symbol == filter)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
@@ -236,6 +288,13 @@ private struct MarketNewsDesk: View {
                         Text("In-app alerts").tag(true)
                     }.pickerStyle(.segmented)
                     if alertTab {
+                        Picker("Alert status", selection: $unreadOnly) {
+                            Text("All (\(matches.count))").tag(false)
+                            Text("Unread (\(unread.count))").tag(true)
+                        }.pickerStyle(.segmented)
+                        if !unread.isEmpty {
+                            Button("Mark all read") { markRead(matches) }.font(.footnote.weight(.semibold))
+                        }
                         Button("Manage alert rules (\(rules.count))") { editing = true }.buttonStyle(SecondaryButtonStyle())
                     } else {
                         Picker("Companies", selection: $filter) {
@@ -247,17 +306,18 @@ private struct MarketNewsDesk: View {
                     if loading { ProgressView("Loading articles") }
                     else if failed { Button("Couldn't load news. Try again") { Task { await reload() } } }
                     else if visible.isEmpty {
-                        Text(alertTab ? (rules.isEmpty ? "Add a rule to see matching stories here." : "No stories match your rules yet.") : "No articles for this selection.")
+                        Text(alertTab ? (rules.isEmpty ? "Add a rule to see matching stories here." : (unreadOnly && !matches.isEmpty ? "You’ve read all matching alerts." : "No stories match your rules yet.")) : "No articles for this selection.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     }
                     ForEach(visible) { story in
-                        NavigationLink {
-                            MarketArticleView(story: story, isSample: provider.isSample)
-                        } label: {
+                        Button { openedStory = story } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(story.timestampKind == nil ? "\(story.symbol) · \(story.topic.rawValue)" : "\(story.symbol) · \(story.publisher)")
                                     .font(.footnote).foregroundStyle(Palette.muted)
                                 Text(story.headline).font(.headline).foregroundStyle(Palette.ink)
+                                if alertTab && !state.isRead(story) {
+                                    Text("Unread").font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                                }
                                 Text(story.publicationLabel).font(.caption).foregroundStyle(Palette.muted)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
@@ -274,6 +334,10 @@ private struct MarketNewsDesk: View {
                 }.padding(20).readableWidth()
             }
             .canvasBackground()
+            .navigationDestination(item: $openedStory) { story in
+                MarketArticleView(story: story, isSample: provider.isSample)
+                    .onAppear { markRead([story]) }
+            }
             .navigationTitle("News & alerts")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .task { await reload() }
