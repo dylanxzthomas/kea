@@ -151,10 +151,10 @@
         // CSV: EPS value, unit, basis, comparable prior, original source and note; columns line up.
         let csv = CompanyComparisonExport.csv(period: .annual, sample: false, rows: [("NVDA", same), ("XYZ", none), ("ABC", nil)])
         let lines = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }
-        precondition(lines[0].hasSuffix("Diluted EPS,EPS unit,EPS accounting basis,EPS prior-year period end,EPS prior-year change per share,EPS original source,EPS note"))
-        precondition(lines[1].hasSuffix("2.94,\"USD per diluted share\",\"US GAAP\",\"2024-01-28\",1.75,\"\(filing("0001045810-25-000023"))\",\"\""))
-        precondition(lines[2].hasSuffix(",,,,,,\"No diluted EPS in this company's SEC data.\""))
-        precondition(lines[3].hasSuffix(",,,,,,\"No figures\""))
+        precondition(lines[0].hasSuffix("Diluted EPS,EPS unit,EPS accounting basis,EPS prior-year period end,EPS prior-year value,EPS prior-year change per share,EPS original source,EPS prior-year original source,EPS note"))
+        precondition(lines[1].hasSuffix("2.94,\"USD per diluted share\",\"US GAAP\",\"2024-01-28\",1.19,1.75,\"\(filing("0001045810-25-000023"))\",\"\(filing("0001045810-24-000029"))\",\"\""))
+        precondition(lines[2].hasSuffix(",,,,,,,,\"No diluted EPS in this company's SEC data.\""))
+        precondition(lines[3].hasSuffix(",,,,,,,,\"No figures\""))
         let fields = lines.map(csvFields)
         precondition(Set(fields.map(\.count)).count == 1, "every row has the header's columns")
         let fictional = CompanyComparisonExport.csv(period: .annual, sample: true, rows: [("NVDA", sample)])

@@ -1431,8 +1431,8 @@ private enum CompanyComparisonExport {
     static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
         let header = (["Ticker", "Period", "Period end", "Currency or unit", "Accounting basis", "Revenue", "Revenue growth percent",
                        "Operating margin percent", "Original source", "Data mode"] + CashGeneration.csvHeader
-                      + ["Diluted EPS", "EPS unit", "EPS accounting basis", "EPS prior-year period end", "EPS prior-year change per share",
-                         "EPS original source", "EPS note"]).joined(separator: ",")
+                      + ["Diluted EPS", "EPS unit", "EPS accounting basis", "EPS prior-year period end", "EPS prior-year value",
+                         "EPS prior-year change per share", "EPS original source", "EPS prior-year original source", "EPS note"]).joined(separator: ",")
         let lines = rows.map { row in
             let values = row.figures
             return ([field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
@@ -1450,11 +1450,12 @@ private enum CompanyComparisonExport {
         switch eps {
         case .success(let value)?:
             return [number(value.value), field(value.unit), field(value.basis), field(value.prior?.periodEnd ?? ""),
-                    number(value.prior?.change), field(value.source.absoluteString), field(value.prior == nil ? "No comparable prior-year period" : "")]
+                    number(value.prior?.value), number(value.prior?.change), field(value.source.absoluteString),
+                    field(value.prior?.source.absoluteString ?? ""), field(value.prior == nil ? "No comparable prior-year period" : "")]
         case .failure(let missing)?:
-            return ["", "", "", "", "", "", field(missing.rawValue)]
+            return Array(repeating: "", count: 8) + [field(missing.rawValue)]
         case nil:
-            return ["", "", "", "", "", "", field("No figures")]
+            return Array(repeating: "", count: 8) + [field("No figures")]
         }
     }
 
@@ -2281,12 +2282,18 @@ private struct CompanyComparisonDesk: View {
                             }
                         }
                         GridRow {
-                            Text("EPS source").font(.caption)
+                            Text("EPS filings").font(.caption)
                             ForEach(selections, id: \.self) { ticker in
                                 let data = figures(ticker)
-                                if let url = data?.epsSource { CompactSECFilingLink(title: "EPS filing", url: url) }
-                                else if case .success = data?.eps { Text("Same filing").foregroundStyle(Palette.muted) }
-                                else { Text("—") }
+                                if case .success(let eps) = data?.eps {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        if let url = data?.epsSource { CompactSECFilingLink(title: "Current EPS", url: url) }
+                                        else { Text("Same filing").foregroundStyle(Palette.muted) }
+                                        if let prior = eps.prior, prior.source != eps.source {
+                                            CompactSECFilingLink(title: "Prior-year EPS", url: prior.source)
+                                        }
+                                    }
+                                } else { Text("—") }
                             }
                         }
                         GridRow {
@@ -2307,7 +2314,7 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    /// Why a selected company has no EPS, and what the EPS row is (and isn't).
+    /// Show the source basis for each figure and explain missing periods.
     @ViewBuilder private var epsNotes: some View {
         let notes = selections.compactMap { ticker -> String? in
             guard case .failure(let missing)? = figures(ticker)?.eps, missing != .sample else { return nil }
@@ -2315,7 +2322,7 @@ private struct CompanyComparisonDesk: View {
         }
         if selections.contains(where: { if case .success = figures($0)?.eps { return true } else { return false } }) || !notes.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Diluted EPS is each company's own reported figure for the period shown, with the prior-year change from the same series. It isn't ranked across companies.")
+                Text("The change uses the same company's diluted EPS series for a comparable period one year earlier.")
                 ForEach(notes, id: \.self) { Text($0) }
             }.font(.footnote).foregroundStyle(Palette.muted)
         }
