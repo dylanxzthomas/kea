@@ -13,6 +13,7 @@ INVESTING = "CashFlowsFromUsedInInvestingActivities"
 FINANCING = "CashFlowsFromUsedInFinancingActivities"
 CAPEX = "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
 DIVIDENDS = "DividendsPaidClassifiedAsFinancingActivities"
+REVENUE = "RevenueFromContractsWithCustomers"
 
 
 def context(key, year, *, cik=FILING.cik, start=None, extra=""):
@@ -60,6 +61,36 @@ class TSMAnnualCashFlowTests(unittest.TestCase):
         self.assertEqual(reports[0]["filing_url"], FILING.index_url)
         self.assertEqual(reports[0]["document_url"], FILING.document_url(FILING.primary_filename))
         self.assertEqual(reports[0]["retrieved_at"], RETRIEVED)
+        self.assertNotIn("annual_revenue", reports[0])
+
+    def test_revenue_retains_exact_report_period_and_reconciles_repeated_tags(self):
+        contexts = (context("current", 2025) + context("prior", 2024) + context("earliest", 2023)
+                    + context("other", 2025, cik="0000000001") + context("quarter", 2025, start="2025-10-01")
+                    + context("segment", 2025, extra="<xbrli:segment>foundry</xbrli:segment>"))
+        reports = self.extract(response(*totals(), *totals("prior"), *totals("earliest"),
+                                        fact(REVENUE, "12.3456"), fact(REVENUE, "12,345.6", scale="3"),
+                                        fact(REVENUE, "7.6543", key="prior"), fact(REVENUE, "3.21", key="earliest"),
+                                        fact(REVENUE, "85", unit="usd"), fact(REVENUE, "4", key="other"),
+                                        fact(REVENUE, "3", key="segment"), fact(REVENUE, "2", key="quarter"),
+                                        fact("RevenueFromInterest", "8"), contexts=contexts))
+        self.assertEqual([(r["period_end"], r["annual_revenue"]) for r in reports],
+                         [("2025-12-31", "12345600"), ("2024-12-31", "7654300"), ("2023-12-31", "3210000")])
+        for report in reports:
+            self.assertNotIn("annual_revenue", report["values"])
+            self.assertEqual(report["accession"], FILING.accession)
+            self.assertEqual(report["document_url"], FILING.document_url(FILING.primary_filename))
+
+    def test_ambiguous_missing_or_nonpositive_revenue_preserves_cash_only_report(self):
+        contexts = context("current", 2025) + context("prior", 2024)
+        variants = [(fact(REVENUE, "4"), fact(REVENUE, "3")), (fact(REVENUE, "6", sign="-"),),
+                    (fact(REVENUE, "0"),), (fact("Revenue", "7"),), (fact(REVENUE, "6", unit="usd"),)]
+        for facts in variants:
+            with self.subTest(facts=facts):
+                current, prior = self.extract(response(*totals(), *totals("prior"), *facts,
+                                                       fact(REVENUE, "3.21", key="prior"), contexts=contexts))
+                self.assertNotIn("annual_revenue", current)
+                self.assertIn("operating", current["values"])
+                self.assertEqual(prior["annual_revenue"], "3210000")
 
     def test_refuse_usd_wrong_issuer_dimensional_and_short_duration_figures(self):
         variants = [response(*totals(unit="usd")), response(*totals(), contexts=context("current", 2025, cik="0000000001")),

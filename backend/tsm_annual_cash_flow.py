@@ -1,4 +1,4 @@
-"""Extract TWD cash flows from a bound consolidated TSMC 20-F."""
+"""Extract TWD cash flows and matching consolidated revenue from a bound TSMC 20-F."""
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -15,6 +15,7 @@ TSM_FY2025 = FilingIdentity(_ISSUER, "0001628280-26-025362", "20-F", "tsm-202512
 TSM_FY2025_URL = TSM_FY2025.document_url(TSM_FY2025.primary_filename)
 _INSTANCE = "http://www.xbrl.org/2003/instance"
 _FIELDS = {
+    "ifrs-full:RevenueFromContractsWithCustomers": "annual_revenue",
     "ifrs-full:CashFlowsFromUsedInOperatingActivities": "operating",
     "ifrs-full:CashFlowsFromUsedInInvestingActivities": "investing",
     "ifrs-full:CashFlowsFromUsedInFinancingActivities": "financing",
@@ -153,10 +154,14 @@ def extract_tsm_annual_cash_flow(response, *, filing: FilingIdentity, fiscal_yea
     for (start, end), fields in sorted(parser.amounts.items(), reverse=True):
         values = {field: format(next(iter(amounts)), "f") for field, amounts in fields.items() if len(amounts) == 1}
         if _TOTALS <= values.keys():
-            reports.append({"period_start": start, "period_end": end, "form": filing.form,
-                            "filed_at": filing.published_at[:10], "accession": filing.accession,
-                            "filing_url": filing.index_url, "document_url": url, "retrieved_at": retrieved_at,
-                            "unit": "TWD", "accounting_basis": "IFRS", "values": values})
+            revenue = values.pop("annual_revenue", None)
+            report = {"period_start": start, "period_end": end, "form": filing.form,
+                      "filed_at": filing.published_at[:10], "accession": filing.accession,
+                      "filing_url": filing.index_url, "document_url": url, "retrieved_at": retrieved_at,
+                      "unit": "TWD", "accounting_basis": "IFRS", "values": values}
+            if revenue is not None and Decimal(revenue) > 0:
+                report["annual_revenue"] = revenue
+            reports.append(report)
     if not reports or reports[0]["period_end"] != f"{fiscal_year}-12-31":
         raise TSMAnnualCashFlowError("The consolidated TWD operating, investing and financing totals could not be verified.")
     return reports

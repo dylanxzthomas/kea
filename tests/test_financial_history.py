@@ -15,7 +15,9 @@ from backend.research_api import (
     CACHE_TTL_SECONDS, MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound, company_facts_url,
 )
 from tests.test_owner_api import request
-from tests.test_tsm_annual_cash_flow import FILING, RETRIEVED, response as tsm_filing, totals as tsm_totals
+from tests.test_tsm_annual_cash_flow import (
+    FILING, RETRIEVED, REVENUE as TSM_REVENUE, fact as tsm_fact, response as tsm_filing, totals as tsm_totals,
+)
 
 
 NVDA = "0001045810"
@@ -40,7 +42,7 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 class FinancialHistoryTests(unittest.TestCase):
     def test_tsm_primary_filing_receipt_is_isolated_and_restored_by_the_private_route(self):
-        raw = tsm_filing(*tsm_totals()).body
+        raw = tsm_filing(*tsm_totals(), tsm_fact(TSM_REVENUE, "10.875")).body
         url = FILING.document_url(FILING.primary_filename)
         received = "2026-11-23T11:37:00Z"
         annual = fact(100, form="20-F")
@@ -71,6 +73,7 @@ class FinancialHistoryTests(unittest.TestCase):
                 self.assertEqual(record["retrieved_at"], received)
                 self.assertEqual(record["filed_cash_flow_statements"][0]["document_url"], url)
                 self.assertEqual(record["filed_cash_flow_statements"][0]["values"]["operating"], "2074800000")
+                self.assertEqual(record["filed_cash_flow_statements"][0]["annual_revenue"], "10875000")
             self.assertEqual(client.company_facts.call_count, 1)
             receipt = root / "tsm-annual-cash-flow.receipt"
             receipt.chmod(0o600)
