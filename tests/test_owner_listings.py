@@ -237,3 +237,23 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(request(self.owner, route)[0], 404)
         receipt = request(self.owner, LISTING_QUOTES_ROUTE + "?listing=PLTR%40Nasdaq")[1]
         self.assertEqual((receipt["results"][0]["status"], receipt["results"][0]["market"]), ("unconfirmed", None))
+
+    def test_reported_changes_compare_only_the_same_filing_metric_and_interval(self):
+        example = facts()
+        tags = example["facts"]["us-gaap"]
+        revenue = tags["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"]
+        prior_annual = {**revenue[0], "start": "2024-01-01", "end": "2024-12-31", "val": 700}
+        prior_quarter = {**revenue[1], "start": "2025-01-01", "end": "2025-03-31", "val": 125}
+        revenue.extend([prior_annual, prior_quarter,
+                        {**prior_annual, "accn": "0001321655-25-000004", "filed": "2025-02-01", "val": 900},
+                        {**prior_quarter, "start": "2024-10-01", "end": "2025-03-31", "val": 100}])
+        self.responses[FACTS] = example
+        status, payload, _ = request(self.owner, DETAIL)
+        self.assertEqual(status, 200)
+        annual, quarter = (payload["reported_changes"][period] for period in ("annual", "quarterly"))
+        self.assertEqual((annual["accession"], annual["previous_end"], annual["metrics"][0]["previous"]), (FILING_ID, "2024-12-31", "700"))
+        self.assertEqual((quarter["form"], quarter["previous_start"], quarter["metrics"][0]["current"], quarter["metrics"][0]["previous"]),
+                         ("10-Q", "2025-01-01", "222", "125"))
+        self.assertEqual([metric["id"] for metric in annual["metrics"]], ["revenue"])
+        revenue.append({**prior_quarter, "val": 130})
+        self.assertNotIn("quarterly", request(self.owner, DETAIL)[1]["reported_changes"])

@@ -23,7 +23,7 @@ class MarketHistoryTests(unittest.TestCase):
             path = Path(scratch)
             archive = MarketHistory(path / "facts.sqlite3")
             source = path / "companyfacts.zip"
-            raw = json.dumps({"cik": int(retained), "facts": {"us-gaap": {REVENUE: {"units": {"USD": [fact(125)]}}}}}).encode()
+            raw = json.dumps({"cik": retained, "facts": {"us-gaap": {REVENUE: {"units": {"USD": [fact(125)]}}}}}).encode()
             with ZipFile(source, "w") as package, warnings.catch_warnings():
                 warnings.simplefilter("ignore", UserWarning)
                 package.writestr(f"CIK{retained}.json", raw)

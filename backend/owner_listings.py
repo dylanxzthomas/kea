@@ -1,6 +1,6 @@
 """Read-only company discovery and issuer records from the SEC's public stock listing data."""
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from hashlib import sha256
 import json
@@ -11,7 +11,8 @@ import sqlite3
 import tempfile
 import threading
 
-from .financial_history import METRICS, SUPPLEMENTAL_METRICS, _balance_sheets, _cash_flow_statements, _metric_history
+from .financial_history import (METRICS, SUPPLEMENTAL_METRICS, _balance_sheets, _cash_flow_statements,
+                                _metric_history, _point)
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
 from .research_api import (
@@ -215,6 +216,50 @@ def _company_profile(snapshot, filings):
             "business_report": business_report}
 
 
+def _filed_comparison(current, rows, scope, cik, as_of):
+    """Compare the same line item as reported in the same filing."""
+    start, end = (date.fromisoformat(current[key]) for key in ("period_start", "period_end"))
+    window_start, window_end = end - timedelta(days=381), end - timedelta(days=349)
+    prior = {}
+    for raw in rows:
+        if (not isinstance(raw, dict) or raw.get("accn") != current["accession"]
+                or raw.get("filed") != current["filed_at"] or raw.get("form") != current["form"]):
+            continue
+        matched = _point(raw, cik, as_of)
+        if matched is None or matched[0] != scope:
+            continue
+        previous = matched[1]
+        before_start, before_end = (date.fromisoformat(previous[key]) for key in ("period_start", "period_end"))
+        if (window_start <= before_end <= window_end and 349 <= (start - before_start).days <= 381
+                and abs((end - start).days - (before_end - before_start).days) <= 7):
+            prior[(before_start, before_end, Decimal(previous["value"]))] = previous
+    return next(iter(prior.values())) if len(prior) == 1 else None
+
+
+def _collect_changes(groups, projection, facts, cik, as_of):
+    taxonomy, concept, unit = (projection[key] for key in ("taxonomy", "concept", "unit"))
+    rows = facts[taxonomy][concept]["units"][unit]
+    for scope in groups:
+        if not projection[scope]:
+            continue
+        current = projection[scope][0]
+        previous = _filed_comparison(current, rows, scope, cik, as_of)
+        if previous is None:
+            continue
+        identity = (current["period_end"], current["period_start"], current["filed_at"], current["accession"],
+                    previous["period_end"], previous["period_start"])
+        comparison = groups[scope].setdefault(identity, {
+            "period_end": current["period_end"], "period_start": current["period_start"],
+            "previous_end": previous["period_end"], "previous_start": previous["period_start"],
+            "filed_at": current["filed_at"], "accession": current["accession"], "form": current["form"],
+            "filing_url": current["filing_url"], "metrics": [],
+        })
+        comparison["metrics"].append({
+            **{key: projection[key] for key in ("id", "label", "unit", "accounting_basis")},
+            "current": current["value"], "previous": previous["value"],
+        })
+
+
 def _issuer_financials(listing, payload, captured_at):
     if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
         raise ValueError("SEC facts do not match the selected issuer.")
@@ -222,6 +267,7 @@ def _issuer_financials(listing, payload, captured_at):
     cik = listing["cik"]
     as_of = captured_at[:10]
     result = _empty_financial_fields(captured_at)
+    changes = {"annual": {}, "quarterly": {}}
     for metric in _ISSUER_METRICS:
         projection = _metric_history(metric, facts, cik, as_of)
         if projection["unit"] not in {"USD", "USD/shares"}:
@@ -231,10 +277,13 @@ def _issuer_financials(listing, payload, captured_at):
             result["annual_metrics"].append(info | {"points": projection["annual"][:5]})
         if projection["quarterly"]:
             result["quarterly_metrics"].append(info | {"points": projection["quarterly"][:12]})
+        _collect_changes(changes, projection, facts, cik, as_of)
     for key, statements in (("balance_sheets", _balance_sheets(facts, cik, as_of)),
                             ("cash_flow_statements", _cash_flow_statements(facts, cik, as_of))):
         if any(statements.values()):
             result[key] = {"annual": statements["annual"][:5], "quarterly": statements["quarterly"][:12]}
+    if any(changes.values()):
+        result["reported_changes"] = {scope: groups[max(groups)] for scope, groups in changes.items() if groups}
     return result
 
 

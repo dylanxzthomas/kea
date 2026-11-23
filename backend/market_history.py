@@ -133,8 +133,10 @@ def _company_facts(cik, raw, retrieved_at):
             or type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES):
         raise ValueError("A bounded SEC Company Facts snapshot is required.")
     payload = json.loads(raw, parse_float=Decimal)
-    if (type(payload) is not dict or type(payload.get("cik")) is not int
-            or payload["cik"] != int(cik) or type(payload.get("facts")) is not dict):
+    reported = payload.get("cik") if type(payload) is dict else None
+    if isinstance(reported, str) and re.fullmatch(r"[0-9]{1,10}", reported, re.ASCII):
+        reported = int(reported)
+    if type(reported) is not int or reported != int(cik) or type(payload.get("facts")) is not dict:
         raise ValueError("SEC Company Facts must belong to the requested issuer.")
     header = {"cik": cik, "raw_sha256": sha256(raw).hexdigest(), "retrieved_at": retrieved_at,
               "source_url": f"{SEC_FACTS_BASE}{cik}.json"}
