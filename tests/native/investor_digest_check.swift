@@ -255,7 +255,8 @@ import Foundation
             return .init(listing: .init(symbol: symbol, name: "Authored \(symbol)", cik: cik, exchange: "Nasdaq"), basis: "US GAAP", unit: "USD",
                          percent: rate, revenue: "180", operatingIncome: nil, previousRevenue: "120", previousStart: "2025-07-01",
                          previousEnd: "2025-09-30", periodStart: "2026-07-01", periodEnd: "2026-09-30", form: "10-Q", accession: accession,
-                         filedAt: "2026-11-04", sourceUrl: folder + accession + "-index.html", observedAt: "2026-11-20T20:00:00Z")
+                         filedAt: "2026-11-04", sourceUrl: folder + accession + "-index.html", observedAt: "2026-11-20T20:00:00Z",
+                         operatingCashFlow: nil, capitalExpenditure: nil, freeCashFlow: nil)
         }
         let screen = ReportedStockScreenReceipt(schemaVersion: "sec-reported-screen-v1", metric: .revenueGrowth, period: .quarterly,
                       catalogRetrievedAt: "2026-11-20T20:00:00Z", asOf: "2026-11-21T01:30:00Z", oldestPeriodEnd: "2026-05-20",

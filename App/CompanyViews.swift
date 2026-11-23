@@ -4187,12 +4187,12 @@ struct SECInsiderTransactionsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(listing.name).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.subheadline).foregroundStyle(Palette.muted)
-                Text("Purchases and sales reported on SEC Form 4, including private transactions. Grants, option exercises and swaps aren’t included. A research record, not a trading signal.")
+                Text("Company insiders’ purchases and sales as reported on SEC Form 4. Each row identifies the security named in the filing.")
                     .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Hairline()
                 if !owner.isConnected {
                     SectionStatusView(status: .unavailable, title: "Insider transactions",
-                                      message: "Connect your private desk to read SEC ownership filings.")
+                                      message: "Connect Kea to read SEC ownership filings.")
                 } else {
                     switch phase {
                     case nil: ProgressView("Reading SEC ownership filings")
@@ -4229,7 +4229,7 @@ struct SECInsiderTransactionsView: View {
     private var noSource: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionStatusView(status: .unavailable, title: "Insider transactions",
-                              message: "This private desk doesn’t have SEC ownership data loaded yet. Its server reads the SEC’s quarterly insider transaction data sets.")
+                              message: "SEC ownership history is unavailable on this connection.")
             Link("About the SEC data sets", destination: URL(string: "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets")!)
                 .font(.footnote.weight(.semibold)).frame(minHeight: 44, alignment: .leading)
         }
@@ -4277,7 +4277,7 @@ struct SECInsiderTransactionsView: View {
             Text(SECInsiderText.reporters(row)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             let roles = row.reportingOwners.compactMap(SECInsiderText.role)
             if !roles.isEmpty {
-                Text(roles.joined(separator: "; ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(roles.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             Text("Transaction \(ResearchDate.display(row.transactionDate)) · Reported \(ResearchDate.display(row.filing.filedAt))")
                 .font(.caption).foregroundStyle(Palette.muted)
@@ -4290,10 +4290,7 @@ struct SECInsiderTransactionsView: View {
                 Text(flag).font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
             }
             if let original {
-                if row.hasFootnotes {
-                    CompactSECFilingLink(title: "Footnotes qualify this row · read the filing", url: original)
-                }
-                CompactSECFilingLink(title: "Original Form \(row.filing.form)", url: original)
+                CompactSECFilingLink(title: "Original Form \(row.filing.form)\(row.hasFootnotes ? " and footnotes" : "")", url: original)
             }
             Text(SECInsiderText.source(row)).font(.caption2).foregroundStyle(Palette.muted)
         }
@@ -4304,6 +4301,6 @@ struct SECInsiderTransactionsView: View {
     /// The as-filed decimal with grouping; never a currency.
     private func amount(_ raw: String) -> String {
         guard let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
-        return value.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
+        return value.formatted(.number.precision(.fractionLength(0...12)).locale(locale))
     }
 }
