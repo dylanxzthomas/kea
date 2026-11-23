@@ -665,6 +665,8 @@ struct CompanyHub: View {
     // MARK: Financials
 
     @ViewBuilder private var financials: some View {
+        CompanyValuationEntry(company: company, isSample: isDemo)
+        Hairline()
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
             VStack(alignment: .leading, spacing: 16) {

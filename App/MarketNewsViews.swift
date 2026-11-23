@@ -130,9 +130,10 @@ import SwiftUI
 struct MarketNewsEntry: View {
     var provider: (any MarketNewsProvider)?
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var store: ResearchStore
     private var source: any MarketNewsProvider {
         if let provider { return provider }
-        guard owner.isConnected else { return SampleMarketNews() }
+        guard owner.isConnected, store.mode != .demo else { return SampleMarketNews() }
         let session = owner.sessionID
         return IssuerDisclosureNews {
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
@@ -158,6 +159,7 @@ struct MarketNewsEntry: View {
         .buttonStyle(RowPressStyle())
         .sheet(isPresented: $showing) { MarketNewsDesk(provider: source).id(owner.sessionID) }
         .onChange(of: owner.sessionID) { _, _ in showing = false }
+        .onChange(of: store.mode) { _, _ in showing = false }
     }
 }
 
@@ -179,7 +181,7 @@ private struct MarketNewsDesk: View {
     @AppStorage("kea.market-news.live.rules") private var liveRules = Data()
 
     private var watched: Set<String> {
-        owner.isConnected ? Set(owner.priorityCompanies.map(\.symbol)) : store.symbols
+        provider.isSample ? store.symbols : Set(owner.priorityCompanies.map(\.symbol))
     }
     private var symbols: [String] { Set(articles.map(\.symbol)).union(watched).sorted() }
     private var rules: [MarketNewsRule] {

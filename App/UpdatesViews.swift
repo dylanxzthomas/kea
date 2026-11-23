@@ -28,11 +28,7 @@ struct UpdatesView: View {
                     researchSection
                 }
                 Hairline()
-                SectionHeader(title: "News", detail: "A news source is pending. Open a company to see available research and original filings.")
-                Button("Open Companies") { router.show(.companies) }
-                    .buttonStyle(SecondaryButtonStyle())
-                Hairline()
-                SectionHeader(title: "Alerts", detail: "Phone notifications are pending. Filing updates appear here.")
+                MarketNewsEntry()
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)

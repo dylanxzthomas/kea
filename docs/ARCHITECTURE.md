@@ -53,15 +53,20 @@ flowchart TD
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
     Today --> Article["Research brief"]
+    Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
+    Directory --> Portfolio["Portfolio · local positions and cost basis"]
     Directory --> Hub["Company overview · company switcher"]
     Watch --> Hub
     Compare --> Financials["Company Financials · metric and period"]
     Hub --> Financials
+    Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Hub --> Quotes["Market chart · range and trade time"]
     Hub --> Research["Company Research · briefs and follow-up"]
+    Research --> Calls["Earnings documents · source reader and sample calls"]
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
+    Updates --> News
     Events --> Desk["Private desk · versioned brief"]
     Saved --> Article
     Saved --> Desk
@@ -72,6 +77,10 @@ flowchart TD
     Sources --> Evidence
     Watch --> Evidence
     Financials --> Evidence
+    Calls --> Evidence
+    Valuation --> Evidence
+    News --> Evidence
+    News --> Desk
 ```
 
 | Component | Reads or writes | Connection or storage |
@@ -80,6 +89,9 @@ flowchart TD
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
+| PortfolioPositions | Shares, cost per share, cost basis by currency, and attributed value where a compatible quote is available | Local holdings and optional market adapter. Sample positions stay in memory |
+| CompanyValuationReader | Filed EPS and dividends per share, independently entered assumptions and compatible quotes | Optional SEC metrics delivered by Financials. Sample figures use a separate local dataset |
+| MarketNewsDesk and IssuerDisclosureNews | Published disclosure events, original documents, available Kea briefs and matching alert rules | Existing private filing monitor and local rule persistence. Bundled fictional articles serve sample mode |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 
