@@ -1,0 +1,45 @@
+# Kea’s historical market data
+
+Kea’s personal investing assistant needs to answer two questions from the same underlying records. What changed in the companies I follow, and how does it compare with what they reported before? The company page, watchlist and portfolio digest, comparisons, screener, alerts and cited answers should use the same dated facts and original sources.
+
+## How comparable products get the data
+
+| Product | Publicly documented approach | What Kea should take from it |
+|---|---|---|
+| Seeking Alpha | Licenses S&P Global Market Intelligence fundamentals, estimates and analyst ratings. Uses Quodd for live and delayed quotes and S&P ClariFI for historical strategy data. Premium presents ten years of statements. [Data sources](https://help.seekingalpha.com/basic/where-do-you-source-your-market-data-from) · [Financials](https://help.seekingalpha.com/premium/where-can-i-find-the-financial-data-of-a-company) | Tie research, screeners and portfolios to shared standardized data. Treat prices, actuals and consensus as separate records with separate coverage. |
+| Stock Analysis | Uses several financial data providers, defaulting to S&P Global and offering alternative histories. Coverage and history differ by provider and license. [Financial sources](https://stockanalysis.com/financial-sources/) | Show source and coverage for each view. Preserve the native unit and explain any differences between providers. |
+| S&P Global | Compustat retains point-in-time snapshots. Capital IQ connects as-reported and standardized statements, and tracks estimate revisions separately. [Fundamental data](https://www.spglobal.com/market-intelligence/en/solutions/products/fundamental-data) | Preserve the original as-filed value and accession alongside later revisions. Keep the period end, filing date and acquisition time distinct. |
+| Quartr | Structures first-party calls, transcripts, earnings releases and investor presentations under company and event identities. [Research API](https://quartr.com/use-cases/financial-research-platforms-api) | Attach investor-relations documents to company events so a comparison or cited answer can retrieve the exact source, quarter and speaker. |
+
+## Implemented and seeded
+
+Kea keeps the existing private SEC receipt store and the reader’s current response contract. The indexed archive lives separately in SQLite next to the retained SEC receipts. It records distinct compressed originals and typed financial observations linked to the original filing. The initial ingest reuses verified Company Facts snapshots for 11 SEC issuers and has indexed **28,406 observations across 621 filings**. Repeated observations in different filings stay separately attributable. The earliest observation has a period end in 2006. The number of periods and the latest period vary by company and metric. Anthropic has no verified Company Facts receipt in this seed.
+
+Queries can use an as-filed cutoff with an additional acquisition cutoff for facts Kea had actually collected by a specific time. Historical backfill does not establish what Kea, or every investor, knew at an exact past instant. The first version covers selected standard income, balance-sheet, cash-flow and per-share tags. Exact issuer filings, such as TSMC’s monthly releases and other company-specific figures, remain in the existing source-specific stores until their own importers are connected to the index.
+
+The existing private financial refresh loop is wired to index retained snapshots after its public-source refresh. The app’s current history window still comes from its existing reader. The expanded index has been seeded and checked locally. Runtime rollout and a visible historical reader expansion are separate steps.
+
+```mermaid
+flowchart LR
+    SEC["SEC Company Facts"] --> Receipts["Verified issuer snapshots"]
+    Receipts --> Current["Existing private Financials reader"]
+    Receipts --> Archive["Historical SQLite archive"]
+    Archive --> Facts["As-filed, indexed observations"]
+    Facts -. planned .-> History["Extended Financials and peer comparison"]
+    Facts -. planned .-> Research["Watchlist brief, screener and cited answers"]
+```
+
+Rebuild or update after collecting receipts.
+
+```sh
+python3 -m backend.market_history \
+  --database /path/to/private/sec-cache/market-history.sqlite3 \
+  --receipt-directory /path/to/private/sec-cache
+```
+
+## Build in this order
+
+1. **Make the history usable.** Serve a longer, source-linked annual and quarterly series to Financials, Compare and the screener from compatible observations. Aim for ten years and forty quarters where they exist. If they do not, show the actual start, end and gaps. Every plotted figure must retain its fiscal interval, unit, accounting basis and original accession. Reject mixed periods and distinguish cumulative cash flow from standalone quarters.
+2. **Backfill a broader U.S. stock universe.** Validate batches of the SEC’s official Company Facts and Submissions bulk archives, then refresh changed issuers from SEC updates. Preserve filing identities, share-class aliases, amendments and corrections. Move the shared catalog and indexed facts to Postgres when the corpus needs a hosted multi-reader service. Keep originals in object storage once they outgrow the local archive. The source documents stay recoverable and the indexed views remain rebuildable. [EDGAR bulk archives](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) · [SEC as-filed datasets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets)
+3. **Join missing datasets by company and security.** Add adjusted prices and corporate actions from a market-data source with appropriate rights; then licensed consensus, transcripts and broader news where they materially close an investor question. Keep provider, permissions, freshness and date cutoffs on those records. SEC Company Facts contains tagged whole-issuer financial statements. It does not supply these other datasets.
+4. **Use the history in the daily workflow.** A followed-company earnings event should open its latest reported figures against the comparable prior period and a relevant peer. A cited brief should explain which numbers, guidance or risks changed. The assistant can explain or take a follow-up over the same evidence and reopen the exact version later. The first usability gate is whether a reader can see what changed, understand its significance and verify it from Today without entering a prompt.

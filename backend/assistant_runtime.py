@@ -8,6 +8,7 @@ from decimal import Decimal
 from functools import partial
 import hmac
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -26,6 +27,7 @@ from .generate_research import load_config as load_generation_config, _money, _s
 from .http_limits import PrivateHTTPSOriginPolicy
 from .issuer_calendar import IssuerCalendar
 from .issuer_news import IssuerNewsProvider
+from .market_history import MarketHistory
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
@@ -404,6 +406,7 @@ class AssistantRuntime:
         # downloads. The refresh stays separate from authenticated reads and inference.
         delay = 15
         owner = self.service.owner
+        market_history = MarketHistory(self.config.sec_cache_dir / "market-history.sqlite3")
         while not self._financial_stop.wait(delay):
             for symbol in (*FINANCIAL_REFRESH_SYMBOLS, *PEER_WATCH_SYMBOLS):
                 if self._financial_stop.is_set():
@@ -427,6 +430,11 @@ class AssistantRuntime:
                     owner.quarter_report_reader.prewarm_history(document_client=self._background_documents)
                 except (QuarterReportUnavailable, QuarterReportBusy):
                     pass
+            if not self._financial_stop.is_set():
+                try:
+                    market_history.index_receipts(self.config.sec_cache_dir)
+                except (OSError, sqlite3.Error):
+                    logging.getLogger(__name__).warning("The historical SEC index could not refresh.")
             delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):

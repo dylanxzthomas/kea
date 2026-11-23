@@ -498,7 +498,7 @@ class _FinancialReceipts:
         with self._memo_lock:
             self._memo[cik] = (identity, record)
 
-    def _read(self, directory, cik, now):
+    def _read(self, directory, cik, now, *, include_snapshot=False):
         try:
             descriptor = os.open(self._name(cik), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             with os.fdopen(descriptor, "rb") as stream:
@@ -510,7 +510,7 @@ class _FinancialReceipts:
                 identity = _receipt_identity(info)
                 with self._memo_lock:
                     memoized = self._memo.get(cik)
-                if memoized is not None and memoized[0] == identity:
+                if not include_snapshot and memoized is not None and memoized[0] == identity:
                     record = memoized[1]
                     return record if _receipt_clock(record["retrieved_at"]) <= _receipt_clock(now) else None
                 line = stream.readline(_MAX_HEADER_BYTES + 1)
@@ -526,6 +526,8 @@ class _FinancialReceipts:
                 if _receipt_identity(os.fstat(stream.fileno())) != identity:
                     return None
                 self._memoize(cik, identity, record)
+                if include_snapshot:
+                    return header, raw
                 return record
         except (OSError, KeyError, TypeError, ValueError, RecursionError):
             return None
@@ -534,6 +536,16 @@ class _FinancialReceipts:
         try:
             with self._open_directory() as directory:
                 return self._read(directory, cik, now)
+        except (OSError, RuntimeError, FinancialHistoryUnavailable):
+            return None
+
+    def company_facts_snapshot(self, cik, now):
+        """Return the original validated public-source bytes for historical indexing."""
+        if cik in _FILED_FINANCIALS:
+            return None
+        try:
+            with self._open_directory() as directory:
+                return self._read(directory, cik, now, include_snapshot=True)
         except (OSError, RuntimeError, FinancialHistoryUnavailable):
             return None
 
