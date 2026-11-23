@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS sec_bulk_fact_receipt (
     PRIMARY KEY (archive_sha256, cik),
     FOREIGN KEY (cik, snapshot_sha256) REFERENCES sec_company_snapshot (cik, sha256)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sec_company_refresh (
+    cik TEXT PRIMARY KEY,
+    checked_at TEXT NOT NULL
+) WITHOUT ROWID;
 """
 _SNAPSHOT_UPSERT = """
 INSERT INTO sec_company_snapshot VALUES (?, ?, ?, ?, ?)
@@ -192,7 +196,24 @@ class MarketHistory:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.executescript(_SCHEMA)
             with connection:
-                return self._index(connection, header, raw, facts=facts)
+                added = self._index(connection, header, raw, facts=facts)
+                connection.execute("""
+                    INSERT INTO sec_company_refresh (cik,checked_at) VALUES (?,?)
+                    ON CONFLICT (cik) DO UPDATE SET checked_at = excluded.checked_at
+                    WHERE excluded.checked_at > sec_company_refresh.checked_at
+                """, (cik, retrieved_at))
+                return added
+
+    def last_verified_at(self, cik):
+        """A repeat source check advances freshness without relabeling the original bytes."""
+        if not self.database.is_file():
+            return None
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
+            retained, = connection.execute("SELECT max(retrieved_at) FROM sec_company_snapshot WHERE cik=?", (cik,)).fetchone()
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sec_company_refresh'").fetchone() is None:
+                return retained
+            check = connection.execute("SELECT checked_at FROM sec_company_refresh WHERE cik=?", (cik,)).fetchone()
+        return max(retained or "", check[0]) if check else retained
 
     def index_bulk_zip(self, source, *, retrieved_at, ciks=None, now=None):
         """Stream an operator-acquired SEC Company Facts ZIP, one issuer per transaction."""

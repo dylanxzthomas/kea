@@ -35,7 +35,8 @@ flowchart LR
     Archive --> Current
     Archive --> Facts["As-filed, indexed observations"]
     Current --> History["Extended Financials and peer comparison"]
-    Facts -. planned .-> Research["Watchlist brief, screener and cited answers"]
+    Facts --> Screen["Reported stock screener · matched growth and operating margins"]
+    Facts -. planned .-> Research["Watchlist brief and cited answers"]
 ```
 
 Rebuild or update after collecting receipts.
@@ -44,6 +45,15 @@ Rebuild or update after collecting receipts.
 python3 -m backend.market_history \
   --database /path/to/private/sec-cache/market-history.sqlite3 \
   --receipt-directory /path/to/private/sec-cache
+```
+
+For a targeted expansion or update, the exact listed-ticker importer resolves the issuer against the current SEC directory and checks up to 100 requested symbols. It shares the existing SEC request limits and skips an issuer verified within 20 hours. Two current classes of the same issuer share one acquisition. A successful check of identical bytes advances the independent recheck clock and preserves the original fact observation timestamps. Set the authorized `SEC_USER_AGENT` in the local environment before running it. [SEC EDGAR access and fair-use guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
+
+```sh
+python3 -m backend.market_history_ingest \
+  --database /path/to/private/sec-cache/market-history.sqlite3 \
+  --sec-cache-directory /path/to/private/sec-cache \
+  --symbol IBM --symbol DDOG
 ```
 
 Kea can also stream issuer records from an official `companyfacts.zip` acquired from the SEC. It retains the ZIP checksum, acquisition time and original issuer bytes. The importer processes one issuer per transaction and reports missing, invalid and newly indexed members, so a batch can be retried. Start with selected CIKs or omit the CIK filter to backfill the whole archive. [SEC bulk archive](https://www.sec.gov/search-filings/edgar-application-programming-interfaces#bulk-data)
