@@ -46,7 +46,7 @@ struct CompanyLatestReportSection: View {
             .sign(strategy: .always(includingZero: false)).locale(locale))
         return VStack(alignment: .leading, spacing: 7) {
             Text("Earnings release revenue").font(.headline).accessibilityAddTraits(.isHeader)
-            FinancialNumberText(text: amount, value: figure.current.amountMillions, contextID: context)
+            FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
                 .font(.display(.title2)).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ struct CompanyLatestReportSection: View {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.subheadline.weight(.semibold))
-                        FinancialNumberText(text: amount, value: report.current.amount, contextID: context)
+                        FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
                             .font(.display(.title2)).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
                         Text("\(report.currency) · \(report.basis)").font(.caption).foregroundStyle(Palette.muted)
@@ -136,6 +136,15 @@ struct CompanyLatestReportSection: View {
 
     private func format(_ amount: Decimal) -> String {
         amount.formatted(.number.precision(.fractionLength(0...8)).locale(locale))
+    }
+
+    /// The same exact, locale-formatted amount with an invisible break opportunity after each
+    /// grouping separator. A long amount at large text sizes then wraps between digit groups
+    /// ("1,077,000," then "000,000") instead of splitting a group. Nothing changes where the
+    /// amount fits on one line, and the spoken label uses the unmodified amount.
+    private func wrappable(_ amount: String) -> String {
+        guard let separator = locale.groupingSeparator, !separator.isEmpty else { return amount }
+        return amount.replacingOccurrences(of: separator, with: separator + "\u{200B}")
     }
 
     @MainActor private func load(_ current: Request, for company: ResearchCompany) async {
