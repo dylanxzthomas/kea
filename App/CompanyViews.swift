@@ -1246,13 +1246,12 @@ private struct ComparisonFigures {
 }
 
 private enum ComparisonFilter: String, CaseIterable {
-    case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%", custom = "My screen"
+    case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
     func includes(_ figures: ComparisonFigures?) -> Bool {
         switch self {
         case .all: true
         case .growth: figures?.growth.map { $0 >= Decimal(1) / 10 } ?? false
         case .profitable: figures?.operatingMargin.map { $0 > 0 } ?? false
-        case .custom: false
         }
     }
 }
@@ -1282,6 +1281,24 @@ private struct SavedCompanyScreen: Codable, Equatable {
     }
 }
 
+private struct NamedCompanyScreen: Identifiable, Codable, Equatable {
+    var id = UUID().uuidString
+    var name = ""
+    var criteria = SavedCompanyScreen()
+
+    static func library(from data: Data) -> [Self] {
+        if let screens = try? JSONDecoder().decode([Self].self, from: data) { return screens }
+        guard let legacy = try? JSONDecoder().decode(SavedCompanyScreen.self, from: data) else { return [] }
+        return [Self(id: "legacy-my-screen", name: "My screen", criteria: legacy)]
+    }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func hasDuplicateName(in screens: [Self]) -> Bool {
+        screens.contains { $0.id != id && $0.name.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame }
+    }
+}
+
 private struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1291,7 +1308,9 @@ private struct CompanyComparisonDesk: View {
     private let comparisonLimit = 4
 
     @State private var period: Period
-    @State private var filter = ComparisonFilter.all
+    private enum Filter: Hashable { case preset(ComparisonFilter), saved(String) }
+    private let restoreFilter: Bool
+    @State private var filter = Filter.preset(.all)
     @State private var selections: [String]
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
     @State private var finished = false
@@ -1299,17 +1318,31 @@ private struct CompanyComparisonDesk: View {
 
     @State private var samplePreview = false
     @State private var editingScreen = false
-    @State private var screenDraft = SavedCompanyScreen()
+    @State private var screenDraft = NamedCompanyScreen()
+    @AppStorage("kea.comparison.activeScreen") private var lastScreenID = ""
     @AppStorage("kea.comparison.savedScreen") private var screenData = Data()
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
 
     init(initialTicker: String? = nil, initialPeriod: Period = .annual, openFinancials: @escaping (String, Period) -> Void) {
         self.openFinancials = openFinancials
+        restoreFilter = initialTicker == nil
         _period = State(initialValue: initialPeriod)
         _selections = State(initialValue: initialTicker.map { [$0] } ?? [])
     }
 
-    private var savedScreen: SavedCompanyScreen? { try? JSONDecoder().decode(SavedCompanyScreen.self, from: screenData) }
+    private var screens: [NamedCompanyScreen] { NamedCompanyScreen.library(from: screenData) }
+
+    private var selectedScreen: NamedCompanyScreen? {
+        guard case .saved(let id) = filter else { return nil }
+        return screens.first { $0.id == id }
+    }
+
+    private func select(_ value: Filter) {
+        filter = value
+        if let screen = selectedScreen { period = screen.criteria.period }
+        if restoreFilter { lastScreenID = selectedScreen?.id ?? "" }
+    }
+
     private var demo: Bool { store.mode == .demo || samplePreview }
     private var companies: [ResearchCompany] {
         if demo { return store.companies }
@@ -1335,26 +1368,44 @@ private struct CompanyComparisonDesk: View {
                         Button("Explore a sample comparison") { samplePreview = true }
                             .buttonStyle(SecondaryButtonStyle())
                     } else {
-                        Picker("Reporting period", selection: $period) {
+                        Picker("Reporting period", selection: Binding(get: { period }, set: { next in
+                            if let screen = selectedScreen, screen.criteria.period != next { select(.preset(.all)) }
+                            period = next
+                        })) {
                             ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
                         if !selections.isEmpty { comparisonTable }
                         HStack {
                             Text("Screener").font(.headline)
                             Spacer()
-                            Picker("Filter", selection: $filter) {
-                                ForEach(ComparisonFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            Picker("Filter", selection: Binding(get: { filter }, set: select)) {
+                                ForEach(ComparisonFilter.allCases, id: \.self) { preset in
+                                    Text(preset.rawValue).tag(Filter.preset(preset))
+                                }
+                                if !screens.isEmpty {
+                                    Section("Saved screens") {
+                                        ForEach(screens) { screen in Text(screen.name).tag(Filter.saved(screen.id)) }
+                                    }
+                                }
                             }.pickerStyle(.menu)
                         }
-                        Button(savedScreen == nil ? "Create a screen" : "Edit my screen") {
-                            screenDraft = savedScreen ?? SavedCompanyScreen(period: period)
-                            editingScreen = true
+                        HStack(spacing: 24) {
+                            Button("Create a screen") {
+                                screenDraft = NamedCompanyScreen(criteria: SavedCompanyScreen(period: period))
+                                editingScreen = true
+                            }
+                            if let selectedScreen {
+                                Button("Edit screen") {
+                                    screenDraft = selectedScreen
+                                    editingScreen = true
+                                }
+                            }
                         }.font(.subheadline.weight(.semibold))
                         let visible = screenedCompanies
                         if !demo && !finished { ProgressView("Reading filings…") }
                         if visible.isEmpty && (finished || demo) {
                             Text("No companies with available figures meet this filter.").font(.subheadline)
-                            if filter != .all { Button("Show all companies") { filter = .all } }
+                            if filter != .preset(.all) { Button("Show all companies") { select(.preset(.all)) } }
                         }
                         ForEach(visible) { company in
                             screenRow(company)
@@ -1367,13 +1418,9 @@ private struct CompanyComparisonDesk: View {
             .navigationTitle("Screen and compare").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task(id: LoadKey(attempt: attempt, companies: companies)) { await load() }
-            .onChange(of: filter) { _, next in
-                guard next == .custom else { return }
-                if let savedScreen { period = savedScreen.period }
-                else {
-                    filter = .all
-                    screenDraft = SavedCompanyScreen(period: period)
-                    editingScreen = true
+            .onAppear {
+                if restoreFilter, let screen = screens.first(where: { $0.id == lastScreenID }) {
+                    select(.saved(screen.id))
                 }
             }
             .sheet(isPresented: $editingScreen) { screenEditor }
@@ -1383,7 +1430,8 @@ private struct CompanyComparisonDesk: View {
     private struct LoadKey: Hashable { let attempt: Int; let companies: [ResearchCompany] }
 
     private var screenedCompanies: [ResearchCompany] {
-        guard filter == .custom, let savedScreen else { return companies.filter { filter.includes(figures($0.symbol)) } }
+        if case .preset(let preset) = filter { return companies.filter { preset.includes(figures($0.symbol)) } }
+        guard let savedScreen = selectedScreen?.criteria else { return companies }
         return companies.filter { savedScreen.includes(figures($0.symbol)) }.sorted { left, right in
             switch (savedScreen.sortValue(figures(left.symbol)), savedScreen.sortValue(figures(right.symbol))) {
             case let (lhs?, rhs?) where lhs != rhs: return lhs > rhs
@@ -1397,27 +1445,39 @@ private struct CompanyComparisonDesk: View {
     private var screenEditor: some View {
         NavigationStack {
             Form {
-                Picker("Reporting period", selection: $screenDraft.period) {
+                Section("Screen name") {
+                    TextField("Name", text: $screenDraft.name)
+                        .textInputAutocapitalization(.sentences)
+                    if screenDraft.hasDuplicateName(in: screens) {
+                        Text("A saved screen already uses this name.").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                Picker("Reporting period", selection: $screenDraft.criteria.period) {
                     ForEach(Period.allCases) { period in Text(period.rawValue).tag(period) }
                 }
-                threshold("Minimum revenue growth", value: $screenDraft.growth)
-                threshold("Minimum operating margin", value: $screenDraft.margin)
-                Picker("Sort by", selection: $screenDraft.sort) {
+                threshold("Minimum revenue growth", value: $screenDraft.criteria.growth)
+                threshold("Minimum operating margin", value: $screenDraft.criteria.margin)
+                Picker("Sort by", selection: $screenDraft.criteria.sort) {
                     ForEach(SavedCompanyScreen.Sort.allCases, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
                 }
             }
-            .navigationTitle("My stock screen")
+            .navigationTitle(screens.contains { $0.id == screenDraft.id } ? "Edit screen" : "New screen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingScreen = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let data = try? JSONEncoder().encode(screenDraft) else { return }
+                        var updated = screens
+                        var entry = screenDraft
+                        entry.name = entry.trimmedName
+                        if let index = updated.firstIndex(where: { $0.id == entry.id }) { updated[index] = entry }
+                        else { updated.append(entry) }
+                        guard let data = try? JSONEncoder().encode(updated) else { return }
                         screenData = data
-                        period = screenDraft.period
-                        filter = .custom
+                        select(.saved(entry.id))
                         editingScreen = false
                     }
+                    .disabled(screenDraft.trimmedName.isEmpty || screenDraft.hasDuplicateName(in: screens))
                 }
             }
         }

@@ -36,6 +36,17 @@
         precondition(screen.sortValue(available) == available.operatingMargin)
         let stored = try! JSONEncoder().encode(screen)
         precondition(try! JSONDecoder().decode(SavedCompanyScreen.self, from: stored) == screen)
-        print("Stock screening and comparison projection passed.")
+        let migrated = NamedCompanyScreen.library(from: stored)
+        precondition(migrated.count == 1 && migrated[0].name == "My screen" && migrated[0].criteria == screen)
+        precondition(NamedCompanyScreen.library(from: stored) == migrated, "A legacy record must keep a stable selection ID")
+        let secondScreen = NamedCompanyScreen(name: " Annual margin ", criteria: .init(period: .annual, growth: nil, margin: 15, sort: .ticker))
+        precondition(secondScreen.trimmedName == "Annual margin" && !secondScreen.hasDuplicateName(in: migrated))
+        let screens = migrated + [secondScreen]
+        let roundTrip = NamedCompanyScreen.library(from: try! JSONEncoder().encode(screens))
+        precondition(roundTrip == screens && roundTrip[0].id != roundTrip[1].id)
+        let duplicate = NamedCompanyScreen(name: " MY SCREEN ")
+        precondition(duplicate.hasDuplicateName(in: screens) && !migrated[0].hasDuplicateName(in: screens))
+        precondition(NamedCompanyScreen.library(from: Data()).isEmpty)
+        print("Stock screening, saved-screen migration and comparison projection passed.")
     }
 }
