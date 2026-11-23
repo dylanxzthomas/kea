@@ -9,6 +9,7 @@ from unittest.mock import Mock
 from backend.documents import DocumentClient, FetchResponse, MAX_DOCUMENT_BYTES
 from backend.source_documents import FilingIdentity, MAX_INDEX_BYTES
 from backend.tsm_quarter import TSMQuarterError, acquire_tsm_quarter, extract_tsm_quarter
+from tests.test_earnings_headline import _row
 
 
 FILING = FilingIdentity("0001046179", "0001046179-27-999999", "6-K", "authored-cover.htm", "2027-11-12T11:05:00Z")
@@ -69,6 +70,26 @@ def report_response(*, header=HEADER, statement=None, basis=BASIS, url=REPORT_UR
     return FetchResponse(200, html.encode(), url)
 
 
+def statement_with_eps(*, note_prior="10.50"):
+    printed = ("$20.12", "$10.50", "$60.00", "$30.00")
+
+    def numbers(label, columns, amounts, width):
+        return _row((0, 1, label), *((i, i + 1, value) for i, value in zip(columns, amounts)), width=width)
+
+    statement = table()
+    continuation = (statement.rsplit("<tr>", 1)[0]
+                    + _row((0, 1, "Earnings per share (NT$, Note 25)"), width=17)
+                    + numbers("Basic earnings per share", (2, 6, 10, 14), printed, 17)
+                    + numbers("Diluted earnings per share", (2, 6, 10, 14), printed, 17) + "</table>")
+    note = ("<p>25. EARNINGS PER SHARE</p><table>"
+            + _row((2, 5, "Three Months Ended September 30"), (6, 9, "Nine Months Ended September 30"), width=9)
+            + _row((2, 3, "2027"), (4, 5, "2026"), (6, 7, "2027"), (8, 9, "2026"), width=9)
+            + numbers("Basic EPS", (2, 4, 6, 8), printed, 9)
+            + numbers("Diluted EPS", (2, 4, 6, 8), ("$20.12", "$" + note_prior, "$60.00", "$30.00"), 9)
+            + "</table>")
+    return statement + HEADER + continuation + note
+
+
 def extract(*, filing=FILING, index=None, report=None, report_at=REPORT_AT):
     return extract_tsm_quarter(
         filing, index=index or index_response(), index_retrieved_at=INDEX_AT,
@@ -77,6 +98,17 @@ def extract(*, filing=FILING, index=None, report=None, report_at=REPORT_AT):
 
 
 class TSMQuarterTests(unittest.TestCase):
+    def test_eps_uses_the_standalone_columns_in_the_statement_and_note(self):
+        result = extract(report=report_response(statement=statement_with_eps()))
+        self.assertEqual(result.diluted_eps, (Decimal("20.12"), Decimal("10.50")))
+        for statement in (statement_with_eps(note_prior="11.00"),
+                          statement_with_eps().replace("Diluted earnings per share", "US dollars per ADR"),
+                          statement_with_eps().replace(">Nine Months Ended September 30", ">Six Months Ended September 30", 1)):
+            with self.subTest(statement=statement[-520:]):
+                changed = extract(report=report_response(statement=statement))
+                self.assertIsNone(changed.diluted_eps)
+                self.assertEqual(changed.current, result.current)
+
     def test_exact_quarter_and_comparison_columns_preserve_source_receipts(self):
         report = report_response()
         result = extract(report=report)

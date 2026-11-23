@@ -251,11 +251,23 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
-    static func filedResults(_ filing: OwnerTSMQuarterReport?) -> [Self] {
-        guard let filing, let report = filing.report, let date = ResearchDate.parse(report.filedAt),
-              let source = URL(string: report.exhibitUrl) else { return [] }
-        return [Self(id: "sec:\(filing.cik):\(report.accession)", symbol: filing.symbol, date: date,
-                     kind: .filing, periodEnd: report.current.periodEnd, source: source)]
+    static func filedResults(_ filing: OwnerTSMQuarterReport?, now: Date = Date()) -> [Self] {
+        guard let filing else { return [] }
+        return filing.verifiedReports(now: now).compactMap { report in
+            guard let date = ResearchDate.parse(report.filedAt), let source = URL(string: report.exhibitUrl) else { return nil }
+            let result: EarningsCalendarResult?
+            if let eps = report.verifiedDilutedEPS, let hash = report.dilutedEps?.sourceSha256,
+               let current = report.current.amount, let prior = report.prior.amount, let growth = report.yearOverYear {
+                result = .pair(revenue: .init(current: .init(periodEnd: report.current.periodEnd, amountMillions: current / 1_000_000),
+                                             prior: .init(periodEnd: report.prior.periodEnd, amountMillions: prior / 1_000_000),
+                                             changePercent: growth * 100, currency: report.currency, exhibit: source, sourceSHA256: hash), eps: eps)
+            } else {
+                result = nil
+            }
+            return Self(id: "sec:\(filing.cik):\(report.accession)", symbol: filing.symbol, date: date,
+                        kind: .filing, periodEnd: report.current.periodEnd,
+                        source: result == nil ? source : URL(string: report.filingUrl), result: result)
+        }
     }
 
     static func merge(releases: [Self], filings: [Self]) -> [Self] {
@@ -738,14 +750,15 @@ struct EarningsCalendarView: View {
                 }
                 if let eps = result.eps, let change = result.epsChange {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
+                    let unit = eps.currency == "TWD" ? "per ordinary share" : "per share"
                     resultLine("Diluted EPS", current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
-                               detail: "\(signed) per share from \(EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))")
+                               detail: "\(signed) \(unit) from \(EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))")
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."
                                             : "Diluted EPS isn't verified in this exhibit.")
                         .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
-                CompactSECFilingLink(title: "Original earnings exhibit", url: result.exhibit)
+                CompactSECFilingLink(title: event.symbol == "TSM" ? "Original Form 6-K financial statements" : "Original earnings exhibit", url: result.exhibit)
             }
             .padding(.top, 6)
         } label: {

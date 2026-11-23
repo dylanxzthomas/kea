@@ -770,6 +770,18 @@ struct OwnerTSMQuarterReport: Decodable {
     typealias Period = OwnerReportedRevenuePeriod
 
     struct Report: Decodable {
+        struct DilutedEPS: Decodable {
+            let unit: String
+            let current: String
+            let prior: String
+            let sourceSha256: String
+
+            static func amount(_ printed: String) -> Decimal? {
+                guard printed.range(of: #"\A(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\z"#, options: .regularExpression) != nil else { return nil }
+                return Decimal(string: printed, locale: Locale(identifier: "en_US_POSIX"))
+            }
+        }
+
         let accession: String
         let filingUrl: String
         let exhibitUrl: String
@@ -779,8 +791,18 @@ struct OwnerTSMQuarterReport: Decodable {
         let accountingBasis: String
         let current: Period
         let prior: Period
+        let dilutedEps: DilutedEPS?
 
         var yearOverYear: Decimal? { current.change(from: prior) }
+
+        var verifiedDilutedEPS: OwnerFilingWatch.VerifiedEPS? {
+            guard let eps = dilutedEps, eps.unit == "TWD per diluted ordinary share",
+                  eps.sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  let currentValue = DilutedEPS.amount(eps.current), let priorValue = DilutedEPS.amount(eps.prior),
+                  let exhibit = URL(string: exhibitUrl) else { return nil }
+            return .init(current: .init(end: current.periodEnd, amount: currentValue), prior: .init(end: prior.periodEnd, amount: priorValue),
+                         currency: currency, exhibit: exhibit)
+        }
     }
 
     let schemaVersion: String
@@ -821,14 +843,18 @@ struct OwnerTSMQuarterReport: Decodable {
         if let report, !Self.verified(report, now: now) { throw OwnerResearchError.invalidResponse }
     }
 
-    func historyPoints(now: Date = Date()) -> [OwnerFinancialHistory.Point] {
+    func verifiedReports(now: Date = Date()) -> [Report] {
         guard let report, Self.verified(report, now: now) else { return [] }
         let earlier = earlierReports.filter {
             $0.current.periodEnd < report.current.periodEnd && Self.verified($0, now: now)
         }.sorted { ($0.current.periodEnd, $0.filedAt, $0.retrievedAt) > ($1.current.periodEnd, $1.filedAt, $1.retrievedAt) }
-        var points: [String: OwnerFinancialHistory.Point] = [:]
         var seen = Set<String>()
-        for filing in [report] + earlier where seen.insert(filing.current.periodEnd).inserted {
+        return ([report] + earlier).filter { seen.insert($0.current.periodEnd).inserted }
+    }
+
+    func historyPoints(now: Date = Date()) -> [OwnerFinancialHistory.Point] {
+        var points: [String: OwnerFinancialHistory.Point] = [:]
+        for filing in verifiedReports(now: now) {
             for period in [filing.current, filing.prior] where points[period.periodEnd] == nil {
                 points[period.periodEnd] = .init(value: period.value, periodStart: period.periodStart, periodEnd: period.periodEnd,
                                                 form: "6-K", filedAt: filing.filedAt, accession: filing.accession, filingUrl: filing.exhibitUrl)
@@ -850,7 +876,8 @@ struct OwnerTSMQuarterReport: Decodable {
               let retrieved = OwnerFilingCheckValidator.timestamp(report.retrievedAt),
               current.end <= filed, filed <= retrieved, retrieved <= now.addingTimeInterval(60),
               Self.calendar.date(byAdding: .year, value: -1, to: current.start) == prior.start,
-              Self.calendar.date(byAdding: .year, value: -1, to: current.end) == prior.end else {
+              Self.calendar.date(byAdding: .year, value: -1, to: current.end) == prior.end,
+              report.dilutedEps == nil || report.verifiedDilutedEPS != nil else {
             return false
         }
         return true

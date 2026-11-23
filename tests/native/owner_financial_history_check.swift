@@ -548,6 +548,20 @@ import Foundation
 
         let receipt = try validate(report)
         precondition(receipt.report?.yearOverYear == Decimal(string: "0.3"))
+        precondition(receipt.report?.verifiedDilutedEPS == nil)
+        let eps = ["unit": "TWD per diluted ordinary share", "current": "27.25", "prior": "15.36",
+                   "source_sha256": String(repeating: "a", count: 64)]
+        let withEPS = try validate(report.merging(["diluted_eps": eps]) { _, new in new })
+        precondition(withEPS.report?.verifiedDilutedEPS?.currency == "TWD")
+        precondition(withEPS.report?.verifiedDilutedEPS?.current.amount == Decimal(string: "27.25"))
+        precondition(withEPS.report?.verifiedDilutedEPS?.prior.end == "2025-06-30")
+        for change in [["unit": "USD per ADR"], ["prior": "15.3"], ["source_sha256": "invented"]] {
+            let invalid = eps.merging(change) { _, new in new }
+            do {
+                _ = try validate(report.merging(["diluted_eps": invalid]) { _, new in new })
+                preconditionFailure("Invalid per-share data accepted")
+            } catch OwnerResearchError.invalidResponse { }
+        }
         let now = ISO8601DateFormatter().date(from: attempt)!
         precondition(receipt.historyPoints(now: now).count == 2)
         let earlyID = "0001046179-26-000001"

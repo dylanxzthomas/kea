@@ -684,6 +684,7 @@ private struct OwnerTSMFiledQuarterView: View {
                     OwnerReportedRevenueCard(accession: report.accession, currency: report.currency, basis: report.accountingBasis,
                                              filedAt: report.filedAt, current: report.current, prior: report.prior,
                                              periodLabel: "Three months to", sourceTitle: "Open the consolidated report", sourceURL: report.exhibitUrl)
+                    if let eps = report.verifiedDilutedEPS { TSMFiledEPSComparison(eps: eps) }
                     let points = value.historyPoints()
                     if points.count > 2 {
                         quarterHistory(points, latest: report)
@@ -723,6 +724,24 @@ private struct OwnerTSMFiledQuarterView: View {
                 }
             }
         }
+    }
+}
+
+struct TSMFiledEPSComparison: View {
+    let eps: OwnerFilingWatch.VerifiedEPS
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let amount = eps.current.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
+        let prior = eps.prior.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Diluted EPS · TWD per ordinary share").font(.caption).foregroundStyle(Palette.muted)
+            FinancialNumberText(text: amount, value: eps.current.amount, contextID: eps.exhibit.absoluteString + "|" + eps.current.end)
+                .font(.headline).monospacedDigit()
+            Text("\(prior) for the quarter ended \(ResearchDate.display(eps.prior.end))")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

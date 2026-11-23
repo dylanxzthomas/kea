@@ -11,12 +11,12 @@ from unittest.mock import Mock, patch
 
 from backend.documents import AUTOMATIC_STREAM_BUDGET_SECONDS, DocumentClient, FetchResponse
 from backend.owner_api import OwnerResearchService
-from backend.owner_quarter_report import HISTORY_RECEIPT_NAME, RECEIPT_NAME, OwnerQuarterReport, QuarterReportUnavailable
+from backend.owner_quarter_report import HISTORY_RECEIPT_NAME, RECEIPT_NAME, OwnerQuarterReport, QuarterReportUnavailable, _encode, _retain
 from backend.research_api import CACHE_TTL_SECONDS, ResearchError, SECClient, SubmissionsSnapshot
 from backend.source_documents import FilingIdentity
-from backend.tsm_quarter import TSMQuarterError
+from backend.tsm_quarter import TSMQuarterError, extract_tsm_quarter
 from tests.test_owner_api import request
-from tests.test_tsm_quarter import FILENAME, FILING, INDEX_AT, REPORT_AT, index_response, report_response, table
+from tests.test_tsm_quarter import FILENAME, FILING, INDEX_AT, REPORT_AT, index_response, report_response, statement_with_eps, table
 
 
 TARGET = "/owner/v1/quarter-report?symbol=TSM"
@@ -70,6 +70,27 @@ class OwnerQuarterReportTests(unittest.TestCase):
         self.quarters = OwnerQuarterReport(self.metadata, self.documents)
         self.repository = Mock()
         self.service = OwnerResearchService(self.repository, owner_inspection=True, quarter_report=self.quarters)
+
+    def test_same_source_can_enrich_legacy_revenue_without_rewriting_it(self):
+        body = report_response(statement=statement_with_eps(), url=PARENT.document_url(FILENAME))
+        parsed = extract_tsm_quarter(PARENT, index=index_response(filing=PARENT), index_retrieved_at=INDEX_AT,
+                                     report=body, report_retrieved_at=REPORT_AT)
+        self.assertIsNotNone(parsed.diluted_eps)
+        old = _encode(replace(parsed, diluted_eps=None))
+        with TemporaryDirectory() as scratch:
+            directory = Path(scratch).resolve()
+            legacy = directory / "tsm-quarter-report-v1.receipt"
+            legacy.write_bytes(old)
+            legacy.chmod(0o400)
+            unmatched = _retain(directory, replace(parsed, report_sha256="a" * 64), now=REPORT_AT)
+            self.assertNotIn("diluted_eps", unmatched.record["report"])
+            receipt = _retain(directory, parsed, now=REPORT_AT)
+            self.assertEqual(receipt.record["report"]["diluted_eps"], {
+                "current": "20.12", "prior": "10.50", "unit": "TWD per diluted ordinary share",
+                "source_sha256": sha256(body.body).hexdigest(),
+            })
+            self.assertEqual((legacy.read_bytes(), receipt.record["report"]["retrieved_at"]), (old, REPORT_AT))
+            self.assertEqual((directory / RECEIPT_NAME).read_bytes(), receipt.data)
 
     def test_normal_entry_point_uses_strict_projection_and_keeps_retrieval_clock(self):
         status, payload, _ = request(self.service, TARGET)

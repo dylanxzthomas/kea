@@ -17,6 +17,8 @@ struct CompanyLatestReport: Equatable {
     let form: String
     let filedAt: String
     let change: Decimal?
+    var accession: String? = nil
+    var dilutedEPS: OwnerFilingWatch.VerifiedEPS? = nil
 
     static func from(_ history: OwnerFinancialHistory, for company: ResearchCompany) -> Self? {
         guard history.symbol == company.symbol, history.cik == company.cik else { return nil }
@@ -36,19 +38,24 @@ struct CompanyLatestReport: Equatable {
         }
         let prior = pair.flatMap { period($0.prior) }
         return .init(current: current, prior: prior, quarterly: quarterly, currency: currency, basis: basis,
-                     form: reported.form, filedAt: reported.filedAt, change: prior == nil ? nil : pair.map { $0.percent / 100 })
+                     form: reported.form, filedAt: reported.filedAt, change: prior == nil ? nil : pair.map { $0.percent / 100 },
+                     accession: reported.accession)
     }
 
     static func from(_ receipt: OwnerTSMQuarterReport, for company: ResearchCompany) -> Self? {
         guard receipt.symbol == company.symbol, receipt.cik == company.cik, let report = receipt.report else { return nil }
-        return filed(current: report.current, prior: report.prior, quarterly: true, currency: report.currency,
-                     basis: report.accountingBasis, form: "6-K", filedAt: report.filedAt, url: report.exhibitUrl)
+        var latest = filed(current: report.current, prior: report.prior, quarterly: true, currency: report.currency,
+                           basis: report.accountingBasis, form: "6-K", filedAt: report.filedAt, url: report.exhibitUrl,
+                           accession: report.accession)
+        latest?.dilutedEPS = report.verifiedDilutedEPS
+        return latest
     }
 
     static func from(_ receipt: OwnerANTAnnualReport, for company: ResearchCompany) -> Self? {
         guard receipt.symbol == company.symbol, receipt.cik == company.cik, let report = receipt.report else { return nil }
         return filed(current: report.current, prior: report.prior, quarterly: false, currency: report.currency,
-                     basis: report.accountingBasis, form: "424B4", filedAt: report.filedAt, url: report.originalUrl)
+                     basis: report.accountingBasis, form: "424B4", filedAt: report.filedAt, url: report.originalUrl,
+                     accession: report.accession)
     }
 
     /// At the same dates and duration, prefer the verified issuer-specific report.
@@ -75,13 +82,13 @@ struct CompanyLatestReport: Equatable {
 
     private static func filed(current: OwnerReportedRevenuePeriod, prior: OwnerReportedRevenuePeriod,
                               quarterly: Bool, currency: String, basis: String, form: String,
-                              filedAt: String, url: String) -> Self? {
+                              filedAt: String, url: String, accession: String) -> Self? {
         guard let amount = current.amount, let filingURL = secURL(url) else { return nil }
         let latest = Period(start: current.periodStart, end: current.periodEnd, amount: amount, filingURL: filingURL)
         let change = current.change(from: prior).flatMap { $0.isNaN ? nil : $0 }
         let previous = prior.amount.map { Period(start: prior.periodStart, end: prior.periodEnd, amount: $0, filingURL: filingURL) }
         return .init(current: latest, prior: previous, quarterly: quarterly, currency: currency,
-                     basis: basis, form: form, filedAt: filedAt, change: change)
+                     basis: basis, form: form, filedAt: filedAt, change: change, accession: accession)
     }
 
     private static func secURL(_ value: String) -> URL? {

@@ -100,6 +100,19 @@
         precondition(eps.prior?.source.absoluteString == filing("0001045810-24-000029"))
         precondition(same.epsSource == nil, "same filing as revenue: no separate link")
 
+        let tsmURL = URL(string: "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/tsm-fixture.htm")!
+        let tsmCurrent = CompanyLatestReport.Period(start: "2026-07-01", end: "2026-09-30", amount: 147_000_000, filingURL: tsmURL)
+        let tsmPrior = CompanyLatestReport.Period(start: "2025-07-01", end: "2025-09-30", amount: 100_000_000, filingURL: tsmURL)
+        let tsmEPS = OwnerFilingWatch.VerifiedEPS(current: .init(end: tsmCurrent.end, amount: 29),
+                                                   prior: .init(end: tsmPrior.end, amount: 17), currency: "TWD", exhibit: tsmURL)
+        var tsm = CompanyLatestReport(current: tsmCurrent, prior: tsmPrior, quarterly: true, currency: "TWD", basis: "Taiwan-endorsed IAS 34",
+                                      form: "6-K", filedAt: "2026-11-13", change: nil, accession: "0001046179-26-000801", dilutedEPS: tsmEPS)
+        let supplemental = ComparisonFigures(report: tsm)
+        guard case .success(let ordinary) = supplemental.eps else { preconditionFailure("Filed TWD EPS for the supplemental quarter") }
+        precondition(ordinary.unit == "TWD per diluted ordinary share" && ordinary.prior?.change == 12 && ordinary.source == tsmURL)
+        tsm.dilutedEPS = .init(current: tsmEPS.current, prior: tsmEPS.prior, currency: "USD", exhibit: tsmURL)
+        precondition(ComparisonFigures(report: tsm).eps == .failure(.notInReport))
+
         // From a separate validated statement: its own original link.
         let separate = annual("2.94", start: "2024-01-29", end: "2025-01-26", accession: "0001045810-25-000031")
         let split = ComparisonFigures(history: history(eps: [separate, prior]), quarterly: false, company: nvda)!

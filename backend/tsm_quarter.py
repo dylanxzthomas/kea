@@ -30,6 +30,8 @@ _REGULATOR = (
 )
 _BASIS = "ias 34 interim financial reporting endorsed and issued into effect by the fsc"
 _EDGAR_ZONE = ZoneInfo("America/New_York")
+_EPS_NOTE = "25. earnings per share"
+_EPS_AMOUNT = re.compile(r"\$(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\Z", re.ASCII)
 
 
 class TSMQuarterError(ValueError):
@@ -58,6 +60,7 @@ class TSMQuarterComparison:
     unit: str = "TWD"
     accounting_basis: str = "Taiwan-endorsed IAS 34"
     scope: str = "consolidated"
+    diluted_eps: tuple[Decimal, Decimal] | None = None
 
     @property
     def percent_change(self):
@@ -220,6 +223,59 @@ def _quarter_tables(html, period_end, *, disclosure_heading=None):
     return _table_values(matches[0][1], period_end), parser.tables
 
 
+def _reported_diluted_eps(tables, period_end):
+    headings = f"{_ISSUER} {_HEADING} {_UNITS}"
+    income_tables, eps_tables, notes = [], [], []
+    for context, table in tables:
+        rows = [list(_coordinates(row)) for row in table if any(cell.text for cell in row)]
+        if context.endswith(_EPS_NOTE):
+            notes.append(rows)
+        if not context.endswith(headings):
+            continue
+        if any(_LABEL.fullmatch(row[0][2]) for row in rows):
+            income_tables.append(rows)
+        if any(row[0][2] == "diluted earnings per share" for row in rows):
+            eps_tables.append(rows)
+    if len(notes) != 1 or len(income_tables) != 1 or len(eps_tables) != 1:
+        return None
+    income, statement = income_tables[0], eps_tables[0]
+    note = notes[0]
+    headings_at = [i for i, row in enumerate(statement) if row == [(0, 1, "earnings per share (nt$, note 25)")]]
+    if len(note) != 4 or statement[:3] != income[:3] or len(headings_at) != 1:
+        return None
+    starts = [start for start, _, label in income[2] if label == "amount"]
+    slotted = [(column, column + 1) for column in starts]
+    if len(slotted) not in (2, 4):
+        return None
+    start = headings_at[0] + 1
+    month, total = _INTERIM_PERIODS[period_end.month]
+    label = f"{month} {period_end.day}"
+    groups = [(1, 4, f"three months ended {label}")] if total is None else [
+        (2, 5, f"three months ended {label}"), (6, 9, f"{total} months ended {label}"),
+    ]
+    note_columns = [(i, i + 1) for i in ((1, 3) if total is None else (2, 4, 6, 8))]
+    years = [str(period_end.year), str(period_end.year - 1)] * len(groups)
+    if note[:2] != [groups, [(left, right, year) for (left, right), year in zip(note_columns, years)]]:
+        return None
+
+    def read(rows, labels, columns):
+        if len(rows) != 2:
+            return None
+        result = []
+        for row, label in zip(rows, labels):
+            if (not row or row[0] != (0, 1, label) or [(a, b) for a, b, _ in row[1:]] != columns
+                    or any(not _EPS_AMOUNT.fullmatch(value) for _, _, value in row[1:])):
+                return None
+            result.append(tuple(Decimal(value[1:]) for _, _, value in row[1:]))
+        return result
+
+    printed = read(statement[start:start + 2], ("basic earnings per share", "diluted earnings per share"), slotted)
+    footnote = read(note[2:], ("basic eps", "diluted eps"), note_columns)
+    if printed is None or printed != footnote:
+        return None
+    return printed[1][:2]
+
+
 def _check_filing(filing):
     if not isinstance(filing, FilingIdentity) or filing.cik != _TSM_CIK or filing.form != "6-K":
         raise TSMQuarterError("Only a verified TSM Form 6-K may select this report.")
@@ -268,11 +324,19 @@ def _extract_report(source, filed_at, period_end, report, retrieved_at):
     _check_response(report, source.source_url, MAX_DOCUMENT_BYTES)
     if _stamp(retrieved_at) < _stamp(source.index_retrieved_at):
         raise TSMQuarterError("Report retrieval cannot precede verification of its SEC index.")
-    values, _ = _quarter_tables(_decode_html(report.body, report.content_type), period_end)
+    html = _decode_html(report.body, report.content_type)
+    try:
+        values, tables = _quarter_tables(html, period_end, disclosure_heading=_EPS_NOTE)
+        diluted_eps = _reported_diluted_eps(tables, period_end)
+    except TSMQuarterError:
+        # The consolidated revenue remains usable if an additional EPS note has an unsupported layout.
+        values, _ = _quarter_tables(html, period_end)
+        diluted_eps = None
     ends = (period_end, period_end.replace(year=period_end.year - 1))
     current, prior = (QuarterRevenue(end.replace(month=end.month - 2, day=1), end, value)
                       for end, value in zip(ends, values))
-    return TSMQuarterComparison(source, filed_at, retrieved_at, sha256(report.body).hexdigest(), current, prior)
+    return TSMQuarterComparison(source, filed_at, retrieved_at, sha256(report.body).hexdigest(), current, prior,
+                                diluted_eps=diluted_eps)
 
 
 def extract_tsm_quarter(filing: FilingIdentity, *, index: FetchResponse, index_retrieved_at: str,

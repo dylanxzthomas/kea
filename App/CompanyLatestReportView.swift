@@ -109,6 +109,7 @@ struct CompanyLatestReportSection: View {
             .accessibilityHint("Opens Financials for \(company.symbol)")
             .accessibilityIdentifier("company.reported-revenue.financials")
 
+            if let eps = report.dilutedEPS { TSMFiledEPSComparison(eps: eps) }
             if let prior = report.prior {
                 DisclosureGroup("Prior-year period") {
                     VStack(alignment: .leading, spacing: 4) {

@@ -1297,7 +1297,7 @@ private struct ComparisonFigures: ScreenableFigures {
         operatingMargin = nil
         filing = report.current.filingURL
         cash = .unavailable(.notInReport)
-        eps = .failure(.notInReport)
+        eps = ComparisonEPS.from(report).map(Result.success) ?? .failure(.notInReport)
     }
 
     init?(sample metrics: [SampleCompanyProfile.Metric], symbol: String, period selection: FinancialHistorySelection.Period) {
@@ -1356,7 +1356,17 @@ struct ComparisonEPS: Equatable {
     /// Nil when no single comparable prior-year period exists.
     let prior: Prior?
 
-    var unit: String { "\(currency) per diluted share" }
+    var unit: String { "\(currency) per diluted \(currency == "TWD" ? "ordinary share" : "share")" }
+
+    static func from(_ report: CompanyLatestReport) -> Self? {
+        guard let eps = report.dilutedEPS, let accession = report.accession, let prior = report.prior,
+              eps.currency == report.currency, eps.exhibit == report.current.filingURL, eps.exhibit == prior.filingURL,
+              eps.current.end == report.current.end, eps.prior.end == prior.end else { return nil }
+        return .init(periodStart: report.current.start, periodEnd: report.current.end, value: eps.current.amount,
+                     currency: report.currency, basis: report.basis, accession: accession, source: eps.exhibit,
+                     prior: .init(periodEnd: eps.prior.end, value: eps.prior.amount, change: eps.current.amount - eps.prior.amount,
+                                  source: eps.exhibit))
+    }
 
     /// - Parameters:
     ///   - history: the same validated receipt the figures came from; it must name `company` exactly.

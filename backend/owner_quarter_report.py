@@ -31,14 +31,17 @@ _STATEMENT_FILENAME = re.compile(r"tsm-fsx([0-9]{4})([0-9]{2})([0-9]{2})x6k\.htm
 _METADATA_SECONDS = 6.0
 _PREWARM_METADATA_SECONDS = 12.0
 _RECEIPT_TYPE = "tsm-quarter-source-receipt-v1"
-RECEIPT_NAME = "tsm-quarter-report-v1.receipt"
-HISTORY_RECEIPT_NAME = "tsm-quarter-history-v1.receipt"
+RECEIPT_NAME = "tsm-quarter-report-v2.receipt"
+HISTORY_RECEIPT_NAME = "tsm-quarter-history-v2.receipt"
+_LEGACY_RECEIPT_NAME = "tsm-quarter-report-v1.receipt"
+_LEGACY_HISTORY_NAME = "tsm-quarter-history-v1.receipt"
 _MAX_RECEIPT_BYTES = 8192
 _MAX_HISTORY = 2
 # Keep the outgoing latest report alongside two earlier reports while rotating it.
 _MAX_HISTORY_RECEIPTS = _MAX_HISTORY + 1
 _MAX_HISTORY_BYTES = _MAX_HISTORY_RECEIPTS * (_MAX_RECEIPT_BYTES * 2 + 8) + 2
 _VALUE = re.compile(r"[1-9][0-9]{0,17}000\Z", re.ASCII)
+_PER_SHARE = re.compile(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\Z", re.ASCII)
 _REPORT_FIELDS = {"accession", "filing_url", "exhibit_url", "filed_at", "retrieved_at", "currency",
                   "accounting_basis", "current", "prior"}
 
@@ -139,6 +142,11 @@ def _projection(result):
             "currency": result.unit, "accounting_basis": result.accounting_basis,
             "current": _point(result.current), "prior": _point(result.prior),
         }
+        if result.diluted_eps is not None:
+            report["diluted_eps"] = {
+                "unit": "TWD per diluted ordinary share", "source_sha256": result.report_sha256,
+                **{key: format(amount, "f") for key, amount in zip(("current", "prior"), result.diluted_eps)},
+            }
     return _record(report)
 
 
@@ -154,6 +162,7 @@ class _VerifiedReceipt:
     filing: FilingIdentity
     record: dict
     data: bytes
+    report_sha256: str
 
 
 def _encode(result):
@@ -177,7 +186,8 @@ def _decode(data, *, now):
     index["selection"] = ExhibitSelection(**index["selection"])
     source = IndexedDocument(filing=filing, **index)
     report = body["report"]
-    if (not isinstance(report, dict) or set(report) != _REPORT_FIELDS or filing.cik != _COMPANY["cik"]
+    if (not isinstance(report, dict) or set(report) not in (_REPORT_FIELDS, _REPORT_FIELDS | {"diluted_eps"})
+            or filing.cik != _COMPANY["cik"]
             or filing.form != "6-K" or source.index_listed_bytes > MAX_DOCUMENT_BYTES
             or report["accession"] != filing.accession or report["filing_url"] != source.index_url
             or report["exhibit_url"] != source.source_url or report["currency"] != "TWD"
@@ -206,7 +216,13 @@ def _decode(data, *, now):
                 or point["period_start"] != end.replace(month=end.month - 2, day=1).isoformat()
                 or not isinstance(point["value"], str) or not _VALUE.fullmatch(point["value"])):
             raise QuarterReportUnavailable()
-    return _VerifiedReceipt(filing, _record(report), data)
+    if "diluted_eps" in report:
+        eps = report["diluted_eps"]
+        if (type(eps) is not dict or set(eps) != {"unit", "current", "prior", "source_sha256"}
+                or eps["unit"] != "TWD per diluted ordinary share" or eps["source_sha256"] != body["report_sha256"]
+                or any(not isinstance(eps[key], str) or not _PER_SHARE.fullmatch(eps[key]) for key in ("current", "prior"))):
+            raise QuarterReportUnavailable()
+    return _VerifiedReceipt(filing, _record(report), data, body["report_sha256"])
 
 
 def _read_data(descriptor, name, maximum):
@@ -225,16 +241,23 @@ def _read_data(descriptor, name, maximum):
 
 
 def _read(descriptor, *, now):
-    try:
-        return _decode(_read_data(descriptor, RECEIPT_NAME, _MAX_RECEIPT_BYTES), now=now)
-    except (OSError, KeyError, TypeError, ValueError, RecursionError):
-        return None
+    readings = []
+    for name in (RECEIPT_NAME, _LEGACY_RECEIPT_NAME):
+        try:
+            readings.append(_decode(_read_data(descriptor, name, _MAX_RECEIPT_BYTES), now=now))
+        except (OSError, KeyError, TypeError, ValueError, RecursionError):
+            continue
+    return max(readings, key=lambda item: _order(item.record, filing=item.filing), default=None)
 
 
 def _read_history(descriptor, *, now):
-    try:
-        items = json.loads(_read_data(descriptor, HISTORY_RECEIPT_NAME, _MAX_HISTORY_BYTES))
-    except (OSError, ValueError, RecursionError):
+    for name in (HISTORY_RECEIPT_NAME, _LEGACY_HISTORY_NAME):
+        try:
+            items = json.loads(_read_data(descriptor, name, _MAX_HISTORY_BYTES))
+            break
+        except (OSError, ValueError, RecursionError):
+            continue
+    else:
         return ()
     if type(items) is not list or len(items) > _MAX_HISTORY_RECEIPTS:
         return ()
@@ -247,6 +270,13 @@ def _read_history(descriptor, *, now):
         except (KeyError, TypeError, ValueError, RecursionError):
             continue
     return tuple(result)
+
+
+def _adds_eps(previous, candidate):
+    earlier, updated = previous.record["report"], candidate.record["report"]
+    return ("diluted_eps" not in earlier and "diluted_eps" in updated and previous.filing == candidate.filing
+            and previous.report_sha256 == candidate.report_sha256
+            and all(updated[key] == earlier[key] for key in _REPORT_FIELDS))
 
 
 def _order(record, *, filing=None):
@@ -305,7 +335,7 @@ def _retain(directory, result, *, now):
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         previous = _read(descriptor, now=now)
         if (previous is not None and _order(previous.record, filing=previous.filing)
-                >= _order(receipt.record, filing=receipt.filing)):
+                >= _order(receipt.record, filing=receipt.filing) and not _adds_eps(previous, receipt)):
             return previous
         latest_end = receipt.record["report"]["current"]["period_end"]
         if previous is not None and previous.record["report"]["current"]["period_end"] < latest_end:
@@ -330,7 +360,8 @@ def _retain_history(directory, result, *, latest, now):
                 != latest.record["report"]["current"]["period_end"]):
             raise QuarterReportUnavailable()
         previous = _read_history(descriptor, now=now)
-        combined = _earlier((*previous, receipt), retained.record["report"], limit=_MAX_HISTORY)
+        updated = tuple(item for item in previous if not _adds_eps(item, receipt))
+        combined = _earlier((*updated, receipt), retained.record["report"], limit=_MAX_HISTORY)
         if combined != previous:
             _write_history(descriptor, combined)
     return retained, combined
