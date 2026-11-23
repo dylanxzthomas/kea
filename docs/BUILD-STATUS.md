@@ -14,6 +14,8 @@ Build 9 adds editing and ordering the private watchlist. Today’s figures, the 
 
 The new portfolio picker supports separate named books. The simulator verified independent cost totals for the same stock across two portfolios, then reopened the renamed active portfolio after relaunch. Company Research links to original releases and call materials for recent quarters. Two disconnected simulator tests verified quarter switching on Apple and Alphabet, Apple’s exact September quarter EPS and prior-year comparison, and the original SEC exhibit action. The private service also accepts a verified diluted-EPS receipt on future eligible earnings exhibits. [Apple earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm) · [Alphabet earnings transcript](https://abc.xyz/investor/events/event-details/2026/2026-Q3-Earnings-Call-2026-Ujou16CTw9/)
 
+Build 10 adds headlines from Apple Newsroom Australia and NVIDIA Newsroom to News & alerts. The existing private HTTPS service returned 12 attributed entries from each publisher to the native reader. Apple’s entries show their recorded update time and NVIDIA’s show publication time. The SEC monitor remained readable after the update. [Issuer newsroom interface](ISSUER-NEWS.md)
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.
