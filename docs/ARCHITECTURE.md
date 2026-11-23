@@ -85,6 +85,7 @@ flowchart TD
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
+    Sources --> FilingBrowser["Company filing browser · forms and dates"]
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> Calendar["Earnings calendar · reporting dates by month and following scope"]
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
@@ -114,6 +115,7 @@ flowchart TD
     Desk --> Ask["Cited follow-up"]
     Research --> Desk
     Sources --> Evidence
+    FilingBrowser --> Evidence
     Watch --> Evidence
     Financials --> Evidence
     Statements --> Evidence
@@ -137,6 +139,7 @@ flowchart TD
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
+| Company filing browser | Filter an issuer’s recent SEC filings by category or form, sort by date, and open the original document or filing index | Retained private monitor data and an explicit single-company SEC check |
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, dated TSMC and Broadcom investor calendars, and separate sample and real calendar state |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
