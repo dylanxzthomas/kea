@@ -22,6 +22,8 @@ struct UpdatesView: View {
                     updateTool("Earnings calendar", detail: "Browse reporting dates by company", route: .earningsCalendar)
                     Hairline()
                     MarketNewsEntry()
+                    Hairline()
+                    updateTool("Price alerts", detail: "Set and check share-price thresholds", route: .priceAlerts(symbol: nil))
                 }
                 filingsSection
                 if owner.isConnected {

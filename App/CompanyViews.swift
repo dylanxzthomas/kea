@@ -453,6 +453,9 @@ struct CompanyHub: View {
                                 : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
                                     withMotion(reduceMotion: reduceMotion) { tab = .financials }
                                 })
+        Button("\(company.symbol) price alerts") {
+            router.push(.priceAlerts(symbol: company.symbol), in: originTab)
+        }.buttonStyle(SecondaryButtonStyle())
         if isDemo {
             business
             latestPreview

@@ -68,6 +68,7 @@ flowchart TD
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]
+    Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
@@ -76,6 +77,7 @@ flowchart TD
     Updates --> Calendar["Earnings calendar · reporting dates by month and company"]
     Updates --> Digest["Watchlist digest · saved companies and filing changes by day"]
     Updates --> News
+    Updates --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]
     Saved --> Article
     Saved --> Desk
@@ -114,6 +116,7 @@ flowchart TD
 | Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple and NVIDIA publisher feeds, and local rules and read history. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
+| PriceAlertsView | Pausable USD targets evaluated by an explicit check against a compatible timestamped trade | Local rules and optional market adapter. Fictional quotes and rules remain separate |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
