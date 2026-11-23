@@ -98,6 +98,22 @@
         }
         let direct = eventReceipt(event)
         try! direct.validate(listing: full.listing, filing: selected, now: now)
+        precondition(direct.verifiedManagementNotes(now: now).isEmpty)
+        let heading = "driven by higher demand for data processing services and infrastructure."
+        let notes: [[String: Any]] = [["topic": "revenue", "text": heading, "truncated": false, "leading_omitted": true]]
+        let context: [String: Any] = ["schema_version": "sec-report-management-v1", "parser_version": "sec-mda-quoted-reasons/1",
+                                      "cik": full.listing.cik, "filing": filingRecord, "retrieved_at": "2026-11-20T00:00:00Z",
+                                      "source_sha256": String(repeating: "a", count: 64), "notes": notes]
+        let authored = eventReceipt(event.merging(["management_context": context]) { _, incoming in incoming })
+        try! authored.validate(listing: full.listing, filing: selected, now: now)
+        precondition(authored.verifiedManagementNotes(now: now).map(\.quote) == ["“…\(heading)”"])
+        for update in [["cik": "0001321655"], ["source_sha256": "unknown"], ["retrieved_at": "2026-12-01T00:00:00Z"],
+                       ["notes": notes + notes], ["notes": [["topic": "net_income", "text": heading]]]] as [[String: Any]] {
+            let optional = context.merging(update) { _, incoming in incoming }
+            let modified = eventReceipt(event.merging(["management_context": optional]) { _, incoming in incoming })
+            try! modified.validate(listing: full.listing, filing: selected, now: now)
+            precondition(modified.verifiedManagementNotes(now: now).isEmpty)
+        }
         var changedReport = yearPair
         changedReport["accession"] = "0001045810-26-000031"
         var altered = event

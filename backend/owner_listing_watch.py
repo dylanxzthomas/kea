@@ -22,6 +22,7 @@ _RETRY_INTERVAL = timedelta(minutes=5)
 _MAX_FILINGS = 12
 _EXHIBIT_RETRY = timedelta(days=1)
 _EXHIBIT_CHECK = "_earnings_index_checked_at"
+_MANAGEMENT_CHECK = "_management_checked_at"
 
 
 class ListingWatchFull(ValueError):
@@ -29,8 +30,9 @@ class ListingWatchFull(ValueError):
 
 
 class OwnerListingWatch:
-    def __init__(self, path, listings, *, documents=None, now=utc_now):
+    def __init__(self, path, listings, *, documents=None, management=None, now=utc_now):
         self.path, self.listings, self.documents, self.now = Path(path), listings, documents, now
+        self.management = management
 
     def _connect(self, *, create=False):
         if create:
@@ -96,7 +98,7 @@ class OwnerListingWatch:
                 """, (MAX_FOLLOWS,)).fetchall()
             results = [{"listing": {"symbol": symbol, "cik": cik, "exchange": exchange, "name": name},
                         "followed_at": followed, "filings_retrieved_at": checked, "status": state,
-                        "filings": [{key: value for key, value in item.items() if key != _EXHIBIT_CHECK}
+                        "filings": [{key: value for key, value in item.items() if key not in {_EXHIBIT_CHECK, _MANAGEMENT_CHECK}}
                                     for item in json.loads(filings)]}
                        for symbol, cik, exchange, name, followed, checked, state, filings in rows]
         return {"schema_version": "sec-listing-watch-v1", "results": results}
@@ -106,21 +108,12 @@ class OwnerListingWatch:
         retained = {item["accession"]: item for item in json.loads(previous)}
         for item in filings:
             earlier = retained.get(item["accession"], {})
-            if {key: val for key, val in earlier.items() if key not in {_EXHIBIT_CHECK, "earnings_exhibit_url"}} != item:
+            if {key: val for key, val in earlier.items()
+                    if key not in {_EXHIBIT_CHECK, _MANAGEMENT_CHECK, "earnings_exhibit_url"}} != item:
                 retained[item["accession"]] = dict(item)
         return sorted(retained.values(), key=lambda item: (item["filed_at"], item["accession"]), reverse=True)[:_MAX_FILINGS]
 
-    def _read_earnings_exhibit(self, cik, filings):
-        """Enrich at most one report per poll, preferring the newest unread filing."""
-        attempt = self.now()
-        earliest = _clock(attempt) - _EXHIBIT_RETRY
-        candidate = next((item for item in filings if item["form"] == "8-K"
-                          and item.get("notice_kind") == "earnings_release"
-                          and "earnings_exhibit_url" not in item
-                          and (_EXHIBIT_CHECK not in item or _clock(item[_EXHIBIT_CHECK]) <= earliest)), None)
-        if candidate is None:
-            return False
-        candidate[_EXHIBIT_CHECK] = attempt
+    def _read_earnings_exhibit(self, cik, candidate):
         try:
             filename = candidate["document_url"].rsplit("/", 1)[-1]
             filing = FilingIdentity(cik, candidate["accession"], candidate["form"], filename, candidate["filed_at"])
@@ -130,7 +123,28 @@ class OwnerListingWatch:
                     candidate["earnings_exhibit_url"] = exhibit.source_url
         except (ResearchError, OSError, ValueError, RecursionError):
             pass
-        return True
+
+    def _enrich_report(self, cik, filings):
+        """One optional original source per poll, after persisting the filing list."""
+        attempt = self.now()
+        earliest = _clock(attempt) - _EXHIBIT_RETRY
+        for item in filings:
+            if (item["form"] == "8-K" and item.get("notice_kind") == "earnings_release"
+                    and "earnings_exhibit_url" not in item
+                    and (_EXHIBIT_CHECK not in item or _clock(item[_EXHIBIT_CHECK]) <= earliest)):
+                item[_EXHIBIT_CHECK] = attempt
+                self._read_earnings_exhibit(cik, item)
+                return True
+            if (self.management is not None and item["form"] in {"10-K", "10-Q"}
+                    and (_MANAGEMENT_CHECK not in item or _clock(item[_MANAGEMENT_CHECK]) <= earliest)):
+                item[_MANAGEMENT_CHECK] = attempt
+                try:
+                    filing = {key: value for key, value in item.items() if key != _MANAGEMENT_CHECK}
+                    self.management(cik, filing, self.documents)
+                except (ResearchError, OSError, ValueError, RecursionError):
+                    pass
+                return True
+        return False
 
     def tick(self):
         """Poll at most one due listing, outside any database transaction."""
@@ -165,7 +179,7 @@ class OwnerListingWatch:
                 UPDATE followed_listing SET observed_at=?,state=?,next_check=?,filings=?
                 WHERE symbol=? AND cik=? AND exchange=? AND enrollment=?
             """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment)).rowcount
-        if written and recent is not None and self.documents is not None and self._read_earnings_exhibit(cik, recent):
+        if written and recent is not None and self.documents is not None and self._enrich_report(cik, recent):
             with closing(self._connect()) as database, database:
                 database.execute("""
                     UPDATE followed_listing SET filings=?

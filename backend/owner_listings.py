@@ -16,6 +16,7 @@ from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, MET
                                 _metric_history, _point)
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
+from .owner_report_context import ListedReportContext
 from .owner_stock_screen import read_reported_screen
 from .research_api import (
     MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
@@ -327,6 +328,7 @@ class OwnerSECListings:
         self._history_archive = history_archive
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._business = ListedBusinessSources(sec_client.cache_dir)
+        self._management = ListedReportContext(sec_client.cache_dir)
         self._lock = threading.Lock()
         self._cached = None
 
@@ -485,9 +487,12 @@ class OwnerSECListings:
         if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filing["filed_at"], filing["form"]):
             report = None
         checked = facts["financials_retrieved_at"]
-        return {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
-                "financials_retrieved_at": checked, "comparison": report,
-                "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
+        result = {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
+                  "financials_retrieved_at": checked, "comparison": report,
+                  "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
+        if (management := self._management.read(cik, filing, now=self._now())) is not None:
+            result["management_context"] = management
+        return result
 
     def detail(self, symbol, cik, exchange, *, extended=False, as_reported=False):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
@@ -522,6 +527,9 @@ class OwnerSECListings:
         if report is None or report["form"] not in {"10-K", "20-F"}:
             return None
         return self._business.acquire(listing["cik"], report, documents)
+
+    def retain_report_context(self, cik, filing, documents):
+        return self._management.read(cik, filing, now=self._now()) or self._management.acquire(cik, filing, documents)
 
     def holdings_filings(self, identities):
         result = holdings_response(identities)

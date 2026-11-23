@@ -128,6 +128,22 @@ class ListingWatchTests(unittest.TestCase):
         entry = self.watch.snapshot()["results"][0]
         self.assertEqual((entry["status"], entry["filings"]), ("watching", [NEW_REPORT, BASELINE]))
 
+    def test_watch_prefers_the_most_recent_original_and_limits_to_one_enrichment_at_a_time(self):
+        self.watch.documents, self.watch.management = Mock(), Mock()
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [BASELINE, NEW_REPORT])
+        self.watch.documents._acquire.return_value = (self._exhibit_index(), self.now)
+        self.watch.tick()
+        self.watch.management.assert_not_called()
+        self.now = "2026-11-23T20:30:00Z"
+        self.watch.tick()
+        self.watch.management.assert_called_once_with(LISTING["cik"], BASELINE, self.watch.documents)
+        self.assertEqual(self.watch.documents._acquire.call_count, 1)
+        self.now = "2026-11-23T21:00:00Z"
+        self.watch.tick()
+        self.assertEqual(self.watch.management.call_count, 1)
+        self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [{**NEW_REPORT, "earnings_exhibit_url": EXHIBIT_URL}, BASELINE])
+
     def test_exact_identity_cap_and_no_unknown_post_fields(self):
         for index in range(MAX_FOLLOWS):
             identity = {**LISTING, "symbol": f"LIST{index}"}

@@ -114,6 +114,19 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(request(self.owner, DETAIL)[0], 404)
         self.assertNotIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
 
+    def test_exact_statement_can_include_its_independently_retained_management_excerpt(self):
+        original = {"form":"10-K", "accession":FILING_ID, "filed_at":"2026-02-01",
+                    "document_url":"https://www.sec.gov/Archives/edgar/data/1321655/000132165526000001/pltr.htm"}
+        context = {"schema_version":"sec-report-management-v1", "filing": original, "cik": CIK}
+        self.listings._management = Mock()
+        self.listings._management.read.return_value = context
+        query = f"{LISTING_REPORT_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&accession={FILING_ID}"
+        status, result, _ = request(self.owner, query)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "no_comparable_period")
+        self.assertEqual(result["management_context"], context)
+        self.listings._management.read.assert_called_once_with(CIK, original, now=NOW)
+
     def test_profile_finds_an_original_annual_report_beyond_recent_filings(self):
         snapshot = self.responses[SUBMISSIONS]
         former = {"name": "Palantir Technologies Inc", "from": "2005-03-22T05:00:00.000Z", "to": "2011-09-07T04:00:00.000Z"}

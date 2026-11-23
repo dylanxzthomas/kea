@@ -1124,6 +1124,51 @@ struct SECListingStatementReceipt: Decodable {
     let financialsRetrievedAt: String?
     let comparison: SECListingDetailReceipt.ReportedChanges.Report?
     let status: Status
+    var managementContext: OptionalManagementContext? = nil
+
+    struct OptionalManagementContext: Decodable {
+        let value: ManagementContext?
+        init(from decoder: Decoder) throws { value = try? ManagementContext(from: decoder) }
+    }
+
+    struct ManagementContext: Decodable {
+        struct Note: Decodable, Identifiable {
+            enum Topic: String, Decodable { case revenue, operatingIncome = "operating_income" }
+            let topic: Topic
+            let text: String
+            let truncated: Bool
+            let leadingOmitted: Bool
+            var id: Topic { topic }
+            var heading: String { topic == .revenue ? "Revenue" : "Operating income" }
+            var quote: String { "“" + (leadingOmitted ? "…" : "") + text + (truncated ? "…" : "") + "”" }
+
+            var valid: Bool {
+                text == text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && (5...25).contains(text.split(whereSeparator: { $0.isWhitespace }).count)
+                    && text.count <= 420 && text.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+            }
+        }
+
+        let schemaVersion: String
+        let parserVersion: String
+        let cik: String
+        let filing: SECListingDetailReceipt.Filing
+        let retrievedAt: String
+        let sourceSha256: String
+        let notes: [Note]
+    }
+
+    func verifiedManagementNotes(now: Date) -> [ManagementContext.Note] {
+        guard let context = managementContext?.value, context.schemaVersion == "sec-report-management-v1",
+              context.parserVersion == "sec-mda-quoted-reasons/1", context.cik == listing.cik, context.filing == filing,
+              ["10-K", "10-Q"].contains(filing.form),
+              context.sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+              let checked = OwnerFilingCheckValidator.timestamp(context.retrievedAt), checked <= now.addingTimeInterval(60),
+              let filed = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true), filed <= checked,
+              (1...2).contains(context.notes.count), Set(context.notes.map(\.id)).count == context.notes.count,
+              context.notes.allSatisfy(\.valid) else { return [] }
+        return context.notes
+    }
 
     static func comparisonPeriod(_ form: String) -> SECListingDetailReceipt.ReportedChanges.Period? {
         switch form {

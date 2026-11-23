@@ -1070,6 +1070,17 @@ private struct SECReportedChangesSection: View {
                     }.pickerStyle(.segmented).accessibilityIdentifier("sec.listing.changes.period")
                 }
                 SECReportedChangeFigures(listing: receipt.listing, comparison: comparison)
+                if let filing = receipt.filings.first(where: {
+                    $0.accession == comparison.accession && $0.form == comparison.form && $0.filedAt == comparison.filedAt
+                }) {
+                    NavigationLink {
+                        SECListingStatementView(listing: receipt.listing, filing: filing)
+                    } label: {
+                        Label("Open report details", systemImage: "doc.text").font(.footnote.weight(.semibold))
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .accessibilityIdentifier("sec.listing.report.\(filing.accession)")
+                }
             }
         }
     }
@@ -1159,8 +1170,19 @@ struct SECListingStatementView: View {
                     } else {
                         Text("A reported comparison is unavailable for this filing.").foregroundStyle(Palette.muted)
                     }
+                    let notes = result.receipt?.verifiedManagementNotes(now: .now) ?? []
+                    if !notes.isEmpty {
+                        Hairline()
+                        SectionHeader(title: "Management’s explanation", detail: "Excerpts from this filing’s discussion and analysis.")
+                        ForEach(notes) { note in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(note.heading).font(.subheadline.weight(.semibold))
+                                Text(note.quote).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                     if let checked = result.receipt?.financialsRetrievedAt {
-                        Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
+                        Text("Financials checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
                     }
                 } else {
                     ProgressView("Reading this filing’s figures")
