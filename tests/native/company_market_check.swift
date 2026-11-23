@@ -33,6 +33,16 @@ struct CompanyMarketCheck {
     static func main() {
         let us = Locale(identifier: "en_US")
 
+        let sampleUSD = SampleMarketSeries.snapshot(symbol: "NVDA", range: .day)
+        for range in MarketRange.allCases {
+            let series = SampleMarketSeries.snapshot(symbol: "NVDA", range: range)
+            check(series == SampleMarketSeries.snapshot(symbol: "nvda", range: range), "stable sample for \(range)")
+            check(series.price == sampleUSD.price && series.change == sampleUSD.change, "stable headline across ranges")
+            check(series.price == series.points.last?.price && series.asOf == series.points.last?.time, "quote matches last point")
+            check(series.points.count > 10 && zip(series.points, series.points.dropFirst()).allSatisfy { $0.time < $1.time }, "scrubbable ascending dates")
+        }
+        check(sampleUSD.price != SampleMarketSeries.snapshot(symbol: "TSM", range: .day).price, "company-specific prices")
+
         // Available: latest trade vs. previous close, plus chart points, all JSON numbers.
         let full = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),\#(points)"#))
         check(full != nil, "valid response decodes")

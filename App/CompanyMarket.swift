@@ -34,6 +34,11 @@ struct MarketDecimal: Decodable, Equatable, Sendable {
     /// Digits after the decimal point as delivered (never fewer than the feed sent).
     let scale: Int
 
+    fileprivate init(cents: Int) {
+        value = Decimal(cents) / 100
+        scale = 2
+    }
+
     init(_ text: String) throws {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed.range(of: #"^-?\d+(\.\d+)?$"#, options: .regularExpression) != nil,
@@ -113,6 +118,42 @@ struct MarketSnapshot: Equatable, Sendable {
     var hasDisplayablePrice: Bool {
         guard availability == .available else { return false }
         return price != nil || !points.isEmpty
+    }
+}
+
+/// Fixed fictional USD prices used by the sample experience. Overlapping ranges share the
+/// same price at the same instant. No network, local clock or user's holdings are inputs.
+enum SampleMarketSeries {
+    static let end = Date(timeIntervalSince1970: 1_743_192_000)
+    static func snapshot(symbol: String, range: MarketRange) -> MarketSnapshot {
+        let seed = symbol.uppercased().utf8.reduce(17) { ($0 * 31 + Int($1)) % 65_521 }
+        let base = Double(2_700 + seed % 24_000)
+        let phase = Double(seed % 360) * .pi / 180
+        func cents(daysAgo d: Double) -> Int {
+            let movement = 0.08 * sin(phase + d / 30) + 0.022 * sin(2 * phase + d / 5)
+                + 0.009 * sin(phase + 8 * d) + 0.004 * sin(phase + 91 * d)
+            return Int((base * (1 + movement)).rounded())
+        }
+        let (days, intervals): (Double, Int) = switch range {
+        case .day: (6.5 / 24, 78)
+        case .week: (7, 56)
+        case .month: (30, 60)
+        case .quarter: (90, 90)
+        case .year: (365, 183)
+        }
+        let iso = ISO8601DateFormatter()
+        let points: [MarketSnapshot.Point] = (0...intervals).map { index in
+            let d = days * Double(intervals - index) / Double(intervals)
+            let t = end.addingTimeInterval(-d * 86_400)
+            return .init(time: t, timeText: iso.string(from: t), price: MarketDecimal(cents: cents(daysAgo: d)))
+        }
+        let current = cents(daysAgo: 0), previous = cents(daysAgo: 1)
+        let delta = current - previous
+        let percentHundredths = Int((10_000 * Double(delta) / Double(previous)).rounded())
+        return .init(ticker: symbol.uppercased(), currency: "USD", range: range, feed: "Kea fictional sample",
+                     asOf: end, asOfText: iso.string(from: end), session: nil,
+                     price: MarketDecimal(cents: current), change: MarketDecimal(cents: delta),
+                     changePercent: MarketDecimal(cents: percentHundredths), points: points, availability: .available)
     }
 }
 

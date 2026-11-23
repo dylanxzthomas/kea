@@ -84,7 +84,7 @@ struct CompanyMarketSection: View {
     }
 
     private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
-    private var key: String { "\(source?.id ?? "none")|\(company.symbol)|\(range.rawValue)|\(attempt)" }
+    private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(company.symbol)|\(range.rawValue)|\(attempt)" }
     private var phase: Phase? {
         guard let result, result.key == key else { return nil }
         return result.phase
@@ -93,8 +93,14 @@ struct CompanyMarketSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if isSample {
-                compact(title: "Prices aren't part of the sample",
-                        message: "The fictional sample has no price or chart. Kea shows a price only from a connected feed, with its trade time.")
+                Text("Sample chart · fictional USD prices").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.muted)
+                if case .loaded(let snapshot)? = phase {
+                    MarketPriceChart(snapshot: snapshot).id(key)
+                    rangePicker
+                    Text("Through \(MarketFormat.instant(SampleMarketSeries.end, range: .day))")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
             } else if source == nil {
                 noFeed
             } else {
@@ -119,12 +125,16 @@ struct CompanyMarketSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: scenePhase != .active || source == nil || isSample ? nil : key) {
+        .task(id: scenePhase == .active ? key : nil) {
             guard scenePhase == .active else { return }
-            await refreshWhileVisible()
+            if isSample {
+                result = (key, .loaded(SampleMarketSeries.snapshot(symbol: company.symbol, range: range)))
+            } else if source != nil {
+                await refreshWhileVisible()
+            }
         }
         // A new or ended session drops whatever was shown for the previous one.
-        .onChange(of: source?.id) { _, _ in result = nil }
+        .onChange(of: source?.id) { _, _ in if !isSample { result = nil } }
     }
 
     /// The same compact state whether the app has no market path or the service has no feed set up.
@@ -223,7 +233,7 @@ private struct MarketPriceChart: View {
     private var points: [MarketSnapshot.Point] { snapshot.points }
     private var scrubIndex: Int? { scrubDate.flatMap { MarketScrub.nearestIndex(to: $0, in: points) } }
     private var selectedIndex: Int? { scrubIndex ?? voiceIndex }
-    private var selected: MarketSnapshot.Point? { selectedIndex.map { points[$0] } }
+    private var selected: MarketSnapshot.Point? { selectedIndex.flatMap { points.indices.contains($0) ? points[$0] : nil } }
 
     /// The current price, or else the newest genuine chart point, labeled as such.
     private var headline: (amount: MarketDecimal, isLastPoint: Bool)? {
