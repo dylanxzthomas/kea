@@ -26,6 +26,7 @@ struct SECValuationReference: Decodable {
         let termDebtCurrent: String
         let termDebtNoncurrent: String
         let termDebt: String
+        let termDebtAdjustment: String?
         let commercialPaper: String?
         let commonShares: String
         let netDebtProxy: String
@@ -54,19 +55,28 @@ struct SECValuationReference: Decodable {
                   let cash = Self.amount(cashEquivalents), cash >= 0,
                   let current = Self.amount(termDebtCurrent), current >= 0,
                   let noncurrent = Self.amount(termDebtNoncurrent), noncurrent >= 0,
-                  let term = Self.amount(termDebt), term == current + noncurrent,
+                  let term = Self.amount(termDebt), term >= 0,
                   let shares, shares > 0, commonShares.range(of: #"\A[0-9]+\z"#, options: .regularExpression) != nil,
                   let netDebt, let startingCash, startingCash == cfo - outlay else { return false }
             let paper: Decimal
-            if cik == "0000320193" {
+            if cik == "0000320193" || cik == "0001652044" {
                 guard let value = commercialPaper.flatMap(Self.amount), value >= 0 else { return false }
                 paper = value
             } else {
                 guard commercialPaper == nil else { return false }
                 paper = 0
             }
+            let debtAdjustment: Decimal
+            if cik == "0001652044" {
+                guard let value = termDebtAdjustment.flatMap(Self.amount) else { return false }
+                debtAdjustment = value
+            } else {
+                guard termDebtAdjustment == nil else { return false }
+                debtAdjustment = 0
+            }
             let expectedBasis: OutlayBasis = cik == "0001045810" ? .productiveAssets : .propertyAndEquipment
-            return netDebt == term + paper - cash && outlayBasis == expectedBasis
+            return term + debtAdjustment == current + noncurrent &&
+                netDebt == current + noncurrent + paper - cash && outlayBasis == expectedBasis
         }
 
         private static func date(_ value: String) -> Date? {
@@ -75,7 +85,8 @@ struct SECValuationReference: Decodable {
         }
     }
 
-    static let issuers = ["AAPL": "0000320193", "NVDA": "0001045810", "MSFT": "0000789019"]
+    static let issuers = ["AAPL": "0000320193", "NVDA": "0001045810", "MSFT": "0000789019",
+                          "GOOG": "0001652044", "GOOGL": "0001652044"]
     let schemaVersion: String
     let symbol: String
     let cik: String

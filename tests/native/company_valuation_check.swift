@@ -41,6 +41,17 @@ import Foundation
         let invalidShares = DiscountedCashFlow(startingCashFlow: 100, annualGrowth: 0, discountRate: 0.1,
                                                terminalGrowth: 0, netDebt: 0, shares: 0)
         precondition(invalidShares.calculate() == nil)
+        let savedBase = DCFScenario(assumptions: flat, currency: "USD", cashProxyPeriod: "2026-09-26")
+        let savedUpside = DCFScenario(assumptions: netCash, currency: "CAD", cashProxyPeriod: nil)
+        let invalidDownside = DCFScenario(assumptions: invalidShares, currency: "USD", cashProxyPeriod: nil)
+        let saved = try! JSONEncoder().encode([
+            DCFScenario.Case.base: savedBase, .upside: savedUpside, .downside: invalidDownside
+        ])
+        let loaded = DCFScenario.read(saved)
+        precondition(loaded == [.base: savedBase, .upside: savedUpside])
+        precondition(abs(loaded[.base]!.assumptions.calculate()!.valuePerShare! - 8) < 0.000001)
+        precondition(abs(loaded[.upside]!.assumptions.calculate()!.valuePerShare! - 11) < 0.000001)
+        precondition(DCFScenario.read(Data()).isEmpty)
         print("Valuation, dividend and DCF tests passed.")
     }
 }

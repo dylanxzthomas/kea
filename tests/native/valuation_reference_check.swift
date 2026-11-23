@@ -39,8 +39,8 @@ import Foundation
         let unavailable = try read(envelope: ["status": "unavailable", "report": NSNull()])
         precondition(unavailable.report == nil)
 
-        if CommandLine.arguments.count == 2 {
-            let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--receipts" {
+            let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
             for receipt in try ResearchJSON.decoder.decode([SECValuationReference].self, from: data) {
                 let company = ResearchCompany.initial.first { $0.symbol == receipt.symbol }!
                 try receipt.validate(company: company, now: Date())

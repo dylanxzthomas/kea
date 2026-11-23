@@ -21,8 +21,8 @@ START = "2025-09-28"
 COMPANY = COMPANY_BY_SYMBOL["AAPL"]
 
 
-def payload(*, paper=500, noncurrent=9_000, share_day=END, extra_debt=None):
-    instant = {"accn": ACCESSION, "form": "10-K", "filed": "2026-10-28", "end": END}
+def payload(*, paper=500, noncurrent=9_000, share_day=END, extra_debt=None, cik=CIK, adjustment=None):
+    instant = {"accn": cik + "-26-000026", "form": "10-K", "filed": "2026-10-28", "end": END}
     interval = {**instant, "start": START}
     values = {
         REVENUE: ("USD", [{**interval, "val": 25_000}]),
@@ -37,7 +37,9 @@ def payload(*, paper=500, noncurrent=9_000, share_day=END, extra_debt=None):
     }
     if extra_debt is not None:
         values["LongTermDebt"][1].append({**instant, "val": extra_debt})
-    return json.dumps({"cik": int(CIK), "facts": {"us-gaap": {key: {"units": {unit: rows}}
+    if adjustment is not None:
+        values["DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"] = ("USD", [{**instant, "val": adjustment}])
+    return json.dumps({"cik": int(cik), "facts": {"us-gaap": {key: {"units": {unit: rows}}
                        for key, (unit, rows) in values.items()}}}).encode()
 
 
@@ -67,7 +69,22 @@ class ValuationReferenceChecks(unittest.TestCase):
                 self.archive = MarketHistory(self.directory / f"broken-{index}.sqlite3")
                 self.retain(**changes)
                 self.assertIsNone(valuation_reference(self.archive, COMPANY, now=NOW)["report"])
-        self.assertEqual(valuation_reference(self.archive, COMPANY_BY_SYMBOL["GOOG"], now=NOW)["status"], "not_covered")
+        self.assertEqual(valuation_reference(self.archive, COMPANY_BY_SYMBOL["TSM"], now=NOW)["status"], "not_covered")
+
+    def test_alphabet_reconciles_face_value_to_debt_carrying_value(self):
+        company = COMPANY_BY_SYMBOL["GOOG"]
+        cik = company["cik"]
+        self.archive.index_company_facts(cik, payload(cik=cik, paper=0, noncurrent=8_500, adjustment=-500),
+                                         retrieved_at=NOW, now=NOW)
+        receipt = valuation_reference(self.archive, company, now=NOW)
+        self.assertEqual((receipt["status"], receipt["symbol"], receipt["cik"]), ("available", "GOOG", cik))
+        self.assertEqual((receipt["report"]["term_debt"], receipt["report"]["term_debt_adjustment"],
+                          receipt["report"]["net_debt_proxy"]), ("10000", "-500", "-1500"))
+        other_class = valuation_reference(self.archive, COMPANY_BY_SYMBOL["GOOGL"], now=NOW)
+        self.assertEqual((other_class["symbol"], other_class["report"]), ("GOOGL", receipt["report"]))
+        missing = MarketHistory(self.directory / "no-adjustment.sqlite3")
+        missing.index_company_facts(cik, payload(cik=cik, paper=0), retrieved_at=NOW, now=NOW)
+        self.assertEqual(valuation_reference(missing, company, now=NOW)["status"], "unavailable")
 
     def test_authentication_and_exact_ticker_identity_bypass_no_archive_checks(self):
         self.retain()

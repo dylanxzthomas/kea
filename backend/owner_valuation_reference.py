@@ -12,9 +12,12 @@ from .research_api import MAX_COMPANY_FACTS_BYTES
 
 VALUATION_REFERENCE_ROUTE = "/owner/v1/valuation-reference"
 _SUPPORTED = {
-    "0000320193": "CommercialPaper",  # Apple reports commercial paper separately from term debt.
-    "0001045810": None,               # NVIDIA reports the current portion in its term debt total.
-    "0000789019": None,               # Microsoft reconciles both term debt lines to reported total debt.
+    "0000320193": {"commercial_paper": "CommercialPaper"},
+    "0001045810": {},
+    "0000789019": {},
+    # Alphabet reports face value in the debt note. Reconcile it to both carrying amounts.
+    "0001652044": {"commercial_paper": "CommercialPaper",
+                   "term_debt_adjustment": "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"},
 }
 _FIELDS = {
     "cash_equivalents": "CashAndCashEquivalentsAtCarryingValue",
@@ -61,9 +64,7 @@ def valuation_reference(archive, company, *, now):
         return reply
     key = report["accession"], report["form"], report["filed_at"]
     gaap = facts.get("us-gaap", {})
-    fields = dict(_FIELDS)
-    if tag := _SUPPORTED[cik]:
-        fields["commercial_paper"] = tag
+    fields = _FIELDS | _SUPPORTED[cik]
     amounts = {name: _value(gaap, tag, "USD", key=key, day=day) for name, tag in fields.items()}
     common_shares = _value(gaap, "CommonStockSharesOutstanding", "shares", key=key, day=day)
     operating = report["values"].get("operating")
@@ -73,14 +74,16 @@ def valuation_reference(archive, company, *, now):
         outlay = _value(gaap, "PaymentsToAcquireProductiveAssets", "USD", key=key, day=day, start=report["period_start"])
         capex = format(outlay, "f") if outlay is not None and outlay >= 0 else None
         outlay_basis = "productive_assets"
-    if (any(value is None or value < 0 for value in amounts.values()) or common_shares is None or common_shares <= 0
+    if (any(value is None or (name != "term_debt_adjustment" and value < 0) for name, value in amounts.items())
+            or common_shares is None or common_shares <= 0
             or common_shares % 1 != 0 or operating is None or capex is None):
         return reply
     with localcontext() as calculation:
         calculation.prec = 46
-        if amounts["term_debt_current"] + amounts["term_debt_noncurrent"] != amounts["term_debt"]:
+        carrying_debt = amounts["term_debt_current"] + amounts["term_debt_noncurrent"]
+        if carrying_debt != amounts["term_debt"] + amounts.get("term_debt_adjustment", 0):
             return reply
-        net_debt = amounts["term_debt"] + amounts.get("commercial_paper", 0) - amounts["cash_equivalents"]
+        net_debt = carrying_debt + amounts.get("commercial_paper", 0) - amounts["cash_equivalents"]
         free_cash_flow = Decimal(operating) - Decimal(capex)
     derived = {"common_shares": common_shares, "net_debt_proxy": net_debt, "free_cash_flow_proxy": free_cash_flow}
     return {**reply, "status": "available", "report": {

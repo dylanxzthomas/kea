@@ -108,9 +108,13 @@ flowchart TD
     Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Valuation --> DCF["Discounted cash flow · editable firm model and sensitivity"]
+    DCF --> DCFScenarios["On-device Base, Downside and Upside cases by ticker and issuer"]
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]
+    Quotes --> Benchmark["SPY price comparison · matched bar times and common start"]
+    Portfolio --> HoldingChanges["Recent SEC developments scoped to the selected accounts"]
+    HoldingChanges --> FilingUpdate
     Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]

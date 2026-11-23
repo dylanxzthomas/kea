@@ -23,7 +23,7 @@ struct PerShareValuation {
 }
 
 /// A five-year firm cash-flow model. Rates are fractions and financial inputs are in millions.
-struct DiscountedCashFlow {
+struct DiscountedCashFlow: Codable, Equatable {
     struct Year: Identifiable {
         let id: Int
         let cashFlow: Decimal
@@ -65,6 +65,25 @@ struct DiscountedCashFlow {
         guard !enterprise.isNaN, enterprise > 0, equity?.isNaN != true, perShare?.isNaN != true else { return nil }
         return Result(years: years, terminalPresentValue: terminal, enterpriseValue: enterprise,
                       equityValue: equity, valuePerShare: perShare)
+    }
+}
+
+struct DCFScenario: Codable, Equatable {
+    enum Case: String, CaseIterable, Identifiable, Codable {
+        case base = "Base", downside = "Downside", upside = "Upside"
+        var id: Self { self }
+    }
+
+    let assumptions: DiscountedCashFlow
+    let currency: String
+    let cashProxyPeriod: String?
+
+    static func read(_ data: Data) -> [Case: Self] {
+        guard let stored = try? JSONDecoder().decode([Case: Self].self, from: data) else { return [:] }
+        return stored.filter { _, value in
+            value.currency.count == 3 && value.currency.allSatisfy { $0.isASCII && $0.isUppercase } &&
+                value.assumptions.calculate() != nil
+        }
     }
 }
 
@@ -838,6 +857,8 @@ struct CompanyDiscountedCashFlowView: View {
     @State private var loadedReference: (session: UUID, report: OwnerFinancialHistory.CashFlowStatements.Report)?
     @State private var filedInputs: (session: UUID, report: SECValuationReference.Report)?
     @State private var selectedYear: Int?
+    @State private var scenarioChange: (slot: DCFScenario.Case, remove: Bool)?
+    @AppStorage private var savedScenariosData: Data
 
     init(company: ResearchCompany, isSample: Bool, referenceSession: UUID, reference: OwnerFinancialHistory.CashFlowStatements.Report?) {
         self.company = company
@@ -848,6 +869,7 @@ struct CompanyDiscountedCashFlowView: View {
         _netDebt = State(initialValue: isSample ? "1500" : "")
         _shares = State(initialValue: isSample ? "250" : "")
         _currency = State(initialValue: reference?.unit ?? "USD")
+        _savedScenariosData = AppStorage(wrappedValue: Data(), "kea.dcf.v1.\(company.symbol).\(company.cik)")
     }
 
     private var assumptions: DiscountedCashFlow? {
@@ -870,6 +892,10 @@ struct CompanyDiscountedCashFlowView: View {
         return filedInputs.report
     }
 
+    private var savedScenarios: [DCFScenario.Case: DCFScenario] {
+        DCFScenario.read(savedScenariosData).filter { PortfolioPosition.currencies.contains($0.value.currency) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -877,6 +903,9 @@ struct CompanyDiscountedCashFlowView: View {
                 Text("Estimate the value of a business from its future cash flow.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
                 if let report = annualInputs { reportedInputs(report) }
+                if !isSample, ResearchCompanyValidator.validSymbol(company.symbol), !company.cik.isEmpty {
+                    scenarios
+                }
                 inputSection
                 if annualInputs == nil, let report = displayedReference, let cash = report.freeCashFlow { reportedCash(report, cash: cash) }
                 if let assumptions, let result = assumptions.calculate() {
@@ -897,6 +926,15 @@ struct CompanyDiscountedCashFlowView: View {
         .canvasBackground()
         .navigationTitle("\(company.symbol) DCF")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Edit saved scenario", isPresented: Binding(
+            get: { scenarioChange != nil }, set: { if !$0 { scenarioChange = nil } }
+        ), titleVisibility: .visible, presenting: scenarioChange) { change in
+            if change.remove {
+                Button("Remove \(change.slot.rawValue)", role: .destructive) { remove(change.slot) }
+            } else {
+                Button("Replace \(change.slot.rawValue)") { save(change.slot) }
+            }
+        }
         .task(id: owner.sessionID) {
             let session = owner.sessionID
             guard !isSample, owner.isConnected else { return }
@@ -913,13 +951,104 @@ struct CompanyDiscountedCashFlowView: View {
         }
     }
 
+    private var scenarios: some View {
+        let saved = savedScenarios
+        let canSave = assumptions?.calculate() != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Your scenarios")
+            if saved.isEmpty {
+                Text("Save assumptions for a base, downside or upside case.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            ForEach(DCFScenario.Case.allCases) { slot in
+                if let scenario = saved[slot], let estimate = scenario.assumptions.calculate() {
+                    Button { restore(scenario) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(slot.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(scenarioSummary(estimate, currency: scenario.currency))
+                                    .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+                            }
+                            Spacer()
+                            Text("Load").font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("company.dcf.scenario.\(slot.rawValue.lowercased())")
+                }
+            }
+            Menu {
+                ForEach(DCFScenario.Case.allCases) { slot in
+                    Button("Save as \(slot.rawValue)") {
+                        if saved[slot] == nil { save(slot) } else { scenarioChange = (slot, false) }
+                    }.disabled(!canSave)
+                }
+                if !saved.isEmpty {
+                    Section {
+                        ForEach(DCFScenario.Case.allCases.filter { saved[$0] != nil }) { slot in
+                            Button("Remove \(slot.rawValue)", role: .destructive) { scenarioChange = (slot, true) }
+                        }
+                    }
+                }
+            } label: {
+                Label(saved.isEmpty ? "Save current assumptions" : "Manage scenarios", systemImage: "bookmark")
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .foregroundStyle(Palette.focus)
+            .disabled(!canSave && saved.isEmpty)
+            .accessibilityIdentifier("company.dcf.scenarios.save")
+        }
+    }
+
+    private func scenarioSummary(_ value: DiscountedCashFlow.Result, currency: String) -> String {
+        if let price = value.valuePerShare {
+            return "\(shareValue(price, currencyCode: currency)) per share · \(currency)"
+        }
+        return "\(amount(value.enterpriseValue, currencyCode: currency)) enterprise value · \(currency)"
+    }
+
+    private func save(_ slot: DCFScenario.Case) {
+        guard !isSample, let assumptions, assumptions.calculate() != nil else { return }
+        var saved = savedScenarios
+        saved[slot] = .init(assumptions: assumptions, currency: currency, cashProxyPeriod: proxyPeriod)
+        store(scenarios: saved)
+    }
+
+    private func remove(_ slot: DCFScenario.Case) {
+        guard !isSample else { return }
+        var saved = savedScenarios
+        saved.removeValue(forKey: slot)
+        store(scenarios: saved)
+    }
+
+    private func store(scenarios saved: [DCFScenario.Case: DCFScenario]) {
+        if let encoded = try? JSONEncoder().encode(saved) { savedScenariosData = encoded }
+        scenarioChange = nil
+    }
+
+    private func restore(_ scenario: DCFScenario) {
+        let inputs = scenario.assumptions
+        cashFlow = inputText(inputs.startingCashFlow)
+        netDebt = inputs.netDebt.map(inputText) ?? ""
+        shares = inputs.shares.map(inputText) ?? ""
+        growth = inputText(inputs.annualGrowth * 100)
+        discount = inputText(inputs.discountRate * 100)
+        terminal = inputText(inputs.terminalGrowth * 100)
+        currency = scenario.currency
+        proxyPeriod = scenario.cashProxyPeriod
+        selectedYear = nil
+    }
+
     private func reportedInputs(_ report: SECValuationReference.Report) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Reported DCF inputs", detail: "Fiscal year ended \(ResearchDate.display(report.periodEnd)) · \(report.unit)")
             if let cash = report.startingCash, let debt = report.netDebt, let shares = report.shares {
                 LabeledContent("Annual cash-flow proxy", value: amount(cash / 1_000_000, currencyCode: report.unit))
                 LabeledContent("Net debt proxy", value: amount(debt / 1_000_000, currencyCode: report.unit))
-                LabeledContent("Common shares outstanding", value: "\(inputMillions(shares))M")
+                LabeledContent(company.cik == "0001652044" ? "Shares across Classes A, B and C" : "Common shares outstanding",
+                               value: "\(inputMillions(shares))M")
                 if cash > 0 {
                     Button("Use these reported inputs") {
                         currency = report.unit
@@ -938,6 +1067,10 @@ struct CompanyDiscountedCashFlowView: View {
                     filedFigure(report.outlayBasis.title, report.capitalExpenditure, code: report.unit)
                     filedFigure("Current term debt", report.termDebtCurrent, code: report.unit)
                     filedFigure("Noncurrent term debt", report.termDebtNoncurrent, code: report.unit)
+                    if let adjustment = report.termDebtAdjustment {
+                        filedFigure("Face value of term debt", report.termDebt, code: report.unit)
+                        filedFigure("Unamortized discount and issuance costs", adjustment, code: report.unit)
+                    }
                     if let paper = report.commercialPaper { filedFigure("Commercial paper", paper, code: report.unit) }
                     filedFigure("Cash and equivalents", report.cashEquivalents, code: report.unit)
                     Text("The cash-flow proxy deducts the reported purchases above. The debt proxy uses the debt lines above less cash and equivalents. Adjust both for the valuation assumptions you use.")
@@ -955,7 +1088,11 @@ struct CompanyDiscountedCashFlowView: View {
     }
 
     private func inputMillions(_ value: Decimal) -> String {
-        (value / 1_000_000).formatted(.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale))
+        inputText(value / 1_000_000)
+    }
+
+    private func inputText(_ value: Decimal) -> String {
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale))
     }
 
     private var inputSection: some View {
@@ -1026,7 +1163,7 @@ struct CompanyDiscountedCashFlowView: View {
                         currency = report.unit
                         netDebt = ""
                     }
-                    cashFlow = (cash / 1_000_000).formatted(.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale))
+                    cashFlow = inputMillions(cash)
                     proxyPeriod = report.periodEnd
                 }
                 .buttonStyle(SecondaryButtonStyle())
@@ -1040,7 +1177,7 @@ struct CompanyDiscountedCashFlowView: View {
             SectionHeader(title: "Scenario estimate")
             let subtitle = value.valuePerShare == nil ? "Enterprise value" : "Value per share"
             Text(subtitle).font(.footnote).foregroundStyle(Palette.muted)
-            Text(value.valuePerShare.map(shareValue) ?? amount(value.enterpriseValue))
+            Text(value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue))
                 .font(.title2.bold()).monospacedDigit()
                 .accessibilityIdentifier("company.dcf.result")
             if value.valuePerShare != nil {
@@ -1106,7 +1243,7 @@ struct CompanyDiscountedCashFlowView: View {
         tested.discountRate = discount
         tested.terminalGrowth = growth
         guard let value = tested.calculate() else { return "Unavailable" }
-        return value.valuePerShare.map(shareValue) ?? amount(value.enterpriseValue)
+        return value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue)
     }
 
     private func input(_ title: String, text: Binding<String>) -> some View {
@@ -1132,8 +1269,8 @@ struct CompanyDiscountedCashFlowView: View {
         value.formatted(.currency(code: currencyCode ?? currency).precision(.fractionLength(2)).locale(locale)) + "M"
     }
 
-    private func shareValue(_ value: Decimal) -> String {
-        value.formatted(.currency(code: currency).precision(.fractionLength(2)).locale(locale))
+    private func shareValue(_ value: Decimal, currencyCode: String? = nil) -> String {
+        value.formatted(.currency(code: currencyCode ?? currency).precision(.fractionLength(2)).locale(locale))
     }
 }
 #endif

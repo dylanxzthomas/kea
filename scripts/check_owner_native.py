@@ -13,7 +13,7 @@ SOURCES = (
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift", "App/BrokerageValueHistory.swift",
     "App/OwnerFilingChecks.swift", "App/OwnerFilingWatch.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
 )
-CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_financial_history", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_connection_platform", "owner_return", "owner_research_jobs", "reported_stock_screen", "valuation_reference")
+CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_financial_history", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_connection_platform", "owner_return", "owner_research_jobs", "reported_stock_screen", "valuation_reference", "owner_market")
 FEATURE_SOURCES = {
     "cash_flow_comparison": ("App/CashFlowComparisonViews.swift",),
     "company_cash_generation": ("App/CompanyCashGeneration.swift", "App/CompanyLatestReport.swift",
@@ -34,21 +34,22 @@ FEATURE_SOURCES = {
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="research-owner-checks-") as directory:
         temporary = Path(directory)
+        fixtures = temporary / "fixtures"
+        executable = temporary / "check"
         checks = (*CHECKS, *FEATURE_SOURCES)
         for name in checks:
             subprocess.run(
                 ["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, *FEATURE_SOURCES.get(name, ()),
-                 f"tests/native/{name}_check.swift", "-o", str(temporary / name)],
+                 f"tests/native/{name}_check.swift", "-o", str(executable)],
                 cwd=ROOT, check=True, timeout=240,
             )
-        # The fictional expiry fixtures must be fresh after all compilation.
-        fixtures = temporary / "fixtures"
-        subprocess.run(
-            [sys.executable, "-m", "tests.native.write_owner_fixtures", str(fixtures)],
-            cwd=ROOT, check=True, timeout=30,
-        )
-        for name in checks:
-            subprocess.run([str(temporary / name), str(fixtures)], cwd=ROOT, check=True, timeout=60)
+            # Regenerate the time-sensitive fixtures after compiling each check.
+            subprocess.run(
+                [sys.executable, "-m", "tests.native.write_owner_fixtures", str(fixtures)],
+                cwd=ROOT, check=True, timeout=30,
+            )
+            subprocess.run([str(executable), str(fixtures)], cwd=ROOT, check=True, timeout=60)
+            executable.unlink()
     print("Private-owner Foundation checks passed; authored fixtures, no source/model/network calls.")
     return 0
 
