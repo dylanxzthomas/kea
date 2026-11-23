@@ -46,6 +46,8 @@ The Broadcom calendar walkthrough verified the December 9 call time and a day-be
 
 Opus’s comparison of two same-company cash flow periods is in Financials. It uses matching reporting intervals and shows the source for each period. The independent Foundation test passed 73 assertions, including unsupported durations, missing amounts, signed changes and exact filing references. The simulator compared TSMC FY2025 and FY2024 using authored statement values, showed the calculated annual difference and opened the shared 20-F. Both periods remained selected after returning from the source.
 
+The private service now checks seven issuers automatically. Both AMD and Broadcom established a verified first SEC baseline on November 23. AMD had one retained notice and Broadcom had none in that first window. The two companies use notice and source links under the current configuration. The five existing issuers keep their curated research rules. The native Calendar reader loaded 43 distinct filing dates across six companies from private HTTPS, including AMD and Broadcom’s exact 10-Q filing links. [Filing watch](FILING-WATCH.md)
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.
