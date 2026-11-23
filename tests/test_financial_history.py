@@ -66,6 +66,46 @@ class FinancialHistoryTests(unittest.TestCase):
                                         "Assets": {"units": {"USD": [instant(quarter, 100), instant(quarter, 200, end="2026-04-01")]}}})
         self.assertNotIn("balance_sheets", _projection(NVDA, stale_anchor, NOW))
 
+    def test_cash_flows_keep_current_filing_interval_unit_and_signed_totals(self):
+        annual = fact(100)
+        quarter = fact(60, start="2026-04-01", end="2026-06-30", form="10-Q", filed="2026-08-03", suffix="000002")
+        year_to_date = quarter | {"start": "2026-01-01"}
+        old_comparison = year_to_date | {"start": "2025-01-01", "end": "2025-06-30"}
+        raw = payload(us_gaap={
+            REVENUE: {"units": {"USD": [annual, quarter]}},
+            "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [annual | {"val": 118},
+                quarter | {"val": 40}, year_to_date | {"val": 66}, old_comparison | {"val": 999}]}},
+            "NetCashProvidedByUsedInInvestingActivities": {"units": {"USD": [year_to_date | {"val": -22}],
+                                                                        "TWD": [year_to_date | {"val": 999}]}},
+            "NetCashProvidedByUsedInFinancingActivities": {"units": {"USD": [year_to_date | {"val": -9},
+                                                                          year_to_date | {"val": -10}]}},
+            "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [annual | {"val": 10},
+                                                                            quarter | {"val": 2}]}},
+            "PaymentsOfDividends": {"units": {"USD": [year_to_date | {"val": 4}]}},
+            "PaymentsForRepurchaseOfCommonStock": {"units": {"USD": [year_to_date | {"val": -4}]}},
+        })
+        history = _projection(NVDA, raw, NOW)["cash_flow_statements"]
+        self.assertEqual(history["annual"][0]["values"], {"operating": "118", "capital_expenditure": "10"})
+        self.assertEqual(len(history["quarterly"]), 1)
+        interim = history["quarterly"][0]
+        self.assertEqual((interim["period_start"], interim["period_end"], interim["unit"], interim["accounting_basis"]),
+                         ("2026-01-01", "2026-06-30", "USD", "US GAAP"))
+        self.assertEqual(interim["values"], {"operating": "66", "investing": "-22", "dividends_paid": "4"})
+        self.assertTrue(interim["filing_url"].endswith(quarter["accn"] + "-index.html"))
+
+    def test_ifrs_cash_flow_uses_presentation_currency_and_standard_tags(self):
+        annual = fact(100, form="20-F")
+        raw = payload(TSM, ifrs={
+            "Revenue": {"units": {"TWD": [annual]}},
+            "CashFlowsFromUsedInOperatingActivities": {"units": {"TWD": [annual | {"val": 76}]}},
+            "CashFlowsFromUsedInInvestingActivities": {"units": {"TWD": [annual | {"val": -34}], "USD": [annual]}},
+            "CashFlowsFromUsedInFinancingActivities": {"units": {"TWD": [annual | {"val": -10}]}},
+        })
+        statement = _projection(TSM, raw, NOW)["cash_flow_statements"]["annual"][0]
+        self.assertEqual(statement["unit"], "TWD")
+        self.assertEqual(statement["accounting_basis"], "IFRS")
+        self.assertEqual(statement["values"], {"operating": "76", "investing": "-34", "financing": "-10"})
+
     def test_supplemental_financials_keep_per_share_units_and_source(self):
         raw = payload(us_gaap={
             REVENUE: {"units": {"USD": [fact(100)]}},
@@ -176,6 +216,7 @@ class FinancialHistoryTests(unittest.TestCase):
         amounts = annual + quarter
         raw = payload(us_gaap={REVENUE: {"units": {"USD": amounts}},
                                "GrossProfit": {"units": {"USD": amounts}},
+                               "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": amounts}},
                                "Assets": {"units": {"USD": [{k: v for k, v in r.items() if k != "start"} for r in amounts]}}})
         fetch = Mock(return_value=raw)
         client = SECClient("Test Operator operator@sample.org", fetcher=fetch)
@@ -190,7 +231,8 @@ class FinancialHistoryTests(unittest.TestCase):
             self.assertEqual(set(brief), set(extended))
             windows = [(brief["metrics"][0], extended["metrics"][0]),
                        (brief["supplemental_metrics"][0], extended["supplemental_metrics"][0]),
-                       (brief["balance_sheets"], extended["balance_sheets"])]
+                       (brief["balance_sheets"], extended["balance_sheets"]),
+                       (brief["cash_flow_statements"], extended["cash_flow_statements"])]
             for short, full in windows:
                 self.assertEqual((len(full["annual"]), len(full["quarterly"])), (10, 20))
                 self.assertEqual(short["annual"], full["annual"][:5])

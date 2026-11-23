@@ -114,6 +114,7 @@ struct OwnerFinancialHistorySection: View {
                 periodPicker
                 balanceSheet(history)
                 statementSummary(history)
+                cashFlowStatement(history)
                 series(metric)
             }
         } else {
@@ -183,6 +184,46 @@ struct OwnerFinancialHistorySection: View {
                     }
                     if let url = URL(string: report.revenue.filingUrl) {
                         CompactSECFilingLink(title: "Original financial statements", url: url)
+                    }
+                }.padding(.vertical, 8)
+            }.tint(Palette.focus)
+        }
+    }
+
+    @State private var cashFlowEnd: String?
+
+    @ViewBuilder private func cashFlowStatement(_ history: OwnerFinancialHistory) -> some View {
+        let reports = (period == .annual ? history.cashFlowStatements?.annual : history.cashFlowStatements?.quarterly) ?? []
+        if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
+            DisclosureGroup("Cash flow statement") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Cash flow period", selection: Binding(
+                        get: { report.periodEnd }, set: { cashFlowEnd = $0 }
+                    )) {
+                        ForEach(reports) { item in
+                            Text(ResearchDate.display(item.periodEnd)).tag(item.periodEnd)
+                        }
+                    }.pickerStyle(.menu)
+                    Text("\(ResearchDate.display(report.periodStart)) – \(ResearchDate.display(report.periodEnd)) · \(report.unit) · \(report.accountingBasis)")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                    if period == .quarterly {
+                        Text("As filed for this interval. Interim statements can cover several quarters.")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
+                        if let value = report.amount(field) {
+                            LabeledContent(field.label, value: value.formatted(.number))
+                                .font(.subheadline).monospacedDigit()
+                        }
+                    }
+                    if let value = report.freeCashFlow {
+                        LabeledContent("Free cash flow · calculated", value: value.formatted(.number))
+                            .font(.subheadline).monospacedDigit()
+                        Text("Operating cash flow less capital expenditure from this filing.")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    if let url = URL(string: report.filingUrl) {
+                        CompactSECFilingLink(title: "Original cash flow statement filing", url: url)
                     }
                 }.padding(.vertical, 8)
             }.tint(Palette.focus)

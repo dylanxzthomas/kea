@@ -47,6 +47,7 @@ import Foundation
         precondition(revenue.yearOverYear(quarterly: false)?.percent == 30)
         precondition(revenue.yearOverYear(quarterly: true) == nil)
         try verifyBalanceSheets()
+        try verifyCashFlowStatements()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -97,6 +98,39 @@ import Foundation
         try mustReject(object)
         balance["filing_url"] = "https://www.example.com/filing"
         object["balance_sheets"] = ["annual": [balance], "quarterly": []]
+        try mustReject(object)
+    }
+
+    private static func verifyCashFlowStatements() throws {
+        let filing = point("0", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
+        var annual: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "20-F",
+                                    "filed_at": filing["filed_at"]!, "accession": filing["accession"]!,
+                                    "filing_url": filing["filing_url"]!, "unit": "TWD", "accounting_basis": "IFRS",
+                                    "values": ["operating": "120.25", "financing": "-12.5"]]
+        var interim = annual.merging(["period_start": "2026-01-01", "period_end": "2026-06-30", "form": "10-Q",
+                                      "filed_at": "2026-07-01", "accounting_basis": "US GAAP",
+                                      "values": ["operating": "30.25", "capital_expenditure": "44.00"]]) { _, new in new }
+        var object = response()
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim]]
+        let history = try validated(object)
+        precondition(history.cashFlowStatements?.annual.first?.amount(.financing) == Decimal(string: "-12.5"))
+        precondition(history.cashFlowStatements?.annual.first?.freeCashFlow == nil)
+        precondition(history.cashFlowStatements?.quarterly.first?.freeCashFlow == Decimal(string: "-13.75"))
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim, interim]]
+        try mustReject(object)
+        annual["values"] = ["operating": "120.25", "repurchases": "10"]
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim]]
+        try mustReject(object)
+        annual["values"] = ["operating": "120.25"]
+        interim["values"] = ["operating": "30.25", "capital_expenditure": "-44.00"]
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim]]
+        try mustReject(object)
+        interim["values"] = ["operating": "30.25", "capital_expenditure": "44.00"]
+        interim["period_start"] = "2026-02-01"
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim]]
+        try mustReject(object)
+        annual["filing_url"] = "https://www.sec.gov.example.org/wrong"
+        object["cash_flow_statements"] = ["annual": [annual], "quarterly": []]
         try mustReject(object)
     }
 

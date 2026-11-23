@@ -110,6 +110,81 @@ struct OwnerFinancialHistory: Decodable {
     var supplementalMetrics: [Metric]? = nil
 
     var balanceSheets: BalanceSheets? = nil
+    var cashFlowStatements: CashFlowStatements? = nil
+
+    struct CashFlowStatements: Decodable {
+        let annual: [Report]
+        let quarterly: [Report]
+
+        struct Report: Decodable, Identifiable {
+            let periodStart: String
+            let periodEnd: String
+            let form: String
+            let filedAt: String
+            let accession: String
+            let filingUrl: String
+            let unit: String
+            let accountingBasis: String
+            let values: [String: String]
+
+            enum Field: String, CaseIterable {
+                case operating, investing, financing
+                case capitalExpenditure = "capital_expenditure", dividendsPaid = "dividends_paid", repurchases
+
+                var label: String {
+                    switch self {
+                    case .operating: "Operating cash flow"
+                    case .investing: "Investing cash flow"
+                    case .financing: "Financing cash flow"
+                    case .capitalExpenditure: "Capital expenditure"
+                    case .dividendsPaid: "Cash dividends paid"
+                    case .repurchases: "Common stock repurchases"
+                    }
+                }
+
+                var isOutlay: Bool { self == .capitalExpenditure || self == .dividendsPaid || self == .repurchases }
+            }
+
+            var id: String { periodEnd }
+
+            func amount(_ field: Field) -> Decimal? {
+                values[field.rawValue].flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+            }
+
+            var freeCashFlow: Decimal? {
+                guard let operating = amount(.operating), let spending = amount(.capitalExpenditure) else { return nil }
+                return operating - spending
+            }
+        }
+
+        func validate(issuer: UInt64, currency: String, acquired: Date, depth: FinancialHistoryDepth) throws {
+            for (reports, isQuarter) in [(annual, false), (quarterly, true)] {
+                let forms = isQuarter ? ["10-Q", "10-Q/A"] : ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
+                let durations = isQuarter ? [77...105, 168...196, 259...287] : [350...380]
+                guard reports.count <= depth.limit(quarterly: isQuarter),
+                      Set(reports.map(\.accession)).count == reports.count,
+                      zip(reports, reports.dropFirst()).allSatisfy({ $0.periodEnd > $1.periodEnd }) else {
+                    throw OwnerResearchError.invalidResponse
+                }
+                for report in reports {
+                    let path = report.accession.replacingOccurrences(of: "-", with: "")
+                    guard forms.contains(report.form), report.unit == currency,
+                          ["US GAAP", "IFRS"].contains(report.accountingBasis),
+                          let start = OwnerFinancialHistory.calendarDay(report.periodStart),
+                          let end = OwnerFinancialHistory.calendarDay(report.periodEnd),
+                          let filed = OwnerFinancialHistory.calendarDay(report.filedAt), end <= filed, filed <= acquired,
+                          durations.contains(where: { $0.contains(Int(end.timeIntervalSince(start) / 86_400) + 1) }),
+                          report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                          report.filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(path)/\(report.accession)-index.html",
+                          !report.values.isEmpty, report.values.allSatisfy({ field, value in
+                              guard let field = Report.Field(rawValue: field),
+                                    value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return false }
+                              return !field.isOutlay || (report.accountingBasis == "US GAAP" && (report.amount(field) ?? -1) >= 0)
+                          }) else { throw OwnerResearchError.invalidResponse }
+                }
+            }
+        }
+    }
 
     struct BalanceSheets: Decodable {
         let annual: [Balance]
@@ -204,9 +279,14 @@ struct OwnerFinancialHistory: Decodable {
               (status == .available) == metrics.contains(where: { $0.status == .available }),
               status == .unavailable || acquired != nil else { throw OwnerResearchError.invalidResponse }
 
+        let currency = cik == "0001046179" ? "TWD" : "USD"
         if let balanceSheets {
             guard status == .available, let acquired else { throw OwnerResearchError.invalidResponse }
-            try balanceSheets.validate(issuer: issuer, currency: cik == "0001046179" ? "TWD" : "USD", acquired: acquired, depth: depth)
+            try balanceSheets.validate(issuer: issuer, currency: currency, acquired: acquired, depth: depth)
+        }
+        if let cashFlowStatements {
+            guard status == .available, let acquired else { throw OwnerResearchError.invalidResponse }
+            try cashFlowStatements.validate(issuer: issuer, currency: currency, acquired: acquired, depth: depth)
         }
 
         let extras = supplementalMetrics ?? []
@@ -223,7 +303,6 @@ struct OwnerFinancialHistory: Decodable {
                 }
                 continue
             }
-            let currency = cik == "0001046179" ? "TWD" : "USD"
             let unit = metric.id.perShare ? "\(currency)/shares" : currency
             let basis = ["us-gaap": "US GAAP", "ifrs-full": "IFRS"]
             guard let acquired, let taxonomy = metric.taxonomy, let accountingBasis = metric.accountingBasis,
