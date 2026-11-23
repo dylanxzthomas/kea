@@ -26,6 +26,7 @@ RETRY_INTERVAL = timedelta(minutes=15)
 MAX_ITEMS = 100
 VISIBLE_ITEMS = 30
 MAX_STATE_BYTES = 256 * 1024
+TSM_MONTHLY_HISTORY_LIMIT = 12
 _TSM_CIK = COMPANY_BY_SYMBOL["TSM"]["cik"]
 _TSM_MONTHLY_NAME = re.compile(r"tsm-revenue[0-9]{8}\.htm\Z", re.ASCII)
 _SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
@@ -100,6 +101,30 @@ def _tsm_monthly_filing(item):
         return filing if filing.document_url(filename) == item["primary_url"] else None
     except ValueError:
         return None
+
+
+def _tsm_monthly_receipt(report, expiry):
+    def period(point):
+        return {"period_end": point.period_end.isoformat(), "amount_thousands": format(point.amount, "f")}
+
+    filing = report.source
+    return {"expires_at": expiry, "filing": {
+        "symbol": "TSM", "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
+        "source_url": report.source_url, "status": "filing_available", "version_id": None,
+        "reported_monthly_revenue": {"schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                     "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
+                                     "current": period(report.current), "prior": period(report.prior)},
+    }}
+
+
+def _monthly_receipt_key(filing):
+    try:
+        month = filing["reported_monthly_revenue"]["current"]["period_end"]
+        if filing["symbol"] == "TSM" and filing["form"] == "6-K" and len(month) == 10:
+            return _instant(month, date_allowed=True), _instant(filing["published_at"], date_allowed=True)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def _sec_notice_kinds(cik, recent, items):
@@ -305,7 +330,7 @@ class OwnerFilingWatch:
             checked["first_check_gaps"] = first_gaps
         if verified_checks:
             checked["last_verified_checks"] = verified_checks
-        for key in ("tsm_monthly_revenue", "tsm_monthly_attempt"):
+        for key in ("tsm_monthly_revenue", "tsm_monthly_attempt", "tsm_monthly_revenue_history"):
             if key in state:
                 checked[key] = state[key]
         if any(issuer["cik"] == _TSM_CIK and issuer["checked_at"] is not None for issuer in issuers):
@@ -342,20 +367,39 @@ class OwnerFilingWatch:
         if report is None or not policy.template.source_permissions.permits_model(self.now()):
             return
 
-        def period(point):
-            return {"period_end": point.period_end.isoformat(), "amount_thousands": format(point.amount, "f")}
+        self.retain_tsm_monthly_history(state, [report])
+        state["tsm_monthly_revenue"] = _tsm_monthly_receipt(report, policy.template.source_permissions.expires_at)
 
-        state["tsm_monthly_revenue"] = {"expires_at": policy.template.source_permissions.expires_at, "filing": {
-            "symbol": "TSM", "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
-            "source_url": source_url, "status": "filing_available", "version_id": None,
-            "reported_monthly_revenue": {"schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
-                                         "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
-                                         "current": period(report.current), "prior": period(report.prior)},
-        }}
+    def retain_tsm_monthly_history(self, state, reports):
+        """Merge parsed official reports while the filing worker owns the checkpoint."""
+        policy = self.policies.get(_TSM_CIK)
+        if policy is None or not policy.template.source_permissions.permits_model(self.now()):
+            return
+        expiry = policy.template.source_permissions.expires_at
+        candidates = [*self._stored_tsm_monthly_history(state), state.get("tsm_monthly_revenue"),
+                      *(_tsm_monthly_receipt(report, expiry) for report in reports if report.source.cik == _TSM_CIK)]
+        by_month = {}
+        for retained in candidates:
+            filing = self._project_tsm_monthly_receipt(retained)
+            key = _monthly_receipt_key(filing)
+            if key is None:
+                continue
+            month, published = key
+            previous = by_month.get(month)
+            if previous is None or published >= previous[0]:
+                by_month[month] = published, retained
+        state["tsm_monthly_revenue_history"] = [by_month[month][1] for month in sorted(by_month, reverse=True)[:TSM_MONTHLY_HISTORY_LIMIT]]
+
+    @staticmethod
+    def _stored_tsm_monthly_history(state):
+        history = state.get("tsm_monthly_revenue_history")
+        return history[:TSM_MONTHLY_HISTORY_LIMIT] if isinstance(history, list) else []
 
     def _project_tsm_monthly(self, state):
+        return self._project_tsm_monthly_receipt(state.get("tsm_monthly_revenue"))
+
+    def _project_tsm_monthly_receipt(self, retained):
         policy = self.policies.get(_TSM_CIK)
-        retained = state.get("tsm_monthly_revenue")
         if policy is None or not isinstance(retained, dict):
             return None
         at = self.now()
@@ -610,4 +654,8 @@ class OwnerFilingWatch:
                 "budget_remaining_usd": str(balance) if balance is not None else None}
         if monthly is not None:
             response["tsm_monthly_revenue"] = monthly
+        history = [filing for retained in self._stored_tsm_monthly_history(state)
+                   if (filing := self._project_tsm_monthly_receipt(retained)) is not None]
+        if history:
+            response["tsm_monthly_revenue_history"] = history
         return response

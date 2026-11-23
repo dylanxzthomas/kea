@@ -69,6 +69,7 @@ flowchart TD
     Compare --> CSV["Comparison CSV · exact values and source links"]
     Hub --> Financials
     Hub --> RevenueMix["Overview · revenue breakdown by company business or category"]
+    Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]
     Financials --> RevenueMix
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Statements --> CashPeriodCompare["Compare cash flow periods · same issuer, currency and interval"]
@@ -150,6 +151,7 @@ flowchart TD
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |
 | Revenue breakdown | Annual and selected quarterly totals, business or product shares of company sales, year-over-year change, and the original report | Original NVIDIA, Apple and Alphabet 10-Ks, Apple’s earnings exhibit, Alphabet’s 10-Q and NVIDIA’s quarterly CFO exhibit. Each period reconciles to consolidated revenue at the source's reported precision |
+| TSMC monthly revenue | Twelve reported months in TWD, with tap or picker selection, same-month prior-year sales, and links to the exact filing | Approved original SEC 6-K receipts retain their own units, reporting periods and checks under the filing monitor's source policy |
 | CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |
 | Issuer cash flow | NVIDIA’s annual consolidated revenue and three cash flow inputs, with the issuer’s FY2026 non-GAAP formula | Retained original NVIDIA 10-K and exact annual periods. Displayed in Financials alongside the original inputs |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |

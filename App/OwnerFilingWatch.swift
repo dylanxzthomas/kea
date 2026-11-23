@@ -171,9 +171,10 @@ struct OwnerFilingWatch: Decodable, Equatable {
     let items: [Item]
     let budgetStatus: String?
     private let tsmMonthlyRevenue: Item?
+    private let tsmMonthlyRevenueHistory: [Item]?
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, lastCheckedAt, nextCheckAt, status, issuers, items, budgetStatus, tsmMonthlyRevenue
+        case schemaVersion, lastCheckedAt, nextCheckAt, status, issuers, items, budgetStatus, tsmMonthlyRevenue, tsmMonthlyRevenueHistory
     }
 
     init(from decoder: Decoder) throws {
@@ -186,11 +187,28 @@ struct OwnerFilingWatch: Decodable, Equatable {
         items = try values.decode([Item].self, forKey: .items)
         budgetStatus = try values.decodeIfPresent(String.self, forKey: .budgetStatus)
         tsmMonthlyRevenue = (try? values.decodeIfPresent(Item.self, forKey: .tsmMonthlyRevenue)) ?? nil
+        tsmMonthlyRevenueHistory = (try? values.decodeIfPresent([Item].self, forKey: .tsmMonthlyRevenueHistory)) ?? nil
     }
 
     func latestTSMMonthlyRevenue(now: Date) -> VerifiedMonthlyRevenue? {
         guard issuers.contains(where: { $0.cik == "0001046179" && $0.symbols.contains("TSM") }) else { return nil }
         return tsmMonthlyRevenue?.verifiedMonthlyRevenue(now: now)
+    }
+
+    func tsmMonthlyRevenueSeries(now: Date) -> [VerifiedMonthlyRevenue] {
+        guard issuers.contains(where: { $0.cik == "0001046179" && $0.symbols.contains("TSM") }) else { return [] }
+        let latest = latestTSMMonthlyRevenue(now: now)
+        guard let history = tsmMonthlyRevenueHistory, history.count <= 12 else { return latest.map { [$0] } ?? [] }
+        var reports: [String: VerifiedMonthlyRevenue] = [:]
+        var ambiguousMonths = Set<String>()
+        let verified = history.compactMap { $0.verifiedMonthlyRevenue(now: now) } + (latest.map { [$0] } ?? [])
+        for report in verified {
+            if let previous = reports[report.currentEnd], previous != report { ambiguousMonths.insert(report.currentEnd) }
+            reports[report.currentEnd] = report
+        }
+        let newestFirst = reports.values.filter { !ambiguousMonths.contains($0.currentEnd) }
+            .sorted { $0.currentEnd > $1.currentEnd }
+        return Array(newestFirst.prefix(12))
     }
 
     /// The feed can include a retained monthly filing outside the monitor's rolling event list.

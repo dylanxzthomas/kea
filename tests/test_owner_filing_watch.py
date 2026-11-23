@@ -18,6 +18,7 @@ from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument
 from backend.storage import PilotStore
+from backend.tsm_monthly_revenue import ReportedMonthRevenue, TSMMonthlyRevenue
 from tests.test_assistant_api import request
 from tests.test_disclosure_check import BASIS, SEC
 from tests.test_filing_watch import AAPL, NVDA, filing_id, fixture, watched
@@ -463,9 +464,37 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertEqual(comparison["source_url"], filing.document_url(filing.primary_filename))
         self.assertEqual(comparison["reported_monthly_revenue"], payload["items"][0]["reported_monthly_revenue"])
         self.assertEqual(comparison["reported_monthly_revenue"]["current"], {"period_end": "2026-10-31", "amount_thousands": "20123456"})
+        self.assertEqual(payload["tsm_monthly_revenue_history"], [comparison])
         poll(30, [row])
         self.assertEqual(documents._acquire.call_count, 2)
         self.assertFalse(self.generation.submit.called)
+
+    def test_monthly_archive_caps_replaces_and_preserves_the_feed(self):
+        cik = COMPANY_BY_SYMBOL["TSM"]["cik"]
+        watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
+                                 source_basis=BASIS, policies=(watched("TSM", form="6-K"),), now=self.now,
+                                 budget_snapshot=lambda: {"remaining_usd": Decimal(0)})
+        reports = []
+        for offset in range(13):
+            year, month = divmod(2025 * 12 + 9 + offset, 12)
+            next_year, next_month = divmod(year * 12 + month + 1, 12)
+            next_start = date(next_year, next_month + 1, 1)
+            month_end = next_start - timedelta(days=1)
+            published = next_start.replace(day=10)
+            source = FilingIdentity(cik, f"{cik}-{published.year % 100:02d}-{offset+100:06d}", "6-K",
+                                    f"tsm-revenue{published:%Y%m%d}.htm", published.isoformat())
+            reports.append(TSMMonthlyRevenue(source, self.now(), "a" * 64,
+                                            ReportedMonthRevenue(month_end, Decimal(offset+10)),
+                                            ReportedMonthRevenue(month_end.replace(year=month_end.year-1), Decimal(offset+9))))
+        state = watch._load()
+        watch.retain_tsm_monthly_history(state, [*reversed(reports), reports[-1]])
+        watch._save(state)
+        result = watch.snapshot(self.service)
+        self.assertEqual([item["event_id"] for item in result["tsm_monthly_revenue_history"]],
+                         [report.source.filing_id for report in reversed(reports[1:])])
+        self.assertEqual(result["items"], [])
+        self.assertNotIn("tsm_monthly_revenue", result)
+        self.generation.submit.assert_not_called()
 
     def test_existing_older_monthly_report_does_not_become_a_new_update(self):
         tsm = COMPANY_BY_SYMBOL["TSM"]["cik"]

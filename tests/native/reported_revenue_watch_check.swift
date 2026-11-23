@@ -126,7 +126,8 @@ import Foundation
                                       "source_sha256": String(repeating: "0", count: 64), "retrieved_at": "2026-10-12T15:05:00Z",
                                       "current": ["period_end": "2026-09-30", "amount_thousands": "12345"],
                                       "prior": ["period_end": "2025-09-30", "amount_thousands": "10000"]]
-        func monthReport(top: [String: Any]? = [:], fields: [String: Any] = [:], inUpdates: Bool = false) throws -> OwnerFilingWatch {
+        func monthReport(top: [String: Any]? = [:], fields: [String: Any] = [:], inUpdates: Bool = false,
+                         history: [[String: Any]]? = nil, duplicate: Bool = false) throws -> OwnerFilingWatch {
             let blank = try receipt(item: nil, symbol: "TSM", cik: tsmCIK, eventAcc: tsmAccession, form: "6-K",
                                     published: "2026-10-12T15:00:00Z", status: "filing_available")
             var object = try JSONSerialization.jsonObject(with: blank) as! [String: Any]
@@ -135,6 +136,7 @@ import Foundation
             item["reported_monthly_revenue"] = monthly.merging(fields) { _, replacement in replacement }
             object["items"] = inUpdates ? [item] : []
             if let top { object["tsm_monthly_revenue"] = item.merging(top) { _, replacement in replacement } }
+            if let history { object["tsm_monthly_revenue_history"] = duplicate ? history + [item] : history }
             return try read(JSONSerialization.data(withJSONObject: object))
         }
         let tsm = try monthReport(inUpdates: true)
@@ -145,6 +147,23 @@ import Foundation
         check(tsm.lead(now: now)?.verifiedMonthlyRevenue(now: now) == month, "new monthly report can lead without a brief job")
         let tsmOverviewOnly = try monthReport()
         check(tsmOverviewOnly.lead(now: now) == nil && tsmOverviewOnly.latestTSMMonthlyRevenue(now: now) == month, "older monthly report remains company-only")
+        check(tsmOverviewOnly.tsmMonthlyRevenueSeries(now: now) == [month!], "an older server can still show its one monthly report")
+        let olderAccession = "0001046179-26-000880"
+        let older: [String: Any] = ["symbol": "TSM", "form": "6-K", "event_id": "sec:\(tsmCIK):\(olderAccession)",
+                                   "published_at": "2026-09-10T15:00:00Z", "status": "filing_available", "version_id": NSNull(),
+                                   "source_url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000880/tsm-revenue20260910.htm",
+                                   "reported_monthly_revenue": monthly.merging(["retrieved_at": "2026-09-10T15:05:00Z",
+                                       "current": ["period_end": "2026-08-31", "amount_thousands": "10000"],
+                                       "prior": ["period_end": "2025-08-31", "amount_thousands": "9000"]]) { _, new in new }]
+        let series = try monthReport(history: [older, older], duplicate: true).tsmMonthlyRevenueSeries(now: now)
+        check(series.map(\.currentEnd) == ["2026-09-30", "2026-08-31"] && series.first == month,
+              "monthly history is newest-first and coalesces duplicate source receipts")
+        let wrongListing = older.merging(["symbol": "GOOG"]) { _, new in new }
+        check(try monthReport(history: [wrongListing]).tsmMonthlyRevenueSeries(now: now) == [month!], "monthly history checks issuer and listing")
+        let conflict = older.merging(["reported_monthly_revenue": (older["reported_monthly_revenue"] as! [String: Any]).merging([
+            "current": ["period_end": "2026-08-31", "amount_thousands": "11000"]]) { _, new in new }]) { _, new in new }
+        check(try monthReport(history: [older, conflict]).tsmMonthlyRevenueSeries(now: now) == [month!], "conflicting figures withhold only the affected month")
+        check(try monthReport(history: Array(repeating: older, count: 13)).tsmMonthlyRevenueSeries(now: now) == [month!], "oversized monthly history keeps the latest figure")
         check(try monthReport(top: nil).latestTSMMonthlyRevenue(now: now) == nil, "old watch response without TSM data is valid")
         let badMonthly: [[String: Any]] = [
             ["currency": "USD"], ["retrieved_at": "2026-10-12T14:59:59Z"], ["retrieved_at": "2026-11-02T00:00:00Z"],

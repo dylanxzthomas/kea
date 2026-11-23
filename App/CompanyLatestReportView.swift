@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 /// A compact company Overview figure with links to the reported series and its original filing.
@@ -198,7 +199,8 @@ extension OwnerResearchStore {
 /// A separate company Overview section for the issuer's same-month sales release.
 struct CompanyMonthlyReportSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var result: (session: UUID, report: OwnerFilingWatch.VerifiedMonthlyRevenue)?
+    @State private var result: (session: UUID, latest: OwnerFilingWatch.VerifiedMonthlyRevenue, history: [OwnerFilingWatch.VerifiedMonthlyRevenue])?
+    @State private var showingHistory = false
 
     var body: some View {
         let session = owner.sessionID
@@ -207,8 +209,13 @@ struct CompanyMonthlyReportSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Monthly revenue").font(.headline).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
-                    TSMMonthlyRevenueFigure(report: result.report)
-                    CompactSECFilingLink(title: "SEC Form 6-K", url: result.report.filing)
+                    TSMMonthlyRevenueFigure(report: result.latest)
+                    if result.history.count > 1 {
+                        Button("View monthly history") { showingHistory = true }
+                            .font(.footnote.weight(.semibold)).tint(Palette.focus)
+                            .accessibilityIdentifier("company.tsm-monthly-history")
+                    }
+                    CompactSECFilingLink(title: "SEC Form 6-K", url: result.latest.filing)
                 }
                 .surface(padding: 14)
                 .accessibilityIdentifier("company.tsm-monthly-revenue")
@@ -217,7 +224,60 @@ struct CompanyMonthlyReportSection: View {
         .task(id: owner.isConnected ? session : nil) {
             guard owner.isConnected,
                   let receipt = try? await owner.readFilingWatch(), !Task.isCancelled, owner.sessionID == session else { return }
-            result = receipt.latestTSMMonthlyRevenue(now: Date()).map { (session, $0) }
+            let now = Date()
+            let history = receipt.tsmMonthlyRevenueSeries(now: now)
+            result = (receipt.latestTSMMonthlyRevenue(now: now) ?? history.first).map { (session, $0, history) }
+        }
+        .onChange(of: session) { _, _ in showingHistory = false }
+        .sheet(isPresented: $showingHistory) {
+            if owner.isConnected, let result, result.session == session {
+                TSMMonthlyHistoryReader(reports: result.history)
+            }
+        }
+    }
+}
+
+private struct TSMMonthlyHistoryReader: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedMonth: String?
+    let reports: [OwnerFilingWatch.VerifiedMonthlyRevenue]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let report = reports.first(where: { $0.currentEnd == selectedMonth }) ?? reports.first {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SectionHeader(title: "Monthly net revenue", detail: "TSMC · Billions of New Taiwan dollars")
+                        Chart(reports.reversed(), id: \.currentEnd) { point in
+                            BarMark(x: .value("Month", point.currentEnd),
+                                    y: .value("Revenue in billions TWD", NSDecimalNumber(decimal: point.currentTWD / 1_000_000_000).doubleValue))
+                                .foregroundStyle(point.currentEnd == report.currentEnd ? Palette.focus : Palette.focus.opacity(0.27))
+                                .accessibilityLabel(ResearchDate.display(point.currentEnd))
+                        }
+                        .chartXAxis(.hidden)
+                        .chartXSelection(value: $selectedMonth)
+                        .frame(height: 176)
+                        .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: report.currentEnd)
+                        Picker("Reporting month", selection: Binding(get: { report.currentEnd }, set: { selectedMonth = $0 })) {
+                            ForEach(reports, id: \.currentEnd) { month in
+                                Text(ResearchDate.display(month.currentEnd)).tag(month.currentEnd)
+                            }
+                        }
+                        .pickerStyle(.menu).tint(Palette.focus)
+                        .accessibilityIdentifier("company.tsm-month-picker")
+                        Hairline()
+                        TSMMonthlyRevenueFigure(report: report)
+                        CompactSECFilingLink(title: "Original monthly Form 6-K", url: report.filing)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20).readableWidth()
+                }
+            }
+            .canvasBackground()
+            .navigationTitle("Monthly revenue history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }
