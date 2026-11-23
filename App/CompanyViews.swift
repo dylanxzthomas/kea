@@ -1339,6 +1339,128 @@ private enum CompanyComparisonExport {
     }
 }
 
+// BEGIN FOUNDATION SCREENER SCOPE
+/// Which companies the screener lists. Scope narrows the already covered and loaded companies;
+/// it never changes saved screens, filters, following, portfolios or the manual comparison rows.
+enum ScreenerScope: Hashable {
+    case all, following, portfolio(String)
+    static let storageKey = "kea.comparison.scope"
+
+    init(stored: String) {
+        switch stored {
+        case "following": self = .following
+        case let value where value.hasPrefix("portfolio:") && value.count > 10: self = .portfolio(String(value.dropFirst(10)))
+        default: self = .all
+        }
+    }
+
+    var stored: String {
+        switch self {
+        case .all: "all"
+        case .following: "following"
+        case .portfolio(let id): "portfolio:" + id
+        }
+    }
+}
+
+/// A locally saved portfolio as the screener needs it: ticker membership only.
+struct ScreenerPortfolio: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let symbols: [String]
+}
+
+struct ScreenerScopeResolution: Equatable {
+    enum State: Equatable {
+        case all
+        case following
+        case portfolio(name: String)
+        /// The chosen portfolio is no longer saved; nothing is listed rather than widening to all.
+        case missingPortfolio
+        /// Saved portfolios couldn't be read; nothing is listed rather than widening to all.
+        case portfoliosUnreadable
+        /// Fictional figures: private following and holdings are never applied.
+        case sample
+        /// The local portfolio file hasn't been read yet; nothing is listed meanwhile.
+        case loadingPortfolios
+    }
+
+    let state: State
+    /// Covered companies in scope, in the covered list's order.
+    let companies: [ResearchCompany]
+    /// Followed listings or portfolio tickers outside comparison coverage, sorted.
+    let outsideCoverage: [String]
+    /// Tickers the scope names before matching against coverage (0 for all, sample and unavailable portfolios).
+    let named: Int
+
+    /// - Parameters:
+    ///   - covered: companies the comparison has verified coverage for (and loads figures for).
+    ///   - following: the saved private watchlist entries, exact ticker and CIK.
+    ///   - portfolios: nil when saved portfolios couldn't be read.
+    static func resolve(_ scope: ScreenerScope, covered: [ResearchCompany], sample: Bool,
+                        following: [(symbol: String, cik: String)], portfolios: [ScreenerPortfolio]?,
+                        portfoliosLoading: Bool = false) -> Self {
+        if sample { return .init(state: .sample, companies: covered, outsideCoverage: [], named: 0) }
+        if portfoliosLoading, case .portfolio = scope {
+            return .init(state: .loadingPortfolios, companies: [], outsideCoverage: [], named: 0)
+        }
+        switch scope {
+        case .all:
+            return .init(state: .all, companies: covered, outsideCoverage: [], named: 0)
+        case .following:
+            var seen = Set<String>()
+            let keys = following.filter { seen.insert($0.symbol + "|" + $0.cik).inserted }
+            let members = Set(keys.map { $0.symbol + "|" + $0.cik })
+            let inScope = covered.filter { members.contains($0.symbol + "|" + $0.cik) }
+            let matched = Set(inScope.map { $0.symbol + "|" + $0.cik })
+            let outside = keys.filter { !matched.contains($0.symbol + "|" + $0.cik) }.map(\.symbol).sorted()
+            return .init(state: .following, companies: inScope, outsideCoverage: outside, named: keys.count)
+        case .portfolio(let id):
+            guard let portfolios else { return .init(state: .portfoliosUnreadable, companies: [], outsideCoverage: [], named: 0) }
+            guard let portfolio = portfolios.first(where: { $0.id == id }) else {
+                return .init(state: .missingPortfolio, companies: [], outsideCoverage: [], named: 0)
+            }
+            // Exact ticker membership: a holding of GOOGL is not GOOG, and lowercase never matches.
+            let holdings = Set(portfolio.symbols)
+            let inScope = covered.filter { holdings.contains($0.symbol) }
+            let matched = Set(inScope.map(\.symbol))
+            return .init(state: .portfolio(name: portfolio.name), companies: inScope,
+                         outsideCoverage: holdings.subtracting(matched).sorted(), named: holdings.count)
+        }
+    }
+
+    /// A plain explanation when the scope lists nothing, or nil when it lists companies.
+    var emptyMessage: String? {
+        guard companies.isEmpty else { return nil }
+        switch state {
+        case .loadingPortfolios: return nil
+        case .all, .sample: return "No companies are in comparison coverage yet."
+        case .following:
+            return named == 0 ? "You aren't following any companies yet. Follow companies to screen them here."
+                : "None of the companies you follow are in comparison coverage."
+        case .portfolio(let name):
+            return named == 0 ? "\(name) has no holdings yet."
+                : "None of the \(named) \(named == 1 ? "holding" : "holdings") in \(name) \(named == 1 ? "is" : "are") in comparison coverage."
+        case .missingPortfolio:
+            return "The portfolio chosen for this screen is no longer saved on this device. Choose another scope."
+        case .portfoliosUnreadable:
+            return "Saved portfolios couldn't be read, so this portfolio scope can't be applied. Choose another scope."
+        }
+    }
+
+    /// e.g. "2 holdings outside comparison coverage: SPY, VOO".
+    var outsideNote: String? {
+        guard !outsideCoverage.isEmpty else { return nil }
+        let noun: String
+        switch state {
+        case .following: noun = outsideCoverage.count == 1 ? "followed company" : "followed companies"
+        default: noun = outsideCoverage.count == 1 ? "holding" : "holdings"
+        }
+        return "\(outsideCoverage.count) \(noun) outside comparison coverage: \(outsideCoverage.joined(separator: ", "))"
+    }
+}
+// END FOUNDATION SCREENER SCOPE
+
 private struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1367,6 +1489,10 @@ private struct CompanyComparisonDesk: View {
     @AppStorage("kea.comparison.activeScreen") private var lastScreenID = ""
     @AppStorage("kea.comparison.savedScreen") private var screenData = Data()
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    /// Display scope only; saved screens, filters and the manual comparison rows are separate.
+    @AppStorage(ScreenerScope.storageKey) private var scopeRaw = ScreenerScope.all.stored
+    private enum PortfolioRead { case loading, loaded([ScreenerPortfolio]), unreadable }
+    @State private var portfolioRead = PortfolioRead.loading
 
     init(initialTicker: String? = nil, initialPeriod: Period = .annual, openFinancials: @escaping (String, Period) -> Void) {
         self.openFinancials = openFinancials
@@ -1402,6 +1528,35 @@ private struct CompanyComparisonDesk: View {
         }
         guard owner.isConnected, reportSession == owner.sessionID else { return nil }
         return reports[ticker]?[period]
+    }
+
+    private var scope: ScreenerScope { ScreenerScope(stored: scopeRaw) }
+
+    private var savedPortfolios: [ScreenerPortfolio] {
+        if case .loaded(let portfolios) = portfolioRead { return portfolios }
+        return []
+    }
+
+    /// Scope over the covered companies already being loaded. Private following and holdings never
+    /// apply to fictional figures, and an unavailable portfolio lists nothing rather than everything.
+    private var scopeResolution: ScreenerScopeResolution {
+        let following = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).companies.map { (symbol: $0.symbol, cik: $0.cik) }
+        let portfolios: [ScreenerPortfolio]?
+        switch portfolioRead {
+        case .loaded(let saved): portfolios = saved
+        case .unreadable: portfolios = nil
+        case .loading: portfolios = []
+        }
+        // Until the local file is read, a portfolio scope lists nothing (never everything).
+        return .resolve(scope, covered: companies, sample: demo, following: following, portfolios: portfolios,
+                        portfoliosLoading: { if case .loading = portfolioRead { return true } else { return false } }())
+    }
+
+    /// Reads the locally saved portfolios once; ticker membership only.
+    private func readPortfolios() {
+        let book = PositionBook()
+        portfolioRead = book.loadError ? .unreadable
+            : .loaded(book.portfolios.map { ScreenerPortfolio(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol)) })
     }
 
     private var loadKey: LoadKey {
@@ -1441,6 +1596,7 @@ private struct CompanyComparisonDesk: View {
                                 }
                             }.pickerStyle(.menu)
                         }
+                        scopeControl
                         HStack(spacing: 24) {
                             Button("Create a screen") {
                                 screenDraft = NamedCompanyScreen(criteria: SavedCompanyScreen(period: period))
@@ -1453,9 +1609,11 @@ private struct CompanyComparisonDesk: View {
                                 }
                             }
                         }.font(.subheadline.weight(.semibold))
-                        let visible = screenedCompanies
+                        let resolution = scopeResolution
+                        let visible = screenedCompanies(in: resolution)
+                        scopeNotes(resolution)
                         if !demo && !currentReportsFinished { ProgressView("Reading filings…") }
-                        if visible.isEmpty && (currentReportsFinished || demo) {
+                        if visible.isEmpty && !resolution.companies.isEmpty && (currentReportsFinished || demo) {
                             Text("No companies with available figures meet this filter.").font(.subheadline)
                             if filter != .preset(.all) { Button("Show all companies") { select(.preset(.all)) } }
                         }
@@ -1476,6 +1634,7 @@ private struct CompanyComparisonDesk: View {
             }
             .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
             .task(id: loadKey) { await load(loadKey) }
+            .task { if case .loading = portfolioRead { readPortfolios() } }
             .onAppear {
                 if restoreFilter, let screen = screens.first(where: { $0.id == lastScreenID }) {
                     select(.saved(screen.id))
@@ -1491,7 +1650,8 @@ private struct CompanyComparisonDesk: View {
         let session: UUID?
     }
 
-    private var screenedCompanies: [ResearchCompany] {
+    private func screenedCompanies(in resolution: ScreenerScopeResolution) -> [ResearchCompany] {
+        let companies = resolution.companies
         if case .preset(let preset) = filter { return companies.filter { preset.includes(figures($0.symbol)) } }
         guard let savedScreen = selectedScreen?.criteria else { return companies }
         return companies.filter { savedScreen.includes(figures($0.symbol)) }.sorted { left, right in
@@ -1500,6 +1660,51 @@ private struct CompanyComparisonDesk: View {
             case (.some, nil): return true
             case (nil, .some): return false
             default: return left.symbol < right.symbol
+            }
+        }
+    }
+
+    // MARK: Scope
+
+    @ViewBuilder private var scopeControl: some View {
+        if demo {
+            Text("Following and portfolio scopes use your own companies, so the sample lists every fictional company.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Companies").font(.subheadline)
+                Spacer(minLength: 8)
+                Picker("Companies", selection: $scopeRaw) {
+                    Text("All covered").tag(ScreenerScope.all.stored)
+                    Text("Following").tag(ScreenerScope.following.stored)
+                    if !savedPortfolios.isEmpty {
+                        Section("Portfolios") {
+                            ForEach(savedPortfolios) { portfolio in Text(portfolio.name).tag(ScreenerScope.portfolio(portfolio.id).stored) }
+                        }
+                    }
+                    if case .portfolio(let id) = scope, !savedPortfolios.contains(where: { $0.id == id }) {
+                        Text("Unavailable portfolio").tag(scope.stored)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("comparison.scope")
+            }
+        }
+    }
+
+    @ViewBuilder private func scopeNotes(_ resolution: ScreenerScopeResolution) -> some View {
+        if let note = resolution.outsideNote {
+            Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        if let message = resolution.emptyMessage {
+            Text(message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            if scope != .all { Button("Show all covered companies") { scopeRaw = ScreenerScope.all.stored } }
+        }
+        if !demo, currentReportsFinished {
+            let missing = resolution.companies.filter { figures($0.symbol) == nil }.count
+            if missing > 0, scope != .all {
+                Text("\(missing) in this scope \(missing == 1 ? "has" : "have") no reported \(period.rawValue.lowercased()) figures to screen.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
