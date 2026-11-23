@@ -481,6 +481,12 @@ struct AnalystWireSnapshot: Decodable {
     let ratingActions: [Rating]
 
     func validate(expected: ResearchCompany, now: Date) throws {
+        try validate(symbol: expected.symbol, cik: expected.cik, now: now)
+    }
+
+    /// The same rules for a curated company and for an exact SEC listing: the snapshot must name this
+    /// exact ticker and issuer.
+    func validate(symbol expectedSymbol: String, cik expectedCIK: String, now: Date) throws {
         func validStamp(_ value: String?) -> Bool {
             guard let value else { return true }
             return OwnerFilingCheckValidator.timestamp(value).map { $0 <= now.addingTimeInterval(300) } ?? false
@@ -493,7 +499,7 @@ struct AnalystWireSnapshot: Decodable {
                 && value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
         }
 
-        guard schemaVersion == "analyst-snapshot-v1", symbol == expected.symbol, cik == expected.cik,
+        guard schemaVersion == "analyst-snapshot-v1", symbol == expectedSymbol, cik == expectedCIK,
               validStamp(estimatesRetrievedAt), validStamp(ratingsRetrievedAt),
               (estimatesRetrievedAt != nil || annualEstimates.isEmpty), (ratingsRetrievedAt != nil || ratingActions.isEmpty),
               annualEstimates.count <= 5, Set(annualEstimates.map(\.id)).count == annualEstimates.count,
@@ -671,6 +677,51 @@ struct HeldSECFilingReceipt: Decodable {
                       OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true) != nil,
                       listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
             }
+        }
+    }
+}
+
+// MARK: - Attributed analyst data for wider SEC listings (sec-listing-analyst-v1)
+
+/// One exact SEC listing's third-party estimates and firm rating actions, in the existing
+/// `analyst-snapshot-v1` shape. Projections, never SEC-reported figures or a Kea recommendation.
+struct SECListingAnalystReceipt: Decodable {
+    let schemaVersion: String
+    let listing: SECListing
+    let analyst: AnalystWireSnapshot
+
+    /// Throws rather than repair: a receipt for another issuer, venue or share class (even a similar
+    /// ticker such as BRK.B for BRK-B) is never shown under this listing.
+    func snapshot(expected: SECListing, now: Date) throws -> AnalystWireSnapshot {
+        guard schemaVersion == "sec-listing-analyst-v1", expected.valid, listing == expected,
+              analyst.status != .unsupported else { throw OwnerResearchError.invalidResponse }
+        try analyst.validate(symbol: expected.symbol, cik: expected.cik, now: now)
+        return analyst
+    }
+}
+
+/// Wording shared by the curated and listing analyst screens. Foundation only, so it can be checked off-device.
+enum AnalystAttributionText {
+    /// Upcoming annual periods, earliest first. Only periods the source returned; none are filled in.
+    static func periods(_ snapshot: AnalystWireSnapshot) -> [AnalystWireSnapshot.Estimate] {
+        snapshot.annualEstimates.sorted { $0.periodEnd < $1.periodEnd }
+    }
+
+    static func range(_ range: AnalystWireSnapshot.EstimateRange, amount: (String) -> String) -> String {
+        "Low \(amount(range.low)) · High \(amount(range.high)) · \(range.contributors) \(range.contributors == 1 ? "estimate" : "estimates")"
+    }
+
+    static func change(_ rating: AnalystWireSnapshot.Rating) -> String {
+        rating.previousGrade.map { "\($0) → \(rating.newGrade)" } ?? rating.newGrade
+    }
+
+    /// The state of a listing's analyst read when no figures can be shown. Never a fabricated fallback.
+    static func unavailable(_ snapshot: AnalystWireSnapshot?) -> String {
+        switch snapshot?.status {
+        case nil: "Analyst data isn’t available from this private desk."
+        case .notConfigured?: "No analyst data source is connected to this private desk."
+        case .unavailable?: "The analyst source couldn’t be read at the latest check."
+        case .unsupported?, .available?: "Analyst coverage is unavailable for this listing."
         }
     }
 }

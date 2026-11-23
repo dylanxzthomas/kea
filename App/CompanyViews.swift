@@ -1192,7 +1192,32 @@ private struct SECListingReader: View {
 
     private enum StateOfRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
 
-    private enum Anchor: Hashable { case financials, compare, filings }
+    private enum Anchor: Hashable { case financials, compare, analysts, filings }
+
+    /// Third-party projections on their own screen, read only when opened, so SEC figures and filings
+    /// here never wait for them and the two are never mixed.
+    @ViewBuilder private var analystEntry: some View {
+        if owner.isConnected {
+            NavigationLink {
+                SECListingAnalystView(listing: listing).id(owner.sessionID)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Analyst estimates and firm ratings").font(.headline).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
+                    Text("Third-party annual projections and dated rating actions, kept apart from the SEC figures on this page.")
+                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens analyst estimates and rating actions from a named provider")
+            Hairline()
+        }
+    }
 
     /// This session's price read for exactly this listing. The id changes with the session, so a price
     /// from an earlier session is never drawn; nil while disconnected or without the route.
@@ -1223,6 +1248,8 @@ private struct SECListingReader: View {
                 case .failed:
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
+                    // Independent of the SEC read, so a failed read doesn't hide it.
+                    analystEntry
                 case .loaded(let receipt):
                     NavigationLink {
                         PortfolioPositionsView(addingListing: listing, embedded: true)
@@ -1237,6 +1264,7 @@ private struct SECListingReader: View {
                     HStack(spacing: 16) {
                         Button("Financials") { withAnimation { reader.scrollTo(Anchor.financials, anchor: .top) } }
                         Button("Compare") { withAnimation { reader.scrollTo(Anchor.compare, anchor: .top) } }
+                        if owner.isConnected { Button("Analysts") { withAnimation { reader.scrollTo(Anchor.analysts, anchor: .top) } } }
                         Button("Filings") { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } }
                     }
                     .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
@@ -1244,6 +1272,7 @@ private struct SECListingReader: View {
                     VStack(alignment: .leading, spacing: 18) { figures(receipt) }.id(Anchor.financials)
                     SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
                     Hairline()
+                    analystEntry.id(Anchor.analysts)
                     VStack(alignment: .leading, spacing: 18) { filings(receipt) }.id(Anchor.filings)
                 }
             }

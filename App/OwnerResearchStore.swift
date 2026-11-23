@@ -21,6 +21,7 @@ struct OwnerResearchLoaders {
     var listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)?
     var setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)?
     var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
+    var listingAnalyst: ((SECListing) async throws -> SECListingAnalystReceipt?)?
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
@@ -49,6 +50,7 @@ struct OwnerResearchLoaders {
         listingStatement = { try await client.listingStatement($0, filing: $1) }
         setListingWatch = { try await client.setListingWatch($0, followed: $1) }
         analystSnapshot = { try await client.analystSnapshot(for: $0) }
+        listingAnalyst = { try await client.listingAnalyst($0) }
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         brokerageHistory = { try await client.brokerageHistory(account: $0) }
@@ -80,6 +82,7 @@ struct OwnerResearchLoaders {
          listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)? = nil,
          setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)? = nil,
          analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
+         listingAnalyst: ((SECListing) async throws -> SECListingAnalystReceipt?)? = nil,
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
@@ -96,6 +99,7 @@ struct OwnerResearchLoaders {
         self.listingStatement = listingStatement
         self.setListingWatch = setListingWatch
         self.analystSnapshot = analystSnapshot
+        self.listingAnalyst = listingAnalyst
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
         self.brokerageHistory = brokerageHistory
@@ -719,6 +723,24 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, session == sessionID else { throw CancellationError() }
         try receipt?.validate(listing: listing, filing: filing, now: now())
         return receipt
+    }
+
+    /// A wider SEC listing's analyst snapshot for the current session only. Nil when the desk has no
+    /// such route. A reply that arrives after a disconnect or a new session is dropped.
+    func readListingAnalyst(_ listing: SECListing) async throws -> AnalystWireSnapshot? {
+        try Task.checkCancellation()
+        guard isConnected, listing.valid, let loader = loaders?.listingAnalyst else { return nil }
+        let session = sessionID
+        let receipt: SECListingAnalystReceipt?
+        do { receipt = try await loader(listing) }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, session == sessionID else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        return try receipt?.snapshot(expected: listing, now: now())
     }
 
     func readAnalystSnapshot(for company: ResearchCompany) async throws -> AnalystWireSnapshot? {

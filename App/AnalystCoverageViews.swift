@@ -619,7 +619,7 @@ struct AnalystCoverageView: View {
             ProgressView("Reading analyst estimates")
         } else if loaded.coverage == nil {
             if let snapshot = loaded.attributed, let source = snapshot.provider, snapshot.status == .available {
-                attributedAnalysts(snapshot, source: source)
+                AttributedAnalystSection(snapshot: snapshot, source: source, selectedForecast: $selectedForecast)
             } else {
                 SectionHeader(title: "Analyst estimates")
                 let missing = loaded.attributed?.status == .notConfigured || (loaded.attributed == nil && !loaded.error && provider == nil)
@@ -630,65 +630,6 @@ struct AnalystCoverageView: View {
                 Button("Explore example estimates and ratings") { preview = true }.buttonStyle(SecondaryButtonStyle())
             }
         }
-    }
-
-    @ViewBuilder private func attributedAnalysts(_ snapshot: AnalystWireSnapshot, source: AnalystWireSnapshot.Provider) -> some View {
-        SectionHeader(title: "Analyst estimates", detail: "Annual consensus · \(source.name)")
-        if let checked = snapshot.estimatesRetrievedAt {
-            Text("Read \(ResearchDate.displayWithTimeZone(checked)) · Source reporting currency")
-                .font(.footnote).foregroundStyle(Palette.muted)
-            let periods = snapshot.annualEstimates.sorted { $0.periodEnd < $1.periodEnd }
-            if let selected = periods.first(where: { $0.id == selectedForecast }) ?? periods.first {
-                Picker("Fiscal year end", selection: Binding(get: { selected.id }, set: { selectedForecast = $0 })) {
-                    ForEach(periods) { Text(ResearchDate.display($0.periodEnd)).tag($0.id) }
-                }.pickerStyle(.menu)
-                if let revenue = selected.revenue { estimateRange(revenue, title: "Revenue") }
-                if let eps = selected.eps {
-                    estimateRange(eps, title: "Earnings per share")
-                    Text("EPS accounting basis unavailable from this source.").font(.footnote).foregroundStyle(Palette.muted)
-                }
-            } else {
-                Text("No upcoming annual estimates were returned.").font(.footnote)
-            }
-            if let link = URL(string: source.estimatesReference) { Link("About the estimates source", destination: link).font(.footnote) }
-        } else {
-            Text("Estimates unavailable.").font(.footnote)
-        }
-
-        Hairline()
-        SectionHeader(title: "Analyst rating changes", detail: source.name)
-        if let checked = snapshot.ratingsRetrievedAt {
-            Text("Read \(ResearchDate.displayWithTimeZone(checked))").font(.footnote).foregroundStyle(Palette.muted)
-            if snapshot.ratingActions.isEmpty { Text("No rating changes were returned.").font(.footnote) }
-            ForEach(snapshot.ratingActions, id: \.self) { change in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(change.firm).font(.headline)
-                    Text(change.previousGrade.map { "\($0) → \(change.newGrade)" } ?? change.newGrade).font(.subheadline)
-                    Text("\(ResearchDate.display(change.date)) · \(change.action)").font(.footnote).foregroundStyle(Palette.muted)
-                }
-                Hairline()
-            }
-            if let link = URL(string: source.ratingsReference) { Link("About the ratings source", destination: link).font(.footnote) }
-        } else {
-            Text("Rating changes unavailable.").font(.footnote)
-        }
-    }
-
-    private func estimateRange(_ range: AnalystWireSnapshot.EstimateRange, title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(estimateAmount(range.average)).font(.display(.title2)).monospacedDigit()
-            Text("Low \(estimateAmount(range.low)) · High \(estimateAmount(range.high)) · \(range.contributors) estimates")
-                .font(.footnote).foregroundStyle(Palette.muted)
-        }
-    }
-
-    private func estimateAmount(_ raw: String) -> String {
-        guard let number = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
-        if abs(number) >= 1_000_000 {
-            return number.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
-        }
-        return number.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
     }
 
     private func readExhibit(connected: Bool) async -> CoveredEPSExhibit? {
@@ -720,4 +661,157 @@ struct AnalystCoverageView: View {
     private func money(_ value: Decimal, currency: String) -> String { "\(currency) \(value.formatted(.number.precision(.fractionLength(2...4))))" }
     private func signed(_ value: Decimal) -> String { value.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false))) }
 }
+
+/// Attributed annual estimates and dated firm rating actions from one provider, each section with its
+/// own last check and the provider's reference link. Shared by curated companies and exact SEC listings.
+/// Only periods and actions the source returned are shown; no currency or EPS basis is assumed.
+struct AttributedAnalystSection: View {
+    let snapshot: AnalystWireSnapshot
+    let source: AnalystWireSnapshot.Provider
+    @Binding var selectedForecast: String?
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(title: "Analyst estimates", detail: "Annual consensus · \(source.name)")
+            if let checked = snapshot.estimatesRetrievedAt {
+                Text("Read \(ResearchDate.displayWithTimeZone(checked)) · Source reporting currency")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                let periods = AnalystAttributionText.periods(snapshot)
+                if let selected = periods.first(where: { $0.id == selectedForecast }) ?? periods.first {
+                    Picker("Fiscal year end", selection: Binding(get: { selected.id }, set: { selectedForecast = $0 })) {
+                        ForEach(periods) { Text(ResearchDate.display($0.periodEnd)).tag($0.id) }
+                    }.pickerStyle(.menu)
+                    if let revenue = selected.revenue { estimateRange(revenue, title: "Revenue") }
+                    if let eps = selected.eps {
+                        estimateRange(eps, title: "Earnings per share")
+                        Text("EPS accounting basis unavailable from this source.").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                } else {
+                    Text("No upcoming annual estimates were returned.").font(.footnote)
+                }
+                if let link = URL(string: source.estimatesReference) { Link("About the estimates source", destination: link).font(.footnote) }
+            } else {
+                Text("Estimates unavailable.").font(.footnote)
+            }
+
+            Hairline()
+            SectionHeader(title: "Analyst rating changes", detail: source.name)
+            if let checked = snapshot.ratingsRetrievedAt {
+                Text("Read \(ResearchDate.displayWithTimeZone(checked))").font(.footnote).foregroundStyle(Palette.muted)
+                if snapshot.ratingActions.isEmpty { Text("No rating changes were returned.").font(.footnote) }
+                ForEach(snapshot.ratingActions, id: \.self) { change in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(change.firm).font(.headline)
+                        Text(AnalystAttributionText.change(change)).font(.subheadline)
+                        Text("\(ResearchDate.display(change.date)) · \(change.action)").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    Hairline()
+                }
+                if let link = URL(string: source.ratingsReference) { Link("About the ratings source", destination: link).font(.footnote) }
+            } else {
+                Text("Rating changes unavailable.").font(.footnote)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func estimateRange(_ range: AnalystWireSnapshot.EstimateRange, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(estimateAmount(range.average)).font(.display(.title2)).monospacedDigit()
+            Text(AnalystAttributionText.range(range, amount: estimateAmount))
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func estimateAmount(_ raw: String) -> String {
+        guard let number = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
+        if abs(number) >= 1_000_000 {
+            return number.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+        }
+        return number.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
+    }
+}
+
+/// Third-party analyst estimates and firm rating actions for one exact SEC listing, on their own screen
+/// so the company page's SEC figures and filings never wait for them. Connected mode shows only a
+/// validated provider read; there is no sample or fabricated fallback here.
+struct SECListingAnalystView: View {
+    let listing: SECListing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var retry = 0
+    @State private var selectedForecast: String?
+    @State private var result: (request: Request, phase: Phase)?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let connected: Bool
+        let listing: SECListing
+        let retry: Int
+    }
+
+    private enum Phase {
+        case loaded(AnalystWireSnapshot)
+        case missing
+        case failed
+    }
+
+    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected, listing: listing, retry: retry) }
+    private var phase: Phase? { result.flatMap { $0.request == request ? $0.phase : nil } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(listing.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("Projections and rating actions from a named third-party provider. They aren’t SEC-reported figures and aren’t a Kea recommendation.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Hairline()
+                if !owner.isConnected {
+                    unavailable("Connect your private desk to read analyst data for this listing.")
+                } else {
+                    switch phase {
+                    case nil: ProgressView("Reading analyst estimates")
+                    case .missing?: unavailable(AnalystAttributionText.unavailable(nil))
+                    case .failed?:
+                        unavailable("Analyst data couldn’t be read.")
+                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                    case .loaded(let snapshot)?:
+                        if snapshot.status == .available, let source = snapshot.provider {
+                            AttributedAnalystSection(snapshot: snapshot, source: source, selectedForecast: $selectedForecast)
+                        } else {
+                            unavailable(AnalystAttributionText.unavailable(snapshot))
+                            if let source = snapshot.provider { Text("Source: \(source.name)").font(.footnote).foregroundStyle(Palette.muted) }
+                            if snapshot.status == .unavailable { Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle()) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Analysts · \(listing.symbol)").navigationBarTitleDisplayMode(.inline)
+        .refreshable { retry += 1 }
+        .task(id: request) {
+            let key = request
+            guard key.connected else { return }
+            do {
+                let snapshot = try await owner.readListingAnalyst(key.listing)
+                guard !Task.isCancelled, key == request else { return }
+                if let snapshot, !snapshot.annualEstimates.contains(where: { $0.id == selectedForecast }) { selectedForecast = nil }
+                result = (key, snapshot.map(Phase.loaded) ?? .missing)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, key == request else { return }
+                result = (key, .failed)
+            }
+        }
+    }
+
+    private func unavailable(_ text: String) -> some View {
+        SectionStatusView(status: .unavailable, title: "Analyst estimates", message: text)
+    }
+}
+
 #endif
