@@ -6,19 +6,24 @@ struct CompanyScorecard {
     struct Measure: Identifiable {
         enum Kind: String, CaseIterable {
             case growth = "Revenue growth"
+            case gross = "Gross margin"
             case profit = "Operating margin"
             case cash = "Operating cash flow margin"
+            case freeCash = "Free cash flow margin"
             var method: String {
                 switch self {
                 case .growth: "Change in reported revenue divided by prior-year revenue."
+                case .gross: "Gross profit divided by revenue for the same period."
                 case .profit: "Operating income divided by revenue for the same period."
                 case .cash: "Cash from operations divided by revenue for the same period."
+                case .freeCash: "Operating cash flow less cash paid to acquire property, plant and equipment, divided by revenue."
                 }
             }
         }
         let kind: Kind
         let numerator: Decimal?
         let denominator: Decimal?
+        var cashInputs: (operatingCash: Decimal, capitalSpending: Decimal)? = nil
         var id: Kind { kind }
         var ratio: Decimal? {
             guard let numerator, let denominator, denominator > 0 else { return nil }
@@ -55,11 +60,11 @@ struct CompanyScorecard {
         priorRevenue = matched?.decimal
         priorFiling = matched.flatMap { URL(string: $0.filingUrl) }
         let rows = history.statements(for: selection).first { $0.revenue.accession == current.accession && $0.revenue.periodStart == current.periodStart && $0.revenue.periodEnd == current.periodEnd }?.rows
-        measures = [
-            Measure(kind: .growth, numerator: priorRevenue.map { revenue - $0 }, denominator: priorRevenue),
-            Measure(kind: .profit, numerator: rows?.first { $0.metric == .operatingIncome }?.amount, denominator: revenue),
-            Measure(kind: .cash, numerator: rows?.first { $0.metric == .cashFlow }?.amount, denominator: revenue),
-        ]
+        func amount(_ metric: OwnerFinancialHistory.Metric.ID) -> Decimal? {
+            rows?.first { $0.metric == metric }?.amount
+        }
+        measures = Self.measures(revenue: revenue, prior: priorRevenue, gross: amount(.grossProfit),
+                                 operating: amount(.operatingIncome), cash: amount(.cashFlow), capex: amount(.capitalExpenditure))
     }
 
     init?(supplemental report: CompanyLatestReport?, period selection: FinancialHistorySelection.Period) {
@@ -73,20 +78,20 @@ struct CompanyScorecard {
         currentRevenue = report.current.amount
         priorPeriod = report.prior.map { "\($0.start) – \($0.end)" }
         priorRevenue = report.prior?.amount
-        measures = [
-            Measure(kind: .growth, numerator: report.prior.map { report.current.amount - $0.amount }, denominator: priorRevenue),
-            Measure(kind: .profit, numerator: nil, denominator: currentRevenue),
-            Measure(kind: .cash, numerator: nil, denominator: currentRevenue)
-        ]
+        measures = Self.measures(revenue: currentRevenue, prior: priorRevenue, gross: nil, operating: nil, cash: nil, capex: nil)
     }
 
     init?(sample symbol: String, period selection: FinancialHistorySelection.Period) {
         let metrics = SampleCompanyProfile.metrics(selection == .annual ? .year : .quarter, symbol: symbol)
         guard let sales = metrics.first(where: { $0.id == "revenue" }),
               let income = metrics.first(where: { $0.id == "operating-income" }) else { return nil }
-        // Authored cash-flow amounts accompany the same fictional income statements.
-        let annualCash: [String: Decimal] = ["NVDA": 112, "TSM": 87, "GOOG": 92, "ANT": -16, "COST": 18, "MSFT": 106]
-        let cash = selection == .annual ? annualCash[symbol] ?? 92 : 24
+        // Independent fictional statement line items in the same units as the sample income statement.
+        let annual: [String: (cash: Decimal, gross: Decimal, capex: Decimal)] = [
+            "NVDA": (112, 285, 26), "TSM": (87, 163, 64), "GOOG": (92, 225, 58),
+            "ANT": (-16, 22, 9), "COST": (18, 41, 5), "MSFT": (106, 282, 74)
+        ]
+        let inputs = selection == .annual ? annual[symbol] ?? (cash: 92, gross: 180, capex: 17)
+                                          : (cash: 24, gross: 51, capex: 7)
         end = sales.currentPeriod
         period = sales.currentPeriod
         currency = sales.unit
@@ -96,10 +101,23 @@ struct CompanyScorecard {
         priorRevenue = sales.prior
         filing = nil
         priorFiling = nil
-        measures = [
-            Measure(kind: .growth, numerator: sales.current - sales.prior, denominator: sales.prior),
-            Measure(kind: .profit, numerator: income.current, denominator: sales.current),
-            Measure(kind: .cash, numerator: cash, denominator: sales.current),
+        measures = Self.measures(revenue: sales.current, prior: sales.prior, gross: inputs.gross,
+                                 operating: income.current, cash: inputs.cash, capex: inputs.capex)
+    }
+
+    private static func measures(revenue: Decimal, prior: Decimal?, gross: Decimal?, operating: Decimal?,
+                                 cash: Decimal?, capex: Decimal?) -> [Measure] {
+        var freeCash = Measure(kind: .freeCash, numerator: nil, denominator: revenue)
+        if let cash, let capex, capex >= 0 {
+            freeCash = Measure(kind: .freeCash, numerator: cash - capex, denominator: revenue,
+                               cashInputs: (operatingCash: cash, capitalSpending: capex))
+        }
+        return [
+            Measure(kind: .growth, numerator: prior.map { revenue - $0 }, denominator: prior),
+            Measure(kind: .gross, numerator: gross, denominator: revenue),
+            Measure(kind: .profit, numerator: operating, denominator: revenue),
+            Measure(kind: .cash, numerator: cash, denominator: revenue),
+            freeCash
         ]
     }
 }
@@ -159,6 +177,8 @@ struct CompanyScorecardView: View {
                                         if measure.kind == .growth, let prior = card.priorRevenue {
                                             if let priorPeriod = card.priorPeriod { Text("Prior period · \(priorPeriod)") }
                                             Text("(\(card.currentRevenue.formatted()) − \(prior.formatted())) ÷ \(prior.formatted())")
+                                        } else if let inputs = measure.cashInputs, let revenue = measure.denominator {
+                                            Text("(\(inputs.operatingCash.formatted()) − \(inputs.capitalSpending.formatted())) ÷ \(revenue.formatted())")
                                         } else if let top = measure.numerator, let bottom = measure.denominator {
                                             Text("\(top.formatted()) ÷ \(bottom.formatted())")
                                         }
