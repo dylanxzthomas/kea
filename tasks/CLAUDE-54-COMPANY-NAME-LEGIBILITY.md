@@ -1,0 +1,5 @@
+# Keep company names readable at the largest text size
+
+Use included allowance only and wrap up by 7 PM Mexico City. Work in this isolated checkout with your existing simulator and authored data. No private service, upstream requests, credentials, physical-device actions or model calls. Root is staging the verified combined build and monitoring live filings.
+
+In Task 52 you saw the single-word name Microsoft hyphenate mid-word in the Companies list at AX5. Fix only that concrete name layout problem if a small Companies row change can preserve readable natural wrapping across the supported registry. Keep company names and tickers, no logo circles, and ordinary-size appearance. Do not shrink large text merely to keep a name on one line. Test Microsoft and a longer name at AX5 and one ordinary-size row if feasible. Reuse your existing harness/build cache. The integration owner will keep the current tested release if this is unverified. Commit only the focused fix or report what you found. Stop before any paid usage credits.
