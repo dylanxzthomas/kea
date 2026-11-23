@@ -44,11 +44,12 @@ No code from the old analyst is imported. Small provenance or deterministic-math
 
 ## Native app routes and data sources
 
-The iPhone app has four tabs. Each keeps its own navigation history. Company routes carry the ticker, and a Financials link can also select the metric and period. A brief opened from Saved resolves the version the reader kept.
+The iPhone app opens to Portfolio by default, followed by Today, Companies, Updates and Saved. Each keeps its own navigation history. Company routes carry the ticker, and a Financials link can also select the metric and period. A brief opened from Saved resolves the version the reader kept.
 
 ```mermaid
 flowchart TD
     Root["ResearchRootView · AppRouter"] --> Today["Today"]
+    Root --> PortfolioHome["Portfolio · default tab"]
     Root --> Directory["Companies"]
     Root --> Updates["Updates"]
     Root --> Saved["Saved"]
@@ -62,6 +63,8 @@ flowchart TD
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
+    PortfolioHome --> Portfolio
+    PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]

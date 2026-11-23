@@ -117,7 +117,7 @@ enum Route: Hashable, Codable {
     case savedBrief(String)
 }
 
-enum AppTab: String, Codable { case today, companies, updates, saved }
+enum AppTab: String, Codable { case portfolio, today, companies, updates, saved }
 
 @MainActor
 final class AppRouter: ObservableObject {
@@ -128,9 +128,11 @@ final class AppRouter: ObservableObject {
         var saved: [Route]
         // Scenes saved before Updates have no entry for this navigation stack.
         var updates: [Route]? = nil
+        var portfolio: [Route]? = nil
     }
 
-    @Published var tab: AppTab = .today
+    @Published var tab: AppTab = .portfolio
+    @Published var portfolio: [Route] = []
     @Published var today: [Route] = []
     @Published var companies: [Route] = []
     @Published var updates: [Route] = []
@@ -165,6 +167,7 @@ final class AppRouter: ObservableObject {
 
     private func path(for tab: AppTab) -> ReferenceWritableKeyPath<AppRouter, [Route]> {
         switch tab {
+        case .portfolio: \.portfolio
         case .today: \.today
         case .companies: \.companies
         case .updates: \.updates
@@ -175,15 +178,17 @@ final class AppRouter: ObservableObject {
     func show(_ tab: AppTab) { self.tab = tab }
 
     var snapshot: Snapshot {
-        Snapshot(tab: tab, today: today, companies: companies, saved: saved, updates: updates)
+        Snapshot(tab: tab, today: today, companies: companies, saved: saved, updates: updates, portfolio: portfolio)
     }
 
     func restore(_ snapshot: Snapshot) {
+        portfolio = snapshot.portfolio ?? []
         today = snapshot.today
         companies = snapshot.companies
         updates = snapshot.updates ?? []
         saved = snapshot.saved
-        tab = snapshot.tab
+        let opensOldHome = snapshot.portfolio == nil && snapshot.tab == .today && snapshot.today.isEmpty
+        tab = opensOldHome ? .portfolio : snapshot.tab
     }
 }
 
@@ -209,6 +214,7 @@ struct ResearchRootView: View {
         }
         .onChange(of: reportingNotifications.pendingRoute) { _, _ in openReportingReminder() }
         .onChange(of: store.onboardingComplete) { _, _ in openReportingReminder() }
+        .onChange(of: router.portfolio) { _, _ in persistNavigation() }
         .onChange(of: router.today) { _, _ in persistNavigation() }
         .onChange(of: router.companies) { _, _ in persistNavigation() }
         .onChange(of: router.updates) { _, _ in persistNavigation() }
@@ -218,6 +224,12 @@ struct ResearchRootView: View {
 
     private var tabs: some View {
         TabView(selection: $router.tab) {
+            NavigationStack(path: $router.portfolio) {
+                PortfolioHomeView().withRouteDestinations(in: .portfolio)
+            }
+            .tabItem { Label("Portfolio", systemImage: "chart.pie") }
+            .tag(AppTab.portfolio)
+
             NavigationStack(path: $router.today) {
                 TodayView().withRouteDestinations(in: .today)
             }

@@ -26,8 +26,7 @@ struct OnboardingView: View {
 
     var body: some View {
         if finishesNow {
-            // A returning owner: no fictional-sample Welcome again. Today carries the
-            // private desk entry and, when there is one, "Continue" for the saved brief.
+            // A returning owner proceeds to the app. Today offers Continue for a saved private brief.
             Palette.canvas.ignoresSafeArea().onAppear(perform: finishForOwner)
         } else {
             welcome
@@ -86,8 +85,8 @@ struct OnboardingView: View {
                 NavigationStack { ConnectionView(showCancel: true) }
             }
             // Private research is available directly, without sample mode or Settings.
-            // Closing a desk that was used lands on Today, where it keeps its own labeled
-            // entry. Closing one that was only looked at returns here, to the ordinary first use.
+            // Closing a desk that was used finishes setup and keeps its entry on Today.
+            // An unused desk returns to Welcome.
             .fullScreenCover(isPresented: $showPrivateDesk, onDismiss: {
                 if finishAtNextStart { finishForOwner() }
             }) { OwnerWorkspaceView() }

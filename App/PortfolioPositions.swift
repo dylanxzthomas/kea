@@ -362,10 +362,51 @@ private struct PositionsCSVDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { .init(regularFileWithContents: data) }
 }
 
+struct PortfolioHomeView: View {
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @SceneStorage("portfolio.homeSource") private var savedSource: String?
+
+    private enum Source: String { case linked, manual }
+
+    private var source: Source {
+        guard store.mode != .demo else { return .manual }
+        return savedSource.flatMap(Source.init(rawValue:)) ?? (owner.isConnected ? .linked : .manual)
+    }
+
+    var body: some View {
+        Group {
+            switch source {
+            case .linked:
+                LinkedBrokerageAccounts(embedded: true, openCompany: openCompany).id(owner.sessionID)
+            case .manual:
+                PortfolioPositionsView(embedded: true, openCompany: openCompany)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if store.mode != .demo {
+                Picker("Portfolio source", selection: Binding(get: { source }, set: { savedSource = $0.rawValue })) {
+                    Text("Linked accounts").tag(Source.linked)
+                    Text("Manual portfolios").tag(Source.manual)
+                }
+                .pickerStyle(.segmented).accessibilityIdentifier("portfolio.home.source")
+                .padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
+                .frame(maxWidth: .infinity).background(Palette.canvas)
+            }
+        }
+        .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+    }
+
+    private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
+}
+
 struct PortfolioPositionsView: View {
     /// A company page's quick-add: opens the position editor with this exact company, once, after a directory check.
     let addingCompany: ResearchCompany?
     var openCompany: ((String) -> Void)? = nil
+    let embedded: Bool
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
@@ -405,9 +446,10 @@ struct PortfolioPositionsView: View {
         return showsAll ? "All portfolios" : portfolioName
     }
 
-    init(addingCompany: ResearchCompany? = nil, openCompany: ((String) -> Void)? = nil) {
+    init(addingCompany: ResearchCompany? = nil, embedded: Bool = false, openCompany: ((String) -> Void)? = nil) {
         self.addingCompany = addingCompany
         self.openCompany = openCompany
+        self.embedded = embedded
     }
 
     private var connection: String {
@@ -453,168 +495,172 @@ struct PortfolioPositionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Picker("Portfolio", selection: $isSample) {
-                        Text("My positions").tag(false)
-                        Text("Sample").tag(true)
-                    }.pickerStyle(.segmented)
-                    if isSample { SampleBanner(text: "Fictional holdings and prices. Changes here last until you close Portfolio.") }
-                    if !isSample && store.mode != .demo {
-                        NavigationLink {
-                            LinkedBrokerageAccounts(openCompany: openCompany)
-                                .id(owner.sessionID)
-                        } label: {
-                            Label("Linked accounts", systemImage: "link").frame(minHeight: 44)
-                        }
-                        .accessibilityIdentifier("portfolio.brokerage")
+        if embedded { content } else { NavigationStack { content } }
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Picker("Portfolio", selection: $isSample) {
+                    Text("My positions").tag(false)
+                    Text("Sample").tag(true)
+                }.pickerStyle(.segmented)
+                if isSample { SampleBanner(text: "Fictional holdings and prices. Changes here last until you close Portfolio.") }
+                if !embedded && !isSample && store.mode != .demo {
+                    NavigationLink {
+                        LinkedBrokerageAccounts(openCompany: openCompany)
+                            .id(owner.sessionID)
+                    } label: {
+                        Label("Linked accounts", systemImage: "link").frame(minHeight: 44)
                     }
-                    if let quickAddMessage, !isSample { Text(quickAddMessage).font(.footnote).foregroundStyle(Palette.muted) }
-                    if book.loadError && !isSample {
-                        Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
+                    .accessibilityIdentifier("portfolio.brokerage")
+                }
+                if let quickAddMessage, !isSample { Text(quickAddMessage).font(.footnote).foregroundStyle(Palette.muted) }
+                if book.loadError && !isSample {
+                    Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
+                } else {
+                    if !isSample { portfolioSelector }
+                    NavigationLink {
+                        let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample)
+                        InvestorDigestView(portfolio: scope, openHolding: openCompany)
+                    } label: {
+                        Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
+                    }.accessibilityIdentifier("portfolio.updates")
+                    if showsAll {
+                        combinedPositions
+                    } else if !positions.isEmpty {
+                        totals
+                        ForEach(positions) { position in
+                            positionRow(position)
+                            Hairline()
+                        }
                     } else {
-                        if !isSample { portfolioSelector }
-                        NavigationLink {
-                            let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample)
-                            InvestorDigestView(portfolio: scope, openHolding: openCompany)
-                        } label: {
-                            Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
-                        }.accessibilityIdentifier("portfolio.updates")
-                        if showsAll {
-                            combinedPositions
-                        } else if !positions.isEmpty {
-                            totals
-                            ForEach(positions) { position in
-                                positionRow(position)
-                                Hairline()
-                            }
-                        } else {
-                            Text("Track the shares you own").font(.title2.bold())
-                            Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
-                                .foregroundStyle(Palette.muted)
-                        }
-                        if !showsAll && !availableCompanies.isEmpty {
-                            Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
-                                .accessibilityIdentifier("portfolio.add")
-                        }
+                        Text("Track the shares you own").font(.title2.bold())
+                        Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
+                            .foregroundStyle(Palette.muted)
                     }
-                    if let transferMessage, !isSample { Text(transferMessage).font(.footnote).foregroundStyle(Palette.muted) }
-                    if let error {
-                        Text(error).font(.footnote).foregroundStyle(Palette.muted)
-                        Button("Reload portfolios") { book = PositionBook(); self.error = nil }
-                    }
-                }.padding(20).readableWidth()
-            }.canvasBackground()
-            .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(item: $editor) { form in
-                PositionEditor(existing: form.existing, choices: availableCompanies, placement: form.placement,
-                               portfolios: book.portfolios, initialPortfolio: book.activeID) { updated, target, replacing in
-                    if let request = form.placement, let target {
-                        try recordQuickAdd(request, updated, in: target, replacing: replacing)
-                        return
-                    }
-                    let rows = positions.filter { $0.symbol != updated.symbol } + [updated]
-                    if save(rows) { editor = nil }
-                    else { throw CocoaError(.fileWriteUnknown) }
-                }
-            }
-            .onAppear(perform: openQuickAdd)
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { response in
-                defer { csvTarget = nil }
-                guard !isSample, let csvTarget else { return }
-                do {
-                    let url = try response.get()
-                    let bytes = try readCSV(url)
-                    importReview = try csvTarget.review(bytes, directory: store.companies)
-                    transferMessage = nil
-                } catch let failure as PositionsCSV.Issue { transferMessage = failure.message }
-                catch let failure as CocoaError where failure.code == .userCancelled { }
-                catch { transferMessage = "Couldn’t open the CSV file. Choose a readable CSV in Files." }
-            }
-            .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
-                          defaultFilename: "Kea-positions.csv") { result in
-                exportDocument = nil
-                if case let .failure(failure) = result, (failure as NSError).code != NSUserCancelledError {
-                    transferMessage = "Couldn’t export positions. Choose another location in Files."
-                }
-            }
-            .sheet(item: $importReview) { review in
-                NavigationStack {
-                    List {
-                        Section {
-                            Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
-                            Text("Other positions stay in this portfolio.").font(.footnote).foregroundStyle(Palette.muted)
-                        } header: { Text(review.portfolioName) }
-                        ForEach(review.rows) { row in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.headline)
-                                if let old = review.previous[row.symbol] {
-                                    Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.footnote)
-                                }
-                                Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.footnote)
-                            }
-                        }
-                    }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { importReview = nil } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Confirm import") {
-                                guard !isSample else { importReview = nil; return }
-                                do {
-                                    try book.confirm(review)
-                                    transferMessage = "Imported \(review.rows.count) positions into \(review.portfolioName)."
-                                } catch { self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again." }
-                                importReview = nil
-                            }
-                        }
+                    if !showsAll && !availableCompanies.isEmpty {
+                        Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
+                            .accessibilityIdentifier("portfolio.add")
                     }
                 }
-            }
-            .alert("Positions CSV format", isPresented: $formatVisible) {
-                Button("OK") {}
-            } message: {
-                Text("Use this header in a UTF-8 CSV file:\n\(PositionsCSV.header)\n\nExample: AAPL,2.5,125.40,USD\nUse one row per supported ticker, uppercase currency codes, and decimal points. Maximum file size is 128 KB.")
-            }
-            .sheet(item: $nameAction) { action in
-                NavigationStack {
-                    Form {
-                        TextField("Portfolio name", text: $proposedName).textInputAutocapitalization(.words)
-                        if !proposedName.isEmpty && !book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil) {
-                            Text("Use a unique name of up to 60 characters.").font(.footnote)
-                        }
-                    }
-                    .navigationTitle(action == .create ? "New portfolio" : "Rename portfolio")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { nameAction = nil } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Save") {
-                                do {
-                                    if action == .create {
-                                        try book.create(proposedName)
-                                        showAll = false
-                                    } else {
-                                        try book.rename(proposedName)
-                                    }
-                                    error = nil
-                                } catch { self.error = "Couldn’t save this change. Reload portfolios to see the latest saved version." }
-                                nameAction = nil
-                            }.disabled(!book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil))
-                        }
-                    }
-                }.presentationDetents([.medium, .large])
-            }
-            .confirmationDialog("Remove \(deleting?.symbol ?? "") from this portfolio?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-                if let deleting {
-                    Button("Remove position", role: .destructive) { _ = save(positions.filter { $0.symbol != deleting.symbol }) }
+                if let transferMessage, !isSample { Text(transferMessage).font(.footnote).foregroundStyle(Palette.muted) }
+                if let error {
+                    Text(error).font(.footnote).foregroundStyle(Palette.muted)
+                    Button("Reload portfolios") { book = PositionBook(); self.error = nil }
                 }
-                Button("Cancel", role: .cancel) {}
-            }
-            .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: quoteSymbols, refresh: refresh)) { await fetchQuotes() }
-            .refreshable { refresh += 1 }
+            }.padding(20).readableWidth()
+        }.canvasBackground()
+        .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !embedded { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .sheet(item: $editor) { form in
+            PositionEditor(existing: form.existing, choices: availableCompanies, placement: form.placement,
+                           portfolios: book.portfolios, initialPortfolio: book.activeID) { updated, target, replacing in
+                if let request = form.placement, let target {
+                    try recordQuickAdd(request, updated, in: target, replacing: replacing)
+                    return
+                }
+                let rows = positions.filter { $0.symbol != updated.symbol } + [updated]
+                if save(rows) { editor = nil }
+                else { throw CocoaError(.fileWriteUnknown) }
+            }
+        }
+        .onAppear(perform: openQuickAdd)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { response in
+            defer { csvTarget = nil }
+            guard !isSample, let csvTarget else { return }
+            do {
+                let url = try response.get()
+                let bytes = try readCSV(url)
+                importReview = try csvTarget.review(bytes, directory: store.companies)
+                transferMessage = nil
+            } catch let failure as PositionsCSV.Issue { transferMessage = failure.message }
+            catch let failure as CocoaError where failure.code == .userCancelled { }
+            catch { transferMessage = "Couldn’t open the CSV file. Choose a readable CSV in Files." }
+        }
+        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
+                      defaultFilename: "Kea-positions.csv") { result in
+            exportDocument = nil
+            if case let .failure(failure) = result, (failure as NSError).code != NSUserCancelledError {
+                transferMessage = "Couldn’t export positions. Choose another location in Files."
+            }
+        }
+        .sheet(item: $importReview) { review in
+            NavigationStack {
+                List {
+                    Section {
+                        Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
+                        Text("Other positions stay in this portfolio.").font(.footnote).foregroundStyle(Palette.muted)
+                    } header: { Text(review.portfolioName) }
+                    ForEach(review.rows) { row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.headline)
+                            if let old = review.previous[row.symbol] {
+                                Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.footnote)
+                            }
+                            Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.footnote)
+                        }
+                    }
+                }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { importReview = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Confirm import") {
+                            guard !isSample else { importReview = nil; return }
+                            do {
+                                try book.confirm(review)
+                                transferMessage = "Imported \(review.rows.count) positions into \(review.portfolioName)."
+                            } catch { self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again." }
+                            importReview = nil
+                        }
+                    }
+                }
+            }
+        }
+        .alert("Positions CSV format", isPresented: $formatVisible) {
+            Button("OK") {}
+        } message: {
+            Text("Use this header in a UTF-8 CSV file:\n\(PositionsCSV.header)\n\nExample: AAPL,2.5,125.40,USD\nUse one row per supported ticker, uppercase currency codes, and decimal points. Maximum file size is 128 KB.")
+        }
+        .sheet(item: $nameAction) { action in
+            NavigationStack {
+                Form {
+                    TextField("Portfolio name", text: $proposedName).textInputAutocapitalization(.words)
+                    if !proposedName.isEmpty && !book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil) {
+                        Text("Use a unique name of up to 60 characters.").font(.footnote)
+                    }
+                }
+                .navigationTitle(action == .create ? "New portfolio" : "Rename portfolio")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { nameAction = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            do {
+                                if action == .create {
+                                    try book.create(proposedName)
+                                    showAll = false
+                                } else {
+                                    try book.rename(proposedName)
+                                }
+                                error = nil
+                            } catch { self.error = "Couldn’t save this change. Reload portfolios to see the latest saved version." }
+                            nameAction = nil
+                        }.disabled(!book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil))
+                    }
+                }
+            }.presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("Remove \(deleting?.symbol ?? "") from this portfolio?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            if let deleting {
+                Button("Remove position", role: .destructive) { _ = save(positions.filter { $0.symbol != deleting.symbol }) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .task(id: QuoteRequest(sample: isSample, session: market?.id, symbols: quoteSymbols, refresh: refresh)) { await fetchQuotes() }
+        .refreshable { refresh += 1 }
     }
 
     private func readCSV(_ url: URL) throws -> Data {
@@ -991,6 +1037,7 @@ private struct PositionEditor: View {
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
+    var embedded = false
     let openCompany: ((String) -> Void)?
     @State private var state: LoadState = .loading
     @State private var scope = "all"
@@ -1032,7 +1079,7 @@ private struct LinkedBrokerageAccounts: View {
                     case .loading:
                         ProgressView("Reading linked accounts")
                     case .notConfigured:
-                        Text("Brokerage access hasn’t been configured on this private desk.")
+                        Text("No brokerage connection has been set up.")
                         setupHelp
                     case .failed:
                         Text("Linked accounts couldn’t be read.")
@@ -1046,7 +1093,7 @@ private struct LinkedBrokerageAccounts: View {
             .padding(20).readableWidth()
         }
         .canvasBackground()
-        .navigationTitle("Linked accounts")
+        .navigationTitle(embedded ? "Portfolio" : "Linked accounts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if owner.isConnected {

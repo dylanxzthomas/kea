@@ -121,6 +121,7 @@ struct SupportHelpView: View {
     private func open(_ tab: AppTab) {
         router.showSettings = false
         switch tab {
+        case .portfolio: router.portfolio = []
         case .today: router.today = []
         case .companies: router.companies = []
         case .updates: router.updates = []
