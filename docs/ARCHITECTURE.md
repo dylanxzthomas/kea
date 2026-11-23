@@ -78,6 +78,7 @@ flowchart TD
     Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
+    Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
     Calls --> ReportingReminder
     Research --> Estimates["Earnings and estimates · reported EPS and sample analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
@@ -117,6 +118,7 @@ flowchart TD
     CashPeriodCompare --> Evidence
     IssuerCashFlow --> Evidence
     Calls --> Evidence
+    ReleaseArchive --> Evidence
     Estimates --> Evidence
     Calendar --> Research
     Calendar --> Evidence
@@ -143,7 +145,7 @@ flowchart TD
 | Issuer cash flow | NVIDIA’s annual consolidated revenue and three cash flow inputs, with the issuer’s FY2026 non-GAAP formula | Retained original NVIDIA 10-K and exact annual periods. Displayed in Financials alongside the original inputs |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independently entered price assumptions | Optional SEC metrics delivered by Financials. Quotes require the market adapter. Sample figures use a separate local dataset |
-| Earnings documents and estimates | Quarter-specific issuer publications, filed EPS and release EPS, with a labeled example workflow | Original issuer links, Financials receipts and the optional diluted EPS receipt from the filing monitor |
+| Earnings documents and estimates | Quarter-specific issuer publications, filed EPS, and current and prior-year reported revenue and diluted EPS, with a labeled example workflow | Original issuer links, Financials receipts, a four-quarter SEC earnings archive for Apple, Alphabet and NVIDIA, and current verified filing-monitor earnings figures |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, Apple, NVIDIA and AMD publisher feeds, and local rules and read history. Sample state is separate |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | PriceAlertsView | Pausable USD targets evaluated by an explicit check against a compatible timestamped trade | Local rules and optional market adapter. Fictional quotes and rules remain separate |

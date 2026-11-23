@@ -21,6 +21,7 @@ from .research_api import (
 )
 from .documents import FetchResponse
 from .nvda_annual_cash_flow import NVDA_FY2026, NVDA_FY2026_URL, extract_nvda_annual_cash_generation
+from .owner_earnings_archive import OwnerEarningsArchive
 from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow
 
 
@@ -542,6 +543,7 @@ class OwnerFinancialHistory:
         self.client = sec_client
         self.now = now if now is not None else utc_now
         self._receipts = _FinancialReceipts(receipt_dir) if receipt_dir is not None else None
+        self.earnings_archive = OwnerEarningsArchive(receipt_dir, now=self.now) if receipt_dir is not None else None
         self._lock = threading.Lock()
         self._cache = {}
         self._in_flight = set()
@@ -607,6 +609,10 @@ class OwnerFinancialHistory:
             receipt = self._receipts.read(slot, self.now())
             if receipt is not None:
                 result[field] = deepcopy(receipt["reports"])
+        if self.earnings_archive is not None:
+            releases = self.earnings_archive.releases(record["cik"])
+            if releases:
+                result["earnings_releases"] = releases
         return result
 
     def history(self, symbol, *, extended=False):

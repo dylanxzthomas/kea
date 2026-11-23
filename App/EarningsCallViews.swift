@@ -100,6 +100,38 @@ struct IssuerEarningsPeriod: Identifiable {
     }
 }
 
+struct IssuerEarningsRelease: Identifiable {
+    let item: OwnerFilingWatch.Item
+    let revenue: OwnerFilingWatch.VerifiedRevenue
+    let eps: OwnerFilingWatch.VerifiedEPS?
+
+    var id: String { item.eventId }
+
+    static func supports(_ company: ResearchCompany) -> Bool {
+        OwnerFilingWatch.reportedRevenueIssuers[company.symbol == "GOOGL" ? "GOOG" : company.symbol] == company.cik
+    }
+
+    static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
+                       watch: OwnerFilingWatch?, now: Date) -> [Self] {
+        guard supports(company) else { return [] }
+        let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
+        var byQuarter: [String: Self] = [:]
+        for item in filed + (watch?.items ?? []) {
+            guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
+                  let revenue = item.verifiedRevenue(now: now) else { continue }
+            let key = revenue.current.periodEnd
+            let value = Self(item: item, revenue: revenue, eps: item.verifiedDilutedEPS(now: now))
+            if let previous = byQuarter[key] {
+                guard let earlier = OwnerFilingCheckValidator.timestamp(previous.item.publishedAt, dateAllowed: true),
+                      let later = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true),
+                      later > earlier || (item.eventId == previous.item.eventId && previous.eps == nil && value.eps != nil) else { continue }
+            }
+            byQuarter[key] = value
+        }
+        return byQuarter.keys.sorted(by: >).prefix(4).compactMap { byQuarter[$0] }
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -146,9 +178,11 @@ private struct EarningsDocumentReader: View {
     let company: ResearchCompany
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
-    @State private var release: (session: UUID, result: OwnerFilingWatch.VerifiedRevenue)?
+    @Environment(\.locale) private var locale
+    @State private var releases: (session: UUID, reports: [IssuerEarningsRelease])?
     @State private var loading = false
     @State private var selection: String?
+    @State private var selectedRelease: String?
 
     private var periods: [IssuerEarningsPeriod] { IssuerEarningsPeriod.forCompany(company) }
 
@@ -169,6 +203,12 @@ private struct EarningsDocumentReader: View {
                         }
                         Hairline()
                     }
+                    if owner.isConnected, let releases, releases.session == owner.sessionID, !releases.reports.isEmpty {
+                        reportedQuarters(releases.reports)
+                        Hairline()
+                    } else if loading {
+                        ProgressView("Checking SEC releases")
+                    }
                     if let period = periods.first(where: { $0.id == selection }) ?? periods.first {
                         SectionHeader(title: period.isFiling ? period.name : "Investor relations")
                         if periods.count > 1 {
@@ -183,13 +223,6 @@ private struct EarningsDocumentReader: View {
                         }
                         Hairline()
                     }
-                    if owner.isConnected, let release, release.session == owner.sessionID {
-                        SectionHeader(title: "Latest monitored SEC release",
-                                      detail: "Quarter ended \(ResearchDate.display(release.result.current.periodEnd))")
-                        CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: release.result.exhibit)
-                    } else if loading {
-                        ProgressView("Checking SEC releases")
-                    }
                     if let index = company.edgarURL {
                         SafariLinkButton(title: "Browse \(company.symbol) filings on EDGAR", url: index, prominent: false)
                     }
@@ -202,18 +235,55 @@ private struct EarningsDocumentReader: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task(id: owner.sessionID) {
                 let session = owner.sessionID
-                release = nil
+                releases = nil
                 loading = false
-                guard owner.isConnected, OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return }
+                guard owner.isConnected, IssuerEarningsRelease.supports(company) else { return }
                 loading = true
-                let watch = try? await owner.readFilingWatch()
+                async let history = try? owner.readFinancialHistory(for: company)
+                async let watch = try? owner.readFilingWatch()
+                let reports = await IssuerEarningsRelease.recent(for: company, history: history, watch: watch, now: .now)
                 guard !Task.isCancelled, session == owner.sessionID else { return }
-                release = watch.flatMap {
-                    CompanyLatestReport.latestEarningsRevenue(in: $0, for: company, now: Date())
-                }.map { (session, $0) }
+                releases = (session, reports)
                 loading = false
             }
         }
+    }
+
+    @ViewBuilder private func reportedQuarters(_ reports: [IssuerEarningsRelease]) -> some View {
+        if let selected = reports.first(where: { $0.id == selectedRelease }) ?? reports.first {
+            let revenue = selected.revenue
+            let unit = revenue.currency.map { "\($0) millions" } ?? "Reported millions"
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Reported quarterly results",
+                              detail: "Filed \(ResearchDate.display(selected.item.publishedAt))")
+                if reports.count > 1 {
+                    Picker("Quarter ended", selection: Binding(get: { selected.id }, set: { selectedRelease = $0 })) {
+                        ForEach(reports) { Text(ResearchDate.display($0.revenue.current.periodEnd)).tag($0.id) }
+                    }.pickerStyle(.menu).tint(Palette.focus)
+                    .accessibilityIdentifier("earnings.reported.quarter")
+                }
+                Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                reportedPair("Revenue · \(unit)", current: revenue.current.amountMillions, prior: revenue.prior.amountMillions,
+                             priorEnd: revenue.prior.periodEnd, digits: 0...4)
+                if let eps = selected.eps {
+                    reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
+                                 prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
+                }
+                CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
+            }
+        }
+    }
+
+    private func reportedPair(_ title: String, current: Decimal, prior: Decimal, priorEnd: String, digits: ClosedRange<Int>) -> some View {
+        let format = Decimal.FormatStyle.number.precision(.fractionLength(digits)).locale(locale)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption).foregroundStyle(Palette.muted)
+            Text(current.formatted(format)).font(.display(.title3, weight: .semibold)).monospacedDigit()
+            Text("\(prior.formatted(format)) · prior-year quarter ended \(ResearchDate.display(priorEnd))")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -50,6 +50,7 @@ import Foundation
         try verifyCashFlowStatements()
         try verifyOriginalTSMCashFlow()
         try verifyIssuerCashFlow()
+        try verifyEarningsArchive()
         try verifySupplementalStatement()
         try verifyExtendedHistory()
         try verifyFeaturedFigure(history)
@@ -68,6 +69,46 @@ import Foundation
         try verifyAnnualProspectus()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyEarningsArchive() throws {
+        let alphabet = ResearchCompany(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044")
+        let accession = "0001652044-26-000012"
+        let archive = "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000012/"
+        let source: [String: Any] = ["exhibit_url": archive + "results.htm", "retrieved_at": attempt,
+                                     "source_sha256": String(repeating: "a", count: 64), "currency": NSNull()]
+        let revenue: [String: Any] = source.merging(["schema_version": "sec-earnings-revenue-v1",
+                                                       "current": ["period_end": "2025-12-31", "amount_millions": "500"],
+                                                       "prior": ["period_end": "2024-12-31", "amount_millions": "250"]]) { _, new in new }
+        let eps: [String: Any] = source.merging(["schema_version": "sec-earnings-diluted-eps-v1",
+                                                  "unit_label": "reported dollars per diluted share",
+                                                  "current": ["period_end": "2025-12-31", "amount_per_share": "2.00"],
+                                                  "prior": ["period_end": "2024-12-31", "amount_per_share": "1.00"]]) { _, new in new }
+        let report: [String: Any] = ["symbol": "GOOG", "event_id": "sec:\(alphabet.cik):\(accession)", "form": "8-K",
+                                     "published_at": "2026-01-29T21:00:00Z", "source_url": archive + "parent.htm",
+                                     "status": "filing_available", "version_id": NSNull(), "notice_kind": "earnings_release",
+                                     "reported_revenue": revenue, "reported_eps": eps]
+        var object = response()
+        object["symbol"] = alphabet.symbol
+        object["cik"] = alphabet.cik
+        object["source_url"] = "https://data.sec.gov/api/xbrl/companyfacts/CIK\(alphabet.cik).json"
+        object["status"] = "unavailable"
+        object["metrics"] = OwnerFinancialHistory.Metric.ID.core.map { metric in
+            ["id": metric.rawValue, "label": metric.label, "status": "unavailable", "accounting_basis": NSNull(),
+             "taxonomy": NSNull(), "concept": NSNull(), "unit": NSNull(), "annual": [], "quarterly": []] as [String: Any]
+        }
+        object["earnings_releases"] = [report]
+        let now = ISO8601DateFormatter().date(from: attempt)!
+        let accepted = try validated(object, issuer: alphabet).earningsReleases?.first
+        precondition(accepted?.verifiedRevenue(now: now)?.current.amountMillions == 500)
+        precondition(accepted?.verifiedDilutedEPS(now: now)?.current.amount == 2)
+        for (key, value) in [("symbol", "NVDA"), ("status", "ready"), ("source_url", "https://example.org/file.htm"),
+                             ("event_id", "sec:0001652044:bad")] {
+            object["earnings_releases"] = [report.merging([key: value]) { _, new in new }]
+            try mustReject(object, issuer: alphabet)
+        }
+        object["earnings_releases"] = [report, report]
+        try mustReject(object, issuer: alphabet)
     }
 
     private static func verifyIssuerCashFlow() throws {

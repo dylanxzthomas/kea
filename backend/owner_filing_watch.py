@@ -8,7 +8,7 @@ import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
-from .earnings_headline import EarningsHeadline
+from .earnings_headline import EarningsHeadline, earnings_figures
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, utc_now, valid_iso_timestamp
@@ -475,23 +475,9 @@ class OwnerFilingWatch:
                 or report.scale != 1_000_000):
             return
 
-        def period(point):
-            return {"period_end": point.period_end.isoformat(), "amount_millions": format(point.amount, "f")}
-
-        receipt = {"expires_at": expires_at, "revenue": {
-            "schema_version": "sec-earnings-revenue-v1", "exhibit_url": report.source.source_url,
-            "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
-            "currency": report.currency, "current": period(report.current), "prior": period(report.prior),
-        }}
-        if report.diluted_eps is not None:
-            eps = report.diluted_eps
-            encoded = {"schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": report.source.source_url,
-                       "source_sha256": report.raw_sha256, "retrieved_at": report.retrieved_at,
-                       "currency": eps.currency, "unit_label": eps.unit_label}
-            for name, point in (("current", eps.current), ("prior", eps.prior)):
-                encoded[name] = {"period_end": point.period_end.isoformat(), "amount_per_share": format(point.amount, "f")}
-            if _verified_eps(item, receipt["revenue"], encoded, _instant(self.now())) is not None:
-                receipt["eps"] = encoded
+        receipt = {"expires_at": expires_at, **earnings_figures(report)}
+        if "eps" in receipt and _verified_eps(item, receipt["revenue"], receipt["eps"], _instant(self.now())) is None:
+            del receipt["eps"]
         if item.get("earnings") != receipt:
             item["earnings"] = receipt
             self._save(state)

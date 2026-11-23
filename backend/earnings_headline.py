@@ -462,3 +462,21 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
                                 label, current, prior, 1_000_000, currency, parser.unit_label, eps)
     except ValueError:
         return None
+
+
+def earnings_figures(report: EarningsHeadline) -> dict:
+    """Encode the same reported figures for the filing monitor and earnings history."""
+    identity = {"exhibit_url": report.source.source_url, "source_sha256": report.raw_sha256,
+                "retrieved_at": report.retrieved_at, "currency": report.currency}
+    revenue = {"schema_version": "sec-earnings-revenue-v1", **identity}
+    for label, point in (("current", report.current), ("prior", report.prior)):
+        revenue[label] = {"period_end": point.period_end.isoformat(), "amount_millions": format(point.amount, "f")}
+    figures = {"revenue": revenue}
+    if report.diluted_eps is not None:
+        eps = report.diluted_eps
+        encoded = {"schema_version": "sec-earnings-diluted-eps-v1", **identity,
+                   "currency": eps.currency, "unit_label": eps.unit_label}
+        for label, point in (("current", eps.current), ("prior", eps.prior)):
+            encoded[label] = {"period_end": point.period_end.isoformat(), "amount_per_share": format(point.amount, "f")}
+        figures["eps"] = encoded
+    return figures

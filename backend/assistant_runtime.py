@@ -410,6 +410,10 @@ class AssistantRuntime:
                     owner.financial_history.prewarm(symbol)
                 except (FinancialHistoryUnavailable, FinancialHistoryBusy):
                     pass
+                if self._background_documents is not None and not self._financial_stop.is_set():
+                    archive = owner.financial_history.earnings_archive
+                    if archive is not None:
+                        archive.prewarm(symbol, owner.financial_history.client, self._background_documents)
                 if symbol == "TSM" and self._background_documents is not None and not self._financial_stop.is_set():
                     try:
                         owner.quarter_report_reader.prewarm(document_client=self._background_documents)
@@ -470,6 +474,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     sec = SECClient(config.user_agent, cache_dir=config.sec_cache_dir)
     config.sec_cache_dir.mkdir(mode=0o700, exist_ok=True)
     documents = DocumentClient(config.user_agent, throttle=sec.throttle)
+    financials = OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir)
     jobs = JobStore(config.job_db)
     def budget():
         _active_period(config, utc_now())
@@ -482,6 +487,12 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                             research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
                             policies=config.auto_policies, budget_snapshot=balance,
                             open_ended=config.open_ended, monthly_documents=documents) if config.filing_watch_enabled else None
+
+    def retain_reported_release(reported, *, expires_at):
+        watch.retain_earnings(reported, expires_at=expires_at)
+        if expires_at is None:
+            financials.earnings_archive.retain_verified(reported)
+
     @contextmanager
     def question_dependencies():
         q = config.questions
@@ -510,7 +521,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
         generation = OwnerAutoGenerationService(jobs, known=generation, policies=config.auto_policies,
                                                dependencies=configured_generation_dependencies,
                                                watch_dependencies=watch_dependencies,
-                                               watch_headline=watch.retain_earnings if watch is not None else None,
+                                               watch_headline=retain_reported_release if watch is not None else None,
                                                now=utc_now)
     market_data = None
     if config.market_settings is not None:
@@ -519,7 +530,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     issuer_news = IssuerNewsProvider()
     owner = OwnerResearchService(DatabaseOwnerReader(config.research_db), owner_inspection=True,
                                 filing_checker=OwnerFilingChecker(sec, source_basis=config.source_basis),
-                                financial_history=OwnerFinancialHistory(sec, receipt_dir=config.sec_cache_dir),
+                                financial_history=financials,
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
                                 issuer_news=issuer_news)

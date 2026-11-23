@@ -113,6 +113,7 @@ struct OwnerFinancialHistory: Decodable {
     var cashFlowStatements: CashFlowStatements? = nil
     var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
     var issuerFreeCashFlow: [IssuerCashFlow]? = nil
+    var earningsReleases: [OwnerFilingWatch.Item]? = nil
 
     struct IssuerCashFlow: Decodable, Identifiable {
         enum Line: String, CaseIterable {
@@ -463,6 +464,7 @@ struct OwnerFinancialHistory: Decodable {
         }
         if let filedCashFlowStatements { try validateFiledCashFlows(filedCashFlowStatements, now: now) }
         if let issuerFreeCashFlow { try validateIssuerCashFlow(issuerFreeCashFlow, now: now) }
+        if let earningsReleases { try validateEarningsReleases(earningsReleases, now: now) }
 
         let extras = supplementalMetrics ?? []
         let extraIDs = extras.map(\.id)
@@ -495,6 +497,29 @@ struct OwnerFinancialHistory: Decodable {
             }
             try validate(metric.annual, issuer: issuer, acquired: acquired, quarterly: false, depth: depth)
             try validate(metric.quarterly, issuer: issuer, acquired: acquired, quarterly: true, depth: depth)
+        }
+    }
+
+    private func validateEarningsReleases(_ releases: [OwnerFilingWatch.Item], now: Date) throws {
+        guard (1...4).contains(releases.count), let issuer = UInt64(cik), issuer > 0,
+              Set(releases.map(\.eventId)).count == releases.count else { throw OwnerResearchError.invalidResponse }
+        var previousEnd: String?
+        for item in releases {
+            let access = String(item.eventId.suffix(20))
+            let prefix = "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(access.replacingOccurrences(of: "-", with: ""))/"
+            let filename = String(item.sourceUrl.dropFirst(prefix.count))
+            guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == cik,
+                  item.eventId == "sec:\(cik):\(access)",
+                  access.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                  item.status == .filingAvailable, item.noticeKind == .earningsRelease, item.versionId == nil,
+                  item.sourceUrl.hasPrefix(prefix), !filename.hasPrefix("."),
+                  filename.range(of: #"\A[A-Za-z0-9_.-]{1,196}\.html?\z"#, options: .regularExpression) != nil,
+                  let release = item.verifiedRevenue(now: now), release.exhibit.absoluteString != item.sourceUrl,
+                  !release.exhibit.lastPathComponent.hasSuffix("-index.htm"),
+                  !release.exhibit.lastPathComponent.hasSuffix("-index.html"),
+                  item.reportedEps == nil || item.verifiedDilutedEPS(now: now) != nil,
+                  previousEnd.map({ $0 > release.current.periodEnd }) ?? true else { throw OwnerResearchError.invalidResponse }
+            previousEnd = release.current.periodEnd
         }
     }
 

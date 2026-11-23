@@ -1,0 +1,95 @@
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+from backend.earnings_headline import extract_earnings_headline
+from backend.financial_history import OwnerFinancialHistory
+from backend.owner_earnings_archive import OwnerEarningsArchive
+from backend.research_api import SECClient
+from tests.test_earnings_headline import _ACQUIRED, _ALPHABET, _NVIDIA, _alphabet_statement, _nvidia_statement, _response, _source
+from tests.test_financial_history import REVENUE, fact, payload
+from tests.test_filing_watch import fixture
+
+
+NOW = "2026-11-23T14:00:00Z"
+
+
+def report(cik=_NVIDIA, *, number=None, end=None):
+    source = _source(cik)
+    html = _alphabet_statement() if cik == _ALPHABET else _nvidia_statement()
+    parsed = extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+    if number is None:
+        return parsed
+    filing = replace(source.filing, accession=f"{cik}-26-{number:06}", published_at=(end + timedelta(days=20)).isoformat())
+    captured = replace(source, filing=filing, source_url=filing.document_url(source.selection.filename), index_url=filing.index_url)
+    return replace(parsed, source=captured, current=replace(parsed.current, period_end=end),
+                   prior=replace(parsed.prior, period_end=end-timedelta(days=364)))
+
+
+class OwnerEarningsArchiveTests(unittest.TestCase):
+    def directory(self):
+        return Path(self.enterContext(TemporaryDirectory())).resolve()
+
+    def test_store_survives_restart_retains_distinct_last_four_and_preserves_clock(self):
+        root = self.directory()
+        archive = OwnerEarningsArchive(root, now=lambda: NOW)
+        original = report()
+        archive.retain_verified(original)
+        later = replace(original, retrieved_at=NOW)
+        self.assertEqual(archive.retain_verified(later)[0]["reported_revenue"]["retrieved_at"], _ACQUIRED)
+        for number in range(2, 6):
+            archive.retain_verified(report(number=number, end=date(2026, 10, 25)-timedelta(days=(number-1)*91)))
+        restored = OwnerEarningsArchive(root, now=lambda: NOW)
+        rows = restored.releases(_NVIDIA)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0]["event_id"], original.source.filing.filing_id)
+        self.assertEqual(rows[-1]["event_id"].rsplit('-', 1)[-1], "000004")
+        moved = replace(original, current=replace(original.current, period_end=original.current.period_end-timedelta(days=1)),
+                        prior=replace(original.prior, period_end=original.prior.period_end-timedelta(days=1)))
+        self.assertEqual(restored.retain_verified(moved), rows)
+        self.assertEqual(restored.releases(_ALPHABET), [])
+        damaged = root / f"earnings-{_NVIDIA}.receipt"
+        damaged.chmod(0o600)
+        damaged.write_bytes(damaged.read_bytes().replace(b'"reported_revenue"', b'"bad"'))
+        damaged.chmod(0o400)
+        self.assertEqual(restored.releases(_NVIDIA), [])
+
+    def test_financial_history_scope_includes_the_same_issuer_only_and_does_not_change_facts(self):
+        root = self.directory()
+        sec = Mock(spec=SECClient)
+        sec.monotonic = lambda: 10
+        sec.company_facts.side_effect = lambda cik, **_: payload(cik, us_gaap={REVENUE: {"units": {"USD": [fact(42)]}}})
+        history = OwnerFinancialHistory(sec, receipt_dir=root, now=lambda: NOW)
+        original = history.history("GOOG")
+        release = report(_ALPHABET)
+        history.earnings_archive.retain_verified(release)
+        apple = history.history("AAPL")
+        alphabet = history.history("GOOG")
+        shared = history.history("GOOGL", extended=True)
+        self.assertNotIn("earnings_releases", apple)
+        self.assertEqual(alphabet["metrics"], original["metrics"])
+        self.assertEqual(shared["symbol"], "GOOGL")
+        self.assertEqual(shared["earnings_releases"], alphabet["earnings_releases"])
+        row, = shared["earnings_releases"]
+        self.assertEqual(row["reported_revenue"]["exhibit_url"], release.source.source_url)
+        self.assertIsNone(row["version_id"])
+
+    def test_refresh_only_acquires_unique_newest_explicit_earnings_metadata(self):
+        archive = OwnerEarningsArchive(self.directory(), now=lambda: NOW)
+        sec, documents = Mock(), Mock()
+        sec.monotonic.return_value = 3
+        documents.throttle = sec.throttle
+        original = report()
+        sec.submissions_snapshot.return_value = fixture("NVDA", [
+            (2, "8-K", "2026-11-16T16:00:00Z", "newer-non-earnings.htm"),
+            (1, "8-K", original.source.filing.published_at, original.source.filing.primary_filename),
+        ], retrieved=NOW)
+        sec.submissions_snapshot.return_value.payload["filings"]["recent"]["items"] = ["5.02", "2.02,9.01"]
+        with patch("backend.owner_earnings_archive._acquire", return_value=original) as acquire:
+            archive.prewarm("NVDA", sec, documents)
+            archive.prewarm("NVDA", sec, documents)
+            acquire.assert_called_once_with(original.source.filing, documents)
+        self.assertEqual(archive.releases(_NVIDIA)[0]["event_id"], original.source.filing.filing_id)

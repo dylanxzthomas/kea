@@ -46,6 +46,12 @@ For NVDA, the optional `issuer_free_cash_flow` array carries up to three consoli
 
 The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year. It deducts both outlays from operating cash flow, and divides that result by revenue for the margin. This series stays separate from Kea's standardized free cash flow screener and peer comparison. The original 10-K provides the inputs, and the issuer's FY2026 release provides the definition and reconciled FY2026 and FY2025 totals. [NVIDIA 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm) · [NVIDIA earnings reconciliation](https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2026)
 
+## Recent SEC earnings releases
+
+`earnings_releases` is optional and contains up to four distinct standalone quarters for Apple, Alphabet or NVIDIA. GOOG and GOOGL read the same issuer releases. Each entry uses the filing item shape from the [private read contract](PRIVATE-OWNER-API.md), with `form: 8-K`, `notice_kind: earnings_release`, `status: filing_available` and a null `version_id`. The row binds the issuer, original 8-K and acceptance time to `reported_revenue` and, where verified, `reported_eps` from one exact exhibit. Values stay in the originally reported units. The array is newest quarter first and has the same window in both Financials modes.
+
+The background financial refresh can inspect one newly published item 2.02 filing per supported issuer. It uses the existing SEC throttle, binds the exhibit through the original index and retains only verified numerical fields and their provenance. The archive remains after filings leave Updates. Reading or refreshing these figures spends no inference budget.
+
 ## Availability and operation
 
 - `200` with `status: unavailable` means the SEC returned no Company Facts file or no compatible observations. For a verified file containing no compatible observations, `retrieved_at` identifies the acquisition.
