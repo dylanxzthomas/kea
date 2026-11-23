@@ -8,6 +8,7 @@ struct CompaniesView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var search = ""
     @State private var showsComparison = false
+    @State private var showsPortfolio = false
     @State private var selectedFinancials: Route?
 
 
@@ -23,6 +24,9 @@ struct CompaniesView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 directoryStatus.padding(.bottom, 6)
                 if search.isEmpty {
+                    Button("Portfolio") { showsPortfolio = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("companies.portfolio")
                     Button("Screen and compare stocks") { showsComparison = true }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("companies.compare")
@@ -48,6 +52,7 @@ struct CompaniesView: View {
         }
         .canvasBackground()
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search supported companies")
+        .sheet(isPresented: $showsPortfolio) { PortfolioPositionsView() }
         .sheet(isPresented: $showsComparison, onDismiss: {
             if let selectedFinancials { router.push(selectedFinancials, in: .companies) }
             selectedFinancials = nil
@@ -389,6 +394,7 @@ struct CompanyHub: View {
                 withMotion(reduceMotion: reduceMotion) { tab = .sources }
             }
         }
+        EarningsCallEntry(company: company, isSample: isDemo)
         if store.mode != nil || !briefs.isEmpty { researchList(limit: nil) }
     }
 
