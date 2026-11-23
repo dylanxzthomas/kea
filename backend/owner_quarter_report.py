@@ -247,6 +247,8 @@ def _read(descriptor, *, now):
             readings.append(_decode(_read_data(descriptor, name, _MAX_RECEIPT_BYTES), now=now))
         except (OSError, KeyError, TypeError, ValueError, RecursionError):
             continue
+    if len(readings) == 2 and _same_report(*readings):
+        return _earliest_receipt(*readings, now=now)
     return max(readings, key=lambda item: _order(item.record, filing=item.filing), default=None)
 
 
@@ -272,11 +274,22 @@ def _read_history(descriptor, *, now):
     return tuple(result)
 
 
-def _adds_eps(previous, candidate):
-    earlier, updated = previous.record["report"], candidate.record["report"]
-    return ("diluted_eps" not in earlier and "diluted_eps" in updated and previous.filing == candidate.filing
-            and previous.report_sha256 == candidate.report_sha256
-            and all(updated[key] == earlier[key] for key in _REPORT_FIELDS))
+def _same_report(first, second):
+    return (first.filing == second.filing and first.report_sha256 == second.report_sha256
+            and all(first.record["report"][key] == second.record["report"][key]
+                    for key in _REPORT_FIELDS - {"retrieved_at"}))
+
+
+def _earliest_receipt(first, second, *, now):
+    """Add facts proved by identical original bytes without moving the first capture clock."""
+    earliest, later = sorted((first, second), key=lambda item: _stamp(item.record["report"]["retrieved_at"]))
+    eps = later.record["report"].get("diluted_eps")
+    if eps is None or "diluted_eps" in earliest.record["report"]:
+        return earliest
+    body = json.loads(earliest.data)["receipt"]
+    body["report"]["diluted_eps"] = eps
+    data = _json({"receipt": body, "sha256": sha256(_json(body)).hexdigest()})
+    return _decode(data, now=now)
 
 
 def _order(record, *, filing=None):
@@ -334,8 +347,12 @@ def _retain(directory, result, *, now):
     with _private_directory(directory) as descriptor:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         previous = _read(descriptor, now=now)
+        if previous is not None and _same_report(previous, receipt):
+            enriched = _earliest_receipt(previous, receipt, now=now)
+            _replace_receipt(descriptor, RECEIPT_NAME, enriched.data)
+            return enriched
         if (previous is not None and _order(previous.record, filing=previous.filing)
-                >= _order(receipt.record, filing=receipt.filing) and not _adds_eps(previous, receipt)):
+                >= _order(receipt.record, filing=receipt.filing)):
             return previous
         latest_end = receipt.record["report"]["current"]["period_end"]
         if previous is not None and previous.record["report"]["current"]["period_end"] < latest_end:
@@ -360,7 +377,12 @@ def _retain_history(directory, result, *, latest, now):
                 != latest.record["report"]["current"]["period_end"]):
             raise QuarterReportUnavailable()
         previous = _read_history(descriptor, now=now)
-        updated = tuple(item for item in previous if not _adds_eps(item, receipt))
+        updated = []
+        for item in previous:
+            if _same_report(item, receipt):
+                receipt = _earliest_receipt(item, receipt, now=now)
+            else:
+                updated.append(item)
         combined = _earlier((*updated, receipt), retained.record["report"], limit=_MAX_HISTORY)
         if combined != previous:
             _write_history(descriptor, combined)

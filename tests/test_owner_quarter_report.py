@@ -84,7 +84,8 @@ class OwnerQuarterReportTests(unittest.TestCase):
             legacy.chmod(0o400)
             unmatched = _retain(directory, replace(parsed, report_sha256="a" * 64), now=REPORT_AT)
             self.assertNotIn("diluted_eps", unmatched.record["report"])
-            receipt = _retain(directory, parsed, now=REPORT_AT)
+            repeated_at = "2027-11-12T14:30:03Z"
+            receipt = _retain(directory, replace(parsed, retrieved_at=repeated_at), now=repeated_at)
             self.assertEqual(receipt.record["report"]["diluted_eps"], {
                 "current": "20.12", "prior": "10.50", "unit": "TWD per diluted ordinary share",
                 "source_sha256": sha256(body.body).hexdigest(),
