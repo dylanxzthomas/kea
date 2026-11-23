@@ -46,7 +46,11 @@ The Broadcom calendar walkthrough verified the December 9 call time and a day-be
 
 Opus’s comparison of two same-company cash flow periods is in Financials. It uses matching reporting intervals and shows the source for each period. The independent Foundation test passed 73 assertions, including unsupported durations, missing amounts, signed changes and exact filing references. The simulator compared TSMC FY2025 and FY2024 using authored statement values, showed the calculated annual difference and opened the shared 20-F. Both periods remained selected after returning from the source.
 
-The private service now checks seven issuers automatically. Both AMD and Broadcom established a verified first SEC baseline on November 23. AMD had one retained notice and Broadcom had none in that first window. The two companies use notice and source links under the current configuration. The five existing issuers keep their curated research rules. The native Calendar reader loaded 43 distinct filing dates across six companies from private HTTPS, including AMD and Broadcom’s exact 10-Q filing links. [Filing watch](FILING-WATCH.md)
+The private service now checks seven issuers automatically. Both AMD and Broadcom established a verified first SEC baseline on November 23. AMD had one retained notice and Broadcom had none in that first window. The five existing issuers keep their curated research rules. The native Calendar reader loaded 43 distinct filing dates across six companies from private HTTPS, including AMD and Broadcom’s exact 10-Q filing links. [Filing watch](FILING-WATCH.md)
+
+The next private manifest activates automatic briefs for matching AMD annual, quarterly and earnings filings and Broadcom quarterly and earnings filings. The production source planner passed and exactly replayed ten original SEC positives and excluded two unrelated 8-K controls. The existing private service restarted and passed its read checks with the same spending ledger. New briefs for the two issuers will be verified on their first qualifying new filings. [Verified layouts](SEC-FILING-LAYOUT-VERIFICATION.md)
+
+The simulator followed AMD to its exact filing from Today even while Apple led the general Updates feed. It also saved and reopened a free-cash-flow screen, displayed NVIDIA’s labeled fictional annual margin and explained the unavailable sample quarterly margin. Company Overview now opens a position editor with the exact listing selected and a choice of local portfolio. The portfolio walkthrough is pending.
 
 ## November 22 private iPhone build
 

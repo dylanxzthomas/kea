@@ -4,7 +4,7 @@
 
 The [final November20 product/connector review](../tasks/CLAUDE-26-KEA-CORE-PRODUCTS.md#root-integration-decision) keeps the next usefulness test on those five user-selected companies. Improve supported understanding, evidence access and return before expanding symbols/providers. Saved answers and structured XBRL context are candidates to validate against an observed need; no new feature, source purchase or API call is authorized merely by that review.
 
-The private pilot can display retained briefs for NVDA, ANT, AAPL, TSM and GOOG with evidence, interpretation and a follow-up question. Company Overview and Financials also offer verified reported figures and exact filing links. Updates checks those five issuers automatically and can prepare a brief for a new filing with a verified source layout. Use the first live automatic brief and the existing revenue comparisons to measure whether a reader can explain the disclosure and verify its source in about a minute. Preserve the exact version when they save it. [Current build](BUILD-STATUS.md) · [Filing watch](FILING-WATCH.md)
+The private pilot can display retained briefs for NVDA, ANT, AAPL, TSM and GOOG with evidence, interpretation and a follow-up question. Company Overview and Financials offer verified reported figures and exact filing links. Updates checks those five issuers plus AMD and Broadcom and can prepare briefs from qualifying layouts. Measure whether a reader can explain a real disclosure and verify its source in about a minute. Preserve the exact version when they save it. [Current build](BUILD-STATUS.md) · [Filing watch](FILING-WATCH.md)
 
 Direction confirmed **November 22, 2026**. Kea is a specialized stock-research assistant informed by Seeking Alpha’s research workflow. Focus on fast, accurate understanding and a reason to return when a company reports something important.
 
@@ -16,18 +16,20 @@ Deliver the first correct useful finding before setup or payment. Measure time a
 
 The November 18 review expansion is in [SEEKING-ALPHA-VALUE-RESEARCH.md](SEEKING-ALPHA-VALUE-RESEARCH.md): 150 coded written US App Store reviews, public product/offer inspection and targeted paid-subscriber discussions. The displayed 127K is ratings, not written reviews. These are convenience samples, not proven demand for our app.
 
-The first research loop covers company understanding, a supported change, a testable interpretation and a way to return to the source. The personal pilot supports cited questions over acquired evidence and checks official filings automatically. News and phone alerts are placeholders, and a compact state explains that live quotes are unavailable.
+The first research loop covers a supported company change, a testable interpretation and a return to the source. The private desk supports cited questions, automatic SEC checks and first-party headlines from Apple, NVIDIA and AMD. Confirmed reporting dates support local iPhone reminders. Live prices, independent news and remote alerts need their own connections.
 
 The first useful research activation must involve a real supported company finding; a fast fictional tutorial does not count. Start with one complete evidence-to-reader package, then expand the actual supported universe. The core publication/configuration/hosting gates remain in BUILD-STATUS.md.
 
 ## Product promise
 
-**Know what changed in your companies, understand why it may matter, and inspect the evidence without restarting your research each time.** One personal stock-research assistant serves three concrete jobs:
+**Know what changed in your companies, understand why it may matter, and inspect the evidence without restarting your research each time.**
 
 | Product surface | Value to the investor | Usability test | Current boundary |
 |---|---|---|---|
-| **My companies / daily desk** | Decide which company deserves attention and see the age and scope of the research. | Open the app and identify one supported development, or see when Kea last checked. | Updates checks five priority companies through the private connection and links original SEC filings. Qualifying filings can trigger briefs automatically. The monitor depends on the Mac being awake. |
+| **Watchlist and updates** | Decide which company deserves attention and see when Kea checked. | Open Today, identify one followed-company development and reach its exact source. | The private monitor checks seven companies and links original SEC filings. It depends on the Mac being awake. |
 | **Company research brief and cited questions** | Understand a disclosure, inspect its financial context and ask a focused follow-up without rereading the whole source. | Explain the change, distinguish an issuer statement from AI synthesis, and reach supporting evidence in one action. | Verified reported figures, cited briefs and contextual questions are available. Answers use the exact brief’s acquired evidence. Coverage depends on source availability and the supported layout. |
+| **Financials, comparison and screening** | Compare performance across reporting periods and companies, then narrow the list with saved financial screens. | Find two comparable periods or companies and open the original filings behind one metric. | Reported history depends on the issuer and period. The screener requires exact same-filing inputs for free cash flow margin. |
+| **Portfolio** | Keep local position books and focus filings and issuer news on owned companies. | Add a position, reopen its portfolio and inspect an update for the exact holding. | Shares and costs are entered by the reader or imported from a reviewed CSV. Market valuation requires a quote connection. |
 | **Saved research / return** | Recover the exact finding, evidence and reading position, then identify newly available research. | Save, quit and reopen the same version offline. Then reconnect and identify an unseen version. | Private saves and Continue preserve the original version and work offline, subject to the saved evidence's access policy. |
 
 The first reason to pay would be **repeatedly saving research time while improving understanding of companies the investor actually follows**. App opens, animation preference and model throughput do not establish that value. Measure a correct useful finding, evidence inspection, voluntary save/return when relevant evidence exists, and eventually an actual authorized paid conversion. There is no demonstrated paid demand or retention for this app yet.

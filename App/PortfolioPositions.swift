@@ -367,6 +367,7 @@ struct PortfolioPositionsView: View {
     let addingCompany: ResearchCompany?
     var openCompany: ((String) -> Void)? = nil
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
     @Environment(\.dismiss) private var dismiss
     @State private var book = PositionBook()
@@ -398,7 +399,14 @@ struct PortfolioPositionsView: View {
         self.openCompany = openCompany
     }
 
-    private var connection: String { PositionQuickAdd.connection(mode: store.mode, server: store.server) }
+    private var connection: String {
+        let reader = PositionQuickAdd.connection(mode: store.mode, server: store.server)
+        return owner.isConnected ? "\(reader)|\(owner.sessionID)" : reader
+    }
+
+    private var quickAddDirectory: [ResearchCompany] {
+        owner.isConnected && store.mode != .demo ? owner.companies : store.companies
+    }
 
     /// Never writes: a cancelled quick-add leaves the saved file and the active portfolio as they were.
     private func openQuickAdd() {
@@ -406,7 +414,7 @@ struct PortfolioPositionsView: View {
         quickAddOpened = true
         isSample = false
         guard !book.loadError else { return }
-        switch PositionQuickAdd.open(addingCompany, directory: store.companies, connection: connection) {
+        switch PositionQuickAdd.open(addingCompany, directory: quickAddDirectory, connection: connection) {
         case .success(let request): editor = Editor(existing: nil, placement: request)
         case .failure(let problem): quickAddMessage = problem.message
         }
@@ -414,7 +422,7 @@ struct PortfolioPositionsView: View {
 
     private func recordQuickAdd(_ request: PositionQuickAdd, _ position: PortfolioPosition, in portfolioID: String,
                                 replacing: PortfolioPosition?) throws {
-        if let problem = request.problem(directory: store.companies, connection: connection) {
+        if let problem = request.problem(directory: quickAddDirectory, connection: connection) {
             quickAddMessage = problem.message
             throw problem
         }

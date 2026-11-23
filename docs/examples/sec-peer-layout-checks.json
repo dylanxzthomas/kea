@@ -1,0 +1,239 @@
+{
+  "schema": "sec-filing-layout-checks-v1",
+  "rules": {
+    "amd_quarter": {
+      "rule_id": "amd-quarter",
+      "document_scope": "primary",
+      "forms": [
+        "10-Q"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "Condensed Consolidated Statements of Operations\n(Unaudited)",
+          "end_heading": "Shares used in per share calculation",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "(In millions, except per share amounts)"
+          ],
+          "required_literals": [
+            "Net revenue",
+            "Gross profit",
+            "Net income",
+            "Diluted earnings per share"
+          ],
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "minimum_characters": 200,
+          "maximum_characters": 2000
+        }
+      ]
+    },
+    "amd_annual": {
+      "rule_id": "amd-annual",
+      "document_scope": "primary",
+      "forms": [
+        "10-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "Advanced Micro Devices, Inc.\nConsolidated Statements of Operations",
+          "end_heading": "See accompanying notes to the Consolidated Financial Statements.",
+          "period_literals": [
+            "Year Ended"
+          ],
+          "unit_literals": [
+            "(In millions, except per share amounts)"
+          ],
+          "required_literals": [
+            "Net revenue",
+            "Operating income",
+            "Net income",
+            "Shares used in per share calculation"
+          ],
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "minimum_characters": 200,
+          "maximum_characters": 2000
+        }
+      ]
+    },
+    "amd_earnings": {
+      "rule_id": "amd-release",
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "8-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS",
+          "end_heading": "Earnings per share:",
+          "period_literals": [
+            "Three Months Ended"
+          ],
+          "unit_literals": [
+            "(Millions except per share amounts and percentages) (Unaudited)"
+          ],
+          "required_literals": [
+            "Net revenue",
+            "Gross profit",
+            "Operating income",
+            "Net income"
+          ],
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "minimum_characters": 200,
+          "maximum_characters": 2000
+        }
+      ]
+    },
+    "avgo_quarter": {
+      "rule_id": "avgo-quarter",
+      "document_scope": "primary",
+      "forms": [
+        "10-Q"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS \u2014 UNAUDITED",
+          "end_heading": "Weighted-average shares used in per share calculations:",
+          "period_literals": [
+            "Fiscal Quarter Ended"
+          ],
+          "unit_literals": [
+            "(In millions, except per share data)"
+          ],
+          "required_literals": [
+            "Total net revenue",
+            "Operating income",
+            "Net income",
+            "Diluted"
+          ],
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "minimum_characters": 200,
+          "maximum_characters": 2000
+        }
+      ]
+    },
+    "avgo_earnings": {
+      "rule_id": "avgo-release",
+      "document_scope": "index_bound_ex99_1",
+      "forms": [
+        "8-K"
+      ],
+      "passages": [
+        {
+          "role": "current",
+          "start_heading": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS \u2014 UNAUDITED",
+          "end_heading": "Stock-based compensation expense:",
+          "period_literals": [
+            "Fiscal Quarter Ended"
+          ],
+          "unit_literals": [
+            "(IN MILLIONS, EXCEPT PER SHARE DATA)"
+          ],
+          "required_literals": [
+            "Net revenue",
+            "Operating income",
+            "Net income",
+            "Weighted-average shares used in per share calculations:"
+          ],
+          "forbidden_literals": [
+            "Table of Contents",
+            "TABLE OF CONTENTS"
+          ],
+          "minimum_characters": 200,
+          "maximum_characters": 2000
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "symbol": "AMD",
+      "rule": "amd_quarter",
+      "accession": "0000002488-26-000191",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_quarter",
+      "accession": "0000002488-26-000123",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_annual",
+      "accession": "0000002488-26-000018",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_annual",
+      "accession": "0000002488-25-000012",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_earnings",
+      "accession": "0000002488-26-000188",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_earnings",
+      "accession": "0000002488-26-000121",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AVGO",
+      "rule": "avgo_quarter",
+      "accession": "0001730168-26-000080",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AVGO",
+      "rule": "avgo_quarter",
+      "accession": "0001730168-26-000054",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AVGO",
+      "rule": "avgo_earnings",
+      "accession": "0001730168-26-000076",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AVGO",
+      "rule": "avgo_earnings",
+      "accession": "0001730168-26-000051",
+      "expected": "ready"
+    },
+    {
+      "symbol": "AMD",
+      "rule": "amd_earnings",
+      "accession": "0001193125-26-226746",
+      "expected": "needs_exhibit_selection"
+    },
+    {
+      "symbol": "AVGO",
+      "rule": "avgo_earnings",
+      "accession": "0001193125-26-434271",
+      "expected": "needs_exhibit_selection"
+    }
+  ]
+}

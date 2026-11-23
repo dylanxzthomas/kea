@@ -59,6 +59,8 @@ flowchart TD
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> Portfolio["Portfolio · named local accounts and cost basis"]
     Directory --> Hub["Company overview · company switcher"]
+    Hub --> AddPosition["Add to portfolio · exact company and named local book"]
+    AddPosition --> Portfolio
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
@@ -121,7 +123,7 @@ flowchart TD
 |---|---|---|
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
-| Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. AMD and Broadcom currently provide notices and original links |
+| Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, dated TSMC and Broadcom investor calendars, and separate sample and real calendar state |

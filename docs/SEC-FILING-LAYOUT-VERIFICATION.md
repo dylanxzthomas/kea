@@ -12,6 +12,10 @@ The [rule reference](examples/sec-filing-layout-checks.json) records 31 exact SE
 
 The NVIDIA quarterly rule selects the financial statement, and its 8-K rule retains the separate forward-looking outlook. Apple and Alphabet releases supply reported results for an earlier brief. The 10-Q and 10-K rules supply deeper management discussion. TSMC’s 20-F and Anthropic’s future periodic filings still need distinct coverage. Financial normalization, inference quality and semantic review require their own checks.
 
+The [AMD and Broadcom rule reference](examples/sec-peer-layout-checks.json) adds five checked layouts and 12 original SEC cases. Kea replayed the exact selected passage in all ten positive cases. The unrelated AMD and Broadcom 8-K controls each returned no eligible earnings exhibit.
+
+AMD’s and Broadcom’s quarterly and earnings-exhibit rules passed two filings each. AMD’s annual rule also passed two filings. The AMD earnings-exhibit passage ends before EPS. Broadcom’s older annual statement exceeded the 2,000-character passage limit, so its annual form remains outside the proposed automatic rules. [AMD quarterly report](https://www.sec.gov/Archives/edgar/data/2488/000000248826000191/amd-20260926.htm) · [AMD earnings index](https://www.sec.gov/Archives/edgar/data/2488/000000248826000188/0000002488-26-000188-index.htm) · [Broadcom quarterly report](https://www.sec.gov/Archives/edgar/data/1730168/000173016826000080/avgo-20260802.htm) · [Broadcom earnings index](https://www.sec.gov/Archives/edgar/data/1730168/000173016826000076/0001730168-26-000076-index.htm) · [Broadcom FY2024 annual report](https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103.htm)
+
 ## Repeat a model-free check
 
 ```sh
@@ -19,6 +23,8 @@ python3 scripts/check_sec_filing_layouts.py --sec-config /absolute/private/runti
 ```
 
 Supply `--symbol AAPL` or an exact `--accession 0000320193-26-000020` for a smaller run. The checker uses the manifest’s existing SEC contact and source basis, a temporary metadata cache, and the production document, index, and passage validators. It checks exact captured replay for each ready source and prints bodyless JSON receipts. It reads public SEC data without opening the research, jobs or cost stores. It reads no model key and submits no job. A mismatched or unavailable case exits nonzero.
+
+Use `--reference docs/examples/sec-peer-layout-checks.json` to run the separate AMD and Broadcom cases.
 
 The normal runtime document transport has a 30-second stream limit. In the November 22 audit, Alphabet’s June report and the three TSMC statements exceeded it. A separate source-only audit fetched the same exact URLs with a one-time 100-second transfer bound and the existing document size limit, checked official metadata and the TSMC exhibit indexes, and applied the same normalization and planner. Those four transfers took 33–58 seconds. The prior and fresh September TSMC captures have identical normalized hashes and different raw hashes. The extended audit establishes layout readiness from real SEC bytes. Automatic acquisition under the normal deadline remains dependent on transfer time.
 

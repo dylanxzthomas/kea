@@ -189,6 +189,8 @@ struct CompanyHub: View {
     @State private var nextCompany: ResearchCompany?
     @State private var comparisonShown = false
     @State private var comparedFinancials: (ticker: String, period: FinancialHistorySelection.Period)?
+    @State private var portfolioShown = false
+    @State private var portfolioCompany: String?
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
@@ -249,6 +251,12 @@ struct CompanyHub: View {
                 comparisonShown = false
             }
             .id("\(owner.sessionID)-\(owner.isConnected)-\(isDemo)")
+        }
+        .sheet(isPresented: $portfolioShown, onDismiss: openPortfolioCompany) {
+            PortfolioPositionsView(addingCompany: company) { symbol in
+                portfolioCompany = symbol
+                portfolioShown = false
+            }
         }
         .sheet(item: Binding(get: { metric.map { MetricBox(metric: $0) } }, set: { metric = $0?.metric })) { box in
             MetricSheet(metric: box.metric, comparison: comparison)
@@ -472,6 +480,11 @@ struct CompanyHub: View {
         Button("\(company.symbol) price alerts") {
             router.push(.priceAlerts(symbol: company.symbol), in: originTab)
         }.buttonStyle(SecondaryButtonStyle())
+        if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
+            Button("Add to portfolio") { portfolioShown = true }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("company.addToPortfolio")
+        }
         if isDemo {
             business
             latestPreview
@@ -485,6 +498,12 @@ struct CompanyHub: View {
             if !briefs.isEmpty { readings }
         }
         coverageLine
+    }
+
+    private func openPortfolioCompany() {
+        guard let symbol = portfolioCompany else { return }
+        portfolioCompany = nil
+        if symbol != company.symbol { router.push(.company(symbol), in: originTab) }
     }
 
     private var nextInKea: some View {
