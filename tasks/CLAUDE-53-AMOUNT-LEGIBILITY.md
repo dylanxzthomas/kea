@@ -1,0 +1,5 @@
+# Keep the reported amount legible at the largest text size
+
+Use included Claude allowance only and wrap up by 7 PM Mexico City. Work in this isolated checkout, no physical device, credentials, private service, upstream source requests or model calls. Root is verifying the real company switch and continuing the live filing watch. Reuse your current simulator and build cache.
+
+In Task 52 you saw the latest Reported revenue amount split one group mid-number at AX5. Fix that reproducible issue in App/CompanyLatestReportView.swift. Keep the amount exact and locale-formatted, with currency available and the existing number animation/Reduce Motion behavior. Prefer a natural line break at a grouping boundary or a readable single-value layout. Keep default-size typography and the Financials link. Check a long amount in the largest text size and its exact spoken accessibility label using the existing fixture harness if feasible, plus an ordinary-size check. Avoid unrelated type or company navigation changes. If a single focused verification cannot finish by 7, leave the build staged on the last tested commit and report what you could verify.
