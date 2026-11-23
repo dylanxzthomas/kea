@@ -1,5 +1,20 @@
 import Foundation
 
+struct EarningsCalendarPage: Codable, Equatable {
+    var filter: String = "all"
+    var month: Date
+    var upcoming: Bool
+
+    func companies(covered: [ResearchCompany], following: [ResearchCompany]) -> [ResearchCompany] {
+        if filter == "all" { return covered }
+        if filter == "following" {
+            let issuers = Set(following.map(\.cik))
+            return covered.filter { issuers.contains($0.cik) }
+        }
+        return covered.filter { $0.symbol == filter }
+    }
+}
+
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release"
@@ -99,11 +114,10 @@ struct EarningsCalendarView: View {
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.calendar) private var calendar
     @State private var today = Date()
-    @State private var month = Date()
-    @State private var upcoming = false
-    @State private var symbol: String?
+    @SceneStorage("kea.calendar.live.page.v1") private var livePage = Data()
+    @SceneStorage("kea.calendar.sample.page.v1") private var samplePage = Data()
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
     @State private var preview = false
-    @State private var initializedForSample: Bool?
     @State private var attempt = 0
     @State private var report: Report?
 
@@ -123,6 +137,34 @@ struct EarningsCalendarView: View {
         if sample { return Array(store.companies.prefix(8)) }
         if owner.isConnected { return owner.priorityCompanies }
         return OwnerResearchStore.prioritySymbols.compactMap { symbol in store.company(symbol) }
+    }
+    private var page: EarningsCalendarPage {
+        get {
+            (try? JSONDecoder().decode(EarningsCalendarPage.self, from: sample ? samplePage : livePage))
+            ?? .init(month: today, upcoming: sample || !owner.isConnected)
+        }
+        nonmutating set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            if sample { samplePage = data } else { livePage = data }
+        }
+    }
+    private var month: Date {
+        get { page.month }
+        nonmutating set { page.month = newValue }
+    }
+    private var upcoming: Bool { page.upcoming }
+    private var followed: [ResearchCompany] {
+        if !sample && owner.isConnected {
+            return PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+        }
+        return store.companies.filter { store.isFollowing($0.symbol) }
+    }
+    private var missingCompany: Bool {
+        page.filter != "all" && page.filter != "following" && !companies.contains { $0.symbol == page.filter }
+    }
+    private var scopedEvents: [EarningsCalendarEvent] {
+        let symbols = Set(page.companies(covered: companies, following: followed).map(\.symbol))
+        return events.filter { symbols.contains($0.symbol) }
     }
     private var request: Request? {
         guard owner.isConnected, !sample else { return nil }
@@ -147,7 +189,7 @@ struct EarningsCalendarView: View {
                     Text("Connect your private desk for dates from original SEC filings.")
                         .foregroundStyle(Palette.muted)
                 }
-                Picker("Earnings period", selection: $upcoming) {
+                Picker("Earnings period", selection: Binding(get: { upcoming }, set: { page.upcoming = $0 })) {
                     Text("Upcoming").tag(true)
                     Text("Reported").tag(false)
                 }
@@ -163,11 +205,20 @@ struct EarningsCalendarView: View {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.accessibilityLabel("Next month")
                 }
-                Picker("Company", selection: $symbol) {
-                    Text("All companies").tag(nil as String?)
-                    ForEach(companies) { company in Text(company.symbol).tag(company.symbol as String?) }
+                Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
+                    Text("All covered companies").tag("all")
+                    Text("Following").tag("following")
+                    if missingCompany { Text("\(page.filter) · outside coverage").tag(page.filter) }
+                    ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
                 }.pickerStyle(.menu)
-                let visible = EarningsCalendarEvent.inMonth(events, month: month, symbol: symbol, upcoming: upcoming, calendar: calendar)
+                if page.filter == "following" && !followed.isEmpty {
+                    let issuers = Set(companies.map(\.cik))
+                    let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
+                    if !uncovered.isEmpty {
+                        Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
                 if visible.isEmpty {
                     emptyState
                 } else {
@@ -182,13 +233,6 @@ struct EarningsCalendarView: View {
         .canvasBackground()
         .navigationTitle("Earnings calendar")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: sample, initial: true) { _, current in
-            guard initializedForSample != current else { return }
-            initializedForSample = current
-            symbol = nil
-            month = today
-            upcoming = current || !owner.isConnected
-        }
         .task(id: request) { await load(request) }
         .refreshable {
             guard let request else { return }
@@ -197,7 +241,14 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if !sample && !upcoming && request != nil && currentReport == nil {
+        if missingCompany {
+            Text("This company is outside calendar coverage.").foregroundStyle(Palette.muted)
+            Button("Show all covered companies") { page.filter = "all" }
+        } else if page.filter == "following" && page.companies(covered: companies, following: followed).isEmpty {
+            Text(followed.isEmpty ? "Your following list is empty." : "No covered companies in your following list.")
+                .foregroundStyle(Palette.muted)
+            Button("Show all covered companies") { page.filter = "all" }
+        } else if !sample && !upcoming && request != nil && currentReport == nil {
             ProgressView("Reading earnings dates")
         } else if !upcoming && currentReport?.unavailable == true {
             Text("Earnings dates couldn't load.").foregroundStyle(Palette.muted)
@@ -205,9 +256,7 @@ struct EarningsCalendarView: View {
         } else {
             Text(!sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
                 .foregroundStyle(Palette.muted)
-            if let date = events.first(where: { event in
-                event.kind.isUpcoming == upcoming && (symbol == nil || event.symbol == symbol)
-            })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
+            if let date = scopedEvents.first(where: { $0.kind.isUpcoming == upcoming })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
                 Button("Go to available events") { month = date }
             }
         }

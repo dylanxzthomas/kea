@@ -7,6 +7,22 @@ import Foundation
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
         let records = ResearchCompany.initial
         let company = records.first { $0.symbol == "AAPL" }!
+        let alphabet = records.first { $0.symbol == "GOOG" }!
+        let alias = records.first { $0.symbol == "GOOGL" }!
+        let covered = [company, alphabet]
+        let defaults = PrivateWatchlistSelection.load(Data(), defaults: covered)
+        var page = EarningsCalendarPage(filter: "following", month: now, upcoming: false)
+        precondition(page.companies(covered: covered, following: defaults.resolved(in: records)) == covered)
+        let empty = PrivateWatchlistSelection(companies: [])
+        let savedEmpty = PrivateWatchlistSelection.load(try JSONEncoder().encode(empty), defaults: covered)
+        precondition(page.companies(covered: covered, following: savedEmpty.resolved(in: records)).isEmpty)
+        precondition(page.companies(covered: covered, following: [alias]) == [alphabet])
+        page.filter = "AAPL"
+        page.month = calendar.date(byAdding: .month, value: -2, to: now)!
+        let restored = try JSONDecoder().decode(EarningsCalendarPage.self, from: JSONEncoder().encode(page))
+        precondition(restored == page && restored.companies(covered: covered, following: []) == [company])
+        page.filter = "all"
+        precondition(page.companies(covered: covered, following: []) == covered)
         let examples = EarningsCalendarEvent.examples(companies: [company], today: now, calendar: calendar)
         let scheduled = EarningsCalendarEvent.inMonth(examples, month: now, symbol: "AAPL", upcoming: true, calendar: calendar)
         precondition(scheduled.count == 1 && calendar.component(.day, from: scheduled[0].date) == 25)
