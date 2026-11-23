@@ -32,6 +32,10 @@ struct EarningsCalendarEvent: Identifiable {
     var monthlyReport: OwnerFilingWatch.VerifiedMonthlyRevenue? = nil
 
     var fiscalPeriod: String? = nil
+    /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
+    var result: EarningsCalendarResult? = nil
+    /// Two records of this filing carried different verified figures, so none are shown.
+    var resultWithheld = false
 
     private static let broadcomCIK = "0001730168"
 
@@ -78,20 +82,37 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
-    /// The filing monitor is already validated against the connected directory.
-    static func releases(_ watch: OwnerFilingWatch?, companies: [ResearchCompany], now: Date) -> [Self] {
+    /// The filing monitor and the archived releases in each company's financial history are already
+    /// validated against the connected directory. One event per filing; its verified result (if any)
+    /// comes only from that filing's own exhibit, and records that disagree about it show no figures.
+    static func releases(_ watch: OwnerFilingWatch?, archived: [OwnerFilingWatch.Item] = [],
+                         companies: [ResearchCompany], now: Date) -> [Self] {
         let companiesBySymbol = Dictionary(uniqueKeysWithValues: companies.map { ($0.symbol, $0.cik) })
-        return watch?.items.compactMap { item in
-            guard let cik = companiesBySymbol[item.symbol], item.eventId.hasPrefix("sec:\(cik):"),
+        var order: [String] = []
+        var records: [String: [OwnerFilingWatch.Item]] = [:]
+        for item in (watch?.items ?? []) + archived {
+            guard let cik = companiesBySymbol[item.symbol], item.eventId.hasPrefix("sec:\(cik):") else { continue }
+            if records[item.eventId] == nil { order.append(item.eventId) }
+            records[item.eventId, default: []].append(item)
+        }
+        return order.compactMap { id in
+            guard let candidates = records[id], let item = candidates.first,
                   let date = ResearchDate.parse(item.publishedAt), date <= now else { return nil }
-            let report = item.verifiedRevenue(now: now)
-            guard report != nil || item.noticeKind == .earningsRelease,
-                  let url = report?.exhibit ?? URL(string: item.sourceUrl), url.scheme == "https", url.host == "www.sec.gov" else {
+            // Same filing seen twice must agree on its identity before any figure is shown.
+            let sameFiling = candidates.allSatisfy {
+                $0.symbol == item.symbol && $0.form == item.form && $0.sourceUrl == item.sourceUrl
+                    && $0.publishedAt.prefix(10) == item.publishedAt.prefix(10)
+            }
+            let results = candidates.map { EarningsCalendarResult.from($0, now: now) }
+            let distinct = results.compactMap { $0 }.reduce(into: [EarningsCalendarResult]()) { if !$0.contains($1) { $0.append($1) } }
+            let result = sameFiling && distinct.count == 1 ? distinct[0] : nil
+            guard result != nil || candidates.contains(where: { $0.noticeKind == .earningsRelease || $0.verifiedRevenue(now: now) != nil }),
+                  let url = URL(string: item.sourceUrl) ?? result?.exhibit, url.scheme == "https", url.host == "www.sec.gov" else {
                 return nil
             }
-            return Self(id: item.eventId, symbol: item.symbol, date: date, kind: .release,
-                        periodEnd: report?.current.periodEnd, source: url)
-        } ?? []
+            return Self(id: id, symbol: item.symbol, date: date, kind: .release, periodEnd: result?.periodEnd,
+                        source: url, result: result, resultWithheld: result == nil && !distinct.isEmpty)
+        }
     }
 
     /// Each reporting date is the actual SEC filing date. A 10-Q does not imply a call or release.
@@ -140,6 +161,78 @@ struct EarningsCalendarEvent: Identifiable {
     }
 }
 
+/// A release's verified result: reported revenue and/or diluted EPS read from one SEC earnings exhibit.
+/// Revenue and EPS are paired only when they share that exhibit, currency and both quarter ends; any
+/// year-over-year figure compares only those two same-exhibit quarters. No estimate, surprise or price.
+struct EarningsCalendarResult: Equatable {
+    let periodEnd: String
+    let priorEnd: String
+    let revenue: OwnerFilingWatch.VerifiedRevenue?
+    let eps: OwnerFilingWatch.VerifiedEPS?
+    let exhibit: URL
+    /// EPS was present but didn't match the revenue's exhibit or quarters, so it isn't shown.
+    let epsWithheld: Bool
+
+    static func pair(revenue: OwnerFilingWatch.VerifiedRevenue?, eps: OwnerFilingWatch.VerifiedEPS?) -> Self? {
+        switch (revenue, eps) {
+        case (nil, nil):
+            return nil
+        case (let revenue?, nil):
+            return .init(periodEnd: revenue.current.periodEnd, priorEnd: revenue.prior.periodEnd, revenue: revenue, eps: nil,
+                         exhibit: revenue.exhibit, epsWithheld: false)
+        case (nil, let eps?):
+            return .init(periodEnd: eps.current.end, priorEnd: eps.prior.end, revenue: nil, eps: eps, exhibit: eps.exhibit, epsWithheld: false)
+        case (let revenue?, let eps?):
+            let matches = eps.exhibit == revenue.exhibit && eps.currency == revenue.currency
+                && eps.current.end == revenue.current.periodEnd && eps.prior.end == revenue.prior.periodEnd
+            return .init(periodEnd: revenue.current.periodEnd, priorEnd: revenue.prior.periodEnd, revenue: revenue,
+                         eps: matches ? eps : nil, exhibit: revenue.exhibit, epsWithheld: !matches)
+        }
+    }
+
+    /// Only this filing item's own verified figures; nothing is joined from another filing.
+    static func from(_ item: OwnerFilingWatch.Item, now: Date) -> Self? {
+        pair(revenue: item.verifiedRevenue(now: now), eps: item.verifiedDilutedEPS(now: now))
+    }
+
+    /// Per-share change between the two same-exhibit quarters.
+    var epsChange: Decimal? { eps.map { $0.current.amount - $0.prior.amount } }
+
+    // MARK: Text
+
+    static func revenueText(_ amountMillions: Decimal, currency: String?, locale: Locale) -> String {
+        guard let currency else {
+            return "\(amountMillions.formatted(.number.precision(.fractionLength(0...1)).locale(locale)))M reported"
+        }
+        if amountMillions >= 1000 {
+            return "\(currency) \((amountMillions / 1000).formatted(.number.precision(.fractionLength(0...2)).locale(locale)))B"
+        }
+        return "\(currency) \(amountMillions.formatted(.number.precision(.fractionLength(0...1)).locale(locale)))M"
+    }
+
+    static func epsText(_ amount: Decimal, currency: String?, locale: Locale) -> String {
+        let number = amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
+        return currency.map { "\($0) \(number)" } ?? "\(number) reported"
+    }
+
+    static func percentText(_ percent: Decimal, locale: Locale) -> String {
+        let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+        let text = (percent / 100).formatted(style)
+        return percent > 0 && text != Decimal.zero.formatted(style) ? "+" + text : text
+    }
+
+    /// The terse row line, e.g. "Revenue USD 57.01B, +62.5% YoY · Diluted EPS USD 1.30".
+    func summary(locale: Locale) -> String {
+        var parts: [String] = []
+        if let revenue {
+            parts.append("Revenue \(Self.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale)), "
+                         + "\(Self.percentText(revenue.changePercent, locale: locale)) YoY")
+        }
+        if let eps { parts.append("Diluted EPS \(Self.epsText(eps.current.amount, currency: eps.currency, locale: locale))") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -156,6 +249,8 @@ struct EarningsCalendarView: View {
     @State private var attempt = 0
     @State private var report: Report?
     @State private var selectedSource: SourceLink?
+    @State private var expandedResults: Set<String> = []
+    @Environment(\.locale) private var locale
 
     private struct SourceLink: Identifiable {
         let url: URL
@@ -344,6 +439,7 @@ struct EarningsCalendarView: View {
                     CompactSECFilingLink(title: "Original SEC document", url: source)
                 }
             }
+            if let result = event.result { resultDetail(event, result) }
             if !sample && event.kind.isUpcoming {
                 ReportingReminderControl(event: event, sample: false, showsSource: false)
             }
@@ -364,7 +460,58 @@ struct EarningsCalendarView: View {
                 Text("Period ended \(ResearchDate.display(end))")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
+            if let result = event.result {
+                Text(result.summary(locale: locale))
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if event.resultWithheld {
+                Text("Reported figures differ between records of this filing, so none are shown.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// The event detail: verified figures, fiscal quarter ends and the original earnings exhibit.
+    private func resultDetail(_ event: EarningsCalendarEvent, _ result: EarningsCalendarResult) -> some View {
+        DisclosureGroup(isExpanded: Binding(get: { expandedResults.contains(event.id) }, set: { open in
+            if open { expandedResults.insert(event.id) } else { expandedResults.remove(event.id) }
+        })) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Quarter ended \(ResearchDate.display(result.periodEnd)), compared with the quarter ended \(ResearchDate.display(result.priorEnd)) in the same exhibit")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if let revenue = result.revenue {
+                    resultLine("Revenue",
+                               current: EarningsCalendarResult.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
+                               detail: "\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) from "
+                                   + EarningsCalendarResult.revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale))
+                } else {
+                    Text("Revenue isn't verified in this exhibit.").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                if let eps = result.eps, let change = result.epsChange {
+                    let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
+                    resultLine("Diluted EPS", current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
+                               detail: "\(signed) per share from \(EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))")
+                } else {
+                    Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."
+                                            : "Diluted EPS isn't verified in this exhibit.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                CompactSECFilingLink(title: "Original earnings exhibit", url: result.exhibit)
+            }
+            .padding(.top, 6)
+        } label: {
+            Text("Reported results").font(.footnote.weight(.semibold))
+        }
+        .tint(Palette.focus)
+    }
+
+    private func resultLine(_ title: String, current: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(current).font(.headline).foregroundStyle(Palette.ink).monospacedDigit()
+            Text(detail).font(.footnote).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func move(_ months: Int) {
@@ -375,19 +522,23 @@ struct EarningsCalendarView: View {
         guard let current, current == request else { return }
         async let watch = try? owner.readFilingWatch()
         async let tsm = try? owner.readTSMQuarterReport()
-        let filed = await withTaskGroup(of: [EarningsCalendarEvent]?.self) { group in
+        typealias Read = (filings: [EarningsCalendarEvent], archived: [OwnerFilingWatch.Item])
+        let reads = await withTaskGroup(of: Read?.self) { group in
             for company in current.companies {
                 group.addTask { @MainActor in
                     guard let history = try? await owner.readFinancialHistory(for: company) else { return nil }
-                    return EarningsCalendarEvent.filings(history, for: company)
+                    // Archived releases from the same read, bound to this exact listing.
+                    let archived = history.symbol == company.symbol && history.cik == company.cik ? history.earningsReleases ?? [] : []
+                    return (EarningsCalendarEvent.filings(history, for: company), archived)
                 }
             }
-            return await group.reduce(into: [[EarningsCalendarEvent]]()) { results, next in
+            return await group.reduce(into: [Read]()) { results, next in
                 if let next { results.append(next) }
             }
         }
+        let filed = reads.map(\.filings)
         let watchData = await watch
-        let releases = EarningsCalendarEvent.releases(watchData, companies: current.companies, now: Date())
+        let releases = EarningsCalendarEvent.releases(watchData, archived: reads.flatMap(\.archived), companies: current.companies, now: Date())
         let monthly = EarningsCalendarEvent.monthlyResults(watchData, companies: current.companies, now: Date())
         let tsmResults = await EarningsCalendarEvent.filedResults(tsm)
         let combined = EarningsCalendarEvent.merge(releases: monthly + releases, filings: tsmResults + filed.flatMap { $0 })
