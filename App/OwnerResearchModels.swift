@@ -139,6 +139,20 @@ struct SECListing: Codable, Hashable, Identifiable {
             && !query.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     }
 
+    /// The direct SEC earnings exhibit for an original 8-K earnings notice: an HTML document in this exact
+    /// issuer's folder for this exact accession, other than the primary document and the filing index.
+    /// Nil for any other form, an amendment, a missing or unreadable link, or a link that fails these
+    /// bounds, so the original filing stays the route.
+    func earningsExhibitURL(for filing: SECListingDetailReceipt.Filing) -> URL? {
+        guard filing.form == "8-K", filing.noticeKind == .earningsRelease, let raw = filing.earningsExhibitUrl?.value,
+              raw != filing.documentUrl, let url = originalURL(raw, accession: filing.accession),
+              originalURL(filing.documentUrl, accession: filing.accession)?.lastPathComponent != url.lastPathComponent
+        else { return nil }
+        let file = url.lastPathComponent.lowercased()
+        guard file.hasSuffix(".htm") || file.hasSuffix(".html"), !file.contains("index") else { return nil }
+        return url
+    }
+
     /// SEC accessions can have a submitting agent's prefix. The archive directory must still
     /// belong to this exact issuer, and its second component must be this exact accession.
     func originalURL(_ text: String, accession: String) -> URL? {
@@ -175,7 +189,25 @@ struct SECListingDetailReceipt: Decodable {
         let filedAt: String
         let documentUrl: String
         var noticeKind: OwnerFilingWatch.Item.NoticeKind? = nil
+        /// Optional `earnings_exhibit_url` on a watched original 8-K earnings notice. Absent from older
+        /// servers and from reports still waiting on the exhibit check; an unreadable value is ignored so
+        /// the receipt and its original filing link stay usable. Use `SECListing.earningsExhibitURL(for:)`.
+        var earningsExhibitUrl: LossyText? = nil
         var id: String { accession }
+
+        /// The filing's identity only. The optional exhibit enrichment never changes whether two
+        /// receipts name the same report, so exact report comparison is unaffected.
+        static func == (left: Filing, right: Filing) -> Bool {
+            left.form == right.form && left.accession == right.accession && left.filedAt == right.filedAt
+                && left.documentUrl == right.documentUrl && left.noticeKind == right.noticeKind
+        }
+    }
+
+    /// A string field that is optional enrichment: any other JSON type reads as absent.
+    struct LossyText: Decodable, Equatable {
+        let value: String?
+        init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(String.self) }
+        init(_ value: String?) { self.value = value }
     }
     struct Metric: Decodable, Identifiable {
         let id: String

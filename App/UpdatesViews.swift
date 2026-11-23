@@ -598,6 +598,9 @@ struct FollowedListingFilingsView: View {
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
+            // The exact followed listing, so the company opens directly without another search.
+            .accessibilityHint("Opens \(entry.listing.symbol) on \(entry.listing.exchange)")
+            .accessibilityIdentifier("updates.followed.\(entry.listing.id)")
             Text(SECListingWatchText.status(entry, clock: ownerClock))
                 .font(.caption).foregroundStyle(entry.status == .watching ? Palette.muted : Palette.caution)
                 .fixedSize(horizontal: false, vertical: true)
@@ -627,6 +630,11 @@ struct FollowedListingFilingsView: View {
                         Text("Read what changed").font(.subheadline.weight(.semibold)).frame(minHeight: 40)
                     }
                     .accessibilityIdentifier("updates.report.\(filing.accession)")
+                }
+                // The exhibit comes first only when it is bound to this issuer and accession.
+                if let exhibit = entry.listing.earningsExhibitURL(for: filing) {
+                    CompactSECFilingLink(title: "Read earnings exhibit", url: exhibit)
+                        .accessibilityIdentifier("updates.exhibit.\(filing.accession)")
                 }
                 CompactSECFilingLink(title: "Original \(filing.form)", url: url)
             }

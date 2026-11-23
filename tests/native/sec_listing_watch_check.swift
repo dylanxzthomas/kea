@@ -78,6 +78,67 @@ import Foundation
         ]
         for (name, results, schema) in invalid { precondition(!valid(results, schema: schema), "rejected: \(name)") }
 
+        // Earnings exhibit (CLAUDE-85): a direct link only for an original 8-K earnings notice, bound to
+        // this issuer and accession, HTML, and neither the primary document nor the index.
+        let root = "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000064/"
+        func exhibit(_ value: Any?, form: String = "8-K", notice: String? = "earnings_release",
+                     accession: String = "0001321655-26-000064") throws -> URL? {
+            var row = filing(accession, form: form, notice: notice)
+            if let value { row["earnings_exhibit_url"] = value }
+            let decoded = try receipt([entry(filings: [row])])
+            try decoded.validate(now: now)   // optional enrichment never fails the receipt
+            precondition(decoded.results[0].listing.originalURL(decoded.results[0].filings[0].documentUrl,
+                                                                accession: decoded.results[0].filings[0].accession) != nil,
+                         "the original filing link remains")
+            return decoded.results[0].listing.earningsExhibitURL(for: decoded.results[0].filings[0])
+        }
+        let exhibitURL = try exhibit(root + "official-release.htm")
+        precondition(exhibitURL?.absoluteString == root + "official-release.htm", "success")
+        let htmlExhibit = try exhibit(root + "ex99-1.HTML")
+        precondition(htmlExhibit != nil, "an .html exhibit")
+        let rejectedExhibits: [(String, Any?, String, String?)] = [
+            ("absent (older server or pending check)", nil, "8-K", "earnings_release"),
+            ("null", NSNull(), "8-K", "earnings_release"),
+            ("malformed type", 42, "8-K", "earnings_release"),
+            ("empty", "", "8-K", "earnings_release"),
+            ("wrong CIK folder", "https://www.sec.gov/Archives/edgar/data/2488/000132165526000064/official-release.htm", "8-K", "earnings_release"),
+            ("wrong accession folder", root.replacingOccurrences(of: "000132165526000064", with: "000132165526000099") + "official-release.htm", "8-K", "earnings_release"),
+            ("foreign host", "https://example.com/Archives/edgar/data/1321655/000132165526000064/official-release.htm", "8-K", "earnings_release"),
+            ("not HTTPS", "http://www.sec.gov/Archives/edgar/data/1321655/000132165526000064/official-release.htm", "8-K", "earnings_release"),
+            ("query string", root + "official-release.htm?x=1", "8-K", "earnings_release"),
+            ("nested path", root + "a/official-release.htm", "8-K", "earnings_release"),
+            ("non-HTML PDF", root + "official-release.pdf", "8-K", "earnings_release"),
+            ("non-HTML text submission", root + "0001321655-26-000064.txt", "8-K", "earnings_release"),
+            ("primary document", root + "example.htm", "8-K", "earnings_release"),
+            ("filing index", root + "0001321655-26-000064-index.htm", "8-K", "earnings_release"),
+            ("folder index", root + "index.html", "8-K", "earnings_release"),
+            ("amendment", root + "official-release.htm", "8-K/A", "earnings_release"),
+            ("other notice", root + "official-release.htm", "8-K", "director_or_officer_notice"),
+            ("no notice", root + "official-release.htm", "8-K", nil),
+            ("foreign issuer report", root + "official-release.htm", "6-K", nil),
+            ("statement", root + "official-release.htm", "10-Q", nil),
+        ]
+        for (name, value, form, notice) in rejectedExhibits {
+            let shown = try exhibit(value, form: form, notice: notice)
+            precondition(shown == nil, "showed an earnings exhibit link: \(name)")
+        }
+        // Equality used by exact report comparison ignores the optional enrichment.
+        let plain = SECListingDetailReceipt.Filing(form: "8-K", accession: "0001321655-26-000064", filedAt: "2026-11-23",
+                                                   documentUrl: root + "example.htm", noticeKind: .earningsRelease)
+        var enriched = plain
+        enriched.earningsExhibitUrl = .init(root + "official-release.htm")
+        precondition(plain == enriched && pltr.earningsExhibitURL(for: plain) == nil && pltr.earningsExhibitURL(for: enriched) != nil)
+        precondition(plain != SECListingDetailReceipt.Filing(form: "8-K", accession: "0001321655-26-000065", filedAt: "2026-11-23",
+                                                             documentUrl: root + "example.htm", noticeKind: .earningsRelease))
+        // A listing whose issuer differs never binds this exhibit, even with the same accession folder.
+        precondition(amd.earningsExhibitURL(for: enriched) == nil)
+
+        // The followed issuer opens its exact company: the group binds the receipt's listing unchanged.
+        let routed = try receipt([entry(filings: [filing()]), entry(SECListing(symbol: "BRK-B", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE"), filings: [])])
+        try routed.validate(now: now)
+        precondition(routed.results[0].listing == pltr && Array(routed.results[0].listing.id.utf8) == Array("0001321655:PLTR:Nasdaq".utf8))
+        precondition(Array(routed.results[1].listing.id.utf8) == Array("0001067983:BRK-B:NYSE".utf8), "class ticker kept exactly, not BRK.B")
+
         // Store: old server, session binding, exact identity and ordering.
         var watchReceipt = try receipt([])
         var toggleResult: SECListingWatchReceipt? = try receipt([entry()])
@@ -153,6 +214,6 @@ import Foundation
         try await connect()
         precondition(store.currentListingWatch == nil, "the old session's receipt isn't revealed to the new one")
 
-        print("SEC listing watch: good receipt, pending/failed/stale states dated, 17 invalid receipts (issuer URL, duplicate listing, identity, time order, forms, caps), old server, exact follow/unfollow identity, stale reads and session isolation passed.")
+        print("SEC listing watch: good receipt, pending/failed/stale states dated, 17 invalid receipts (issuer URL, duplicate listing, identity, time order, forms, caps), earnings exhibit success plus 20 rejections (absent, malformed, wrong CIK/accession, non-HTML, primary, index, unrelated forms), comparison equality, exact route binding, old server, exact follow/unfollow identity, stale reads and session isolation passed.")
     }
 }
