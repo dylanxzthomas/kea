@@ -93,7 +93,7 @@ enum PositionsCSV {
         var number = value
         return NSDecimalString(&number, posix)
     }
-    private static func safeSymbol(_ symbol: String) -> Bool {
+    fileprivate static func safeSymbol(_ symbol: String) -> Bool {
         symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil
     }
     static func encode(_ positions: [PortfolioPosition]) throws -> Data {
@@ -286,6 +286,66 @@ struct PositionBook {
         next.portfolios[index].name = name
         try write(next)
     }
+
+    /// The saved position for this ticker in one portfolio, if any. Reading never writes.
+    func position(_ symbol: String, in portfolioID: String) -> PortfolioPosition? {
+        portfolios.first { $0.id == portfolioID }?.positions.first { $0.symbol == symbol }
+    }
+
+    /// Records one position in a chosen portfolio and makes that portfolio active, in a single write.
+    /// `replacing` is the position the reader saw and chose to edit (nil for a new holding). If the saved
+    /// portfolio no longer holds exactly that, nothing is written. Other positions and portfolios are kept.
+    mutating func record(_ position: PortfolioPosition, in portfolioID: String, replacing: PortfolioPosition?) throws {
+        guard !loadError, position.valid, let index = data.portfolios.firstIndex(where: { $0.id == portfolioID }),
+              replacing.map({ $0.symbol == position.symbol }) ?? true else { throw Failure.invalid }
+        guard self.position(position.symbol, in: portfolioID) == replacing else { throw Failure.changed }
+        var next = data
+        next.active = portfolioID
+        next.portfolios[index].positions = (next.portfolios[index].positions.filter { $0.symbol != position.symbol } + [position])
+            .sorted { $0.symbol < $1.symbol }
+        try write(next)
+    }
+}
+
+/// A company page's request to record a position. The ticker and SEC issuer must both match the
+/// authorized company directory exactly, when the entry opens and again at save.
+struct PositionQuickAdd: Equatable {
+    enum Problem: Error, Equatable {
+        case unknownCompany, issuerMismatch, connectionChanged
+        var message: String {
+            switch self {
+            case .unknownCompany: "This ticker isn’t in Kea’s current company list, so nothing was opened or saved."
+            case .issuerMismatch: "This ticker’s SEC issuer doesn’t match Kea’s current company list, so nothing was saved."
+            case .connectionChanged: "The research connection changed while this was open. Nothing was saved. Reopen Add to portfolio from the company page."
+            }
+        }
+    }
+
+    let company: ResearchCompany
+    /// Identifies the directory source (mode and server) that authorized the company.
+    let connection: String
+
+    static func connection(mode: FeedMode?, server: String) -> String { "\(mode?.rawValue ?? "none")|\(server)" }
+
+    static func check(_ company: ResearchCompany, in directory: [ResearchCompany]) -> Problem? {
+        guard PositionsCSV.safeSymbol(company.symbol), let listed = directory.first(where: { $0.symbol == company.symbol }) else {
+            return .unknownCompany
+        }
+        guard company.cik.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil, company.cik != "0000000000",
+              listed.cik == company.cik else { return .issuerMismatch }
+        return nil
+    }
+
+    static func open(_ company: ResearchCompany, directory: [ResearchCompany], connection: String) -> Result<Self, Problem> {
+        if let problem = check(company, in: directory) { return .failure(problem) }
+        return .success(.init(company: company, connection: connection))
+    }
+
+    /// Re-checked at save: a different connection or directory never retargets the selected issuer.
+    func problem(directory: [ResearchCompany], connection current: String) -> Problem? {
+        guard current == connection else { return .connectionChanged }
+        return Self.check(company, in: directory)
+    }
 }
 
 #if os(iOS)
@@ -303,6 +363,8 @@ private struct PositionsCSVDocument: FileDocument {
 }
 
 struct PortfolioPositionsView: View {
+    /// A company page's quick-add: opens the position editor with this exact company, once, after a directory check.
+    let addingCompany: ResearchCompany?
     var openCompany: ((String) -> Void)? = nil
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.companyMarketSource) private var market
@@ -326,8 +388,50 @@ struct PortfolioPositionsView: View {
     @State private var quotes: [String: MarketSnapshot] = [:]
     @State private var quotedSession: String?
     @State private var refresh = 0
-    private struct Editor: Identifiable { let id = UUID(); let existing: PortfolioPosition? }
+    @State private var quickAddOpened = false
+    @State private var quickAddMessage: String?
+    private struct Editor: Identifiable { let id = UUID(); let existing: PortfolioPosition?; var placement: PositionQuickAdd? = nil }
     private var positions: [PortfolioPosition] { isSample ? samplePositions : book.positions }
+
+    init(addingCompany: ResearchCompany? = nil, openCompany: ((String) -> Void)? = nil) {
+        self.addingCompany = addingCompany
+        self.openCompany = openCompany
+    }
+
+    private var connection: String { PositionQuickAdd.connection(mode: store.mode, server: store.server) }
+
+    /// Never writes: a cancelled quick-add leaves the saved file and the active portfolio as they were.
+    private func openQuickAdd() {
+        guard !quickAddOpened, let addingCompany else { return }
+        quickAddOpened = true
+        isSample = false
+        guard !book.loadError else { return }
+        switch PositionQuickAdd.open(addingCompany, directory: store.companies, connection: connection) {
+        case .success(let request): editor = Editor(existing: nil, placement: request)
+        case .failure(let problem): quickAddMessage = problem.message
+        }
+    }
+
+    private func recordQuickAdd(_ request: PositionQuickAdd, _ position: PortfolioPosition, in portfolioID: String,
+                                replacing: PortfolioPosition?) throws {
+        if let problem = request.problem(directory: store.companies, connection: connection) {
+            quickAddMessage = problem.message
+            throw problem
+        }
+        guard position.symbol == request.company.symbol else { throw PositionQuickAdd.Problem.issuerMismatch }
+        do { try book.record(position, in: portfolioID, replacing: replacing) }
+        catch {
+            self.error = "Couldn’t save this position. Reload portfolios to see the latest saved version."
+            throw error
+        }
+        isSample = false
+        error = nil
+        quickAddMessage = nil
+        let name = book.portfolios.first { $0.id == portfolioID }?.name ?? "Portfolio"
+        let verb = replacing == nil ? "Added" : "Updated"
+        transferMessage = "\(verb) \(position.symbol) in \(name): \(position.shares.formatted()) shares at \(money(position.averageCost, position.currency)) average cost, \(money(position.cost, position.currency)) cost basis."
+        editor = nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -338,6 +442,7 @@ struct PortfolioPositionsView: View {
                         Text("Sample").tag(true)
                     }.pickerStyle(.segmented)
                     if isSample { SampleBanner(text: "Fictional holdings and prices. Changes here last until you close Portfolio.") }
+                    if let quickAddMessage, !isSample { Text(quickAddMessage).font(.footnote).foregroundStyle(Palette.muted) }
                     if book.loadError && !isSample {
                         Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                     } else {
@@ -375,12 +480,18 @@ struct PortfolioPositionsView: View {
             .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editor) { form in
-                PositionEditor(existing: form.existing, choices: availableCompanies) { updated in
+                PositionEditor(existing: form.existing, choices: availableCompanies, placement: form.placement,
+                               portfolios: book.portfolios, initialPortfolio: book.activeID) { updated, target, replacing in
+                    if let request = form.placement, let target {
+                        try recordQuickAdd(request, updated, in: target, replacing: replacing)
+                        return
+                    }
                     let rows = positions.filter { $0.symbol != updated.symbol } + [updated]
                     if save(rows) { editor = nil }
                     else { throw CocoaError(.fileWriteUnknown) }
                 }
             }
+            .onAppear(perform: openQuickAdd)
             .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { response in
                 defer { csvTarget = nil }
                 guard !isSample, let csvTarget else { return }
@@ -687,7 +798,15 @@ private struct PositionEditor: View {
     @Environment(\.locale) private var locale
     let existing: PortfolioPosition?
     let choices: [ResearchCompany]
-    let commit: (PortfolioPosition) throws -> Void
+    /// Company-page entry: the stock is fixed and the reader picks a portfolio.
+    var placement: PositionQuickAdd? = nil
+    var portfolios: [NamedPortfolio] = []
+    var initialPortfolio = ""
+    /// (position, target portfolio for a placement, the saved position the reader chose to edit)
+    let commit: (PortfolioPosition, String?, PortfolioPosition?) throws -> Void
+    @State private var started = false
+    @State private var portfolioID = ""
+    @State private var editingSaved = false
     @State private var ticker = ""
     @State private var shares = ""
     @State private var price = ""
@@ -701,40 +820,84 @@ private struct PositionEditor: View {
         return position.valid ? position : nil
     }
 
+    /// The position already saved for the fixed stock in the chosen portfolio.
+    private var saved: PortfolioPosition? {
+        guard let placement else { return nil }
+        return portfolios.first { $0.id == portfolioID }?.positions.first { $0.symbol == placement.company.symbol }
+    }
+    private var blocked: Bool { saved != nil && !editingSaved }
+    private var title: String {
+        if placement != nil { return editingSaved ? "Edit position" : "Add to portfolio" }
+        return existing == nil ? "Add position" : "Edit position"
+    }
+
+    private func load(_ position: PortfolioPosition) {
+        let format = Decimal.FormatStyle.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale)
+        shares = position.shares.formatted(format)
+        price = position.averageCost.formatted(format)
+        currency = position.currency
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                if let existing { LabeledContent("Stock", value: existing.symbol) }
+                if let placement {
+                    Section {
+                        LabeledContent("Stock", value: "\(placement.company.symbol) · \(placement.company.displayName)")
+                        LabeledContent("SEC issuer", value: "CIK \(placement.company.cik)")
+                        Picker("Portfolio", selection: $portfolioID) {
+                            ForEach(portfolios) { portfolio in Text(portfolio.name).tag(portfolio.id) }
+                        }
+                    } footer: {
+                        Text("Stored on this device. The same stock in another portfolio stays a separate position.")
+                    }
+                    if let saved, !editingSaved {
+                        Section("Already in this portfolio") {
+                            Text("\(saved.symbol) · \(saved.shares.formatted()) shares at \(saved.currency) \(saved.averageCost.formatted()) average cost")
+                            Text("Cost basis \(saved.currency) \(saved.cost.formatted())").foregroundStyle(Palette.muted)
+                            Button("Edit this position") { load(saved); editingSaved = true }
+                        }
+                    }
+                } else if let existing { LabeledContent("Stock", value: existing.symbol) }
                 else {
                     Picker("Stock", selection: $ticker) {
                         ForEach(choices) { company in Text("\(company.symbol) · \(company.displayName)").tag(company.symbol) }
                     }
                 }
-                TextField("Number of shares", text: $shares).keyboardType(.decimalPad)
-                TextField("Average cost per share", text: $price).keyboardType(.decimalPad)
-                Picker("Cost currency", selection: $currency) {
-                    ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag($0) }
+                if !blocked {
+                    TextField("Number of shares", text: $shares).keyboardType(.decimalPad)
+                    TextField("Average cost per share", text: $price).keyboardType(.decimalPad)
+                    Picker("Cost currency", selection: $currency) {
+                        ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag($0) }
+                    }
+                    if let result { LabeledContent("Cost basis", value: "\(result.currency) \(result.cost.formatted())") }
                 }
-                if let result { LabeledContent("Cost basis", value: "\(result.currency) \(result.cost.formatted())") }
                 if let error { Text(error) }
-            }.navigationTitle(existing == nil ? "Add position" : "Edit position").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let result else { return }
-                        do { try commit(result) } catch { self.error = "Couldn’t save this position. Try again." }
-                    }.disabled(result == nil)
+                        guard let result, !blocked else { return }
+                        do { try commit(result, placement == nil ? nil : portfolioID, editingSaved ? saved : nil) }
+                        catch let problem as PositionQuickAdd.Problem { self.error = problem.message }
+                        catch PositionBook.Failure.changed { self.error = "This portfolio changed since you opened it. Nothing was saved. Cancel and reopen to see the latest version." }
+                        catch { self.error = "Couldn’t save this position. Try again." }
+                    }.disabled(result == nil || blocked)
                 }
             }
+            .onChange(of: portfolioID) {
+                // A loaded saved position belongs to the previous portfolio; start blank again.
+                guard editingSaved else { return }
+                editingSaved = false
+                shares = ""; price = ""; currency = "USD"
+            }
             .onAppear {
-                ticker = existing?.symbol ?? choices.first?.symbol ?? ""
-                if let existing {
-                    let format = Decimal.FormatStyle.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale)
-                    shares = existing.shares.formatted(format)
-                    price = existing.averageCost.formatted(format)
-                    currency = existing.currency
-                }
+                guard !started else { return }
+                started = true
+                ticker = placement?.company.symbol ?? existing?.symbol ?? choices.first?.symbol ?? ""
+                if placement != nil { portfolioID = initialPortfolio }
+                if let existing { load(existing) }
             }
         }
     }

@@ -83,6 +83,7 @@ import Foundation
         let afterFailure = try Data(contentsOf: file)
         precondition(afterFailure == corrupted)
         try verifyCSV(at: dir)
+        try verifyQuickAdd(at: dir)
         print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
     }
     private static func verifyCSV(at directory: URL) throws {
@@ -123,6 +124,96 @@ import Foundation
         do { try other.confirm(outdated); preconditionFailure("Wrong target updated") } catch PositionBook.Failure.changed {}
         precondition(PositionBook(files: files).positions.isEmpty)
         print("Local CSV verified exact fictional multicurrency round trip, review/cancel, bounded input, atomic merge and stale target handling.")
+    }
+
+    private static func verifyQuickAdd(at directory: URL) throws {
+        let registry = ResearchCompany.initial
+        let apple = registry.first { $0.symbol == "AAPL" }!
+        let live = PositionQuickAdd.connection(mode: .live, server: "http://127.0.0.1:8787")
+
+        // Exact ticker and SEC issuer against the authorized directory.
+        guard case .success(let request) = PositionQuickAdd.open(apple, directory: registry, connection: live) else { preconditionFailure("Exact company refused") }
+        precondition(request.company == apple && request.problem(directory: registry, connection: live) == nil)
+        precondition(PositionQuickAdd.check(.init(symbol: "aapl", name: "Apple", cik: apple.cik), in: registry) == .unknownCompany)
+        precondition(PositionQuickAdd.check(.init(symbol: "ZZZZ", name: "Unknown", cik: "0000000001"), in: registry) == .unknownCompany)
+        precondition(PositionQuickAdd.check(.init(symbol: "AAPL", name: "Apple", cik: "320193"), in: registry) == .issuerMismatch)
+        precondition(PositionQuickAdd.check(.init(symbol: "AAPL", name: "Apple", cik: "0001045810"), in: registry) == .issuerMismatch)
+        precondition(PositionQuickAdd.check(.init(symbol: "=AAPL", name: "Apple", cik: apple.cik), in: [.init(symbol: "=AAPL", name: "x", cik: apple.cik)]) == .unknownCompany)
+        // GOOG and GOOGL share an issuer but stay distinct tickers.
+        let classC = registry.first { $0.symbol == "GOOG" }!
+        guard case .success(let alphabet) = PositionQuickAdd.open(classC, directory: registry, connection: live) else { preconditionFailure("GOOG refused") }
+        precondition(alphabet.company.symbol == "GOOG")
+        precondition(PositionQuickAdd.check(classC, in: registry.filter { $0.symbol != "GOOG" }) == .unknownCompany)
+
+        // A different connection or directory never retargets the selected issuer.
+        precondition(request.problem(directory: registry, connection: PositionQuickAdd.connection(mode: .live, server: "http://10.0.0.2:8787")) == .connectionChanged)
+        precondition(request.problem(directory: registry, connection: PositionQuickAdd.connection(mode: .demo, server: "http://127.0.0.1:8787")) == .connectionChanged)
+        precondition(request.problem(directory: registry.filter { $0.symbol != "AAPL" }, connection: live) == .unknownCompany)
+        let reissued = registry.map { $0.symbol == "AAPL" ? ResearchCompany(symbol: "AAPL", name: "Apple", cik: "0000000002") : $0 }
+        precondition(request.problem(directory: reissued, connection: live) == .issuerMismatch)
+
+        // Recording into a chosen, non-active portfolio keeps everything else.
+        let files = ResearchFileStore(directory: directory.appendingPathComponent("quick-add"))
+        let file = files.url("portfolio-positions.json")
+        func bytes(_ url: URL) -> Data { (try? Data(contentsOf: url)) ?? Data() }
+        var book = PositionBook(files: files)
+        let nvidia = PortfolioPosition(symbol: "NVDA", shares: 3, averageCost: 50, currency: "USD")
+        let held = PortfolioPosition(symbol: "AAPL", shares: 2, averageCost: 100, currency: "USD")
+        try book.replace(with: [nvidia, held])
+        let primary = book.activeID
+        try book.create("Long term")
+        let longTerm = book.activeID
+        try book.replace(with: [nvidia])
+        try book.select(primary)
+        let before = try Data(contentsOf: file)
+        // Opening, reading the target and cancelling make no write.
+        precondition(book.position("AAPL", in: longTerm) == nil && book.position("AAPL", in: primary) == held)
+        precondition(PositionBook(files: files).activeID == primary && bytes(file) == before)
+
+        let added = PortfolioPosition(symbol: "AAPL", shares: Decimal(string: "1.5")!, averageCost: Decimal(string: "180.25")!, currency: "USD")
+        try book.record(added, in: longTerm, replacing: nil)
+        let reopened = PositionBook(files: files)
+        precondition(reopened.activeID == longTerm && reopened.positions == [added, nvidia], "Recorded in the chosen portfolio")
+        precondition(reopened.portfolios.first { $0.id == primary }?.positions == [held, nvidia], "Same symbol elsewhere stays separate")
+        precondition(reopened.portfolios.map(\.name) == ["My portfolio", "Long term"])
+
+        // An existing position must be identified and explicitly chosen before it is replaced.
+        let afterAdd = try Data(contentsOf: file)
+        let bigger = PortfolioPosition(symbol: "AAPL", shares: 4, averageCost: 150, currency: "USD")
+        do { try book.record(bigger, in: primary, replacing: nil); preconditionFailure("Silently replaced an existing position") }
+        catch PositionBook.Failure.changed { precondition(bytes(file) == afterAdd) }
+        try book.record(bigger, in: primary, replacing: held)
+        precondition(PositionBook(files: files).portfolios.first { $0.id == primary }?.positions == [bigger, nvidia])
+        precondition(PositionBook(files: files).portfolios.first { $0.id == longTerm }?.positions == [added, nvidia])
+
+        // A stale view of the saved position, another window's write, or a mismatched ticker writes nothing.
+        let settled = try Data(contentsOf: file)
+        do { try book.record(bigger, in: primary, replacing: held); preconditionFailure("Replaced a position the reader didn't see") }
+        catch PositionBook.Failure.changed {}
+        var otherWindow = PositionBook(files: files)
+        try otherWindow.rename("Renamed elsewhere")
+        let renamed = try Data(contentsOf: file)
+        do { try book.record(added, in: longTerm, replacing: added); preconditionFailure("Stale book overwrote another window") }
+        catch PositionBook.Failure.changed {}
+        do { try otherWindow.record(added, in: primary, replacing: nvidia); preconditionFailure("Replaced a different ticker") }
+        catch PositionBook.Failure.invalid {}
+        do { try otherWindow.record(added, in: "missing", replacing: nil); preconditionFailure("Wrote a missing portfolio") }
+        catch PositionBook.Failure.invalid {}
+        do { try otherWindow.record(.init(symbol: "AAPL", shares: 0, averageCost: 1, currency: "USD"), in: primary, replacing: bigger); preconditionFailure("Accepted zero shares") }
+        catch PositionBook.Failure.invalid {}
+        precondition(settled != renamed && bytes(file) == renamed)
+
+        // Unreadable saved data is never overwritten by a quick-add.
+        let corrupted = Data("{".utf8)
+        try corrupted.write(to: file)
+        var broken = PositionBook(files: files)
+        precondition(broken.loadError)
+        do { try broken.record(added, in: primary, replacing: nil); preconditionFailure("Overwrote unreadable data") } catch PositionBook.Failure.invalid {}
+        precondition(bytes(file) == corrupted)
+
+        // Sample holdings are separate from the saved book.
+        precondition(PortfolioPosition.samples.map(\.symbol) == ["NVDA", "AAPL"] && PortfolioPosition.samples[1].shares == 2.5)
+        print("Quick-add verified exact ticker and issuer checks, connection changes, chosen-portfolio writes, separate same-symbol positions, explicit edits, stale and unreadable saves, and no write on cancel.")
     }
 
 }
