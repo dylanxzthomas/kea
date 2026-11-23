@@ -151,7 +151,7 @@ struct SampleCompanyProfile {
         ]
     )
 
-    static func metrics(_ comparison: Comparison) -> [Metric] {
+    static func metrics(_ comparison: Comparison, symbol: String = "") -> [Metric] {
         switch comparison {
         case .quarter:
             let revenue: Decimal = 112, priorRevenue: Decimal = 100, opInc: Decimal = 19, priorOpInc: Decimal = 20
@@ -161,11 +161,17 @@ struct SampleCompanyProfile {
                 Metric(id: "operating-margin", name: "Operating margin", definition: "Operating income as a share of revenue.", unit: "Percent of revenue", basis: "Calculated in app from fictional inputs", current: opInc / revenue * 100, prior: priorOpInc / priorRevenue * 100, currentPeriod: "Q3 FY-X", priorPeriod: "Q3 FY-X−1", formula: "Margin = operating income ÷ revenue × 100", inputs: [("Operating income", "19 / 20"), ("Revenue", "112 / 100")], isPercent: true)
             ]
         case .year:
-            let revenue: Decimal = 418, priorRevenue: Decimal = 380, opInc: Decimal = 79, priorOpInc: Decimal = 74
+            // Authored annual examples give the sample screener a mix of growth and profitability.
+            let examples: [String: (Decimal, Decimal, Decimal, Decimal)] = [
+                "NVDA": (560, 400, 120, 81), "TSM": (345, 300, 68, 53),
+                "GOOG": (425, 400, 60, 57), "ANT": (68, 50, -8, -11),
+                "COST": (360, 375, 14, 17), "MSFT": (515, 450, 91, 87)
+            ]
+            let (revenue, priorRevenue, opInc, priorOpInc) = examples[symbol] ?? (418, 380, 79, 74)
             return [
-                Metric(id: "revenue", name: "Revenue", definition: "Total sales recognized in the period.", unit: "Millions, imaginary currency", basis: "Reported (fictional)", current: revenue, prior: priorRevenue, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Change = (current − prior) ÷ prior", inputs: [("Current", "418"), ("Prior", "380")], isPercent: false),
-                Metric(id: "operating-income", name: "Operating income", definition: "Revenue minus operating costs, before interest and taxes.", unit: "Millions, imaginary currency", basis: "Reported (fictional)", current: opInc, prior: priorOpInc, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Change = (current − prior) ÷ prior", inputs: [("Current", "79"), ("Prior", "74")], isPercent: false),
-                Metric(id: "operating-margin", name: "Operating margin", definition: "Operating income as a share of revenue.", unit: "Percent of revenue", basis: "Calculated in app from fictional inputs", current: opInc / revenue * 100, prior: priorOpInc / priorRevenue * 100, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Margin = operating income ÷ revenue × 100", inputs: [("Operating income", "79 / 74"), ("Revenue", "418 / 380")], isPercent: true)
+                Metric(id: "revenue", name: "Revenue", definition: "Total sales recognized in the period.", unit: "Millions, imaginary currency", basis: "Reported (fictional)", current: revenue, prior: priorRevenue, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Change = (current − prior) ÷ prior", inputs: [("Current", "\(revenue)"), ("Prior", "\(priorRevenue)")], isPercent: false),
+                Metric(id: "operating-income", name: "Operating income", definition: "Revenue minus operating costs, before interest and taxes.", unit: "Millions, imaginary currency", basis: "Reported (fictional)", current: opInc, prior: priorOpInc, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Change = (current − prior) ÷ prior", inputs: [("Current", "\(opInc)"), ("Prior", "\(priorOpInc)")], isPercent: false),
+                Metric(id: "operating-margin", name: "Operating margin", definition: "Operating income as a share of revenue.", unit: "Percent of revenue", basis: "Calculated in app from fictional inputs", current: opInc / revenue * 100, prior: priorOpInc / priorRevenue * 100, currentPeriod: "FY-X", priorPeriod: "FY-X−1", formula: "Margin = operating income ÷ revenue × 100", inputs: [("Operating income", "\(opInc) / \(priorOpInc)"), ("Revenue", "\(revenue) / \(priorRevenue)")], isPercent: true)
             ]
         }
     }

@@ -4,7 +4,12 @@ import SwiftUI
 
 struct CompaniesView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var owner: OwnerResearchStore
     @State private var search = ""
+    @State private var showsComparison = false
+    @State private var selectedFinancials: Route?
+
 
     private var following: [ResearchCompany] {
         store.companies.filter { store.isFollowing($0.symbol) && $0.matchesDirectoryQuery(search) }
@@ -17,6 +22,11 @@ struct CompaniesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 directoryStatus.padding(.bottom, 6)
+                if search.isEmpty {
+                    Button("Screen and compare stocks") { showsComparison = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("companies.compare")
+                }
 
                 if following.isEmpty && others.isEmpty {
                     TodayEmptyState(symbol: "magnifyingglass", title: "No supported match for “\(search)”",
@@ -38,6 +48,16 @@ struct CompaniesView: View {
         }
         .canvasBackground()
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search supported companies")
+        .sheet(isPresented: $showsComparison, onDismiss: {
+            if let selectedFinancials { router.push(selectedFinancials, in: .companies) }
+            selectedFinancials = nil
+        }) {
+            CompanyComparisonDesk { symbol, period in
+                selectedFinancials = .companyFinancials(symbol: symbol, selection: .init(period: period, metric: .revenue))
+                showsComparison = false
+            }
+            .id("\(owner.sessionID)-\(owner.isConnected)-\(store.mode == .demo)")
+        }
         .navigationTitle("Companies")
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
@@ -161,6 +181,9 @@ struct CompanyHub: View {
         self.originTab = originTab
         _tab = State(initialValue: startingSection)
         _financialSelection = State(initialValue: startingFinancials)
+        if startingSection == .financials {
+            _comparison = State(initialValue: startingFinancials.period == .annual ? .year : .quarter)
+        }
     }
 
     private var isDemo: Bool { store.mode == .demo }
@@ -637,7 +660,7 @@ struct CompanyHub: View {
 
     @ViewBuilder private var financials: some View {
         if isDemo {
-            let metrics = SampleCompanyProfile.metrics(comparison)
+            let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
             VStack(alignment: .leading, spacing: 16) {
                 SampleBanner(text: "Invented figures in an imaginary currency, showing how period, unit, basis and calculation travel with each number. Not \(company.name)'s results.")
                 TextTabs(options: [(SampleCompanyProfile.Comparison.quarter, "Quarter"), (.year, "Year")],
@@ -1098,3 +1121,237 @@ extension ResearchCompany {
     }
 }
 // END FOUNDATION COMPANY DISPLAY NAME
+
+// MARK: - Fundamental screening and comparison
+
+private struct ComparisonFigures {
+    let period: String
+    let currency: String
+    let basis: String
+    let revenue: Decimal
+    let growth: Decimal?
+    let operatingMargin: Decimal?
+    let filing: URL?
+
+    init?(history: OwnerFinancialHistory, quarterly: Bool) {
+        guard history.status == .available,
+              let sales = history.metrics.first(where: { $0.id == .revenue && $0.status == .available }),
+              let point = (quarterly ? sales.quarterly : sales.annual).first, let amount = point.decimal,
+              let currency = sales.unit, let basis = sales.accountingBasis else { return nil }
+        self.period = point.periodEnd
+        self.revenue = amount
+        self.currency = currency
+        self.basis = basis
+        self.filing = URL(string: point.filingUrl)
+        let comparison = sales.yearOverYear(quarterly: quarterly)
+        growth = comparison.flatMap { pair in
+            pair.prior.filedAt < point.filedAt || pair.prior.accession == point.accession ? pair.percent / 100 : nil
+        }
+        let income = history.metrics.first { $0.id == .operatingIncome && $0.status == .available && $0.unit == currency && $0.accountingBasis == basis }
+        let matched = (quarterly ? income?.quarterly : income?.annual)?.first {
+            $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd && $0.accession == point.accession
+        }
+        operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
+    }
+
+    init(report: CompanyLatestReport) {
+        period = report.current.end
+        currency = report.currency
+        basis = report.basis
+        revenue = report.current.amount
+        growth = report.change
+        operatingMargin = nil
+        filing = report.current.filingURL
+    }
+
+    init?(sample metrics: [SampleCompanyProfile.Metric]) {
+        guard let sales = metrics.first(where: { $0.id == "revenue" }) else { return nil }
+        period = sales.currentPeriod
+        currency = "Sample M"
+        basis = "Fictional figures"
+        revenue = sales.current
+        growth = sales.change.map { $0 / 100 }
+        operatingMargin = metrics.first { $0.id == "operating-margin" }.map { $0.current / 100 }
+        filing = nil
+    }
+}
+
+private enum ComparisonFilter: String, CaseIterable {
+    case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
+    func includes(_ figures: ComparisonFigures?) -> Bool {
+        switch self {
+        case .all: true
+        case .growth: figures?.growth.map { $0 >= Decimal(1) / 10 } ?? false
+        case .profitable: figures?.operatingMargin.map { $0 > 0 } ?? false
+        }
+    }
+}
+
+private struct CompanyComparisonDesk: View {
+    typealias Period = FinancialHistorySelection.Period
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var store: ResearchStore
+    @Environment(\.dismiss) private var dismiss
+    let openFinancials: (String, Period) -> Void
+
+    @State private var period = Period.annual
+    @State private var filter = ComparisonFilter.all
+    @State private var selections: [String] = []
+    @State private var reports: [String: [Period: ComparisonFigures]] = [:]
+    @State private var finished = false
+    @State private var attempt = 0
+
+    @State private var samplePreview = false
+    private var demo: Bool { store.mode == .demo || samplePreview }
+    private var companies: [ResearchCompany] { demo ? store.companies : owner.priorityCompanies }
+    private func figures(_ ticker: String) -> ComparisonFigures? {
+        if demo {
+            let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
+            return ComparisonFigures(sample: metrics)
+        }
+        return reports[ticker]?[period]
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if demo { SampleBanner(text: "Fictional company figures. Annual examples vary by ticker.") }
+                    if !demo && !owner.isConnected {
+                        Text("Connect your private desk in Settings to compare SEC financials for your watched companies.").foregroundStyle(Palette.muted)
+                        Button("Explore a sample comparison") { samplePreview = true }
+                            .buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        Picker("Reporting period", selection: $period) {
+                            ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
+                        if !selections.isEmpty { comparisonTable }
+                        HStack {
+                            Text("Screener").font(.headline)
+                            Spacer()
+                            Picker("Filter", selection: $filter) {
+                                ForEach(ComparisonFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }.pickerStyle(.menu)
+                        }
+                        let visible = companies.filter { filter.includes(figures($0.symbol)) }
+                        if !demo && !finished { ProgressView("Reading filings…") }
+                        if visible.isEmpty && (finished || demo) {
+                            Text("No companies with available figures meet this filter.").font(.subheadline)
+                            if filter != .all { Button("Show all companies") { filter = .all } }
+                        }
+                        ForEach(visible) { company in
+                            screenRow(company)
+                            Hairline()
+                        }
+                        if !demo && finished { Button("Refresh financials") { attempt += 1 } }
+                    }
+                }.padding(20).readableWidth()
+            }.canvasBackground()
+            .navigationTitle("Screen and compare").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task(id: LoadKey(attempt: attempt, companies: companies)) { await load() }
+        }
+    }
+
+    private struct LoadKey: Hashable { let attempt: Int; let companies: [ResearchCompany] }
+
+    private func screenRow(_ company: ResearchCompany) -> some View {
+        let data = figures(company.symbol)
+        let chosen = selections.contains(company.symbol)
+        return HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(company.symbol).font(.headline)
+                Text(company.displayName).font(.footnote).foregroundStyle(Palette.muted)
+                if let data {
+                    Text("\(formatPercent(data.growth)) revenue growth YoY · \(demo ? data.period : ResearchDate.display(data.period))")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                } else if finished {
+                    Text("No reported revenue for this period").font(.caption).foregroundStyle(Palette.muted)
+                }
+            }
+            Spacer()
+            Button(chosen ? "Remove" : "Compare") {
+                if chosen { selections.removeAll { $0 == company.symbol } }
+                else { selections.append(company.symbol) }
+            }.font(.footnote.weight(.semibold))
+                .disabled(!chosen && (selections.count >= 2 || data == nil))
+                .accessibilityLabel("\(chosen ? "Remove" : "Compare") \(company.symbol)")
+        }.frame(minHeight: 48)
+    }
+
+    private func formatPercent(_ value: Decimal?) -> String {
+        value?.formatted(.percent.precision(.fractionLength(1))) ?? "—"
+    }
+
+    private var comparisonTable: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.headline)
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                    GridRow {
+                        Text("Company").font(.caption)
+                        ForEach(selections, id: \.self) { Text($0).font(.headline) }
+                    }
+                    valueRow("Period ending") { demo ? $0.period : ResearchDate.display($0.period) }
+                    valueRow("Revenue") { "\($0.currency) \($0.revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2))))" }
+                    valueRow("Growth YoY") { formatPercent($0.growth) }
+                    valueRow("Operating margin") { formatPercent($0.operatingMargin) }
+                    valueRow("Basis") { $0.basis }
+                    if !samplePreview {
+                        GridRow {
+                            Text("Details").font(.caption)
+                            ForEach(selections, id: \.self) { ticker in Button("Financials") { openFinancials(ticker, period) } }
+                        }
+                    }
+                    if !demo {
+                        GridRow {
+                            Text("Source").font(.caption)
+                            ForEach(selections, id: \.self) { ticker in
+                                if let url = figures(ticker)?.filing { CompactSECFilingLink(title: "Filing", url: url) }
+                                else { Text("—") }
+                            }
+                        }
+                    }
+                }.font(.subheadline).padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func valueRow(_ title: String, value: @escaping (ComparisonFigures) -> String) -> some View {
+        GridRow {
+            Text(title).font(.caption).foregroundStyle(Palette.muted)
+            ForEach(selections, id: \.self) { ticker in
+                Text(figures(ticker).map(value) ?? "—").monospacedDigit()
+            }
+        }
+    }
+
+    @MainActor private func load() async {
+        guard !demo, owner.isConnected else { return }
+        finished = false
+        let session = owner.sessionID
+        await withTaskGroup(of: (String, [Period: ComparisonFigures]).self) { group in
+            for company in companies {
+                group.addTask { @MainActor in
+                    let history = try? await owner.readFinancialHistory(for: company)
+                    var result: [Period: ComparisonFigures] = [:]
+                    for period in Period.allCases {
+                        result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly) }
+                    }
+                    if let supplemental = await owner.supplementalReport(for: company) {
+                        let period: Period = supplemental.quarterly ? .quarterly : .annual
+                        if supplemental.current.end > (result[period]?.period ?? "") {
+                            result[period] = ComparisonFigures(report: supplemental)
+                        }
+                    }
+                    return (company.symbol, result)
+                }
+            }
+            for await (ticker, series) in group {
+                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+                reports[ticker] = series
+            }
+        }
+        if !Task.isCancelled { finished = true }
+    }
+}

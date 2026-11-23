@@ -1,0 +1,36 @@
+
+@main enum CompanyComparisonCheck {
+    typealias Point = OwnerFinancialHistory.Point
+
+    private static func metric(_ id: OwnerFinancialHistory.Metric.ID, _ series: [Point], unit: String) -> OwnerFinancialHistory.Metric {
+        .init(id: id, label: id.label, status: .available, accountingBasis: "US GAAP",
+              taxonomy: "us-gaap", concept: id.rawValue, unit: unit, annual: series, quarterly: [])
+    }
+
+    private static func results(incomeUnit: String, incomeAccession: String = "r2") -> ComparisonFigures? {
+        func point(_ amount: String, year: Int, accession: String) -> Point {
+            .init(value: amount, periodStart: "\(year)-01-01", periodEnd: "\(year)-12-31", form: "10-K",
+                  filedAt: "\(year + 1)-03-01", accession: accession, filingUrl: "https://www.sec.gov/example/")
+        }
+        let sales = metric(.revenue, [point("125", year: 2025, accession: "r2"), point("100", year: 2024, accession: "r1")], unit: "USD")
+        let income = metric(.operatingIncome, [point("-25", year: 2025, accession: incomeAccession)], unit: incomeUnit)
+        let received = OwnerFinancialHistory(schemaVersion: "financial-history-v1", symbol: "AAPL", cik: "0000320193",
+                                            status: .available, sourceUrl: "", retrievedAt: nil, metrics: [sales, income])
+        precondition(ComparisonFigures(history: received, quarterly: true) == nil)
+        return ComparisonFigures(history: received, quarterly: false)
+    }
+
+    static func main() {
+        let available = results(incomeUnit: "USD")!
+        precondition(available.growth == Decimal(1) / 4 && available.operatingMargin == Decimal(-1) / 5)
+        precondition(ComparisonFilter.growth.includes(available) && !ComparisonFilter.profitable.includes(available))
+        precondition(results(incomeUnit: "TWD")?.operatingMargin == nil)
+        precondition(results(incomeUnit: "USD", incomeAccession: "other")?.operatingMargin == nil)
+        precondition(!ComparisonFilter.growth.includes(nil) && !ComparisonFilter.profitable.includes(nil))
+        let sample = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "ANT"))!
+        precondition(sample.filing == nil && sample.growth == Decimal(36) / 100 && sample.operatingMargin! < 0)
+        let second = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "COST"))!
+        precondition(second.growth! < 0 && second.operatingMargin! > 0)
+        print("Stock screening and comparison projection passed.")
+    }
+}
