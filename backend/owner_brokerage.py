@@ -1,5 +1,6 @@
 """Read-only, single-owner brokerage snapshots from a SnapTrade Personal account."""
 from base64 import b64encode
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
@@ -32,6 +33,8 @@ _MAX_PROVIDER_REPLY = 1_000_000
 _SNAPSHOT_TTL_SECONDS = 600
 _FAILURE_TTL_SECONDS = 30
 _READ_DEADLINE_SECONDS = 10
+_HISTORY_CONCURRENT_READS = 6
+_HISTORY_CACHE_ENTRIES = 24
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
@@ -231,7 +234,8 @@ class OwnerBrokerage:
         self._lock = threading.Lock()
         self._cached = None
         self._history_lock = threading.Lock()
-        self._history_cached = None
+        self._history_cached = OrderedDict()
+        self._history_in_progress = set()
 
     def read(self):
         cache = self._cached
@@ -282,18 +286,26 @@ class OwnerBrokerage:
     def history(self, account):
         if not valid_history_account(account):
             raise ValueError("Select an exact connected account.")
-        if not self._history_lock.acquire(blocking=False):
-            return brokerage_history_response(account, "unavailable")
-        try:
-            cache = self._history_cached
-            if cache is not None and cache[1]["account_id"] == account and self._monotonic() < cache[0]:
+        with self._history_lock:
+            cache = self._history_cached.get(account)
+            if cache is not None and self._monotonic() < cache[0]:
+                self._history_cached.move_to_end(account)
                 return cache[1]
+            if account in self._history_in_progress or len(self._history_in_progress) >= _HISTORY_CONCURRENT_READS:
+                return brokerage_history_response(account, "unavailable")
+            self._history_in_progress.add(account)
+        try:
             result = self._read_history(account)
             ttl = _SNAPSHOT_TTL_SECONDS if result["status"] in {"available", "empty"} else _FAILURE_TTL_SECONDS
-            self._history_cached = (self._monotonic() + ttl, result)
+            with self._history_lock:
+                self._history_cached[account] = (self._monotonic() + ttl, result)
+                self._history_cached.move_to_end(account)
+                if len(self._history_cached) > _HISTORY_CACHE_ENTRIES:
+                    self._history_cached.popitem(last=False)
             return result
         finally:
-            self._history_lock.release()
+            with self._history_lock:
+                self._history_in_progress.remove(account)
 
     def _read_history(self, account):
         deadline = self._monotonic() + _READ_DEADLINE_SECONDS

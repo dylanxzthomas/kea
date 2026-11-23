@@ -1,7 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from email.message import Message
 from io import BytesIO
 import json
+from threading import Event
 import unittest
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
@@ -172,6 +174,37 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual((observed["status"], observed["retrieved_at"], observed["points"]), ("unavailable", None, []))
         local = OwnerResearchService(Mock(), owner_inspection=True)
         self.assertEqual(request(local, BROKERAGE_HISTORY_ROUTE + "?account=" + account_id)[1]["status"], "not_configured")
+
+    def test_active_history_requests_and_caches_are_independent_per_account(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = [account(ACCOUNT, "Main"), account(RETIREMENT, "Retirement")]
+        started = Event()
+        release = Event()
+
+        def read_history(raw_id, *, deadline):
+            if raw_id == ACCOUNT:
+                started.set()
+                self.assertTrue(release.wait(timeout=2))
+            return ("USD" if raw_id == ACCOUNT else "CAD", [{"date": "2026-11-23", "total_value": "25"}])
+
+        reader.value_history.side_effect = read_history
+        data = OwnerBrokerage(reader, now=lambda: NOW)
+        main, retirement = [reader.account_id(raw_id) for raw_id in (ACCOUNT, RETIREMENT)]
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            pending = worker.submit(data.history, main)
+            try:
+                self.assertTrue(started.wait(timeout=2))
+                self.assertEqual(data.history(main)["status"], "unavailable")
+                second = data.history(retirement)
+                self.assertEqual((second["status"], second["currency"]), ("available", "CAD"))
+            finally:
+                release.set()
+            first = pending.result(timeout=2)
+        self.assertEqual((first["status"], first["currency"]), ("available", "USD"))
+        self.assertEqual(data.history(retirement), second)
+        self.assertEqual(data.history(main), first)
+        self.assertEqual(reader.value_history.call_count, 2)
 
     def test_dedicated_credential_variable_names_and_values(self):
         settings = BrokerageSettings("BROKER_CLIENT", "BROKER_KEY")
