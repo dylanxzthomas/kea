@@ -1216,7 +1216,7 @@ extension ResearchCompany {
 
 // MARK: - Fundamental screening and comparison
 
-private struct ComparisonFigures {
+private struct ComparisonFigures: ScreenableFigures {
     let period: String
     let currency: String
     let basis: String
@@ -1224,6 +1224,8 @@ private struct ComparisonFigures {
     let growth: Decimal?
     let operatingMargin: Decimal?
     let filing: URL?
+    let cash: CashGeneration
+    var freeCashMargin: Decimal? { cash.ratio }
 
     init?(history: OwnerFinancialHistory, quarterly: Bool) {
         guard history.status == .available,
@@ -1244,6 +1246,8 @@ private struct ComparisonFigures {
             $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd && $0.accession == point.accession
         }
         operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
+        cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis,
+                              period: quarterly ? .quarterly : .annual)
     }
 
     init(report: CompanyLatestReport) {
@@ -1254,9 +1258,10 @@ private struct ComparisonFigures {
         growth = report.change
         operatingMargin = nil
         filing = report.current.filingURL
+        cash = .unavailable(.notInReport)
     }
 
-    init?(sample metrics: [SampleCompanyProfile.Metric]) {
+    init?(sample metrics: [SampleCompanyProfile.Metric], symbol: String, period selection: FinancialHistorySelection.Period) {
         guard let sales = metrics.first(where: { $0.id == "revenue" }) else { return nil }
         period = sales.currentPeriod
         currency = "Sample M"
@@ -1265,72 +1270,36 @@ private struct ComparisonFigures {
         growth = sales.change.map { $0 / 100 }
         operatingMargin = metrics.first { $0.id == "operating-margin" }.map { $0.current / 100 }
         filing = nil
+        cash = CashGeneration(sample: symbol, period: selection)
     }
 }
 
 private enum ComparisonFilter: String, CaseIterable {
     case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
+    case cashPositive = "Free cash flow margin > 0%"
     func includes(_ figures: ComparisonFigures?) -> Bool {
         switch self {
         case .all: true
         case .growth: figures?.growth.map { $0 >= Decimal(1) / 10 } ?? false
         case .profitable: figures?.operatingMargin.map { $0 > 0 } ?? false
+        case .cashPositive: figures?.freeCashMargin.map { $0 > 0 } ?? false
         }
     }
 }
 
-private struct SavedCompanyScreen: Codable, Equatable {
-    enum Sort: String, CaseIterable, Codable { case ticker = "Ticker", growth = "Revenue growth", margin = "Operating margin" }
-
-    var period: FinancialHistorySelection.Period = .annual
-    var growth: Int? = 10
-    var margin: Int? = nil
-    var sort: Sort = .growth
-
-    func includes(_ figures: ComparisonFigures?) -> Bool {
-        func meets(_ floor: Int?, value: Decimal?) -> Bool {
-            guard let floor else { return true }
-            return value.map { $0 >= Decimal(floor) / 100 } ?? false
-        }
-        return meets(growth, value: figures?.growth) && meets(margin, value: figures?.operatingMargin)
-    }
-
-    func sortValue(_ figures: ComparisonFigures?) -> Decimal? {
-        switch sort {
-        case .ticker: nil
-        case .growth: figures?.growth
-        case .margin: figures?.operatingMargin
-        }
-    }
-}
-
-private struct NamedCompanyScreen: Identifiable, Codable, Equatable {
-    var id = UUID().uuidString
-    var name = ""
-    var criteria = SavedCompanyScreen()
-
-    static func library(from data: Data) -> [Self] {
-        if let screens = try? JSONDecoder().decode([Self].self, from: data) { return screens }
-        guard let legacy = try? JSONDecoder().decode(SavedCompanyScreen.self, from: data) else { return [] }
-        return [Self(id: "legacy-my-screen", name: "My screen", criteria: legacy)]
-    }
-
-    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    func hasDuplicateName(in screens: [Self]) -> Bool {
-        screens.contains { $0.id != id && $0.name.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame }
-    }
-}
+// Saved screen criteria live in CompanyCashGeneration.swift so their decoding can be checked.
 
 private enum CompanyComparisonExport {
     static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
-        let header = "Ticker,Period,Period end,Currency or unit,Accounting basis,Revenue,Revenue growth percent,Operating margin percent,Original source,Data mode"
+        let header = (["Ticker", "Period", "Period end", "Currency or unit", "Accounting basis", "Revenue", "Revenue growth percent",
+                       "Operating margin percent", "Original source", "Data mode"] + CashGeneration.csvHeader).joined(separator: ",")
         let lines = rows.map { row in
             let values = row.figures
-            return [field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
+            return ([field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
                     field(values?.basis ?? ""), number(values?.revenue), number(values?.growth.map { $0 * 100 }),
                     number(values?.operatingMargin.map { $0 * 100 }), field(values?.filing?.absoluteString ?? ""),
-                    field(sample ? "Fictional sample" : "Reported figures")].joined(separator: ",")
+                    field(sample ? "Fictional sample" : "Reported figures")]
+                + (values?.cash.csvValues ?? CashGeneration.unavailable(.noSameFilingCashFlow).csvValues).map(field)).joined(separator: ",")
         }
         return ([header] + lines).joined(separator: "\r\n") + "\r\n"
     }
@@ -1405,7 +1374,7 @@ private struct CompanyComparisonDesk: View {
     private func figures(_ ticker: String) -> ComparisonFigures? {
         if demo {
             let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
-            return ComparisonFigures(sample: metrics)
+            return ComparisonFigures(sample: metrics, symbol: ticker, period: period)
         }
         guard owner.isConnected, reportSession == owner.sessionID else { return nil }
         return reports[ticker]?[period]
@@ -1421,7 +1390,7 @@ private struct CompanyComparisonDesk: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if demo { SampleBanner(text: "Fictional company figures. Annual examples vary by ticker.") }
+                    if demo { SampleBanner(text: "Fictional company figures. Annual examples vary by ticker; fictional free cash flow exists only for annual NVDA, TSM, GOOG, ANT, COST and MSFT.") }
                     if !demo && !owner.isConnected {
                         Text("Connect your private desk in Settings to compare SEC financials for your watched companies.").foregroundStyle(Palette.muted)
                         Button("Explore a sample comparison") { samplePreview = true }
@@ -1526,6 +1495,8 @@ private struct CompanyComparisonDesk: View {
                 }
                 threshold("Minimum revenue growth", value: $screenDraft.criteria.growth)
                 threshold("Minimum operating margin", value: $screenDraft.criteria.margin)
+                threshold("Minimum free cash flow margin", value: $screenDraft.criteria.cashMargin,
+                          note: "Operating cash flow less capital expenditure, divided by revenue, all from the same filing and period. Companies without those figures are left out only while this minimum is on.")
                 Picker("Sort by", selection: $screenDraft.criteria.sort) {
                     ForEach(SavedCompanyScreen.Sort.allCases, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
                 }
@@ -1552,13 +1523,15 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    private func threshold(_ title: String, value: Binding<Int?>) -> some View {
+    private func threshold(_ title: String, value: Binding<Int?>, note: String? = nil) -> some View {
         Section {
             Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? 0 : nil }))
             if let current = value.wrappedValue {
                 Stepper("\(current)%", value: Binding(get: { value.wrappedValue ?? 0 }, set: { value.wrappedValue = $0 }),
                         in: -100...500, step: 5)
             }
+        } footer: {
+            if let note { Text(note) }
         }
     }
 
@@ -1572,6 +1545,11 @@ private struct CompanyComparisonDesk: View {
                 if let data {
                     Text("\(formatPercent(data.growth)) revenue growth YoY · \(demo ? data.period : ResearchDate.display(data.period))")
                         .font(.caption).foregroundStyle(Palette.muted)
+                    if filterReadsCash {
+                        Text(data.cash.ratio.map { "\(formatPercent($0)) free cash flow margin\(demo ? " · fictional" : "")" }
+                             ?? "Free cash flow margin unavailable")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
                 } else if finished {
                     Text("No reported revenue for this period").font(.caption).foregroundStyle(Palette.muted)
                 }
@@ -1584,6 +1562,11 @@ private struct CompanyComparisonDesk: View {
                 .disabled(!chosen && (selections.count >= comparisonLimit || data == nil))
                 .accessibilityLabel("\(chosen ? "Remove" : "Compare") \(company.symbol)")
         }.frame(minHeight: 48)
+    }
+
+    private var filterReadsCash: Bool {
+        if case .preset(let preset) = filter { return preset == .cashPositive }
+        return selectedScreen?.criteria.usesCashGeneration == true
     }
 
     private func formatPercent(_ value: Decimal?) -> String {
@@ -1626,6 +1609,9 @@ private struct CompanyComparisonDesk: View {
                     valueRow("Revenue") { "\($0.currency) \($0.revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2))))" }
                     valueRow("Growth YoY") { formatPercent($0.growth) }
                     valueRow("Operating margin") { formatPercent($0.operatingMargin) }
+                    valueRow("Free cash flow margin") { figures in
+                        figures.cash.ratio.map { formatPercent($0) + (figures.cash.margin?.sample == true ? " (fictional)" : "") } ?? "Unavailable"
+                    }
                     valueRow("Basis") { $0.basis }
                     if !samplePreview {
                         GridRow {
@@ -1641,9 +1627,31 @@ private struct CompanyComparisonDesk: View {
                                 else { Text("—") }
                             }
                         }
+                        GridRow {
+                            Text("Cash flow source").font(.caption)
+                            ForEach(selections, id: \.self) { ticker in
+                                let data = figures(ticker)
+                                if let url = data?.cash.margin?.source {
+                                    if url == data?.filing { Text("Same filing").foregroundStyle(Palette.muted) }
+                                    else { CompactSECFilingLink(title: "Cash flow", url: url) }
+                                } else { Text("—") }
+                            }
+                        }
                     }
                 }.font(.subheadline).padding(.vertical, 4)
             }
+            cashNotes
+        }
+    }
+
+    /// Why a selected company has no free cash flow margin, and how present margins were calculated.
+    @ViewBuilder private var cashNotes: some View {
+        let notes = selections.compactMap { ticker in figures(ticker).flatMap { $0.cash.reason }.map { "\(ticker): \($0.text)" } }
+        if selections.contains(where: { figures($0)?.cash.margin != nil }) || !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Free cash flow margin is operating cash flow less capital expenditure, divided by revenue, all from the same filing, period, currency and basis.")
+                ForEach(notes, id: \.self) { Text($0) }
+            }.font(.footnote).foregroundStyle(Palette.muted)
         }
     }
 
