@@ -1,4 +1,4 @@
-"""Extract quarterly revenue from supported bound SEC earnings exhibits."""
+"""Extract directly reported quarterly figures from supported SEC earnings exhibits."""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -61,6 +61,20 @@ class ReportedQuarterRevenue:
 
 
 @dataclass(frozen=True)
+class ReportedQuarterEPS:
+    period_end: date
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class ReportedDilutedEPS:
+    current: ReportedQuarterEPS
+    prior: ReportedQuarterEPS
+    currency: str | None
+    unit_label: str = "reported dollars per diluted share"
+
+
+@dataclass(frozen=True)
 class EarningsHeadline:
     source: IndexedDocument
     retrieved_at: str
@@ -72,6 +86,7 @@ class EarningsHeadline:
     scale: int
     currency: str | None
     unit_label: str
+    diluted_eps: ReportedDilutedEPS | None = None
 
 
 @dataclass(frozen=True)
@@ -237,17 +252,17 @@ def _quarter_headers(groups, periods, *, apple):
     return label, ends, count
 
 
-def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS):
+def _amounts(row, label, count, *, dollars, width=_TABLE_WIDTH, period_columns=_PERIOD_COLUMNS, number_pattern=_AMOUNT):
     offsets = [column[0] for column in period_columns[:count]]
     symbols = {(offset, offset + 1): "$" for offset in offsets} if dollars else {}
     columns = [(offset + int(dollars), offset + 2) for offset in offsets]
     expected = {(0, period_columns[0][0]): label, **symbols}
     if (row.width != width or set(row.cells) != (set(expected) | set(columns))
             or any(row.cells[coord] != text for coord, text in expected.items())):
-        raise _UnprovedHeadline("The revenue values do not occupy the exact reported columns.")
+        raise _UnprovedHeadline("The statement values do not occupy the exact reported columns.")
     amounts = [row.cells[column] for column in columns]
-    if any(not _AMOUNT.fullmatch(value) for value in amounts):
-        raise _UnprovedHeadline("Revenue needs explicit nonnegative amounts in the printed units.")
+    if any(not number_pattern.fullmatch(value) for value in amounts):
+        raise _UnprovedHeadline("The reported values must use the supported number format.")
     return tuple(Decimal(value.replace(",", "")) for value in amounts)
 
 
@@ -336,6 +351,39 @@ def _extract_nvidia_table(parser):
     return label, current, prior, "USD" if units["usd"] is not None else None
 
 
+_PER_SHARE_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}\Z", re.ASCII)
+
+
+def _apple_diluted_eps(parser, currency):
+    """Read the diluted row inside EPS, distinct from basic EPS and share counts.
+
+    Printed net income and diluted share counts corroborate the printed cent values.
+    Never use the quotient as a substitute for an absent EPS disclosure.
+    """
+    rows = [row for row in parser.rows if row.cells]
+    headers = [i for i, row in enumerate(rows) if row.cells == {(0, 3): "Earnings per share:"}]
+    if len(headers) != 1:
+        return None
+    i = headers[0]
+    if (not 1 <= i < len(rows) - 5 or rows[i + 3].cells != {(0, 3): "Shares used in computing earnings per share:"}
+            or sum(row.cells.get((0, 3)) == "Diluted" for row in rows) != 2):
+        return None
+    try:
+        _, ends, count = _quarter_headers(rows[0], rows[1], apple=True)
+        net_millions = _amounts(rows[i - 1], "Net income", count, dollars=True)
+        _amounts(rows[i + 1], "Basic", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        diluted = _amounts(rows[i + 2], "Diluted", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        _amounts(rows[i + 4], "Basic", count, dollars=False)
+        shares_thousands = _amounts(rows[i + 5], "Diluted", count, dollars=False)
+    except _UnprovedHeadline:
+        return None
+    for eps, net, shares in zip(diluted, net_millions, shares_thousands):
+        # Net income is rounded to millions, shares to thousands and EPS to cents.
+        if shares <= 0 or abs(eps * shares - net * 1000) > shares * Decimal("0.005") + 500 + eps / 2:
+            return None
+    return ReportedDilutedEPS(ReportedQuarterEPS(ends[0], diluted[0]), ReportedQuarterEPS(ends[1], diluted[1]), currency)
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -354,7 +402,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
+        eps = _apple_diluted_eps(parser, currency) if source.filing.cik == _APPLE else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label)
+                                label, current, prior, 1_000_000, currency, parser.unit_label, eps)
     except ValueError:
         return None

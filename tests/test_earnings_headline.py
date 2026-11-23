@@ -119,6 +119,8 @@ class EarningsHeadlineTests(unittest.TestCase):
                 self.assertEqual((proof.current.period_end, proof.current.amount), (current, Decimal("12000")))
                 self.assertEqual((proof.prior.period_end, proof.prior.amount), (prior, Decimal("10000")))
                 self.assertEqual(proof.scale, 1_000_000)
+                self.assertIsNone(proof.diluted_eps)
+
                 self.assertIsNone(proof.currency, "A dollar symbol alone does not prove USD.")
 
     def test_explicit_currency_requires_the_statement_unit_header(self):
@@ -150,6 +152,36 @@ class EarningsHeadlineTests(unittest.TestCase):
         for mismatch in (_source(_ALPHABET), _source(_NVIDIA), _source(form="8-K/A"),
                          _source(published_at="2026-09-23T20:30:00Z")):
             self.assertIsNone(extract_earnings_headline(mismatch, _response(mismatch, _apple_statement()), retrieved_at=_ACQUIRED))
+
+    def test_optional_apple_diluted_eps_requires_its_direct_earnings_row(self):
+        source = _source()
+        net = _amount_row("Net income", ("2,100", "1,200", "8,900", "6,800"), dollars=True)
+        basic = _amount_row("Basic", ("2.11", "1.21", "8.91", "6.81"), dollars=True)
+        diluted = _amount_row("Diluted", ("2.10", "1.20", "8.90", "6.80"), dollars=True)
+        shares = ("1,000,000",) * 4
+        rows = (net, _row((0, 3, "Earnings per share:")), basic, diluted,
+                _row((0, 3, "Shares used in computing earnings per share:")),
+                _amount_row("Basic", shares, dollars=False), _amount_row("Diluted", shares, dollars=False))
+        extra = "".join(rows)
+        for variant, valid in ((extra, True), ("", False), (extra.replace(diluted, ""), False),
+                               (extra.replace("2.10", "8.90"), False), (extra.replace("2.10", "2.1"), False),
+                               (extra.replace("Earnings per share:", "Adjusted earnings per share:"), False),
+                               (extra.replace(diluted, diluted + diluted), False),
+                               (extra.replace("1,000,000", "100,000"), False)):
+            with self.subTest(variant=variant[:100], valid=valid):
+                html = _apple_statement().replace("</table>", variant + "</table>")
+                proof = extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+                self.assertIsNotNone(proof)
+                self.assertEqual(proof.current.amount, 12000)
+                if valid:
+                    eps = proof.diluted_eps
+                    self.assertEqual((eps.current.amount, eps.prior.amount), (Decimal("2.10"), Decimal("1.20")))
+                    self.assertEqual(eps.current.period_end, proof.current.period_end)
+                    self.assertEqual(eps.prior.period_end, proof.prior.period_end)
+                    self.assertIsNone(eps.currency)
+                    self.assertEqual(eps.unit_label, "reported dollars per diluted share")
+                else:
+                    self.assertIsNone(proof.diluted_eps)
 
     def test_ambiguous_table_geometry_or_periods_fail_closed(self):
         source = _source(_ALPHABET)
@@ -257,6 +289,20 @@ class EarningsHeadlineTests(unittest.TestCase):
                                   proof.prior.period_end.isoformat(), proof.prior.amount), expected[accession])
                 self.assertIsNone(proof.currency)
                 self.assertEqual(proof.scale, 1_000_000)
+                expected_eps = {"0000320193-26-000005": ("2.84", "2.40"),
+                                "0000320193-26-000011": ("2.01", "1.65"),
+                                "0000320193-26-000018": ("2.02", "1.57"),
+                                "0000320193-26-000024": ("2.10", "1.85")}
+                if accession in expected_eps:
+                    eps = proof.diluted_eps
+                    self.assertIsNotNone(eps)
+                    self.assertEqual((str(eps.current.amount), str(eps.prior.amount)), expected_eps[accession])
+                    self.assertEqual((eps.current.period_end, eps.prior.period_end),
+                                     (proof.current.period_end, proof.prior.period_end))
+                    self.assertIsNone(eps.currency)
+                else:
+                    self.assertIsNone(proof.diluted_eps)
+
 
 
 if __name__ == "__main__":
