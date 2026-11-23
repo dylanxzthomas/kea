@@ -116,6 +116,101 @@ import Foundation
         let samples = ResearchSamples.feed(symbols: ["NVDA", "AAPL"], companies: directory)
         let sample = InvestorDigest.sample(briefs: samples + samples, watched: [nvidia])
         precondition(sample.entries.count == 3 && sample.days.count == 3 && sample.entries.allSatisfy { $0.filing == nil && $0.source == nil && $0.company == nvidia })
-        print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps and source identity.")
+        try reportedFigureChecks()
+        print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity and reported figures.")
+    }
+
+    /// CLAUDE-75: current vs prior-year reported figures from each filing's own verified exhibit.
+    static func reportedFigureChecks() throws {
+        let locale = Locale(identifier: "en_US")
+        let now = ISO8601DateFormatter().date(from: "2026-11-23T19:00:00Z")!
+        let nvidia = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        let tsm = ResearchCompany.initial.first { $0.symbol == "TSM" }!
+        let apple = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let directory = [nvidia, tsm, apple]
+        let sha = String(repeating: "b", count: 64)
+        func release(_ accession: String, eps: (String, String, String)? = ("1.30", "0.78", "2026-10-26"), currency: String? = "USD") -> [String: Any] {
+            let folder = "https://www.sec.gov/Archives/edgar/data/1045810/\(accession.replacingOccurrences(of: "-", with: ""))/"
+            var row: [String: Any] = ["symbol": "NVDA", "event_id": "sec:\(nvidia.cik):\(accession)", "form": "8-K", "published_at": "2026-11-19T21:30:00Z",
+                                      "source_url": folder + "nvda-8k.htm", "status": "filing_available", "notice_kind": "earnings_release"]
+            var revenue: [String: Any] = ["schema_version": "sec-earnings-revenue-v1", "exhibit_url": folder + "q3fy27pr.htm", "source_sha256": sha,
+                                          "retrieved_at": "2026-11-19T22:00:00Z",
+                                          "current": ["period_end": "2026-10-26", "amount_millions": "57006"],
+                                          "prior": ["period_end": "2025-10-26", "amount_millions": "35082"]]
+            revenue["currency"] = currency
+            row["reported_revenue"] = revenue
+            if let eps {
+                var wire: [String: Any] = ["schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": folder + "q3fy27pr.htm", "source_sha256": sha,
+                                           "retrieved_at": "2026-11-19T22:00:00Z", "unit_label": "reported dollars per diluted share",
+                                           "current": ["period_end": eps.2, "amount_per_share": eps.0],
+                                           "prior": ["period_end": "2025-10-26", "amount_per_share": eps.1]]
+                wire["currency"] = currency
+                row["reported_eps"] = wire
+            }
+            return row
+        }
+        let salesURL = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000042/tsm-revenue20261110.htm"
+        let monthly: [String: Any] = ["symbol": "TSM", "event_id": "sec:\(tsm.cik):0001046179-26-000042", "form": "6-K",
+                                      "published_at": "2026-11-10T15:00:00Z", "source_url": salesURL, "status": "filing_available",
+                                      "reported_monthly_revenue": ["schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                                                   "source_sha256": String(repeating: "a", count: 64), "retrieved_at": "2026-11-10T15:05:00Z",
+                                                                   "current": ["period_end": "2026-10-31", "amount_thousands": "330980000"],
+                                                                   "prior": ["period_end": "2025-10-31", "amount_thousands": "314240000"]]]
+        let appleQuarter: [String: Any] = ["symbol": "AAPL", "event_id": "sec:\(apple.cik):0000320193-26-000010", "form": "10-Q", "published_at": "2026-11-19",
+                                           "source_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000010/aapl.htm", "status": "filing_available"]
+        func digest(_ items: [[String: Any]], watched: [ResearchCompany] = directory, retained: [String: Any]? = nil) throws -> InvestorDigest {
+            var raw: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-21T00:00:00Z", "status": "active",
+                                      "issuers": directory.map { ["cik": $0.cik, "symbols": [$0.symbol], "state": "quiet"] as [String: Any] }, "items": items]
+            if let retained { raw["tsm_monthly_revenue"] = retained }
+            let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: raw))
+            return try InvestorDigest.from(receipt: receipt, directory: directory, watched: watched, now: now, locale: locale)
+        }
+
+        // Earnings release: revenue and diluted EPS, current vs prior year, native currency, exact exhibit.
+        let paired = try digest([release("0001045810-26-000200"), appleQuarter, monthly], retained: monthly)
+        let entry = paired.entries.first { $0.company.symbol == "NVDA" }!
+        guard let figures = entry.figures else { preconditionFailure("release figures") }
+        precondition(entry.title == "Quarterly earnings release" && entry.detail == "Quarter ended Oct 26, 2026 · compared with Oct 26, 2025")
+        precondition(figures.lines == [
+            .init(label: "Revenue", current: "USD 57.01B", prior: "USD 35.08B", change: "+62.5% year over year"),
+            .init(label: "Diluted EPS", current: "USD 1.30 per diluted share", prior: "USD 0.78 per diluted share", change: "+0.52 per share")])
+        let exhibit = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000200/q3fy27pr.htm"
+        precondition(figures.source.absoluteString == exhibit && entry.source?.absoluteString == exhibit, "the original exhibit link is unchanged")
+
+        // A periodic report without a verified exhibit shows no figures.
+        precondition(paired.entries.first { $0.company.symbol == "AAPL" }?.figures == nil)
+
+        // TSMC monthly revenue: its verified monthly pair and document.
+        let month = paired.entries.first { $0.company.symbol == "TSM" }!
+        precondition(month.title == "Monthly revenue" && month.detail == "Month ended Oct 31, 2026 · compared with Oct 31, 2025")
+        precondition(month.figures?.lines == [.init(label: "Monthly revenue", current: "TWD 330.98B", prior: "TWD 314.24B", change: "+5.3% year over year")])
+        precondition(month.figures?.source.absoluteString == salesURL)
+
+        // Revenue-only when EPS isn't verified for the same quarters; reported millions when no currency was proven.
+        let shifted = try digest([release("0001045810-26-000201", eps: ("1.30", "0.78", "2026-07-26"))])
+        precondition(shifted.entries[0].figures?.lines.map(\.label) == ["Revenue"], "EPS for other quarters is omitted")
+        let noEPS = try digest([release("0001045810-26-000202", eps: nil)])
+        precondition(noEPS.entries[0].figures?.lines.map(\.label) == ["Revenue"])
+        let unproven = try digest([release("0001045810-26-000203", currency: nil)])
+        precondition(unproven.entries[0].figures?.lines.first?.current == "57,006 million (reported)")
+        precondition(unproven.entries[0].figures?.lines.last?.current == "1.30 per diluted share (reported dollars)")
+        // Pairing rule directly: EPS from another exhibit is never shown beside the revenue.
+        let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: release("0001045810-26-000204")))
+        let revenue = receipt.verifiedRevenue(now: now)!, eps = receipt.verifiedDilutedEPS(now: now)!
+        let elsewhere = OwnerFilingWatch.VerifiedEPS(current: eps.current, prior: eps.prior, currency: eps.currency,
+                                                     exhibit: URL(string: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000204/other.htm")!)
+        precondition(DigestReportedFigures.release(revenue, eps: elsewhere, locale: locale).lines.map(\.label) == ["Revenue"])
+
+        // An unverified release (bad hash) keeps its notice, without figures.
+        var tampered = release("0001045810-26-000205")
+        var wire = tampered["reported_revenue"] as! [String: Any]; wire["source_sha256"] = "not-a-hash"; tampered["reported_revenue"] = wire
+        let plain = try digest([tampered])
+        precondition(plain.entries[0].figures == nil && plain.entries[0].title == "Earnings release")
+
+        // Scope: figures appear only for watched issuers; samples never carry figures.
+        let appleOnly = try digest([release("0001045810-26-000206"), monthly], watched: [apple])
+        precondition(appleOnly.entries.isEmpty)
+        let sample = InvestorDigest.sample(briefs: ResearchSamples.feed(symbols: ["NVDA"], companies: [nvidia]), watched: [nvidia])
+        precondition(sample.entries.allSatisfy { $0.figures == nil })
     }
 }

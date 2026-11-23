@@ -9,6 +9,88 @@ struct PortfolioDigestScope {
     }
 }
 
+/// Current vs prior-year reported figures for one filing, read only from that filing's own verified
+/// exhibit or monthly release (OwnerFilingWatch's verification). Native currency and per-share units;
+/// a figure the exhibit doesn't verify is left out, never estimated.
+struct DigestReportedFigures: Equatable {
+    struct Line: Equatable {
+        let label: String
+        let current: String
+        let prior: String
+        /// Year-over-year change, when the prior figure allows one.
+        let change: String?
+    }
+
+    /// e.g. "Quarter ended Oct 26, 2026 · compared with Oct 27, 2025"
+    let period: String
+    let lines: [Line]
+    /// The exact exhibit or monthly-revenue document the figures come from.
+    let source: URL
+
+    static func release(_ revenue: OwnerFilingWatch.VerifiedRevenue, eps: OwnerFilingWatch.VerifiedEPS?,
+                        locale: Locale = .current) -> Self {
+        var lines = [Line(label: "Revenue", current: revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
+                          prior: revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale),
+                          change: percentText(revenue.changePercent, locale: locale) + " year over year")]
+        // EPS only from the same exhibit, currency and both quarter ends as the revenue.
+        if let eps, eps.exhibit == revenue.exhibit, eps.currency == revenue.currency,
+           eps.current.end == revenue.current.periodEnd, eps.prior.end == revenue.prior.periodEnd {
+            let change = (eps.current.amount - eps.prior.amount)
+                .formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
+            lines.append(Line(label: "Diluted EPS", current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
+                              prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale), change: "\(change) per share"))
+        }
+        return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
+                    lines: lines, source: revenue.exhibit)
+    }
+
+    static func monthly(_ month: OwnerFilingWatch.VerifiedMonthlyRevenue, locale: Locale = .current) -> Self {
+        let change = month.change.map { percentText($0 * 100, locale: locale) + " year over year" }
+        return Self(period: "Month ended \(day(month.currentEnd, locale: locale)) · compared with \(day(month.priorEnd, locale: locale))",
+                    lines: [Line(label: "Monthly revenue", current: amount(month.currentTWD, currency: "TWD", locale: locale),
+                                 prior: amount(month.priorTWD, currency: "TWD", locale: locale), change: change)],
+                    source: month.filing)
+    }
+
+    static func revenueText(_ millions: Decimal, currency: String?, locale: Locale) -> String {
+        guard let currency else { return "\(millions.formatted(.number.precision(.fractionLength(0...1)).locale(locale))) million (reported)" }
+        return amount(millions * 1_000_000, currency: currency, locale: locale)
+    }
+
+    static func amount(_ value: Decimal, currency: String, locale: Locale) -> String {
+        let unit: (scale: Decimal, suffix: String)
+        switch value < 0 ? -value : value {
+        case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
+        case 1_000_000_000...: unit = (1_000_000_000, "B")
+        case 1_000_000...: unit = (1_000_000, "M")
+        default: unit = (1, "")
+        }
+        return "\(currency) \((value / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale)))\(unit.suffix)"
+    }
+
+    static func perShare(_ value: Decimal, currency: String?, locale: Locale) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
+        return currency.map { "\($0) \(number) per diluted share" } ?? "\(number) per diluted share (reported dollars)"
+    }
+
+    static func percentText(_ percent: Decimal, locale: Locale) -> String {
+        let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+        let text = (percent / 100).formatted(style)
+        return percent > 0 && text != Decimal.zero.formatted(style) ? "+" + text : text
+    }
+
+    /// A filing's ISO period end as a civil date, independent of the device's time zone.
+    static func day(_ value: String, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return value }
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)
+        style.timeZone = TimeZone(secondsFromGMT: 0)!
+        return date.formatted(style)
+    }
+}
+
 /// Indexes disclosures by New York filing day. A date-only publication retains its civil date.
 struct InvestorDigest {
     struct Entry: Identifiable {
@@ -20,6 +102,8 @@ struct InvestorDigest {
         let priority: Int
         let filing: OwnerFilingWatch.Item?
         let source: URL?
+        /// Verified current vs prior-year figures from this filing, when its exhibit supplies them.
+        var figures: DigestReportedFigures? = nil
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -66,7 +150,8 @@ struct InvestorDigest {
         }
     }
 
-    static func from(receipt: OwnerFilingWatch, directory: [ResearchCompany], watched: [ResearchCompany], now: Date) throws -> Self {
+    static func from(receipt: OwnerFilingWatch, directory: [ResearchCompany], watched: [ResearchCompany], now: Date,
+                     locale: Locale = .current) throws -> Self {
         try receipt.validate(companies: directory, now: now)
         let issuers = Set(watched.map(\.cik))
         var items = receipt.items
@@ -81,13 +166,16 @@ struct InvestorDigest {
             var detail: String?
             var title: String
             var rank: Int
+            var figures: DigestReportedFigures?
             let monthly = item.verifiedMonthlyRevenue(now: now) ?? (retainedMonth?.id == item.id ? retainedMonth?.verifiedMonthlyRevenue(now: now) : nil)
             if let month = monthly {
                 title = "Monthly revenue"; source = month.filing; rank = 0
-                detail = change(month.change, period: month.currentEnd)
+                figures = .monthly(month, locale: locale)
+                detail = figures?.period
             } else if let revenue = item.verifiedRevenue(now: now) {
                 title = "Quarterly earnings release"; source = revenue.exhibit; rank = 0
-                detail = change(revenue.changePercent / 100, period: revenue.current.periodEnd)
+                figures = .release(revenue, eps: item.verifiedDilutedEPS(now: now), locale: locale)
+                detail = figures?.period
             } else {
                 let classification: (String, Int)
                 switch item.noticeKind {
@@ -107,7 +195,7 @@ struct InvestorDigest {
                 if item.form.hasSuffix("/A") { detail = "Amended filing" }
             }
             return Entry(id: item.id, day: day, company: company, title: title, detail: detail,
-                         priority: rank, filing: item, source: source)
+                         priority: rank, filing: item, source: source, figures: figures)
         }
         return Self(entries: entries)
     }
@@ -136,13 +224,6 @@ struct InvestorDigest {
                          priority: 4, filing: nil, source: item.url)
         }
         return .init(entries: entries + stories)
-    }
-
-    private static func change(_ ratio: Decimal?, period: String) -> String {
-        let periodText = "period ended \(period)"
-        guard let ratio else { return "Reported revenue · \(periodText)" }
-        let percent = ratio.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)))
-        return "Revenue \(percent) year over year · \(periodText)"
     }
 
     static func sample(briefs: [ResearchBrief], watched: [ResearchCompany]) -> Self {
@@ -446,6 +527,20 @@ struct InvestorDigestView: View {
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
         Text(row.title).font(.subheadline.weight(.semibold))
         if let detail = row.detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted) }
+        if !isSample, let figures = row.figures {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(figures.lines, id: \.label) { line in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(line.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        Text("\(line.current) vs \(line.prior)").font(.subheadline).monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let change = line.change { Text(change).font(.footnote).monospacedDigit() }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.leading, 2)
+        }
         if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
         } else if !isSample, row.filing == nil, let url = row.source {
