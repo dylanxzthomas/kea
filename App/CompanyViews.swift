@@ -1244,6 +1244,30 @@ private struct SECListingReader: View {
         }
     }
 
+    /// As-filed Form 4 purchases and sales for this exact listing, read only when opened.
+    @ViewBuilder private var insiderEntry: some View {
+        if owner.isConnected {
+            NavigationLink {
+                SECInsiderTransactionsView(listing: listing).id(owner.sessionID)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Insider transactions").font(.headline).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
+                    Text("Purchases and sales reported on SEC Form 4 by officers, directors and large holders.")
+                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sec.listing.insider")
+            Hairline()
+        }
+    }
+
     /// This session's price read for exactly this listing. The id changes with the session, so a price
     /// from an earlier session is never drawn; nil while disconnected or without the route.
     private var marketSource: CompanyMarketSource? {
@@ -1275,6 +1299,7 @@ private struct SECListingReader: View {
                     Button("Retry") { pass += 1 }
                     // Independent of the SEC read, so a failed read doesn't hide it.
                     analystEntry
+                    insiderEntry
                 case .loaded(let receipt):
                     NavigationLink {
                         PortfolioPositionsView(addingListing: listing, embedded: true)
@@ -1298,6 +1323,7 @@ private struct SECListingReader: View {
                     SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
                     Hairline()
                     analystEntry.id(Anchor.analysts)
+                    insiderEntry
                     VStack(alignment: .leading, spacing: 18) { filings(receipt) }.id(Anchor.filings)
                 }
             }
@@ -1777,6 +1803,12 @@ struct CompanyHub: View {
         EarningsCallEntry(company: company, isSample: isDemo)
         companyResearchLink("Earnings & estimates", detail: "Reported EPS and analyst coverage") {
             AnalystCoverageView(company: company)
+        }
+        if !isDemo && !company.cik.isEmpty {
+            companyResearchLink("Insider transactions", detail: "SEC Form 4 purchases and sales") {
+                CompanyInsiderTransactionsView(company: company)
+            }
+            .accessibilityIdentifier("company.insider")
         }
         if CompanyNoteIdentity(company) != nil {
             NavigationLink(value: Route.companyNotebook(symbol: company.symbol)) {
@@ -4072,4 +4104,206 @@ private struct ComparisonCSVDocument: FileDocument {
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+
+// MARK: - Insider transactions (sec-insider-history-v1)
+
+/// A curated company's insider transactions: its exact SEC listing is confirmed first (same ticker and CIK),
+/// so another share class or issuer is never read in its place.
+struct CompanyInsiderTransactionsView: View {
+    let company: ResearchCompany
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var attempt = 0
+    @State private var result: (key: String, listing: SECListing?, failed: Bool)?
+
+    private var key: String { "\(owner.sessionID)|\(owner.isConnected)|\(company.symbol)|\(company.cik)|\(attempt)" }
+
+    var body: some View {
+        Group {
+            if let result, result.key == key, let listing = result.listing {
+                SECInsiderTransactionsView(listing: listing)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(company.displayName).font(.headline)
+                        if !owner.isConnected {
+                            SectionStatusView(status: .unavailable, title: "Insider transactions",
+                                              message: "Connect your private desk to read SEC ownership filings for this company.")
+                        } else if let result, result.key == key {
+                            SectionStatusView(status: .unavailable, title: "Insider transactions",
+                                              message: result.failed ? "The SEC listing couldn’t be checked."
+                                                  : "Kea couldn’t confirm this company’s exact SEC listing, so no ownership filings were read.")
+                            Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                        } else {
+                            ProgressView("Confirming the SEC listing")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+                }
+                .canvasBackground().navigationTitle("Insider transactions").navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .task(id: key) {
+            let requested = key
+            guard owner.isConnected else { return }
+            do {
+                let listing = try await owner.exactListing(for: company)
+                guard !Task.isCancelled, requested == key else { return }
+                result = (requested, listing, false)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, requested == key else { return }
+                result = (requested, nil, true)
+            }
+        }
+    }
+}
+
+/// As-filed SEC Form 4 purchases and sales for one exact listing, read only when this screen opens.
+struct SECInsiderTransactionsView: View {
+    let listing: SECListing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var filter = SECInsiderText.Filter.all
+    @State private var retry = 0
+    @State private var result: (request: Request, phase: Phase)?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let connected: Bool
+        let listing: SECListing
+        let retry: Int
+    }
+
+    private enum Phase { case loaded(SECInsiderHistory), missing, failed }
+
+    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected, listing: listing, retry: retry) }
+    private var phase: Phase? { result.flatMap { $0.request == request ? $0.phase : nil } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(listing.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("Purchases and sales reported on SEC Form 4, including private transactions. Grants, option exercises and swaps aren’t included. A research record, not a trading signal.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Hairline()
+                if !owner.isConnected {
+                    SectionStatusView(status: .unavailable, title: "Insider transactions",
+                                      message: "Connect your private desk to read SEC ownership filings.")
+                } else {
+                    switch phase {
+                    case nil: ProgressView("Reading SEC ownership filings")
+                    case .missing?: noSource
+                    case .failed?:
+                        SectionStatusView(status: .unavailable, title: "Insider transactions", message: "SEC ownership filings couldn’t be read.")
+                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                    case .loaded(let history)?:
+                        if history.status == .unavailable { noSource } else { content(history) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Insider transactions").navigationBarTitleDisplayMode(.inline)
+        .refreshable { retry += 1 }
+        .task(id: request) {
+            let key = request
+            guard key.connected else { return }
+            do {
+                let history = try await owner.readListingInsider(key.listing)
+                guard !Task.isCancelled, key == request else { return }
+                result = (key, history.map(Phase.loaded) ?? .missing)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, key == request else { return }
+                result = (key, .failed)
+            }
+        }
+    }
+
+    /// No private ownership source: says so without implying any data exists on this device.
+    private var noSource: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionStatusView(status: .unavailable, title: "Insider transactions",
+                              message: "This private desk doesn’t have SEC ownership data loaded yet. Its server reads the SEC’s quarterly insider transaction data sets.")
+            Link("About the SEC data sets", destination: URL(string: "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets")!)
+                .font(.footnote.weight(.semibold)).frame(minHeight: 44, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private func content(_ history: SECInsiderHistory) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(SECInsiderText.coverage(history, clock: { ResearchDate.displayWithTimeZone($0) }), id: \.self) { line in
+                Text(line).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("insider.coverage")
+        if history.transactions.isEmpty {
+            Text("No Form 4 purchases or sales were reported for this issuer in this source window.")
+                .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Picker("Transaction type", selection: $filter) {
+                ForEach(SECInsiderText.Filter.allCases) { option in
+                    Text("\(option.rawValue) (\(history.transactions.filter(option.includes).count))").tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("insider.filter")
+            let rows = history.transactions.filter(filter.includes)
+            if rows.isEmpty {
+                Text(filter == .purchases ? "No purchases in this window." : "No sales in this window.")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            ForEach(rows) { row in
+                transaction(row)
+                Hairline()
+            }
+        }
+    }
+
+    @ViewBuilder private func transaction(_ row: SECInsiderHistory.Transaction) -> some View {
+        let original = listing.originalURL(row.filing.sourceUrl, accession: row.filing.accession)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(SECInsiderText.kind(row)).font(.headline)
+                Spacer(minLength: 8)
+                Text("\(amount(row.shares)) shares").font(.subheadline.weight(.semibold)).monospacedDigit()
+            }
+            Text(SECInsiderText.reporters(row)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            let roles = row.reportingOwners.compactMap(SECInsiderText.role)
+            if !roles.isEmpty {
+                Text(roles.joined(separator: "; ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Transaction \(ResearchDate.display(row.transactionDate)) · Reported \(ResearchDate.display(row.filing.filedAt))")
+                .font(.caption).foregroundStyle(Palette.muted)
+            Text(row.securityTitle).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            let details = [SECInsiderText.price(row), row.sharesAfter.map { "\(amount($0)) shares afterward" }, SECInsiderText.ownership(row)].compactMap { $0 }
+            if !details.isEmpty {
+                Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(SECInsiderText.flags(row), id: \.self) { flag in
+                Text(flag).font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            }
+            if let original {
+                if row.hasFootnotes {
+                    CompactSECFilingLink(title: "Footnotes qualify this row · read the filing", url: original)
+                }
+                CompactSECFilingLink(title: "Original Form \(row.filing.form)", url: original)
+            }
+            Text(SECInsiderText.source(row)).font(.caption2).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("insider.row.\(row.id)")
+    }
+
+    /// The as-filed decimal with grouping; never a currency.
+    private func amount(_ raw: String) -> String {
+        guard let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
+        return value.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
+    }
 }

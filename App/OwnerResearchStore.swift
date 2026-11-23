@@ -23,6 +23,7 @@ struct OwnerResearchLoaders {
     var setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)?
     var analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)?
     var listingAnalyst: ((SECListing) async throws -> SECListingAnalystReceipt?)?
+    var listingInsider: ((SECListing) async throws -> SECInsiderHistory?)?
     var reportedStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt?)?
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
@@ -55,6 +56,7 @@ struct OwnerResearchLoaders {
         setListingWatch = { try await client.setListingWatch($0, followed: $1) }
         analystSnapshot = { try await client.analystSnapshot(for: $0) }
         listingAnalyst = { try await client.listingAnalyst($0) }
+        listingInsider = { try await client.listingInsider($0) }
         reportedStockScreen = { try await client.reportedStockScreen(metric: $0, period: $1) }
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
@@ -90,6 +92,7 @@ struct OwnerResearchLoaders {
          setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)? = nil,
          analystSnapshot: ((ResearchCompany) async throws -> AnalystWireSnapshot?)? = nil,
          listingAnalyst: ((SECListing) async throws -> SECListingAnalystReceipt?)? = nil,
+         listingInsider: ((SECListing) async throws -> SECInsiderHistory?)? = nil,
          reportedStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt?)? = nil,
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
@@ -109,6 +112,7 @@ struct OwnerResearchLoaders {
         self.setListingWatch = setListingWatch
         self.analystSnapshot = analystSnapshot
         self.listingAnalyst = listingAnalyst
+        self.listingInsider = listingInsider
         self.reportedStockScreen = reportedStockScreen
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
@@ -751,6 +755,33 @@ final class OwnerResearchStore: ObservableObject {
 
     /// A wider SEC listing's analyst snapshot for the current session only. Nil when the desk has no
     /// such route. A reply that arrives after a disconnect or a new session is dropped.
+    /// One exact listing's insider transactions for the current session only, read when the screen opens.
+    /// Nil when this desk has no ownership history; a reply after a disconnect or session switch is dropped.
+    func readListingInsider(_ listing: SECListing) async throws -> SECInsiderHistory? {
+        try Task.checkCancellation()
+        guard isConnected, listing.valid, let loader = loaders?.listingInsider else { return nil }
+        let session = sessionID
+        let history: SECInsiderHistory?
+        do { history = try await loader(listing) }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, session == sessionID else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try history?.validate(expected: listing, now: now())
+        return history
+    }
+
+    /// The exact SEC listing for a curated company: the directory entry whose ticker and CIK both match. Nil when
+    /// the SEC search can't confirm exactly one, so another share class or issuer is never read in its place.
+    func exactListing(for company: ResearchCompany) async throws -> SECListing? {
+        guard !company.cik.isEmpty, let receipt = try await searchSECListings(company.symbol), receipt.status == .available else { return nil }
+        let matches = receipt.listings.filter { $0.symbol == company.symbol && $0.cik == company.cik && $0.valid }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     func readListingAnalyst(_ listing: SECListing) async throws -> AnalystWireSnapshot? {
         try Task.checkCancellation()
         guard isConnected, listing.valid, let loader = loaders?.listingAnalyst else { return nil }

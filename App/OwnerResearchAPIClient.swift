@@ -208,6 +208,17 @@ final class OwnerResearchAPIClient {
 
     /// A wider SEC listing's attributed analyst snapshot, by its exact ticker, issuer and venue. Nil from
     /// an older server (or a 404 for this identity); 503 is a failure.
+    /// An exact listing's as-filed Form 4 purchases and sales. Nil when this desk has no ownership history
+    /// (an older server, no configured source, or a 404 for this identity); 503 is a failure.
+    func listingInsider(_ listing: SECListing) async throws -> SECInsiderHistory? {
+        guard listing.valid else { throw OwnerResearchError.invalidResponse }
+        let history: SECInsiderHistory? = try await optionalOwnerRead(path: "owner/v1/listing-insider", query: [
+            .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange),
+        ])
+        try history?.validate(expected: listing, now: Date())
+        return history
+    }
+
     func listingAnalyst(_ listing: SECListing) async throws -> SECListingAnalystReceipt? {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
         let receipt: SECListingAnalystReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-analyst", query: [

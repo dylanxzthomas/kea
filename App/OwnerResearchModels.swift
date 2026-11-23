@@ -1023,6 +1023,251 @@ struct HeldSECFilingReceipt: Decodable {
     }
 }
 
+// MARK: - SEC insider transactions by issuer (sec-insider-history-v1)
+
+/// As-filed Form 4 open-market or private purchases (`P`) and sales (`S`) for one exact SEC listing, from the
+/// SEC's quarterly ownership data sets and, after the newest archive, original Form 4 XML. A research record,
+/// not a trading signal. Reported prices carry no normalized currency, and an issuer can report several
+/// share classes, so a row's security title is shown as filed rather than tied to the listed class.
+struct SECInsiderHistory: Decodable {
+    enum Status: String, Decodable { case available, unavailable }
+
+    struct Archive: Decodable, Equatable {
+        let quarter: String
+        let sourceUrl: String
+        let sha256: String
+        let retrievedAt: String
+    }
+
+    struct Owner: Decodable, Equatable {
+        let name: String
+        let roles: [String]
+        let title: String?
+    }
+
+    struct Filing: Decodable, Equatable {
+        let accession: String
+        let filedAt: String
+        let form: String
+        let originalFilingDate: String?
+        let scheduledPlan: Bool?
+        let sourceUrl: String
+    }
+
+    struct Document: Decodable, Equatable {
+        let sourceUrl: String
+        let sha256: String
+        let retrievedAt: String
+    }
+
+    struct Transaction: Decodable, Identifiable, Equatable {
+        enum Code: String, Decodable { case purchase = "P", sale = "S" }
+        let id: String
+        let transactionDate: String
+        let code: Code
+        let securityTitle: String
+        let shares: String
+        let pricePerShare: String?
+        let sharesAfter: String?
+        let ownership: String?
+        let hasFootnotes: Bool
+        let reportingOwners: [Owner]
+        let filing: Filing
+        let document: Document?
+
+        /// Parsed from the original Form 4 XML (`<accession>:xml-<row>`) rather than a quarterly data set.
+        var isDirect: Bool { id.range(of: #":xml-[0-9]+\z"#, options: .regularExpression) != nil }
+    }
+
+    struct RecentCheck: Decodable, Equatable {
+        let checkedAt: String
+        let since: String
+        let examinedFilings: Int
+        let hasUnreadReports: Bool
+    }
+
+    static let transactionLimit = 40
+    static let archiveLimit = 12
+    static let roles: Set<String> = ["Director", "Officer", "TenPercentOwner", "Other"]
+
+    let schemaVersion: String
+    let listing: SECListing
+    let status: Status
+    let archives: [Archive]
+    let transactions: [Transaction]
+    let hasMore: Bool
+    let recentCheck: RecentCheck?
+
+    /// Day after a quarter, as the backend computes it: the first day of the next quarter.
+    static func quarterEnd(_ quarter: String) -> String? {
+        guard quarter.range(of: #"\A20[0-9]{2}q[1-4]\z"#, options: .regularExpression) != nil,
+              let year = Int(quarter.prefix(4)), let number = Int(quarter.suffix(1)) else { return nil }
+        return number == 4 ? String(format: "%04d-01-01", year + 1) : String(format: "%04d-%02d-01", year, 3 * number + 1)
+    }
+
+    /// Throws rather than repair: another listing, an unofficial source, an unbound filing link or document,
+    /// an unsorted or oversized page, or an unknown value rejects the whole response.
+    func validate(expected: SECListing, now: Date) throws {
+        func fail() -> OwnerResearchError { .invalidResponse }
+        func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
+        func day(_ value: String) -> Date? {
+            guard value.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+        }
+        func clock(_ value: String) -> Date? {
+            OwnerFilingCheckValidator.timestamp(value).flatMap { $0 <= now.addingTimeInterval(300) ? $0 : nil }
+        }
+        func text(_ value: String, _ limit: Int) -> Bool {
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value.count <= limit
+                && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        }
+        let decimal = #"\A[0-9]{1,18}(?:\.[0-9]{1,12})?\z"#
+        let digest = #"\A[0-9a-f]{64}\z"#
+        guard schemaVersion == "sec-insider-history-v1", expected.valid, listing == expected else { throw fail() }
+        guard status == .available else {
+            guard archives.isEmpty, transactions.isEmpty, !hasMore, recentCheck == nil else { throw fail() }
+            return
+        }
+        guard (1...Self.archiveLimit).contains(archives.count), transactions.count <= Self.transactionLimit,
+              Set(archives.map(\.quarter)).count == archives.count,
+              zip(archives, archives.dropFirst()).allSatisfy({ $0.quarter > $1.quarter }) else { throw fail() }
+        for archive in archives {
+            let official = ["datastandardsinnovation", "structureddata"].map {
+                "https://www.sec.gov/files/\($0)/data/insider-transactions-data-sets/\(archive.quarter)_form345.zip"
+            }
+            guard let end = Self.quarterEnd(archive.quarter), official.contains(archive.sourceUrl), matches(archive.sha256, digest),
+                  let retrieved = clock(archive.retrievedAt), let ended = day(end), retrieved >= ended else { throw fail() }
+        }
+        if let recentCheck {
+            guard recentCheck.since == Self.quarterEnd(archives[0].quarter), let since = day(recentCheck.since),
+                  let checked = clock(recentCheck.checkedAt), checked >= since,
+                  (0...50_000).contains(recentCheck.examinedFilings) else { throw fail() }
+        }
+        guard Set(transactions.map(\.id)).count == transactions.count,
+              zip(transactions, transactions.dropFirst()).allSatisfy({
+                  ($0.filing.filedAt, $0.transactionDate, $0.id) > ($1.filing.filedAt, $1.transactionDate, $1.id)
+              }) else { throw fail() }
+        var filings: [String: Filing] = [:]
+        var documents: [String: Document?] = [:]
+        var hashes: [String: String] = [:]
+        for row in transactions {
+            let filing = row.filing
+            let suffix = row.id.hasPrefix(filing.accession + ":") ? String(row.id.dropFirst(filing.accession.count + 1)) : ""
+            let direct = matches(suffix, #"\Axml-[1-9][0-9]{0,3}\z"#)
+            guard direct || matches(suffix, #"\A[0-9]{1,38}\z"#),
+                  matches(filing.accession, #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#), ["4", "4/A"].contains(filing.form),
+                  let filed = day(filing.filedAt), filed <= now, let traded = day(row.transactionDate), traded <= filed,
+                  listing.originalURL(filing.sourceUrl, accession: filing.accession)?.lastPathComponent == filing.accession + "-index.htm",
+                  text(row.securityTitle, 120), matches(row.shares, decimal), Decimal(string: row.shares).map({ $0 > 0 }) ?? false,
+                  row.pricePerShare.map({ matches($0, decimal) }) ?? true, row.sharesAfter.map({ matches($0, decimal) }) ?? true,
+                  row.ownership.map({ ["D", "I"].contains($0) }) ?? true,
+                  (1...20).contains(row.reportingOwners.count),
+                  row.reportingOwners.allSatisfy({ owner in
+                      text(owner.name, 160) && Set(owner.roles).count == owner.roles.count && Set(owner.roles).isSubset(of: Self.roles)
+                          && (owner.title.map { text($0, 160) } ?? true)
+                  }) else { throw fail() }
+            if let original = filing.originalFilingDate {
+                guard filing.form == "4/A", let previous = day(original), previous <= filed else { throw fail() }
+            }
+            // One filing per accession, read from one source.
+            guard filings.updateValue(filing, forKey: filing.accession).map({ $0 == filing }) ?? true else { throw fail() }
+            if let document = row.document {
+                guard direct, let url = listing.originalURL(document.sourceUrl, accession: filing.accession),
+                      url.pathExtension == "xml", matches(document.sha256, digest),
+                      let read = clock(document.retrievedAt), read >= filed else { throw fail() }
+                if let other = hashes[document.sha256], other != filing.accession { throw fail() }
+                hashes[document.sha256] = filing.accession
+            } else if direct {
+                throw fail()
+            }
+            if let previous = documents.updateValue(row.document, forKey: filing.accession), previous != row.document { throw fail() }
+        }
+    }
+}
+
+/// Plain wording for the insider reader. Foundation only, so it can be checked off-device.
+enum SECInsiderText {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", purchases = "Purchases", sales = "Sales"
+        var id: Self { self }
+        func includes(_ row: SECInsiderHistory.Transaction) -> Bool {
+            switch self {
+            case .all: true
+            case .purchases: row.code == .purchase
+            case .sales: row.code == .sale
+            }
+        }
+    }
+
+    static func kind(_ row: SECInsiderHistory.Transaction) -> String { row.code == .purchase ? "Purchase" : "Sale" }
+
+    /// "Director", "Officer · Chief Financial Officer", "10% owner"; the SEC's roles only.
+    static func role(_ owner: SECInsiderHistory.Owner) -> String? {
+        let names = owner.roles.map { role -> String in
+            switch role {
+            case "TenPercentOwner": "10% owner"
+            case "Officer": owner.title.map { "Officer · \($0)" } ?? "Officer"
+            default: role
+            }
+        }
+        return names.isEmpty ? owner.title : names.joined(separator: ", ")
+    }
+
+    static func reporters(_ row: SECInsiderHistory.Transaction) -> String {
+        row.reportingOwners.map(\.name).joined(separator: ", ")
+    }
+
+    /// The price as reported, with no currency symbol: the SEC data has no normalized currency.
+    static func price(_ row: SECInsiderHistory.Transaction) -> String? {
+        row.pricePerShare.map { "\($0) per share as reported" }
+    }
+
+    static func ownership(_ row: SECInsiderHistory.Transaction) -> String? {
+        switch row.ownership {
+        case "D": "Direct ownership"
+        case "I": "Indirect ownership"
+        default: nil
+        }
+    }
+
+    /// Plain labels for an amendment and a checked Rule 10b5-1 box.
+    static func flags(_ row: SECInsiderHistory.Transaction) -> [String] {
+        var labels: [String] = []
+        if row.filing.form == "4/A" {
+            labels.append(row.filing.originalFilingDate.map { "Amended (Form 4/A) · original filed \($0)" } ?? "Amended (Form 4/A)")
+        }
+        if row.filing.scheduledPlan == true { labels.append("Rule 10b5-1 plan box checked") }
+        return labels
+    }
+
+    static func source(_ row: SECInsiderHistory.Transaction) -> String {
+        row.document != nil ? "Read from the original Form 4" : "SEC quarterly data set"
+    }
+
+    /// "Q3 2026" for "2026q3".
+    static func quarter(_ value: String) -> String { "Q\(value.suffix(1)) \(value.prefix(4))" }
+
+    /// Coverage lines: quarterly archives, the recently checked originals, and the honest page bound.
+    static func coverage(_ history: SECInsiderHistory, clock: (String) -> String) -> [String] {
+        guard let latest = history.archives.first, let oldest = history.archives.last else { return [] }
+        var lines = [history.archives.count == 1
+            ? "SEC quarterly data set for \(quarter(latest.quarter)), retrieved \(clock(latest.retrievedAt))."
+            : "SEC quarterly data sets \(quarter(oldest.quarter)) to \(quarter(latest.quarter)), latest retrieved \(clock(latest.retrievedAt))."]
+        if let recent = history.recentCheck {
+            lines.append("Original Form 4 filings since \(recent.since) checked \(clock(recent.checkedAt)).")
+            if recent.hasUnreadReports {
+                lines.append("Some newer filings haven’t been read yet, so recent coverage is incomplete.")
+            }
+        } else if let since = SECInsiderHistory.quarterEnd(latest.quarter) {
+            lines.append("Filings since \(since) haven’t been checked yet, so the newest reports may be missing.")
+        }
+        if history.hasMore {
+            lines.append("Showing the latest \(SECInsiderHistory.transactionLimit) qualifying transactions. Older ones in these data sets aren’t shown.")
+        }
+        return lines
+    }
+}
+
 // MARK: - Attributed analyst data for wider SEC listings (sec-listing-analyst-v1)
 
 /// One exact SEC listing's third-party estimates and firm rating actions, in the existing
