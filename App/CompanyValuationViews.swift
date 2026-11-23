@@ -74,7 +74,9 @@ private struct CompanyValuationReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.companyMarketSource) private var market
+    @EnvironmentObject private var owner: OwnerResearchStore
     @State private var published: (key: String, quote: MarketSnapshot)?
+    @State private var reported: (key: String, history: OwnerFinancialHistory?)?
     @State private var scenario = false
     @State private var price = ""
     @State private var earnings = ""
@@ -82,8 +84,9 @@ private struct CompanyValuationReader: View {
     @State private var currency = "USD"
 
     private var sample: SampleDividendYear { SampleDividendYear(symbol: company.symbol) }
-    private var key: String { "\(market?.id ?? "")|\(company.symbol)|\(isSample)" }
+    private var key: String { "\(owner.sessionID)|\(market?.id ?? "")|\(company.symbol)|\(isSample)" }
     private var quote: MarketSnapshot? { published.flatMap { $0.key == key ? $0.quote : nil } }
+    private var history: OwnerFinancialHistory? { reported.flatMap { $0.key == key ? $0.history : nil } }
 
     var body: some View {
         NavigationStack {
@@ -125,6 +128,13 @@ private struct CompanyValuationReader: View {
                       result.feed != nil else { return }
                 published = (current, result)
             }
+            .task(id: key) {
+                guard !isSample, owner.isConnected else { return }
+                let current = key
+                let history = try? await owner.readFinancialHistory(for: company)
+                guard !Task.isCancelled, current == key, owner.isConnected else { return }
+                reported = (current, history)
+            }
         }
     }
 
@@ -153,8 +163,36 @@ private struct CompanyValuationReader: View {
 
     @ViewBuilder private var liveSection: some View {
         if quote != nil { quoteLine }
-        Text("P/E and dividend yield need verified per-share earnings and cash distributions. Kea’s current financial feed covers company totals.")
-            .font(.subheadline).foregroundStyle(Palette.muted)
+        let earnings = history?.supplementalMetrics?.first { $0.id == .dilutedEPS }
+        let dividends = history?.supplementalMetrics?.first { $0.id == .dividendPerShare }
+        if let earnings, let point = earnings.annual.first {
+            reportedFigure(point, metric: earnings)
+        }
+        if let dividends, let point = dividends.annual.first {
+            reportedFigure(point, metric: dividends)
+        }
+        if owner.isConnected, reported?.key != key {
+            ProgressView("Checking reported figures")
+        } else if earnings?.annual.isEmpty != false && dividends?.annual.isEmpty != false {
+            Text("Annual per-share figures are unavailable. You can open the filings or enter your own figures below.")
+                .font(.subheadline).foregroundStyle(Palette.muted)
+        } else if let quote, let value = quote.price?.value,
+                  ["0000320193", "0001045810"].contains(company.cik),
+                  let earnings, earnings.unit == "\(quote.currency)/shares", let year = earnings.annual.first {
+            let annualDividend = dividends.flatMap { metric in
+                guard metric.unit == earnings.unit, metric.accountingBasis == earnings.accountingBasis else { return nil as Decimal? }
+                return metric.annual.first { $0.periodStart == year.periodStart && $0.periodEnd == year.periodEnd }?.decimal
+            }
+            ratios(.init(price: value, earnings: year.decimal, dividends: annualDividend),
+                   year: "year ended \(ResearchDate.display(year.periodEnd))", declared: true)
+        } else {
+            Text("Price ratios require a connected quote and compatible figures for the same traded share.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        if let dividends, !dividends.quarterly.isEmpty {
+            SectionHeader(title: "Quarterly dividend declarations")
+            ForEach(dividends.quarterly) { point in reportedFigure(point, metric: dividends, showTitle: false) }
+        }
         if let index = company.edgarURL {
             Link("Open issuer filings", destination: index)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
@@ -167,6 +205,24 @@ private struct CompanyValuationReader: View {
             scenario = true
         }
         .buttonStyle(SecondaryButtonStyle())
+    }
+
+    private func reportedFigure(_ point: OwnerFinancialHistory.Point, metric: OwnerFinancialHistory.Metric,
+                                showTitle: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let periodEnd = ResearchDate.display(point.periodEnd)
+            let amount = point.decimal.map(inputText) ?? point.value
+            let unit = metric.unit?.replacingOccurrences(of: "/shares", with: " per share") ?? ""
+            if showTitle {
+                line(metric.label, "\(amount) \(unit)")
+                Text("Fiscal year ended \(periodEnd)").font(.footnote).foregroundStyle(Palette.muted)
+            } else {
+                line(periodEnd, "\(amount) \(unit)")
+            }
+            if let original = URL(string: point.filingUrl) {
+                CompactSECFilingLink(title: "Original SEC filing · \(point.form)", url: original)
+            }
+        }
     }
 
     @ViewBuilder private var quoteLine: some View {
@@ -208,12 +264,12 @@ private struct CompanyValuationReader: View {
         }
     }
 
-    private func ratios(_ numbers: PerShareValuation, year: String) -> some View {
+    private func ratios(_ numbers: PerShareValuation, year: String, declared: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             line("Price / earnings", numbers.priceEarnings.map { "\($0.formatted(.number.precision(.fractionLength(1))))×" }
                  ?? (numbers.earnings.map { $0 <= 0 } == true ? "Nonpositive EPS" : "—"))
             line("Dividend yield · \(year)", percent(numbers.dividendYield))
-            line("Dividend payout ratio", percent(numbers.payout))
+            line(declared ? "Declared dividends / EPS" : "Dividend payout ratio", percent(numbers.payout))
         }
     }
 

@@ -46,7 +46,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .grossProfit: "Gross profit"
                 case .capitalExpenditure: "Capital expenditure"
                 case .dilutedEPS: "Diluted EPS"
-                case .dividendPerShare: "Cash dividends per share"
+                case .dividendPerShare: "Dividends declared per share"
                 }
             }
         }
@@ -158,7 +158,7 @@ struct OwnerFinancialHistory: Decodable {
             case .grossProfit where concept != "GrossProfit",
                  .capitalExpenditure where taxonomy != "us-gaap" || concept != "PaymentsToAcquirePropertyPlantAndEquipment",
                  .dilutedEPS where taxonomy != "us-gaap" || concept != "EarningsPerShareDiluted",
-                 .dividendPerShare where taxonomy != "us-gaap" || concept != "CommonStockDividendsPerShareCash":
+                 .dividendPerShare where taxonomy != "us-gaap" || concept != "CommonStockDividendsPerShareDeclared":
                 throw OwnerResearchError.invalidResponse
             default:
                 break

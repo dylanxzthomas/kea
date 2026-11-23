@@ -62,7 +62,7 @@ SUPPLEMENTAL_METRICS = (
     Metric("gross_profit", "Gross profit", ("GrossProfit",), ("GrossProfit",)),
     Metric("capital_expenditure", "Capital expenditure", ("PaymentsToAcquirePropertyPlantAndEquipment",), ()),
     Metric("diluted_eps", "Diluted EPS", ("EarningsPerShareDiluted",), (), per_share=True),
-    Metric("dividend_per_share", "Cash dividends per share", ("CommonStockDividendsPerShareCash",), (), per_share=True),
+    Metric("dividend_per_share", "Dividends declared per share", ("CommonStockDividendsPerShareDeclared",), (), per_share=True),
 )
 
 

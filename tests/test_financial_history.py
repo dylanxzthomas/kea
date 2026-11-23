@@ -43,7 +43,7 @@ class FinancialHistoryTests(unittest.TestCase):
             REVENUE: {"units": {"USD": [fact(100)]}},
             "GrossProfit": {"units": {"USD": [fact(70)]}},
             "EarningsPerShareDiluted": {"units": {"USD/shares": [fact(2.35)], "USD": [fact(999)]}},
-            "CommonStockDividendsPerShareCash": {"units": {"USD": [fact(999)]}},
+            "CommonStockDividendsPerShareDeclared": {"units": {"USD": [fact(999)]}},
         })
         result = _projection(NVDA, raw, NOW)
         gross_profit, eps = result["supplemental_metrics"]
