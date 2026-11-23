@@ -1,0 +1,106 @@
+"""Confirmed schedule parsing, private routing and independent source failure."""
+import unittest
+from unittest.mock import Mock
+
+from backend.issuer_calendar import CALENDAR_SOURCES, IssuerCalendar, parse_schedule
+from backend.owner_api import OwnerResearchService
+from tests.test_owner_api import request
+
+
+NOW = "2026-11-23T17:35:00Z"
+
+
+def tsm_event(start, label="TSMC Monthly Sales - November 2026", zone="Asia/Taipei"):
+    return (f'<var class="atc_event"><var class="atc_date_start">{start}</var>'
+            f'<var class="atc_title">{label}</var><var class="atc_timezone">{zone}</var>'
+            '<var class="atc_privacy">public</var></var>')
+
+
+def tsm_page(*events):
+    return ('<h3 class="view-title">Upcoming Events</h3>' + ''.join(events)
+            + '<h3 class="view-footer-title">Past Events</h3>').encode()
+
+
+AVGO = b'''<table id="wsh_eventsList">
+<div class="nir-widget--field nir-widget--event--date">12/09/2026 5:00 PM EST</div>
+<a href="/events/event-details/q4-2026-broadcom-earnings-conference-call" hreflang="en">Q4 2026 Broadcom Earnings Conference Call</a>
+<a href="https://www.google.com/calendar/render?action=TEMPLATE&amp;dates=20261209T220000Z/20261209T220000Z">Add</a>
+</table><div class="nir-widget--pager">'''
+AMD_CONFERENCE = '''<article class="media"><time datetime="2026-12-01T12:55:00">Dec 1, 2026 • 10:55 am MST</time>
+<a href="/news-events/ir-calendar/detail/20261201-ubs-global-technology-and-ai-conference">UBS Global Technology and AI Conference</a></article>'''
+AMD_CALL = '''<article class="media"><time datetime="2027-02-02T17:00:00">Feb 2, 2027 • 2:00 pm PST</time>
+<a href="/news-events/ir-calendar/detail/20270202-amd-fiscal-fourth-quarter-2026-financial-results">AMD Fiscal Fourth Quarter 2026 Financial Results</a></article>'''
+
+
+def amd_page(*upcoming):
+    return ('<h2>Upcoming Events</h2>' + ''.join(upcoming) + '<h2>Past Events</h2>' + AMD_CALL).encode()
+
+
+class IssuerCalendarTests(unittest.TestCase):
+    def test_tsm_uses_local_calendar_time_and_stable_reporting_month(self):
+        rows = parse_schedule("TSM", tsm_page(tsm_event("2026-12-10 13:30:00"),
+                                               tsm_event("2027-01-08 13:30:00", "TSMC Monthly Sales - December 2026")), NOW)
+        self.assertEqual([(row["id"], row["starts_at"], row["period_end"]) for row in rows],
+                         [("tsm-sales-2026-11-30", "2026-12-10T05:30:00Z", "2026-11-30"),
+                          ("tsm-sales-2026-12-31", "2027-01-08T05:30:00Z", "2026-12-31")])
+        moved, = parse_schedule("TSM", tsm_page(tsm_event("2026-12-11 14:00:00")), NOW)
+        self.assertEqual((moved["id"], moved["starts_at"]), (rows[0]["id"], "2026-12-11T06:00:00Z"))
+        for inputs in ((tsm_event("2026-12-10 13:30:00", zone="GMT"),),
+                       (tsm_event("2026-12-10 13:30:00"), tsm_event("2026-12-11 13:30:00"))):
+            with self.assertRaises(ValueError):
+                parse_schedule("TSM", tsm_page(*inputs), NOW)
+
+    def test_avgo_preserves_exact_event_link_and_requires_two_matching_times(self):
+        call, = parse_schedule("AVGO", AVGO, NOW)
+        self.assertEqual((call["id"], call["starts_at"], call["kind"], call["period_end"]),
+                         ("avgo-fy2026-q4-call", "2026-12-09T22:00:00Z", "earnings_call", None))
+        self.assertTrue(call["source_url"].endswith("/q4-2026-broadcom-earnings-conference-call"))
+        with self.assertRaises(ValueError):
+            parse_schedule("AVGO", AVGO.replace(b"5:00 PM EST", b"8:00 PM EST"), NOW)
+
+    def test_amd_accepts_the_report_and_ignores_other_upcoming_and_past_events(self):
+        self.assertEqual(parse_schedule("AMD", amd_page(AMD_CONFERENCE), NOW), [])
+        call, = parse_schedule("AMD", amd_page(AMD_CONFERENCE, AMD_CALL), NOW)
+        self.assertEqual((call["id"], call["starts_at"]), ("amd-fy2026-q4-call", "2027-02-02T22:00:00Z"))
+        with self.assertRaises(ValueError):
+            parse_schedule("AMD", amd_page(AMD_CALL.replace("20270202-", "20270203-")), NOW)
+        with self.assertRaises(ValueError):
+            parse_schedule("AMD", amd_page(AMD_CALL.replace("17:00:00", "14:00:00")), NOW)
+
+    def test_route_keeps_empty_success_distinct_from_failed_or_stale_and_ignores_old_events(self):
+        ticks = [10]
+        now = [NOW]
+        content = {CALENDAR_SOURCES["TSM"]: tsm_page(tsm_event("2026-12-10 13:30:00")),
+                   CALENDAR_SOURCES["AVGO"]: AVGO,
+                   CALENDAR_SOURCES["AMD"]: amd_page(AMD_CONFERENCE)}
+        fetch = Mock(side_effect=content.__getitem__)
+        provider = IssuerCalendar(fetcher=fetch, now=lambda: now[0], clock=lambda: ticks[0])
+        self.addCleanup(provider.close)
+        service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=provider)
+        route = "/owner/v1/reporting-calendar?symbols=AMD,TSM,AVGO"
+        self.assertEqual(request(service, route, headers=[])[0], 401)
+        self.assertEqual(request(service, route+",NVDA")[0], 400)
+        self.assertEqual(request(service, route.replace(",TSM", ",AMD"))[0], 400)
+        fetch.assert_not_called()
+        status, first, _ = request(service, route)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["status"] for row in first["sources"]], ["checked"] * 3)
+        self.assertEqual([row["symbol"] for row in first["events"]], ["AVGO", "TSM"])
+        self.assertEqual(request(service, route)[1], first)
+        self.assertEqual(fetch.call_count, 3)
+        ticks[0] += 1801
+        content[CALENDAR_SOURCES["AVGO"]] = b"<html>Upstream error</html>"
+        now[0] = "2026-12-09T21:59:00Z"
+        _, stale, _ = request(service, route)
+        self.assertEqual([row["status"] for row in stale["sources"]], ["checked", "checked", "stale"])
+        self.assertEqual(stale["sources"][-1]["checked_at"], NOW)
+        self.assertEqual([row["symbol"] for row in stale["events"]], ["AVGO", "TSM"])
+        now[0] = "2026-12-09T22:01:00Z"
+        self.assertEqual([row["symbol"] for row in request(service, route)[1]["events"]], ["TSM"])
+        ticks[0] += 86401
+        _, unavailable, _ = request(service, route)
+        self.assertEqual([row["status"] for row in unavailable["sources"]], ["checked", "checked", "unavailable"])
+
+
+if __name__ == "__main__":
+    unittest.main()

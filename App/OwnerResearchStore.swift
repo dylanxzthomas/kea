@@ -13,6 +13,7 @@ struct OwnerResearchLoaders {
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
+    var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
 
@@ -28,6 +29,7 @@ struct OwnerResearchLoaders {
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
+        reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
             capabilities: { try await client.assistantCapabilities() },
             submitQuestion: { try await client.submitQuestion($0) },
@@ -46,9 +48,11 @@ struct OwnerResearchLoaders {
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
+         reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
         self.issuerHeadlines = issuerHeadlines
+        self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
         self.financialHistory = financialHistory
         self.extendedFinancialHistory = extendedFinancialHistory
@@ -561,6 +565,23 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, let loader = loaders?.issuerHeadlines else { return nil }
         let session = sessionID
         let symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(companies.map(\.symbol))
+        guard !symbols.isEmpty else { return nil }
+        let receipt = try await loader(symbols)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try receipt?.validate(requested: symbols, now: now())
+        return receipt
+    }
+
+    func readReportingCalendar(for issuers: [ResearchCompany]) async throws -> IssuerCalendarReceipt? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.reportingCalendar else { return nil }
+        let session = sessionID
+        let symbols = Set(issuers.compactMap { company -> String? in
+            guard IssuerCalendarReceipt.issuersBySymbol[company.symbol] == company.cik,
+                  companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+            return company.symbol
+        })
         guard !symbols.isEmpty else { return nil }
         let receipt = try await loader(symbols)
         try Task.checkCancellation()

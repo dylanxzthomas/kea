@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from .earnings_headline import PEER_EARNINGS_SYMBOLS
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
+from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
@@ -92,7 +93,7 @@ class DatabaseOwnerReader:
 
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
-                 quarter_report=None, annual_report=None, market_data=None, issuer_news=None):
+                 quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -108,8 +109,11 @@ class OwnerResearchService:
             raise ValueError("An explicit bounded market-data capability is required.")
         if issuer_news is not None and not isinstance(issuer_news, IssuerNewsProvider):
             raise ValueError("An explicit issuer headline capability is required.")
+        if issuer_calendar is not None and not isinstance(issuer_calendar, IssuerCalendar):
+            raise ValueError("An explicit issuer calendar capability is required.")
         self.market_data = market_data
         self.issuer_news = issuer_news
+        self.issuer_calendar = issuer_calendar
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
@@ -200,7 +204,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     return
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
                                        "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",
-                                       "/owner/v1/annual-report", "/owner/v1/issuer-news"}:
+                                       "/owner/v1/annual-report", "/owner/v1/issuer-news", "/owner/v1/reporting-calendar"}:
                     self.send_json(404, {"error": "Endpoint not found."})
                     return
                 if target.path == "/owner/v1/companies":
@@ -209,6 +213,18 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     self.send_json(200, service.companies())
                     return
                 values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                if target.path == "/owner/v1/reporting-calendar":
+                    if set(values) != {"symbols"} or len(values["symbols"]) != 1:
+                        raise ValueError()
+                    symbols = values["symbols"][0].split(",")
+                    if (not 1 <= len(symbols) <= len(CALENDAR_SOURCES)
+                            or len(set(symbols)) != len(symbols) or any(symbol not in CALENDAR_SOURCES for symbol in symbols)):
+                        raise ValueError()
+                    if service.issuer_calendar is None:
+                        self.send_json(404, {"error": "Issuer reporting calendars are not configured."})
+                    else:
+                        self.send_json(200, service.issuer_calendar.schedule(symbols))
+                    return
                 if target.path == "/owner/v1/issuer-news":
                     if set(values) != {"symbols"} or len(values["symbols"]) != 1:
                         raise ValueError()

@@ -1,5 +1,85 @@
 import Foundation
 
+struct IssuerCalendarReceipt: Decodable {
+    struct Source: Decodable {
+        enum Status: String, Decodable { case checked, stale, unavailable }
+        let symbol: String
+        let sourceUrl: String
+        let status: Status
+        let checkedAt: String?
+    }
+
+    struct Event: Decodable {
+        enum Kind: String, Decodable { case monthlySales = "monthly_sales", earningsCall = "earnings_call" }
+        let id: String
+        let symbol: String
+        let kind: Kind
+        let startsAt: String
+        let periodEnd: String?
+        let fiscalPeriod: String?
+        let sourceUrl: URL
+    }
+
+    static let sourcesBySymbol = [
+        "TSM": "https://investor.tsmc.com/english/financial-calendar",
+        "AVGO": "https://investors.broadcom.com/company-information/events-presentations",
+        "AMD": "https://ir.amd.com/news-events/ir-calendar",
+    ]
+    static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488"]
+    let schemaVersion: String
+    let sources: [Source]
+    let events: [Event]
+
+    func validate(requested: Set<String>, now: Date) throws {
+        let margin: TimeInterval = 300
+        guard schemaVersion == "issuer-calendar-v1", !requested.isEmpty,
+              requested == Set(sources.map(\.symbol)), sources.count == requested.count,
+              events.count <= 20 * sources.count, Set(events.map(\.id)).count == events.count,
+              events.allSatisfy({ requested.contains($0.symbol) }) else { throw OwnerResearchError.invalidResponse }
+        for source in sources {
+            guard source.sourceUrl == Self.sourcesBySymbol[source.symbol] else { throw OwnerResearchError.invalidResponse }
+            let events = events.filter { $0.symbol == source.symbol }
+            let checked = source.checkedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+            if source.checkedAt != nil, checked.map({ $0 <= now.addingTimeInterval(margin) }) != true {
+                throw OwnerResearchError.invalidResponse
+            }
+            if source.status == .unavailable {
+                guard events.isEmpty else { throw OwnerResearchError.invalidResponse }
+                continue
+            }
+            guard let checked, now.timeIntervalSince(checked) <= 24 * 3600 + margin, events.count <= 20 else {
+                throw OwnerResearchError.invalidResponse
+            }
+            for event in events {
+                guard let start = OwnerFilingCheckValidator.timestamp(event.startsAt), start >= checked,
+                      start >= now.addingTimeInterval(-margin), start <= now.addingTimeInterval(400 * 86_400 + margin),
+                      Self.valid(event) else { throw OwnerResearchError.invalidResponse }
+            }
+        }
+    }
+
+    private static func valid(_ event: Event) -> Bool {
+        let url = event.sourceUrl.absoluteString
+        switch (event.symbol, event.kind) {
+        case ("TSM", .monthlySales):
+            guard let period = event.periodEnd, period.count == 10,
+                  OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil else { return false }
+            return url == sourcesBySymbol["TSM"] && event.fiscalPeriod == nil && event.id == "tsm-sales-\(period)"
+        case ("AVGO", .earningsCall), ("AMD", .earningsCall):
+            let fields = event.id.split(separator: "-")
+            guard fields.count == 4, fields[0] == event.symbol.lowercased(), fields[3] == "call",
+                  fields[1].range(of: #"\Afy[0-9]{4}\z"#, options: .regularExpression) != nil,
+                  fields[2].range(of: #"\Aq[1-4]\z"#, options: .regularExpression) != nil,
+                  event.fiscalPeriod == "Fiscal \(fields[1].dropFirst(2)) · Q\(fields[2].dropFirst())",
+                  event.periodEnd == nil else { return false }
+            let path = event.symbol == "AVGO" ? #"\Ahttps://investors\.broadcom\.com/events/event-details/"#
+                                             : #"\Ahttps://ir\.amd\.com/news-events/ir-calendar/detail/"#
+            return url.range(of: path + #"[a-z0-9-]{1,180}\z"#, options: .regularExpression) != nil
+        default: return false
+        }
+    }
+}
+
 struct IssuerHeadlineReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case available, stale, unavailable }
