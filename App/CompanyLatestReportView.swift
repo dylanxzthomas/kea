@@ -239,9 +239,16 @@ struct CompanyMonthlyReportSection: View {
 
 private struct TSMMonthlyHistoryReader: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedMonth: String?
     let reports: [OwnerFilingWatch.VerifiedMonthlyRevenue]
+
+    private var labelledMonths: [String] {
+        let months = reports.map(\.currentEnd)
+        guard months.count > 3, let first = months.first, let last = months.last else { return months }
+        return [last, months[months.count / 2], first]
+    }
 
     var body: some View {
         NavigationStack {
@@ -255,7 +262,16 @@ private struct TSMMonthlyHistoryReader: View {
                                 .foregroundStyle(point.currentEnd == report.currentEnd ? Palette.focus : Palette.focus.opacity(0.27))
                                 .accessibilityLabel(ResearchDate.display(point.currentEnd))
                         }
-                        .chartXAxis(.hidden)
+                        .chartXAxis {
+                            AxisMarks(values: labelledMonths) { tick in
+                                if let end = tick.as(String.self), let date = ResearchDate.parse(end) {
+                                    AxisValueLabel {
+                                        Text(date.formatted(.dateTime.month(.abbreviated).year(.twoDigits).locale(locale)))
+                                            .foregroundStyle(Palette.muted)
+                                    }
+                                }
+                            }
+                        }
                         .chartXSelection(value: $selectedMonth)
                         .frame(height: 176)
                         .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: report.currentEnd)
