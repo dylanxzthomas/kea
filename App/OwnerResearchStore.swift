@@ -26,6 +26,7 @@ struct OwnerResearchLoaders {
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
+    var brokerageConnect: (() async throws -> BrokerageConnectReceipt?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
@@ -56,6 +57,7 @@ struct OwnerResearchLoaders {
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         brokerageHistory = { try await client.brokerageHistory(account: $0) }
+        brokerageConnect = { try await client.brokerageConnect() }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
@@ -89,6 +91,7 @@ struct OwnerResearchLoaders {
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
+         brokerageConnect: (() async throws -> BrokerageConnectReceipt?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
@@ -107,6 +110,7 @@ struct OwnerResearchLoaders {
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
         self.brokerageHistory = brokerageHistory
+        self.brokerageConnect = brokerageConnect
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
@@ -791,6 +795,41 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, session == sessionID else { throw CancellationError() }
         try receipt?.validate(now: now())
         return receipt
+    }
+
+    /// The session with a Connect request in flight, so a second tap can't open a second portal.
+    private var brokerageConnectSession: UUID?
+
+    /// Starts SnapTrade's read-only Connection Portal for the current session, only from an explicit tap.
+    /// Reading or refreshing Portfolio never calls this. A completion that crosses a disconnect, a session
+    /// switch or cancellation is discarded. The returned link is held only in memory by the caller.
+    func openBrokerageConnection() async throws -> BrokerageConnectOutcome {
+        try Task.checkCancellation()
+        guard isConnected else { throw CancellationError() }
+        guard let loader = loaders?.brokerageConnect else { return .unsupported }
+        let session = sessionID
+        guard brokerageConnectSession != session else { return .inProgress }
+        brokerageConnectSession = session
+        defer { if brokerageConnectSession == session { brokerageConnectSession = nil } }
+        let receipt: BrokerageConnectReceipt?
+        do { receipt = try await loader() }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, session == sessionID else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard let receipt else { return .unsupported }
+        let portal = try receipt.portal()
+        switch receipt.status {
+        case .available:
+            guard let portal else { throw OwnerResearchError.invalidResponse }
+            return .portal(portal)
+        case .notConfigured: return .notConfigured
+        case .tryAgain: return .tryAgain
+        case .unavailable: return .unavailable
+        }
     }
 
     func readBrokerageHistory(account: String) async throws -> BrokerageValueHistory? {

@@ -231,6 +231,18 @@ final class OwnerResearchAPIClient {
         catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
     }
 
+    /// Opens a read-only SnapTrade Connection Portal on the private server. Called only from an explicit
+    /// Connect tap; the body is exactly `{}`. Nil from an older server without the route (404, 405, 501).
+    func brokerageConnect() async throws -> BrokerageConnectReceipt? {
+        do {
+            let receipt: BrokerageConnectReceipt = try await send(method: "POST", path: "owner/v1/brokerage-connect",
+                                                                  body: Data("{}".utf8), accepted: [200])
+            _ = try receipt.portal()
+            return receipt
+        } catch OwnerResearchError.draftUnavailable { return nil }
+        catch OwnerResearchError.serverStatus(let code) where code == 405 || code == 501 { return nil }
+    }
+
     func brokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
         do {
             let receipt: BrokeragePortfolioReceipt = try await get(path: "owner/v1/brokerage")

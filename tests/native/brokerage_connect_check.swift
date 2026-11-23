@@ -1,0 +1,230 @@
+import Foundation
+
+/// Offline checks for Portfolio → Connect a brokerage (CLAUDE-88): the SnapTrade portal URL rules, every
+/// `brokerage-connect-v1` state, explicit initiation in the transport, older servers, and stale completions.
+/// Authored receipts, a stub transport and fake loaders only; no provider request is made.
+final class ConnectStubProtocol: URLProtocol {
+    nonisolated(unsafe) static var body = Data()
+    nonisolated(unsafe) static var status = 200
+    nonisolated(unsafe) static var requests: [(request: URLRequest, body: Data?)] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var sent = request.httpBody
+        if sent == nil, let stream = request.httpBodyStream {
+            stream.open()
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+            stream.close()
+            sent = data
+        }
+        Self.requests.append((request, sent))
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@main enum BrokerageConnectCheck {
+    // The backend test's authored portal link, with a literal "+" in the token.
+    static let portal = "https://app.snaptrade.com/snapTrade/redeemToken?token=Fictional+Value%3D&sessionId=217c8734-8470-4a3e-a18f-57c3f2ee6601"
+
+    static func receipt(_ status: String, url: Any? = nil, schema: String = "brokerage-connect-v1") throws -> BrokerageConnectReceipt {
+        try ResearchJSON.decoder.decode(BrokerageConnectReceipt.self, from: JSONSerialization.data(withJSONObject:
+            ["schema_version": schema, "status": status, "portal_url": url ?? NSNull()]))
+    }
+
+    static func body(_ status: String, url: Any? = nil) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["schema_version": "brokerage-connect-v1", "status": status, "portal_url": url ?? NSNull()])
+    }
+
+    @MainActor static func main() async throws {
+        // MARK: Portal URL: positive cases.
+        let token = String(repeating: "A", count: 2047) + "="
+        let accepted = [
+            portal,
+            "https://app.snaptrade.com/snapTrade/redeemToken?token=abc-_DEF0123",
+            "https://app.snaptrade.com/snapTrade/redeemToken?clientId=KEA-PERSONAL&token=a/b%2Bc==&broker=ALPACA&connectionPortalVersion=v4&sessionId=s-1",
+            "https://app.snaptrade.com/snapTrade/redeemToken?token=" + token,
+        ]
+        for text in accepted { precondition(BrokerageConnectReceipt.portalURL(text) != nil, "rejected a valid portal: \(text.prefix(80))") }
+        precondition(BrokerageConnectReceipt.portalURL(portal)?.absoluteString == portal, "the original link is opened unchanged")
+
+        // MARK: Portal URL: negative cases.
+        let base = "https://app.snaptrade.com/snapTrade/redeemToken?token=abc"
+        let rejected: [(String, String)] = [
+            ("not HTTPS", portal.replacingOccurrences(of: "https://", with: "http://")),
+            ("uppercase scheme", portal.replacingOccurrences(of: "https://", with: "HTTPS://")),
+            ("other host", portal.replacingOccurrences(of: ".com/", with: ".com.example/")),
+            ("trailing-dot host", portal.replacingOccurrences(of: ".com/", with: ".com./")),
+            ("credentials", portal.replacingOccurrences(of: "https://", with: "https://user:pass@")),
+            ("authority swap", portal.replacingOccurrences(of: ".com/", with: ".com@other.net/")),
+            ("port", portal.replacingOccurrences(of: ".com/", with: ".com:443/")),
+            ("other path", portal.replacingOccurrences(of: "redeemToken", with: "forward")),
+            ("path case", portal.replacingOccurrences(of: "redeemToken", with: "RedeemToken")),
+            ("extra path", portal.replacingOccurrences(of: "redeemToken?", with: "redeemToken/x?")),
+            ("fragment", portal + "#"),
+            ("fragment text", portal + "#done"),
+            ("duplicate token", portal + "&token=duplicate"),
+            ("unknown key", portal + "&customRedirect=https://other.net"),
+            ("encoded key", "https://app.snaptrade.com/snapTrade/redeemToken?tok%65n=abc"),
+            ("duplicate optional key", base + "&broker=A&broker=B"),
+            ("control in token", portal.replacingOccurrences(of: "Value", with: "%0A")),
+            ("space for plus", portal.replacingOccurrences(of: "+", with: "%20")),
+            ("non-base64 token", base + "!"),
+            ("long token", "https://app.snaptrade.com/snapTrade/redeemToken?token=" + token + "A"),
+            ("empty token", "https://app.snaptrade.com/snapTrade/redeemToken?token="),
+            ("no token", "https://app.snaptrade.com/snapTrade/redeemToken?sessionId=abc"),
+            ("no query", "https://app.snaptrade.com/snapTrade/redeemToken"),
+            ("field without value", base + "&broker"),
+            ("empty optional value", base + "&broker="),
+            ("trailing separator", base + "&"),
+            ("invalid escape", base + "&broker=%ZZ"),
+            ("non-ASCII", base + "&broker=é"),
+            ("whitespace", base + " "),
+            ("six fields", base + "&clientId=a&broker=b&connectionPortalVersion=c&sessionId=d&extra=e"),
+        ]
+        for (name, text) in rejected { precondition(BrokerageConnectReceipt.portalURL(text) == nil, "accepted an unsafe portal: \(name)") }
+
+        // MARK: Receipt states.
+        let availablePortal = try receipt("available", url: portal).portal()
+        precondition(availablePortal?.absoluteString == portal)
+        for status in ["not_configured", "try_again", "unavailable"] {
+            let none = try receipt(status).portal()
+            precondition(none == nil, status)
+            do { _ = try receipt(status, url: portal).portal(); preconditionFailure("only available may carry a URL: \(status)") } catch {}
+        }
+        for bad in [{ try receipt("available").portal() }, { try receipt("available", url: base.replacingOccurrences(of: "https", with: "http")).portal() },
+                    { try receipt("available", url: portal, schema: "brokerage-connect-v2").portal() }] as [() throws -> URL?] {
+            do { _ = try bad(); preconditionFailure("unsafe receipt accepted") } catch {}
+        }
+        precondition((try? receipt("connected")) == nil, "an unknown status doesn't decode")
+        precondition((try? receipt("available", url: 7)) == nil, "a non-string URL doesn't decode")
+
+        // MARK: Transport: one explicit POST {} with the private bearer; older servers.
+        let client = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "f", count: 64),
+                                                session: OwnerResearchTransport.makeSession(protocolClasses: [ConnectStubProtocol.self]))
+        ConnectStubProtocol.body = try body("available", url: portal)
+        let opened = try await client.brokerageConnect()
+        let openedPortal = try opened?.portal()
+        precondition(openedPortal?.absoluteString == portal)
+        let sent = ConnectStubProtocol.requests.last!
+        precondition(sent.request.httpMethod == "POST" && sent.request.url?.path == "/owner/v1/brokerage-connect" && sent.request.url?.query == nil
+                     && sent.body == Data("{}".utf8) && sent.request.value(forHTTPHeaderField: "Content-Type") == "application/json"
+                     && sent.request.value(forHTTPHeaderField: "Authorization") == "Bearer " + String(repeating: "f", count: 64),
+                     "an exact explicit POST to the private server")
+        precondition(ConnectStubProtocol.requests.count == 1)
+        for code in [404, 405, 501] {
+            ConnectStubProtocol.status = code
+            ConnectStubProtocol.body = Data(#"{"error":"Not found"}"#.utf8)
+            let old = try await client.brokerageConnect()
+            precondition(old == nil, "older server \(code)")
+        }
+        ConnectStubProtocol.status = 503
+        do { _ = try await client.brokerageConnect(); preconditionFailure("503 is a failure") } catch {}
+        ConnectStubProtocol.status = 200
+        ConnectStubProtocol.body = try body("available", url: portal + "#x")
+        do { _ = try await client.brokerageConnect(); preconditionFailure("an unsafe portal from the server") } catch {}
+        // Reading Portfolio never reaches the connect route.
+        ConnectStubProtocol.requests = []
+        ConnectStubProtocol.body = Data(#"{"schema_version":"brokerage-portfolio-v1","status":"not_configured","source":null,"retrieved_at":null,"accounts":[]}"#.utf8)
+        _ = try await client.brokeragePortfolio()
+        precondition(ConnectStubProtocol.requests.allSatisfy { $0.request.url?.path != "/owner/v1/brokerage-connect" && $0.request.httpMethod == "GET" })
+
+        // MARK: Store: explicit initiation, states, reentry and stale completions.
+        var answer: BrokerageConnectReceipt? = try receipt("available", url: portal)
+        var connects = 0
+        var delay: Duration = .zero
+        let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: files) }
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: files), factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
+                                 draft: { _, _ in throw OwnerResearchError.offline },
+                                 brokeragePortfolio: {
+                                     try ResearchJSON.decoder.decode(BrokeragePortfolioReceipt.self, from: Data(#"{"schema_version":"brokerage-portfolio-v1","status":"not_configured","source":null,"retrieved_at":null,"accounts":[]}"#.utf8))
+                                 },
+                                 brokerageConnect: {
+                                     connects += 1
+                                     let value = answer
+                                     try await Task.sleep(for: delay)
+                                     return value
+                                 })
+        })
+        func connect() async throws {
+            try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "e", count: 64))
+            for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        do { _ = try await store.openBrokerageConnection(); preconditionFailure("disconnected") } catch is CancellationError {}
+        try await connect()
+        _ = try await store.readBrokeragePortfolio()
+        _ = try await store.readBrokeragePortfolio()
+        precondition(connects == 0, "opening or refreshing Portfolio never creates a link")
+        let outcome = try await store.openBrokerageConnection()
+        precondition(outcome == .portal(URL(string: portal)!) && connects == 1)
+        let states: [(String, BrokerageConnectOutcome)] = [("not_configured", .notConfigured), ("try_again", .tryAgain), ("unavailable", .unavailable)]
+        for (status, expected) in states {
+            answer = try receipt(status)
+            let value = try await store.openBrokerageConnection()
+            precondition(value == expected, status)
+        }
+        answer = nil
+        let older = try await store.openBrokerageConnection()
+        precondition(older == .unsupported, "older server")
+        answer = try receipt("available", url: portal)
+
+        // Reentry: a second tap while opening doesn't start a second portal.
+        delay = .milliseconds(150)
+        let first = Task { try await store.openBrokerageConnection() }
+        try await Task.sleep(for: .milliseconds(30))
+        let second = try await store.openBrokerageConnection()
+        precondition(second == .inProgress)
+        let firstValue = try await first.value
+        precondition(firstValue == .portal(URL(string: portal)!))
+        let after = connects
+        let retry = try await store.openBrokerageConnection()
+        precondition(retry == .portal(URL(string: portal)!) && connects == after + 1, "retry after completion")
+
+        // A completion that crosses a disconnect or a session switch is discarded.
+        let crossing = Task { try await store.openBrokerageConnection() }
+        try await Task.sleep(for: .milliseconds(30))
+        store.disconnect()
+        do { _ = try await crossing.value; preconditionFailure("crossed a disconnect") } catch is CancellationError {}
+        try await connect()
+        let switching = Task { try await store.openBrokerageConnection() }
+        try await Task.sleep(for: .milliseconds(30))
+        store.disconnect()
+        try await connect()
+        do { _ = try await switching.value; preconditionFailure("crossed a session switch") } catch is CancellationError {}
+        let cancelled = Task { try await store.openBrokerageConnection() }
+        try await Task.sleep(for: .milliseconds(30))
+        cancelled.cancel()
+        do { _ = try await cancelled.value; preconditionFailure("cancelled") } catch is CancellationError {}
+        delay = .zero
+        let fresh = try await store.openBrokerageConnection()
+        precondition(fresh == .portal(URL(string: portal)!), "a new session isn't blocked by an abandoned request")
+        // A malformed receipt from a fake loader is still refused by the store.
+        answer = try receipt("available", url: portal.replacingOccurrences(of: "https", with: "http"))
+        do { _ = try await store.openBrokerageConnection(); preconditionFailure("unsafe portal through the store") } catch {}
+
+        // A store without the loader keeps existing behavior.
+        let plainFiles = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: plainFiles) }
+        let plain = OwnerResearchStore(files: ResearchFileStore(directory: plainFiles), factory: { _, _ in
+            OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
+                                 draft: { _, _ in throw OwnerResearchError.offline })
+        })
+        try plain.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "e", count: 64))
+        for _ in 0..<200 where !plain.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        let none = try await plain.openBrokerageConnection()
+        precondition(none == .unsupported)
+
+        print("Brokerage connect: 4 valid and 30 unsafe portal URLs, every receipt state, exact explicit POST {} with the private bearer, older 404/405/501 and 503, Portfolio reads never connect, reentry, disconnect, session switch, cancellation and malformed receipts passed.")
+    }
+}

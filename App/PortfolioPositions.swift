@@ -1181,6 +1181,17 @@ private struct LinkedBrokerageAccounts: View {
     @State private var scope = "all"
     @State private var pass = 0
     @State private var showConnection = false
+    /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
+    @State private var snapshotPass = 0
+    @State private var connect: ConnectState = .idle
+    /// The short-lived portal link, held only in memory while the browser is open.
+    @State private var portal: PortalLink?
+
+    private struct PortalLink: Identifiable { let id = UUID(); let url: URL; let session: UUID }
+
+    private enum ConnectState: Equatable {
+        case idle, opening, returned, tryAgain, unavailable, failed, notConfigured, unsupported
+    }
 
     @State private var quotes: [String: MarketSnapshot] = [:]
     @State private var quotedRequest: QuoteRequest?
@@ -1260,8 +1271,16 @@ private struct LinkedBrokerageAccounts: View {
             }
         }
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
+        // counts as success: the accounts are simply read again.
+        .fullScreenCover(item: $portal, onDismiss: {
+            guard owner.isConnected else { connect = .idle; return }
+            connect = .returned
+            snapshotPass += 1
+        }) { link in SafariView(url: link.url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in portal = nil; connect = .idle }
         .privacySensitive()
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)") { await load() }
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)|\(snapshotPass)") { await load() }
         .task(id: scenePhase == .active ? quoteRequest : nil) {
             guard scenePhase == .active, let request = quoteRequest else { return }
             await trackPrices { await readQuotes(for: request) }
@@ -1366,6 +1385,7 @@ private struct LinkedBrokerageAccounts: View {
         }
         if receipt.accounts.isEmpty {
             Text("No brokerage accounts are linked.")
+            connectSection(title: "Connect a brokerage", dashboard: false)
             setupHelp
         } else {
             Picker("Account", selection: $scope) {
@@ -1445,6 +1465,69 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 Hairline()
             }
+            connectSection(title: "Link another brokerage", dashboard: true)
+        }
+    }
+
+    /// An explicit Connect action. Opening or refreshing Portfolio never starts one.
+    /// `dashboard` adds the SnapTrade dashboard link when this desk can't open the portal and the setup help isn't already shown.
+    @ViewBuilder private func connectSection(title: String, dashboard: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if connect == .opening {
+                ProgressView("Opening SnapTrade").frame(minHeight: 44)
+            } else {
+                Button(title) { Task { await openPortal() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(portal != nil)
+                    .accessibilityIdentifier("brokerage.connect")
+            }
+            Text("Opens SnapTrade, where you choose a brokerage and grant read-only access. Kea can read holdings and balances but can’t place trades or move money.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if let note = connectNote {
+                Text(note).font(.footnote).foregroundStyle(connect == .returned ? Palette.muted : Palette.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if dashboard && (connect == .unsupported || connect == .notConfigured) {
+                Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var connectNote: String? {
+        switch connect {
+        case .idle, .opening: nil
+        case .returned: "Accounts were read again. If you finished linking in SnapTrade and don’t see a new account yet, refresh again in a moment."
+        case .tryAgain: "SnapTrade is already opening a connection. Try again in a few seconds."
+        case .unavailable: "SnapTrade couldn’t open a connection. Try again."
+        case .failed: "The connection couldn’t be opened. Try again."
+        case .notConfigured: "Brokerage connection isn’t set up on this private desk."
+        case .unsupported: "This private desk can’t open SnapTrade from Kea. Link accounts from the SnapTrade dashboard instead."
+        }
+    }
+
+    @MainActor private func openPortal() async {
+        guard connect != .opening, portal == nil, owner.isConnected else { return }
+        let session = owner.sessionID
+        connect = .opening
+        do {
+            let outcome = try await owner.openBrokerageConnection()
+            guard owner.isConnected, session == owner.sessionID else { connect = .idle; return }
+            switch outcome {
+            case .portal(let url):
+                connect = .idle
+                portal = PortalLink(url: url, session: session)
+            case .inProgress: connect = .tryAgain
+            case .tryAgain: connect = .tryAgain
+            case .unavailable: connect = .unavailable
+            case .notConfigured: connect = .notConfigured
+            case .unsupported: connect = .unsupported
+            }
+        } catch is CancellationError {
+            connect = .idle
+        } catch {
+            connect = owner.isConnected && session == owner.sessionID ? .failed : .idle
         }
     }
 

@@ -678,6 +678,75 @@ struct AnalystWireSnapshot: Decodable {
     }
 }
 
+/// `brokerage-connect-v1`: a short-lived SnapTrade Connection Portal link opened only by an explicit tap.
+/// The link grants nothing by itself: the reader gives read-only consent in SnapTrade's own pages. It is
+/// never logged, stored or shown as text, and it carries no Kea credential.
+struct BrokerageConnectReceipt: Decodable {
+    enum Status: String, Decodable { case available, notConfigured = "not_configured", tryAgain = "try_again", unavailable }
+
+    let schemaVersion: String
+    let status: Status
+    let portalUrl: String?
+
+    /// The portal for `available`; nil for every other status. Throws when the receipt breaks either rule.
+    func portal() throws -> URL? {
+        guard schemaVersion == "brokerage-connect-v1" else { throw OwnerResearchError.invalidResponse }
+        guard status == .available else {
+            guard portalUrl == nil else { throw OwnerResearchError.invalidResponse }
+            return nil
+        }
+        guard let raw = portalUrl, let url = Self.portalURL(raw) else { throw OwnerResearchError.invalidResponse }
+        return url
+    }
+
+    static let portalPrefix = "https://app.snaptrade.com/snapTrade/redeemToken?"
+    static let optionalKeys: Set<String> = ["clientId", "broker", "connectionPortalVersion", "sessionId"]
+
+    /// Only the provider's exact token-redemption page: HTTPS `app.snaptrade.com` with no credentials or port,
+    /// path `/snapTrade/redeemToken`, no fragment, one nonempty base64 or base64url `token` of at most 2,048
+    /// characters, and only distinct known optional keys. A raw `+` in a value is a literal `+`.
+    static func portalURL(_ text: String) -> URL? {
+        guard (1...3072).contains(text.utf8.count), text.utf8.allSatisfy({ (0x21...0x7E).contains($0) }),
+              !text.contains("#"), text.hasPrefix(portalPrefix) else { return nil }
+        let query = text.dropFirst(portalPrefix.count)
+        let fields = query.split(separator: "&", omittingEmptySubsequences: false)
+        guard (1...5).contains(fields.count) else { return nil }
+        var seen = Set<String>()
+        var token: String?
+        for field in fields {
+            let parts = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            // Percent-decoding leaves a raw "+" as a literal "+", as the server requires; it is never a space.
+            guard parts.count == 2, let value = String(parts[1]).removingPercentEncoding,
+                  !value.isEmpty, value.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else { return nil }
+            let key = String(parts[0])
+            guard seen.insert(key).inserted else { return nil }
+            if key == "token" {
+                guard value.utf8.count <= 2048,
+                      value.range(of: #"\A[A-Za-z0-9+/=_-]+\z"#, options: .regularExpression) != nil else { return nil }
+                token = value
+            } else {
+                guard optionalKeys.contains(key), value.utf8.count <= 512 else { return nil }
+            }
+        }
+        guard token != nil, let url = URL(string: text), url.scheme == "https", url.host == "app.snaptrade.com",
+              url.port == nil, url.user == nil, url.password == nil, url.path == "/snapTrade/redeemToken", url.fragment == nil
+        else { return nil }
+        return url
+    }
+}
+
+/// What a Connect tap produced for the session that asked.
+enum BrokerageConnectOutcome: Equatable {
+    case portal(URL)
+    /// An older server without the route (404, 405 or 501).
+    case unsupported
+    case notConfigured
+    case tryAgain
+    case unavailable
+    /// A connection request is already opening for this session.
+    case inProgress
+}
+
 struct BrokeragePortfolioReceipt: Decodable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
     struct Account: Decodable, Identifiable {
