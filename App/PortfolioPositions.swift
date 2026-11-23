@@ -475,14 +475,15 @@ struct PortfolioChangesSection: View {
     private var visible: Bool { router.tab == .portfolio && router.portfolio.isEmpty && scenePhase == .active }
 
     var body: some View {
-        Group {
-            if owner.isConnected, !scope.isEmpty, let result, result.key == key {
-                VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
+                SectionHeader(title: "What changed")
+                if let result, result.key == key {
                     if result.changes.isEmpty {
-                        Text("No recent filings from these holdings.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text(result.partial ? "Complete filing coverage is unavailable." : "No recent filings from these holdings.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.quiet")
                     } else {
-                        SectionHeader(title: "What changed")
                         ForEach(Array(result.changes.enumerated()), id: \.element.id) { index, change in
                             row(change, compact: index > 0)
                         }
@@ -492,14 +493,17 @@ struct PortfolioChangesSection: View {
                                                      : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included.")
                             .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
-                    if result.partial {
+                    if result.partial && !result.changes.isEmpty {
                         Text("Some filing checks couldn’t be read, so this may be incomplete.")
                             .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
+                } else {
+                    ProgressView("Reading holdings filings").font(.footnote)
                 }
-                .accessibilityIdentifier("portfolio.changes")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolio.changes")
         .task(id: Trigger(key: key, visible: visible)) { await read() }
     }
 
@@ -539,12 +543,23 @@ struct PortfolioChangesSection: View {
         var listed: [HeldSECFilingReceipt.Entry] = []
         var partial = false
         if !requested.scope.companies.isEmpty {
-            do { watch = try await owner.readFilingWatch() }
+            do {
+                watch = try await owner.readFilingWatch()
+                let checked = Set((watch?.issuers ?? []).filter { $0.checkedAt != nil }.map(\.cik))
+                partial = watch?.status != .active || !Set(requested.scope.companies.map(\.cik)).isSubset(of: checked)
+            }
             catch is CancellationError { return }
             catch { partial = true }
         }
         for batch in LinkedAccountPricing.batches(requested.scope.listings) {
-            do { listed += try await owner.readHeldSECFilings(batch)?.results ?? [] }
+            do {
+                if let receipt = try await owner.readHeldSECFilings(batch) {
+                    listed += receipt.results
+                    partial = partial || receipt.results.contains(where: { $0.status != .available })
+                } else {
+                    partial = true
+                }
+            }
             catch is CancellationError { return }
             catch { partial = true }
         }
