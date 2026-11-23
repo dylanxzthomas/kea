@@ -15,6 +15,8 @@ import Foundation
             let name = company.symbol
             // Exact issuer identity: the profile's CIK is the listing's; another CIK never matches.
             precondition(profile.cik == company.cik, name)
+            guard let background = profile.background else { fatalError("\(name) has no sourced history") }
+            precondition(!background.text.isEmpty && URL(string: background.sourceURL)?.scheme == "https", name)
             precondition(CompanyAboutProfile.lookup(.init(symbol: company.symbol, name: company.name, cik: "0000000001")) == nil, name)
             // Consistent sections.
             precondition(!profile.whatItDoes.isEmpty && !profile.howItMakesMoney.isEmpty && profile.howItMakesMoney.allSatisfy { !$0.isEmpty }, name)
@@ -51,7 +53,8 @@ import Foundation
         // Share classes: one issuer, its own listing fact per class.
         let goog = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOG" }!)!
         let googl = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOGL" }!)!
-        precondition(goog.cik == googl.cik && goog.whatItDoes == googl.whatItDoes && goog.listing != googl.listing)
+        precondition(goog.cik == googl.cik && goog.whatItDoes == googl.whatItDoes &&
+                     goog.listing != googl.listing && goog.background == googl.background)
         // Dated attribution.
         let nvda = CompanyAboutProfile.lookup(directory.first { $0.symbol == "NVDA" }!)!
         precondition(nvda.attribution(locale: Locale(identifier: "en_US")) == "From the NVIDIA FY2026 annual report, fiscal year ended Jan 25, 2026.")
@@ -62,6 +65,6 @@ import Foundation
         let tsm = CompanyAboutProfile.lookup(directory.first { $0.symbol == "TSM" }!)!
         precondition(tsm.listing.map(\.label) == ["U.S. listing"] && !tsm.operations.contains { $0.value.contains("ADS") })
 
-        print("Company About profiles: \(covered.count) covered listings with exact issuer identity, consistent sections, no figures or years, listing facts kept apart, SEC archive sources dated by their period, and share-class listing facts passed.")
+        print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }
 }

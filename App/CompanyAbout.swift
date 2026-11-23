@@ -1,9 +1,6 @@
 import Foundation
 
-/// A company's business profile, drawn from the linked original annual report, quarterly report or
-/// prospectus. Every profile has the same structure: what it does, how it makes money, operating
-/// facts, and listing facts kept apart from operating ones. Claims come only from the cited filing;
-/// anything it wasn't checked for (such as company history) is left out rather than written.
+/// A company's business profile, with separate sources for operating disclosures and its history.
 /// Share-class details are keyed by ticker; the company must match the expected SEC issuer.
 struct CompanyAboutProfile {
     enum Source: Equatable {
@@ -15,6 +12,12 @@ struct CompanyAboutProfile {
     struct Fact: Equatable {
         let label: String
         let value: String
+    }
+
+    struct Background: Equatable {
+        let text: String
+        let sourceTitle: String
+        let sourceURL: String
     }
 
     let cik: String
@@ -36,6 +39,35 @@ struct CompanyAboutProfile {
     }
 
     static var symbols: [String] { profiles.keys.sorted() }
+
+    var background: Background? { Self.backgrounds[cik] }
+
+    private static let backgrounds: [String: Background] = [
+        "0001045810": .init(text: "NVIDIA started in 1993 with a focus on 3D graphics for games and multimedia. It introduced its first GPU in 1999.",
+                            sourceTitle: "NVIDIA corporate timeline", sourceURL: "https://www.nvidia.com/en-in/about-nvidia/corporate-timeline/"),
+        "0000320193": .init(text: "Apple began in 1976. Its early products included the Apple II and Macintosh, and it later expanded into mobile devices and services.",
+                            sourceTitle: "Apple’s fiftieth anniversary", sourceURL: "https://www.apple.com/newsroom/2026/03/apple-to-celebrate-50-years-of-thinking-different/"),
+        "0001652044": .init(text: "Alphabet became Google’s parent in October 2015, when Google reorganized under a holding company.",
+                            sourceTitle: "Alphabet’s 2015 annual report", sourceURL: "https://abc.xyz/assets/investor/static/pdf/2015_alphabet_annual_report.pdf"),
+        "0001046179": .init(text: "Morris Chang founded TSMC in 1987 around a dedicated foundry model that makes chips for other companies.",
+                            sourceTitle: "About TSMC", sourceURL: "https://www.tsmc.com/english/aboutTSMC"),
+        "0002130357": .init(text: "Anthropic began as an AI research lab in 2021 and launched Claude commercially in 2023.",
+                            sourceTitle: "Anthropic IPO prospectus", sourceURL: "https://ipo.anthropic.com/documents/us/prospectus.pdf"),
+        "0000789019": .init(text: "Bill Gates and Paul Allen started Microsoft in 1975 to write software for the Altair 8800, an early personal computer.",
+                            sourceTitle: "Microsoft corporate history", sourceURL: "https://news.microsoft.com/about/"),
+        "0001018724": .init(text: "Amazon began in 1994 and opened its online bookstore in July 1995.",
+                            sourceTitle: "Amazon’s early history", sourceURL: "https://www.aboutamazon.com/news/workplace/first-amazon-office-jeff-bezos-garage"),
+        "0001326801": .init(text: "Facebook launched in 2004. The company introduced the Meta name in 2021 to bring its apps and technology initiatives under one brand.",
+                            sourceTitle: "Meta’s company announcement", sourceURL: "https://about.fb.com/news/2021/10/facebook-company-is-now-meta/"),
+        "0001318605": .init(text: "Tesla incorporated in 2003 and introduced its first electric vehicle, the Roadster, in 2008.",
+                            sourceTitle: "Tesla’s 2010 annual report", sourceURL: "https://ir.tesla.com/_flysystem/s3/sec/000119312511054847/d10k-gen_0.pdf"),
+        "0000002488": .init(text: "AMD started in Silicon Valley in 1969 as a semiconductor company and went public in 1972.",
+                            sourceTitle: "AMD investor FAQ", sourceURL: "https://ir.amd.com/contacts-faq/faq"),
+        "0001730168": .init(text: "In 2016, Avago acquired Broadcom Corporation. Broadcom Limited became the parent of the combined businesses.",
+                            sourceTitle: "Broadcom’s 2016 fiscal year release", sourceURL: "https://investors.broadcom.com/news-releases/news-release-details/broadcom-limited-announces-fourth-quarter-and-fiscal-year-2016"),
+        "0000909832": .init(text: "Costco opened its first warehouse in Seattle in 1983 and merged with Price Club in 1993.",
+                            sourceTitle: "Costco corporate history", sourceURL: "https://www.costco.com/about.html"),
+    ]
 
     private static let profiles: [String: Self] = [
         "NVDA": .init(
@@ -212,6 +244,15 @@ struct CompanyAboutSection: View {
                 }
                 if !profile.operations.isEmpty {
                     block("Operations") { ForEach(profile.operations, id: \.label) { fact($0) } }
+                }
+                if let background = profile.background, let source = URL(string: background.sourceURL) {
+                    block("Brief history") {
+                        Text(background.text).font(.subheadline).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Link(background.sourceTitle, destination: source)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
                 }
                 block("Listing") {
                     fact(.init(label: "Ticker and SEC issuer", value: "\(company.symbol) · CIK \(company.cik)"))
