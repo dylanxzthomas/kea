@@ -33,8 +33,27 @@ import Foundation
         let next = calendar.date(byAdding: .month, value: 1, to: now)!
         precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
-        precondition(schedule.count == 2 && schedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
-        precondition(schedule.map(\.periodEnd) == ["2026-11-30", "2026-12-31"])
+        let tsmSchedule = schedule.filter { $0.symbol == "TSM" }
+        precondition(schedule.count == 3 && tsmSchedule.count == 2 && tsmSchedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
+        precondition(tsmSchedule.map(\.periodEnd) == ["2026-11-30", "2026-12-31"])
+        let broadcom = records.first { $0.symbol == "AVGO" }!
+        let candidate = ResearchCompany(symbol: "AVGO", name: "Another issuer", cik: "0000000001")
+        let base = [alphabet, company]
+        let expanded = EarningsCalendarEvent.coveredCompanies(priority: base, directory: records)
+        precondition(expanded == base + [broadcom])
+        precondition(EarningsCalendarEvent.coveredCompanies(priority: expanded, directory: records) == expanded)
+        precondition(EarningsCalendarEvent.coveredCompanies(priority: base, directory: [candidate]) == base)
+        precondition(EarningsCalendarEvent.issuerSchedule(companies: [candidate], now: now).isEmpty)
+        let december = EarningsCalendarEvent.inMonth(schedule, month: next, symbol: nil, upcoming: true, calendar: calendar)
+        precondition(december.map(\.symbol) == ["AVGO", "TSM"] && december[0].kind == .earningsCall)
+        let call = december[0]
+        precondition(call.date == ResearchDate.parse("2026-12-09T22:00:00Z"))
+        precondition(call.source?.absoluteString == "https://investors.broadcom.com/news-releases/news-release-details/broadcom-inc-announce-fourth-quarter-and-fiscal-year-2026")
+        precondition(call.periodEnd == nil && call.fiscalPeriod == "Fourth quarter and fiscal year 2026")
+        precondition(EarningsCalendarEvent.inMonth([call], month: next, symbol: "AVGO", upcoming: false, calendar: calendar).isEmpty)
+        precondition(EarningsCalendarEvent.issuerSchedule(companies: [broadcom], now: call.date.addingTimeInterval(1)).isEmpty)
+        precondition(EarningsCalendarEvent.issuerSchedule(companies: [broadcom], now: .distantPast).first?.id == call.id)
+        precondition(EarningsCalendarEvent.examples(companies: [broadcom], today: now, calendar: calendar).allSatisfy { $0.kind != .earningsCall && $0.source == nil })
         precondition(EarningsCalendarEvent.inMonth(schedule, month: next, symbol: "TSM", upcoming: true, calendar: calendar).count == 1)
         precondition(EarningsCalendarEvent.issuerSchedule(companies: [company], now: now).isEmpty)
         let afterDecember = ISO8601DateFormatter().date(from: "2026-12-11T00:00:00Z")!

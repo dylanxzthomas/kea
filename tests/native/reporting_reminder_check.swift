@@ -52,8 +52,16 @@ final class FakeReminderCenter: ReportingReminderCenter {
 
         // Eligibility uses the calendar's actual verified schedule.
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: ResearchCompany.initial, now: now)
-        check(schedule.count == 2 && schedule.allSatisfy { $0.kind == .monthlySales }, "two published TSMC dates")
-        let december = schedule[0]
+        let tsmSales = schedule.filter { $0.kind == .monthlySales && $0.symbol == "TSM" }
+        check(tsmSales.count == 2, "two published TSMC dates")
+        let december = tsmSales[0]
+        let broadcom = schedule.first { $0.kind == .earningsCall && $0.symbol == "AVGO" }!
+        check(R.eligibility(broadcom, sample: true, now: now) == .sample, "no sample call reminder")
+        let callReminder = R.request(for: broadcom, lead: .oneHour, now: now)!
+        check(callReminder.fireDate == ResearchDate.parse("2026-12-09T21:00:00Z") && callReminder.title == "AVGO · Earnings call", "Broadcom hour lead and call identity")
+        let callRoute = R.route(from: callReminder.userInfo as [AnyHashable: Any])
+        check(callRoute?.symbol == "AVGO" && callRoute?.eventID == broadcom.id, "Broadcom reminder routes to the exact scheduled call")
+        check(R.request(for: broadcom, lead: .atEvent, now: broadcom.date) == nil, "elapsed earnings call cannot schedule a reminder")
         check(december.date == ResearchDate.parse("2026-12-10T05:30:00Z"), "fixed instant from the +08:00 listing")
         check(R.eligibility(december, sample: false, now: now) == .eligible, "verified future event is eligible")
         check(R.eligibility(december, sample: true, now: now) == .sample, "never in the fictional calendar")
@@ -137,7 +145,7 @@ final class FakeReminderCenter: ReportingReminderCenter {
 
         ok = await store.schedule(december, lead: .oneDay, sample: false); check(ok, "change lead")
         check(center.requests.count == 1 && store.status(of: december) == .scheduled(.oneDay, R.fireDate(for: december, lead: .oneDay)), "one reminder per event, replaced")
-        check(store.status(of: schedule[1]) == .none, "January event independent")
+        check(store.status(of: tsmSales[1]) == .none, "January event independent")
 
         // Moved: the same event id now lists another time.
         let moved = event(december.id, at: december.date.addingTimeInterval(86_400))
@@ -145,7 +153,7 @@ final class FakeReminderCenter: ReportingReminderCenter {
         check(R.eligibility(moved, sample: false, now: now) == .eligible, "moved event can be rescheduled")
 
         // Orphans: an event the issuer removed or re-listed under a new id.
-        check(R.orphans(pending: store.pending, events: [schedule[1]], now: now).map(\.identifier) == [id], "orphan detected")
+        check(R.orphans(pending: store.pending, events: [tsmSales[1]], now: now).map(\.identifier) == [id], "orphan detected")
         check(R.orphans(pending: store.pending, events: schedule, now: now).isEmpty, "no orphan while listed")
 
         // Foreign requests are ignored.
