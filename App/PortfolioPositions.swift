@@ -1118,6 +1118,7 @@ private struct PositionEditor: View {
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
+    @Environment(\.scenePhase) private var scenePhase
     var embedded = false
     let openCompany: ((String) -> Void)?
     @State private var state: LoadState = .loading
@@ -1136,8 +1137,7 @@ private struct LinkedBrokerageAccounts: View {
         let refresh: Int
     }
 
-    /// One read per session and refresh for every eligible holding in the response, independent of the
-    /// selected account, so the same security in several accounts or scopes is asked for once.
+    /// One batch per distinct exact share class in the current account selection.
     private struct ListedQuoteRequest: Equatable, Hashable {
         let session: UUID
         let listings: [HeldSECListing]
@@ -1145,14 +1145,15 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var listedQuoteRequest: ListedQuoteRequest? {
-        guard owner.isConnected, case .received(let receipt) = state else { return nil }
-        let listings = LinkedAccountPricing.listings(in: receipt.accounts, directory: owner.companies)
+        guard owner.isConnected, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
+        let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
+        let listings = LinkedAccountPricing.listings(in: visible, directory: owner.companies)
         guard !listings.isEmpty else { return nil }
         return ListedQuoteRequest(session: owner.sessionID, listings: listings, refresh: pass)
     }
 
     private var quoteRequest: QuoteRequest? {
-        guard owner.isConnected, let market, case .received(let receipt) = state else { return nil }
+        guard owner.isConnected, let market, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
         return QuoteRequest(sourceID: market.id, tickers: coveredSymbols(in: visible).sorted(), refresh: pass)
     }
@@ -1163,7 +1164,7 @@ private struct LinkedBrokerageAccounts: View {
 
     private enum LoadState {
         case loading, notConfigured, failed
-        case received(BrokeragePortfolioReceipt)
+        case received(UUID, BrokeragePortfolioReceipt)
     }
 
     var body: some View {
@@ -1182,8 +1183,10 @@ private struct LinkedBrokerageAccounts: View {
                     case .failed:
                         Text("Linked accounts couldn’t be read.")
                         Button("Try again") { pass += 1 }
-                    case .received(let receipt):
+                    case .received(let session, let receipt) where session == owner.sessionID:
                         accounts(receipt)
+                    case .received:
+                        ProgressView("Reading linked accounts")
                     }
                 }
             }
@@ -1202,9 +1205,15 @@ private struct LinkedBrokerageAccounts: View {
         }
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         .privacySensitive()
-        .task(id: pass) { await load() }
-        .task(id: quoteRequest) { await readQuotes(for: quoteRequest) }
-        .task(id: listedQuoteRequest) { await readListedQuotes(for: listedQuoteRequest) }
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)") { await load() }
+        .task(id: scenePhase == .active ? quoteRequest : nil) {
+            guard scenePhase == .active, let request = quoteRequest else { return }
+            await trackPrices { await readQuotes(for: request) }
+        }
+        .task(id: scenePhase == .active ? listedQuoteRequest : nil) {
+            guard scenePhase == .active, let request = listedQuoteRequest else { return }
+            await trackPrices { await readListedQuotes(for: request) }
+        }
     }
 
     private var setupHelp: some View {
@@ -1215,56 +1224,75 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    @MainActor private func readQuotes(for request: QuoteRequest?) async {
-        quotes = [:]
-        quotedRequest = request
-        guard let request, let market, market.id == request.sourceID else { return }
-        guard !request.tickers.isEmpty else { return }
+    @MainActor private func trackPrices(read: () async -> Bool) async {
+        // An unconfigured source gets one check. Active prices refresh without rereading quantities or cash.
+        while !Task.isCancelled, await read() {
+            do { try await Task.sleep(for: .seconds(15)) }
+            catch { return }
+        }
+    }
+
+    @MainActor private func readQuotes(for request: QuoteRequest) async -> Bool {
+        guard let market, market.id == request.sourceID, quoteRequest == request, !request.tickers.isEmpty else { return false }
+        if quotedRequest != request { quotes = [:]; quotedRequest = request }
         do {
             if let batch = try await owner.readMarketQuotes(request.tickers) {
-                guard !Task.isCancelled, quoteRequest == request else { return }
-                quotes = Dictionary(uniqueKeysWithValues: batch.filter { $0.availability == .available }.map { ($0.ticker, $0) })
-                return
+                guard !Task.isCancelled, quoteRequest == request else { return false }
+                for snapshot in batch {
+                    if snapshot.availability == .available, snapshot.price != nil {
+                        quotes[snapshot.ticker] = snapshot
+                    } else if snapshot.availability == .notConfigured {
+                        quotes.removeValue(forKey: snapshot.ticker)
+                    }
+                }
+                return !quotes.isEmpty
             }
-        } catch { return }
+        } catch { return !Task.isCancelled && quoteRequest == request && !quotes.isEmpty }
         for ticker in request.tickers {
             let snapshot = try? await market.load(ticker, .day)
-            guard !Task.isCancelled, quoteRequest == request else { return }
+            guard !Task.isCancelled, quoteRequest == request else { return false }
             if let snapshot, snapshot.ticker == ticker, snapshot.currency == "USD", snapshot.range == .day,
                snapshot.availability == .available, snapshot.price != nil, snapshot.asOf != nil, snapshot.feed != nil {
                 quotes[ticker] = snapshot
+            } else if snapshot?.availability == .notConfigured {
+                quotes.removeValue(forKey: ticker)
             }
         }
+        return !quotes.isEmpty
     }
 
     /// Batches of ten. A failed batch leaves only its own holdings unpriced; a desk without the route
     /// leaves every listed holding unpriced, exactly as before.
-    @MainActor private func readListedQuotes(for request: ListedQuoteRequest?) async {
+    @MainActor private func readListedQuotes(for request: ListedQuoteRequest) async -> Bool {
+        guard listedQuoteRequest == request else { return false }
         if listedQuotes?.request != request { listedQuotes = nil }
-        guard let request else { return }
-        var received: [String: SECListingQuoteReceipt.Quote] = [:]
+        var received = listedQuotes?.quotes ?? [:]
         for batch in LinkedAccountPricing.batches(request.listings) {
             do {
-                guard let quotes = try await owner.readListingQuotes(batch) else { return }
-                received.merge(quotes) { first, _ in first }
+                guard let quotes = try await owner.readListingQuotes(batch) else { return false }
+                for listing in batch { received.removeValue(forKey: listing.id) }
+                received.merge(quotes.filter { $0.value.snapshot.availability == .available && $0.value.snapshot.price != nil }) { _, latest in latest }
             } catch {
-                if Task.isCancelled || error is CancellationError { return }
+                if Task.isCancelled || error is CancellationError { return false }
             }
-            guard !Task.isCancelled, listedQuoteRequest == request else { return }
+            guard !Task.isCancelled, listedQuoteRequest == request else { return false }
         }
-        guard !Task.isCancelled, listedQuoteRequest == request else { return }
+        guard !Task.isCancelled, listedQuoteRequest == request else { return false }
         listedQuotes = (request, received)
+        return !received.isEmpty
     }
 
     @MainActor private func load() async {
         guard owner.isConnected else { return }
+        let session = owner.sessionID
         state = .loading
         do {
             let receipt = try await owner.readBrokeragePortfolio()
             try Task.checkCancellation()
+            guard owner.isConnected, session == owner.sessionID else { return }
             guard let receipt else { state = .notConfigured; return }
             switch receipt.status {
-            case .available: state = .received(receipt)
+            case .available: state = .received(session, receipt)
             case .notConfigured: state = .notConfigured
             case .unavailable: state = .failed
             }
@@ -1383,7 +1411,7 @@ private struct LinkedBrokerageAccounts: View {
     /// Directory quotes count only for the market source that read them; listing quotes only for the
     /// exact current request, so nothing from an earlier session or response is priced.
     private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
-        let known = quotedRequest?.sourceID == market?.id ? quotes : [:]
+        let known = quotedRequest == quoteRequest ? quotes : [:]
         let listed = listedQuotes.flatMap { owner.isConnected && $0.request == listedQuoteRequest ? $0.quotes : nil } ?? [:]
         return LinkedPositionMark(position: position, quote: LinkedAccountPricing.quote(
             for: position, directory: owner.companies, known: known, listed: listed))
