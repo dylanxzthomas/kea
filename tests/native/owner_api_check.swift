@@ -250,6 +250,14 @@ private final class OwnerOfflineHTTP: URLProtocol {
                 && previousNews?.sources.first(where: { $0.symbol == "AMD" })?.status == .available
                 && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,AVGO,NVDA", "symbols=AMD,NVDA"],
               "A server without Broadcom still supplies AMD and NVIDIA")
+        OwnerOfflineHTTP.rejectedIssuerSymbols = ["GOOG"]
+        OwnerOfflineHTTP.data = try headlineData([amdFeed, broadcomFeed, nvidiaFeed], [broadcomHeadline])
+        let olderGoogleNews = try await api.issuerHeadlines(symbols: ["AMD", "AVGO", "GOOG", "NVDA"])
+        try olderGoogleNews?.validate(requested: ["AMD", "AVGO", "GOOG", "NVDA"], now: clock)
+        check(olderGoogleNews?.items.first?.symbol == "AVGO"
+                && olderGoogleNews?.sources.first(where: { $0.symbol == "GOOG" })?.status == .unavailable
+                && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,AVGO,GOOG,NVDA", "symbols=AMD,AVGO,NVDA"],
+              "A server without Google still supplies the earlier publisher set")
         OwnerOfflineHTTP.rejectedIssuerSymbols = []
 
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {

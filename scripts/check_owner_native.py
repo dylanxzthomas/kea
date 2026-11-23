@@ -19,6 +19,7 @@ FEATURE_SOURCES = {
     "company_cash_generation": ("App/CompanyCashGeneration.swift", "App/CompanyLatestReport.swift",
                                 "App/CompanyScorecardViews.swift", "App/ResearchSamples.swift"),
     "filing_alert_delivery": ("App/FilingAlertDelivery.swift",),
+    "market_news": ("App/MarketNewsViews.swift",),
     "company_dividend_history": ("App/CompanyValuationViews.swift",),
     "company_filing_browser": ("App/CompanyFilingBrowser.swift",),
     "reporting_reminder": ("App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift"),

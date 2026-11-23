@@ -8,10 +8,11 @@ Kea’s private stock reader fetches feeds offered for subscription by the publi
 | NVDA | [NVIDIA Press Releases](https://nvidianews.nvidia.com/cats/press_release.xml) | NVIDIA Newsroom news article |
 | AMD | [AMD Investor Relations](https://ir.amd.com/news-events/press-releases/rss) | Investor relations press release with its numeric article ID |
 | AVGO | [Broadcom Investor Relations](https://investors.broadcom.com/rss/news-releases.xml) | Broadcom investor release under its official release directory |
+| GOOG and GOOGL | [News from Google](https://blog.google/rss/) | Original Google product, technology and company announcements. Both listings share one publisher receipt bound to Alphabet's issuer identity. [About News from Google](https://blog.google/about/) |
 
 ## Private service interface
 
-The authenticated `/owner/v1/issuer-news?symbols=AAPL,AMD,AVGO,NVDA` route reads the configured publisher subset. The app validates the requested symbols, publisher identities, article links, and timestamp kinds before it shows the results. News & alerts combines these items with the separate private filing monitor. A publisher outage leaves SEC disclosures and any other available publisher visible. When an older service rejects the request, the reader retries the requested sources from earlier server versions and marks unsupported sources as unavailable.
+The authenticated `/owner/v1/issuer-news?symbols=AAPL,AMD,AVGO,GOOG,NVDA` route reads the configured publisher subset. The app validates the requested symbols, publisher identities, article links, and timestamp kinds before it shows the results. It requests Alphabet's publisher feed once using GOOG and allows either verified listing to match it on-device. News & alerts combines these items with the separate private filing monitor. A publisher outage leaves SEC disclosures and any other available publisher visible. When an older service rejects the request, the reader retries the requested sources from earlier server versions and marks unsupported sources as unavailable.
 
 Use one shared instance of the provider for the service lifetime. Calling `IssuerNewsProvider.headlines(["AAPL", "NVDA"])` reads the specified publishers. Each result has schema version `issuer-news-v1`, a `sources` array and an `items` array. Each source has `symbol`, `publisher`, `feed_url`, `status` and `retrieved_at`. Each item has `symbol`, `publisher`, `title`, `url`, `timestamp` and `timestamp_kind`. Dates use UTC. Render “Updated” for `updated` and “Published” for `published`.
 

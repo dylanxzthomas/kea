@@ -16,7 +16,7 @@ Deliver the first correct useful finding before setup or payment. Measure time a
 
 The November 18 review expansion is in [SEEKING-ALPHA-VALUE-RESEARCH.md](SEEKING-ALPHA-VALUE-RESEARCH.md): 150 coded written US App Store reviews, public product/offer inspection and targeted paid-subscriber discussions. The displayed 127K is ratings, not written reviews. These are convenience samples, not proven demand for our app.
 
-The first research loop covers a supported company change, a testable interpretation and a return to the source. The private desk supports cited questions, automatic SEC checks and first-party headlines from Apple, NVIDIA, AMD and Broadcom. Confirmed reporting dates support local iPhone reminders. Live prices, independent news and remote alerts need their own connections.
+The first research loop covers a supported company change, a testable interpretation and a return to the source. The private desk supports cited questions, automatic SEC checks and first-party headlines from Apple, NVIDIA, AMD, Broadcom and Google. Confirmed reporting dates support local iPhone reminders. Live prices, independent news and remote alerts need their own connections.
 
 The first useful research activation must involve a real supported company finding; a fast fictional tutorial does not count. Start with one complete evidence-to-reader package, then expand the actual supported universe. The core publication/configuration/hosting gates remain in BUILD-STATUS.md.
 

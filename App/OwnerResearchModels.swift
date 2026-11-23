@@ -29,11 +29,13 @@ struct IssuerHeadlineReceipt: Decodable {
                 article: #"\Ahttps://ir\.amd\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
         "AVGO": (name: "Broadcom Investor Relations", feed: "https://investors.broadcom.com/rss/news-releases.xml",
                  article: #"\Ahttps://investors\.broadcom\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+        "GOOG": (name: "News from Google", feed: "https://blog.google/rss/",
+                 article: #"\Ahttps://blog\.google/(?:company-news|innovation-and-ai|products-and-platforms|products)(?:/[a-z0-9-]{1,160}){2,5}/\z"#),
     ]
 
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
-    static let earlierPublisherSets: [Set<String>] = [["AAPL", "AMD", "NVDA"], originalSymbols]
+    static let earlierPublisherSets: [Set<String>] = [["AAPL", "AMD", "AVGO", "NVDA"], ["AAPL", "AMD", "NVDA"], originalSymbols]
 
     let schemaVersion: String
     let sources: [Source]

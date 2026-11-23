@@ -22,6 +22,8 @@ struct MarketStory: Identifiable, Hashable {
     var publication: String?
     var briefVersion: String?
     var timestampKind: IssuerHeadlineReceipt.Headline.TimestampKind? = nil
+    var otherListings: Set<String> = []
+    var listedSymbols: Set<String> { otherListings.union([symbol]) }
     var publicationLabel: String {
         if let timestampKind {
             let dateLabel = date.formatted(date: .abbreviated, time: .shortened)
@@ -81,7 +83,7 @@ struct MarketNewsRule: Codable, Equatable, Identifiable {
     var id: String { "\(symbol ?? "*")|\(topic?.rawValue ?? "*")" }
 
     func matches(_ story: MarketStory, watched: Set<String>) -> Bool {
-        (symbol.map { story.symbol == $0 } ?? watched.contains(story.symbol))
+        (symbol.map { story.listedSymbols.contains($0) } ?? !watched.isDisjoint(with: story.listedSymbols))
         && (topic == nil || story.topic == topic)
     }
 }
@@ -130,12 +132,14 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 
     func snapshot() async throws -> MarketNewsSnapshot { try await load() }
 
-    static func headlines(from receipt: IssuerHeadlineReceipt?) -> [MarketStory] {
+    static func headlines(from receipt: IssuerHeadlineReceipt?, companies: [ResearchCompany] = []) -> [MarketStory] {
         receipt?.items.compactMap { headline in
             guard let date = OwnerFilingCheckValidator.timestamp(headline.timestamp) else { return nil }
+            let issuer = companies.first { $0.symbol == headline.symbol }
+            let aliases = companies.filter { $0.cik == issuer?.cik && $0.symbol != headline.symbol }.map(\.symbol)
             return MarketStory(id: "news:\(headline.url.absoluteString)", symbol: headline.symbol, topic: .companyNews,
                                headline: headline.title, body: "", date: date, publisher: headline.publisher,
-                               original: headline.url, timestampKind: headline.timestampKind)
+                               original: headline.url, timestampKind: headline.timestampKind, otherListings: Set(aliases))
         } ?? []
     }
 
@@ -201,7 +205,7 @@ struct MarketNewsEntry: View {
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
             let disclosures = monitor.flatMap { try? IssuerDisclosureNews.stories(from: $0, companies: owner.companies, now: Date()) }
             guard disclosures != nil || newsroom != nil else { throw OwnerFilingCheckError.unavailable }
-            return MarketNewsSnapshot(stories: (disclosures ?? []) + IssuerDisclosureNews.headlines(from: newsroom),
+            return MarketNewsSnapshot(stories: (disclosures ?? []) + IssuerDisclosureNews.headlines(from: newsroom, companies: owner.companies),
                                       coverage: newsroom?.sources ?? [], disclosuresUnavailable: disclosures == nil)
         }
     }
@@ -254,7 +258,7 @@ private struct MarketNewsDesk: View {
         return Set(companies.map(\.symbol))
     }
     private var articles: [MarketStory] { snapshot.stories }
-    private var symbols: [String] { Set(articles.map(\.symbol)).union(watched).sorted() }
+    private var symbols: [String] { Set(articles.flatMap(\.listedSymbols)).union(watched).sorted() }
     private var rules: [MarketNewsRule] {
         (try? JSONDecoder().decode([MarketNewsRule].self, from: provider.isSample ? sampleRules : liveRules)) ?? []
     }
@@ -278,7 +282,7 @@ private struct MarketNewsDesk: View {
             let matches = sorted.filter { item in currentRules.contains { $0.matches(item, watched: watchlist) } }
             let unread = matches.filter { !state.isRead($0) }
             let visible = alertTab ? (unreadOnly ? unread : matches) : sorted.filter { story in
-                filter == "All companies" || (filter == "My watchlist" ? watchlist.contains(story.symbol) : story.symbol == filter)
+                filter == "All companies" || (filter == "My watchlist" ? !watchlist.isDisjoint(with: story.listedSymbols) : story.listedSymbols.contains(filter))
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

@@ -22,6 +22,7 @@ import Foundation
         try verifyReadAlerts(stories)
         try verifyDisclosureProjection()
         try verifyIssuerHeadlines()
+        try verifySharedIssuerHeadline()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
     }
 
@@ -85,6 +86,30 @@ import Foundation
             _ = try projection(url: url + "?redirect=1")
             preconditionFailure("An unverified original publisher URL was accepted")
         } catch OwnerResearchError.invalidResponse { }
+    }
+
+    private static func verifySharedIssuerHeadline() throws {
+        let url = "https://blog.google/innovation-and-ai/products/gemini-app/sample-release/"
+        let stamp = "2026-11-23T12:00:00Z"
+        let date = ISO8601DateFormatter().date(from: stamp)!
+        let alphabet = ResearchCompany(symbol: "GOOG", name: "Alphabet C", cik: "0001652044")
+        let otherClass = ResearchCompany(symbol: "GOOGL", name: "Alphabet A", cik: alphabet.cik)
+        let unrelated = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
+        let data: [String: Any] = ["schema_version": "issuer-news-v1", "sources": [
+            ["symbol": "GOOG", "publisher": "News from Google", "feed_url": "https://blog.google/rss/",
+             "status": "available", "retrieved_at": stamp],
+        ], "items": [
+            ["symbol": "GOOG", "publisher": "News from Google", "title": "Example company headline", "url": url,
+             "timestamp": stamp, "timestamp_kind": "published"],
+        ]]
+        let receipt = try ResearchJSON.decoder.decode(IssuerHeadlineReceipt.self, from: JSONSerialization.data(withJSONObject: data))
+        try receipt.validate(requested: ["GOOG"], now: date)
+        let stories = IssuerDisclosureNews.headlines(from: receipt, companies: [alphabet, otherClass, unrelated])
+        precondition(stories.count == 1 && stories[0].listedSymbols == ["GOOG", "GOOGL"] && stories[0].original?.absoluteString == url)
+        precondition(MarketNewsRule(symbol: "GOOGL", topic: .companyNews).matches(stories[0], watched: []))
+        precondition(MarketNewsRule(symbol: nil, topic: nil).matches(stories[0], watched: ["GOOGL"]))
+        precondition(!MarketNewsRule(symbol: "NVDA", topic: .companyNews).matches(stories[0], watched: []))
+        precondition(IssuerDisclosureNews.headlines(from: receipt, companies: [otherClass])[0].listedSymbols == ["GOOG"])
     }
 
     private static func verifyDisclosureProjection() throws {

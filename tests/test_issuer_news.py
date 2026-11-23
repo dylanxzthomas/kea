@@ -11,6 +11,7 @@ APPLE = "https://www.apple.com/au/newsroom/2026/11/sample-release/"
 NVIDIA = "https://nvidianews.nvidia.com/news/sample-release"
 AMD = "https://ir.amd.com/news-events/press-releases/detail/1307/sample-release"
 AVGO = "https://investors.broadcom.com/news-releases/news-release-details/sample-release"
+GOOGLE = "https://blog.google/innovation-and-ai/products/gemini-app/sample-release/"
 ATOM = f"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Sample release</title>
 <updated>2026-11-20T02:00:00+02:00</updated><link href="{APPLE}"/>
 <link rel="enclosure" href="https://www.apple.com/image.jpg"/><content>Not retained</content></entry></feed>""".encode()
@@ -48,6 +49,16 @@ class IssuerNewsTests(unittest.TestCase):
         for replacement in (NVIDIA, AVGO + "?outside=1", AVGO.replace("investors.", "evil.")):
             with self.subTest(replacement=replacement), self.assertRaises(ValueError):
                 parse_headlines("AVGO", raw.replace(AVGO.encode(), replacement.encode()), NOW)
+
+    def test_google_rss_retains_only_official_company_headline_metadata(self):
+        raw = RSS.replace(NVIDIA.encode(), GOOGLE.encode())
+        headline, = parse_headlines("GOOG", raw, NOW)
+        self.assertEqual(headline, dict(symbol="GOOG", publisher="News from Google", title="Another release",
+                                         url=GOOGLE, timestamp="2026-11-20T11:00:00Z", timestamp_kind="published"))
+        for replacement in (GOOGLE + "?tracking=1", GOOGLE.replace("blog.google/", "blog.google.example/"),
+                            "https://blog.google/feed/topic/example/"):
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                parse_headlines("GOOG", raw.replace(GOOGLE.encode(), replacement.encode()), NOW)
 
     def test_rejects_unbound_links_and_malformed_metadata(self):
         for raw in (ATOM.replace(APPLE.encode(), b"https://www.apple.com.evil.example/newsroom/2026/11/x/"),
@@ -111,7 +122,7 @@ class IssuerNewsTests(unittest.TestCase):
         fetch = Mock()
         p = IssuerNewsProvider(fetcher=fetch, now=lambda: NOW)
         self.addCleanup(p.close)
-        for symbols in ([], ["OTHER"], ["NVDA", "NVDA"], ["GOOG", "AAPL", "NVDA"], "AAPL"):
+        for symbols in ([], ["OTHER"], ["NVDA", "NVDA"], ["GOOGL", "AAPL", "NVDA"], "AAPL"):
             with self.assertRaises(ValueError):
                 p.headlines(symbols)
         fetch.assert_not_called()
