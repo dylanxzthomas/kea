@@ -32,7 +32,7 @@ struct TodayView: View {
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
     private var contentState: String {
-        if showsWatchedCompanies { return "watched-companies" }
+        if privateDeskOnly { return "watched-companies" }
         if store.symbols.isEmpty { return "no-companies" }
         if store.mode == nil { return "no-source" }
         if store.items.isEmpty {
@@ -48,7 +48,8 @@ struct TodayView: View {
     private var filter: TodayFilter { TodayFilter(rawValue: filterRaw) ?? .all }
     private var filtered: [ResearchBrief] { store.items.filter { filter.matches($0, isRead: store.isRead($0.id)) } }
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
-    private var showsWatchedCompanies: Bool { owner.isConnected && store.mode == nil }
+    private var showsWatchedCompanies: Bool { owner.isConnected && store.mode != .demo }
+    private var privateDeskOnly: Bool { owner.isConnected && store.mode == nil }
 
     var body: some View {
         ScrollView {
@@ -140,7 +141,7 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if showsWatchedCompanies {
+        if privateDeskOnly {
             EmptyView()
         } else if store.symbols.isEmpty {
             if showOwnerDesk {
