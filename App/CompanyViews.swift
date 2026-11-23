@@ -1634,7 +1634,10 @@ private struct CompanyComparisonDesk: View {
             }
             .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
             .task(id: loadKey) { await load(loadKey) }
-            .task { if case .loading = portfolioRead { readPortfolios() } }
+            .task(id: demo) {
+                if demo { portfolioRead = .loading }
+                else if case .loading = portfolioRead { readPortfolios() }
+            }
             .onAppear {
                 if restoreFilter, let screen = screens.first(where: { $0.id == lastScreenID }) {
                     select(.saved(screen.id))
