@@ -57,6 +57,7 @@ flowchart TD
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> Portfolio["Portfolio · local positions and cost basis"]
     Directory --> Hub["Company overview · company switcher"]
+    Portfolio --> Hub
     Watch --> Hub
     Compare --> Financials["Company Financials · metric and period"]
     Hub --> Financials

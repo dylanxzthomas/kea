@@ -10,6 +10,7 @@ struct CompaniesView: View {
     @State private var showsComparison = false
     @State private var showsPortfolio = false
     @State private var selectedFinancials: Route?
+    @State private var selectedHolding: String?
 
 
     private var following: [ResearchCompany] {
@@ -52,7 +53,15 @@ struct CompaniesView: View {
         }
         .canvasBackground()
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search supported companies")
-        .sheet(isPresented: $showsPortfolio) { PortfolioPositionsView() }
+        .sheet(isPresented: $showsPortfolio, onDismiss: {
+            if let selectedHolding { router.push(.company(selectedHolding), in: .companies) }
+            selectedHolding = nil
+        }) {
+            PortfolioPositionsView { ticker in
+                selectedHolding = ticker
+                showsPortfolio = false
+            }
+        }
         .sheet(isPresented: $showsComparison, onDismiss: {
             if let selectedFinancials { router.push(selectedFinancials, in: .companies) }
             selectedFinancials = nil

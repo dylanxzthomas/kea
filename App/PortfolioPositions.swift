@@ -80,6 +80,7 @@ struct PositionBook {
 
 #if os(iOS)
 struct PortfolioPositionsView: View {
+    var openCompany: ((String) -> Void)? = nil
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.companyMarketSource) private var market
     @Environment(\.dismiss) private var dismiss
@@ -180,7 +181,17 @@ struct PortfolioPositionsView: View {
     private func positionRow(_ position: PortfolioPosition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(position.symbol).font(.headline)
+                if let openCompany, store.company(position.symbol) != nil {
+                    Button { openCompany(position.symbol) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(position.symbol).font(.headline)
+                            Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityLabel("Open \(position.symbol) research")
+                } else {
+                    Text(position.symbol).font(.headline)
+                }
                 Spacer()
                 Menu("Manage") {
                     Button("Edit position") { editor = Editor(existing: position) }
