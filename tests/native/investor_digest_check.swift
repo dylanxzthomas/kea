@@ -30,6 +30,19 @@ import Foundation
         let groups = result.groups(on: "2026-11-19")
         precondition(groups.count == 2 && groups.first?.company == nvidia && groups[0].entries.map(\.title) == ["Earnings release", "Director or officer notice"])
         precondition(result.earlier(than: today) == "2026-11-19" && result.earlier(than: "2026-11-19") == nil)
+        let scope = PortfolioDigestScope(name: "Long-term", symbols: ["AAPL", "UNSUPPORTED"], isSample: false)
+        precondition(scope.companies(in: directory) == [apple])
+        precondition(PortfolioDigestScope(name: "Empty", symbols: [], isSample: false).companies(in: directory).isEmpty)
+        let newsURL = URL(string: "https://www.apple.com/au/newsroom/2026/11/example/")!
+        let receipt = IssuerHeadlineReceipt(schemaVersion: "issuer-news-v1", sources: [],
+                                            items: [.init(symbol: "AAPL", publisher: "Apple Newsroom Australia", title: "Example issuer release",
+                                                          url: newsURL, timestamp: "2026-11-20T01:30:00Z", timestampKind: .published)])
+        let held = scope.companies(in: directory)
+        let scoped = try project(held).addingHeadlines(receipt, watched: held, directory: directory)
+        precondition(scoped.groups(on: "2026-11-19").count == 1 && scoped.entries.count == 2)
+        precondition(scoped.entries.allSatisfy { $0.company.symbol == "AAPL" })
+        precondition(scoped.entries.contains { $0.id == "news:\(newsURL.absoluteString)" && $0.source == newsURL && $0.filing == nil })
+        precondition(InvestorDigest(entries: []).addingHeadlines(receipt, watched: [nvidia], directory: directory).entries.isEmpty)
         let filtered = try project([apple])
         precondition(filtered.entries.count == 1 && filtered.entries.first?.company == apple)
         raw["items"] = [attention, attention]

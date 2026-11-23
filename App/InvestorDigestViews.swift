@@ -1,5 +1,14 @@
 import Foundation
 
+struct PortfolioDigestScope {
+    let name: String
+    let symbols: Set<String>
+    let isSample: Bool
+    func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
+        directory.filter { symbols.contains($0.symbol) }
+    }
+}
+
 /// Indexes disclosures by New York filing day. A date-only publication retains its civil date.
 struct InvestorDigest {
     struct Entry: Identifiable {
@@ -103,6 +112,20 @@ struct InvestorDigest {
         return Self(entries: entries)
     }
 
+    /// Source receipts were validated by the owner store. Filter locally using issuer
+    /// identity, preserving share-class aliases that belong to the same company.
+    func addingHeadlines(_ newsroom: IssuerHeadlineReceipt?, watched: [ResearchCompany], directory: [ResearchCompany]) -> Self {
+        let held = Set(watched.map(\.cik))
+        let stories = (newsroom?.items ?? []).compactMap { item -> Entry? in
+            guard let company = directory.first(where: { $0.symbol == item.symbol }), held.contains(company.cik),
+                  let day = Self.publishedDay(item.timestamp) else { return nil }
+            return Entry(id: "news:\(item.url.absoluteString)", day: day, company: company, title: item.title,
+                         detail: "\(item.publisher) · \(item.timestampKind == .updated ? "Updated" : "Published")",
+                         priority: 2, filing: nil, source: item.url)
+        }
+        return .init(entries: entries + stories)
+    }
+
     private static func change(_ ratio: Decimal?, period: String) -> String {
         let periodText = "period ended \(period)"
         guard let ratio else { return "Reported revenue · \(periodText)" }
@@ -126,6 +149,9 @@ struct InvestorDigest {
 import SwiftUI
 
 struct InvestorDigestView: View {
+    var portfolio: PortfolioDigestScope?
+    var openHolding: ((String) -> Void)?
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -134,28 +160,49 @@ struct InvestorDigestView: View {
     @State private var load: (session: UUID, watch: OwnerFilingWatch?)?
     @State private var requestID = UUID()
     @State private var failed = false
+    @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
+    @State private var selectedInitialDate = false
     @State private var workspace: OwnerWorkspaceStart?
 
-    private var isSample: Bool { store.mode == .demo }
+    private var isSample: Bool { portfolio?.isSample ?? (store.mode == .demo) }
     private var selectedDay: String { InvestorDigest.day(date) }
     private var current: OwnerFilingWatch? {
         guard !isSample, owner.isConnected, load?.session == owner.sessionID else { return nil }
         return load?.watch
     }
     private var watched: [ResearchCompany] {
+        if let portfolio { return portfolio.companies(in: isSample ? store.companies : owner.companies) }
         if isSample { return store.companies.filter { store.isFollowing($0.symbol) } }
         return PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
     }
+    private var unconfirmedHoldings: [String] {
+        guard let portfolio, !isSample, owner.isConnected, load?.session == owner.sessionID else { return [] }
+        var issuers = Set(current?.issuers.map(\.cik) ?? [])
+        if let headlines, headlines.session == owner.sessionID {
+            let covered = Set(headlines.receipt.sources.filter { $0.status != .unavailable }.map(\.symbol))
+            issuers.formUnion(owner.companies.filter { covered.contains($0.symbol) }.map(\.cik))
+        }
+        let symbols = owner.companies.filter { issuers.contains($0.cik) }.map(\.symbol)
+        return portfolio.symbols.subtracting(symbols).sorted()
+    }
     private var digest: InvestorDigest? {
-        if isSample { return .sample(briefs: store.items, watched: watched) }
-        guard let current else { return nil }
-        return try? InvestorDigest.from(receipt: current, directory: owner.companies, watched: watched, now: Date())
+        if isSample {
+            let briefs = portfolio.map { ResearchSamples.feed(symbols: $0.symbols, companies: watched) } ?? store.items
+            return .sample(briefs: briefs, watched: watched)
+        }
+        let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
+        guard portfolio != nil, owner.isConnected, headlines?.session == owner.sessionID, let newsroom = headlines?.receipt else { return filings }
+        return (filings ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                DatePicker("Filing day", selection: $date, in: ...Date(), displayedComponents: .date)
+                if let portfolio {
+                    Text(portfolio.name).font(.headline)
+                    Text(portfolio.symbols.sorted().joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
+                }
+                DatePicker(portfolio == nil ? "Filing day" : "Update day", selection: $date, in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
                 if isSample {
                     Text("Sample digest · fictional events").font(.subheadline.weight(.semibold))
@@ -167,14 +214,22 @@ struct InvestorDigestView: View {
                     Text("Showing earlier filings. Monitoring coverage may be out of date.")
                         .font(.footnote).foregroundStyle(Palette.caution)
                 }
-                if let digest {
+                if !unconfirmedHoldings.isEmpty {
+                    Text("Source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                if let portfolio, portfolio.symbols.isEmpty {
+                    Text("Add a holding to see this portfolio’s updates.")
+                    managePositions
+                } else if let digest {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
-                        Text(watched.isEmpty ? "Your watchlist is empty" : "No retained events for this date.").font(.headline)
+                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : watched.isEmpty ? "Your watchlist is empty" : "No retained events for this date.").font(.headline)
                         if let earlier = digest.earlier(than: selectedDay) {
-                            dayButton("Previous filing day", earlier)
+                            dayButton(portfolio == nil ? "Previous filing day" : "Previous update day", earlier)
                         } else if let newest = digest.days.first, newest != selectedDay {
-                            dayButton("Most recent filing day", newest)
+                            dayButton(portfolio == nil ? "Most recent filing day" : "Most recent update day", newest)
+                        } else if portfolio != nil {
+                            managePositions
                         } else if !isSample && watched.isEmpty {
                             Button("Open Today watchlist") { router.today = []; router.show(.today) }
                                 .buttonStyle(SecondaryButtonStyle())
@@ -187,7 +242,10 @@ struct InvestorDigestView: View {
                             .font(.footnote).foregroundStyle(Palette.muted)
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 9) {
-                                Button { router.push(.company(group.company.symbol), in: .updates) } label: {
+                                Button {
+                                    if portfolio != nil { openHolding?(group.company.symbol) }
+                                    else { router.push(.company(group.company.symbol), in: .updates) }
+                                } label: {
                                     Text("\(group.company.displayName) · \(group.company.symbol)").font(.headline)
                                 }.foregroundStyle(Palette.focus)
                                 ForEach(group.entries) { row in disclosure(row) }
@@ -195,14 +253,17 @@ struct InvestorDigestView: View {
                             Hairline()
                         }
                         if let earlier = digest.earlier(than: selectedDay) {
-                            dayButton("Previous filing day", earlier)
+                            dayButton(portfolio == nil ? "Previous filing day" : "Previous update day", earlier)
                         }
                     }
                 } else if !owner.isConnected {
                     Text("Connect your private desk to read its filing digest.").foregroundStyle(Palette.muted)
-                    Button("Connection settings") { router.showSettings = true }
-                    Button("Browse earnings dates") { router.push(.earningsCalendar, in: .updates) }
-                        .buttonStyle(SecondaryButtonStyle())
+                    if portfolio != nil { managePositions }
+                    else {
+                        Button("Connection settings") { router.showSettings = true }
+                        Button("Browse earnings dates") { router.push(.earningsCalendar, in: .updates) }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
                 } else if failed || load?.session == owner.sessionID {
                     Text("The filing monitor is unavailable.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }
@@ -212,14 +273,22 @@ struct InvestorDigestView: View {
             .padding(20).readableWidth()
         }
         .canvasBackground()
-        .navigationTitle("Watchlist digest")
+        .navigationTitle(portfolio == nil ? "Watchlist digest" : "Portfolio updates")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await refresh() }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)") {
-            load = nil; failed = false; workspace = nil
-            await refresh()
+            load = nil; headlines = nil; failed = false; workspace = nil
+            if portfolio?.symbols.isEmpty != true { await refresh() }
+            if portfolio != nil, !selectedInitialDate, let newest = digest?.days.first, let latest = InvestorDigest.pickerDate(newest) {
+                date = latest
+                selectedInitialDate = true
+            }
         }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+    }
+
+    private var managePositions: some View {
+        Button("Manage positions") { dismiss() }.buttonStyle(SecondaryButtonStyle())
     }
 
     private func dayButton(_ text: String, _ day: String) -> some View {
@@ -231,7 +300,11 @@ struct InvestorDigestView: View {
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
         Text(row.title).font(.subheadline.weight(.semibold))
         if let detail = row.detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted) }
-        if isSample, row.filing == nil {
+        if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
+            NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
+        } else if portfolio != nil, !isSample, row.filing == nil, let url = row.source {
+            Link("Read issuer update", destination: url)
+        } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.footnote.weight(.semibold))
         } else if let item = row.filing {
             if let source = row.source { CompactSECFilingLink(title: "Original filing · \(item.form)", url: source) }
@@ -252,9 +325,15 @@ struct InvestorDigestView: View {
         requestID = request
         guard !isSample, owner.isConnected else { return }
         do {
-            let receipt = try await owner.readFilingWatch()
+            async let newsroom = portfolio != nil ? try? owner.readIssuerHeadlines() : nil
+            let receipt: OwnerFilingWatch?
+            if portfolio != nil { receipt = try? await owner.readFilingWatch() }
+            else { receipt = try await owner.readFilingWatch() }
+            let news = await newsroom
+            if portfolio != nil && receipt == nil && news == nil { throw OwnerFilingCheckError.unavailable }
             guard !Task.isCancelled, request == requestID, !isSample, owner.isConnected, session == owner.sessionID else { return }
             load = (session, receipt)
+            headlines = news.map { (session, $0) }
             failed = false
         } catch {
             guard !Task.isCancelled, request == requestID, !isSample, session == owner.sessionID else { return }

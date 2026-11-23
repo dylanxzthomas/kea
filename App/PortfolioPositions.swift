@@ -204,6 +204,13 @@ struct PortfolioPositionsView: View {
                         Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                     } else {
                         if !isSample { portfolioSelector }
+                        NavigationLink {
+                            let scope = PortfolioDigestScope(name: isSample ? "Sample portfolio" : (book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio"),
+                                                             symbols: Set(positions.map(\.symbol)), isSample: isSample)
+                            InvestorDigestView(portfolio: scope, openHolding: openCompany)
+                        } label: {
+                            Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
+                        }.accessibilityIdentifier("portfolio.updates")
                         if !positions.isEmpty {
                             totals
                             ForEach(positions) { position in
