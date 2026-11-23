@@ -232,11 +232,17 @@ struct TodayView: View {
         PrivateWatchlistSection(watch: latestFiling.watch(for: owner.sessionID), browse: {
             router.companies = []
             router.show(.companies)
-        }) { companies in
-            ForEach(companies) { company in
-                TodayRevenueRow(company: company, watch: latestFiling.watch(for: owner.sessionID), refresh: filingRefresh)
-                    .id(RevenueIdentity(session: owner.sessionID, company: company))
-                if company.id != companies.last?.id { Hairline() }
+        }) { rows, sort in
+            // One ForEach keyed by listing: a row keeps its identity and loaded figure while it moves
+            // between sorts or groups, so re-sorting never starts another read.
+            let firstOther = rows.first { $0.group == .other }?.id
+            ForEach(rows) { row in
+                if row.id == firstOther, let title = WatchlistArrangement.otherTitle(for: sort) {
+                    WatchlistGroupHeading(title: title, detail: WatchlistArrangement.otherDetail(for: sort))
+                }
+                TodayRevenueRow(company: row.company, watch: latestFiling.watch(for: owner.sessionID), refresh: filingRefresh)
+                    .id(RevenueIdentity(session: owner.sessionID, company: row.company))
+                if row.id != rows.last?.id { Hairline() }
             }
         }
         .padding(.top, 12)
@@ -265,6 +271,24 @@ struct TodayView: View {
 private struct RevenueIdentity: Hashable {
     let session: UUID
     let company: ResearchCompany
+}
+
+/// Labels the companies a watchlist sort can't rank; they stay listed and tappable below it.
+private struct WatchlistGroupHeading: View {
+    let title: String
+    let detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Hairline().padding(.bottom, 10)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 10)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 private struct TodayRevenueRow: View {
@@ -321,11 +345,16 @@ private struct TodayRevenueRow: View {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             if let supplemental, reported.map({ supplemental.supersedes($0) }) ?? true {
                 filed = supplemental
-            } else {
+            } else if reported != nil || filed == nil {
                 filed = reported
             }
+            // A refresh that returns nothing keeps this session's last verified figure (the row's
+            // identity includes the session), so a transient read failure doesn't reorder the list.
             attempted = true
         }
+        // Report the figure this row already shows; the watchlist ranks with it and reads nothing.
+        .preference(key: WatchlistRankPreference.self,
+                    value: [.init(session: owner.sessionID, company: .init(company)): .init(revenue: revenue, loaded: attempted)])
     }
 }
 
