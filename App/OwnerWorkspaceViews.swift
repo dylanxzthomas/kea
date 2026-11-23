@@ -1497,8 +1497,14 @@ struct OwnerSavedList: View {
 
     /// Checked again at the tap: access can end between drawing the row and opening it.
     private func open(_ versionID: String) {
-        guard let opening = owner.savedOpening(versionID) else { return }
-        start = .init(route: .draft(symbol: opening.symbol, versionID: opening.versionID, preferSaved: true))
+        start = Self.start(versionID, in: owner)
+    }
+
+    /// The exact saved version, read from this device's copy in the isolated private reader. Saved
+    /// search opens private results through this same rule.
+    @MainActor static func start(_ versionID: String, in owner: OwnerResearchStore) -> OwnerWorkspaceStart? {
+        guard let opening = owner.savedOpening(versionID) else { return nil }
+        return .init(route: .draft(symbol: opening.symbol, versionID: opening.versionID, preferSaved: true))
     }
 
     private func remove(_ ids: [String]) {

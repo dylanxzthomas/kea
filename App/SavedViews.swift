@@ -7,6 +7,27 @@ struct SavedView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Local to this screen; never stored or sent anywhere.
+    @State private var query = ""
+    /// A private result opens in the same isolated reader as Privately saved.
+    @State private var privateStart: OwnerWorkspaceStart?
+
+    private var searching: Bool { !SavedResearchSearch.words(query).isEmpty }
+
+    /// Only what each Saved row may already show. Private titles come from the store's access guard.
+    private var candidates: [SavedResearchSearch.Candidate] {
+        let publicSaves = store.saved.map { snapshot in
+            SavedResearchSearch.saved(id: snapshot.id, symbol: snapshot.brief.symbol, company: snapshot.brief.companyName,
+                                      title: snapshot.brief.title, isSample: snapshot.brief.isDemo, savedAt: snapshot.savedAt)
+        }
+        let privateSaves = owner.saved.map { snapshot in
+            SavedResearchSearch.privateSave(versionID: snapshot.id, symbol: snapshot.draft.company.symbol,
+                                            savedCompany: snapshot.draft.company.name,
+                                            availableTitle: owner.availableSavedDraft(snapshot.id)?.draft.title,
+                                            directoryName: store.company(snapshot.draft.company.symbol)?.name, savedAt: snapshot.savedAt)
+        }
+        return privateSaves + publicSaves
+    }
 
     var body: some View {
         List {
@@ -48,7 +69,9 @@ struct SavedView: View {
                 .listRowSeparator(.hidden)
             }
 
-            if store.saved.isEmpty {
+            if searching {
+                searchResults
+            } else if store.saved.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("No public or sample saves").font(.display(.title3)).foregroundStyle(Palette.ink)
@@ -67,26 +90,7 @@ struct SavedView: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
             } else {
                 Section {
-                    ForEach(store.saved) { snapshot in
-                        Button { router.push(.savedBrief(snapshot.id)) } label: {
-                            SavedRow(snapshot: snapshot, hasNewerVersion: hasDifferentVersion(snapshot))
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove", systemImage: "bookmark.slash") }
-                                // The app-wide ink tint turned this into a white button with a white glyph in dark mode.
-                                .tint(.red)
-                        }
-                        .contextMenu {
-                            Button("Open \(snapshot.brief.companyName)") { router.push(.company(snapshot.brief.symbol)) }
-                            Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove from Saved", systemImage: "bookmark.slash") }
-                        }
-                        .accessibilityAction(named: "Remove from Saved") { store.remove(snapshot) }
-                        .accessibilityAction(named: "Open company") { router.push(.company(snapshot.brief.symbol)) }
-                        .listRowSeparator(.visible)
-                        .listRowSeparatorTint(Palette.hairline)
-                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                    }
+                    ForEach(store.saved) { snapshot in publicRow(snapshot) }
                 } header: {
                     Kicker(text: "Public and sample · \(store.saved.count)")
                 }
@@ -100,9 +104,96 @@ struct SavedView: View {
         .canvasBackground()
         .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $query, prompt: "Ticker, company or saved title")
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .fullScreenCover(item: $privateStart) { OwnerWorkspaceView(start: $0) }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .safeAreaInset(edge: .bottom, spacing: 0) { undoBar }
         .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: store.recentlyRemoved?.id)
+    }
+
+    private func publicRow(_ snapshot: SavedSnapshot) -> some View {
+        Button { router.push(.savedBrief(snapshot.id)) } label: {
+            SavedRow(snapshot: snapshot, hasNewerVersion: hasDifferentVersion(snapshot))
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove", systemImage: "bookmark.slash") }
+                // The app-wide ink tint turned this into a white button with a white glyph in dark mode.
+                .tint(.red)
+        }
+        .contextMenu {
+            Button("Open \(snapshot.brief.companyName)") { router.push(.company(snapshot.brief.symbol)) }
+            Button(role: .destructive) { store.remove(snapshot) } label: { Label("Remove from Saved", systemImage: "bookmark.slash") }
+        }
+        .accessibilityAction(named: "Remove from Saved") { store.remove(snapshot) }
+        .accessibilityAction(named: "Open company") { router.push(.company(snapshot.brief.symbol)) }
+        .listRowSeparator(.visible)
+        .listRowSeparatorTint(Palette.hairline)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+
+    @ViewBuilder private var searchResults: some View {
+        let found = SavedResearchSearch.results(query, in: candidates)
+        let privateFound = found.filter { $0.kind.isPrivate }
+        let publicFound = found.compactMap { candidate in
+            candidate.kind.isPrivate ? nil : store.saved.first { $0.id == candidate.versionID }
+        }
+        if found.isEmpty {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("No saved research matches “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                        .font(.display(.title3)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    Text("Search covers tickers, company names and saved titles on this device. A private save you can’t open right now matches by ticker or company only.")
+                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Button("Clear search") { query = "" }
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .accessibilityIdentifier("saved.search.clear")
+                }
+                .padding(.vertical, 20)
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+        if !privateFound.isEmpty {
+            Section {
+                ForEach(privateFound) { candidate in privateRow(candidate) }
+            } header: {
+                Kicker(text: "Private · \(privateFound.count)")
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+        if !publicFound.isEmpty {
+            Section {
+                ForEach(publicFound) { snapshot in publicRow(snapshot) }
+            } header: {
+                Kicker(text: "Public and sample · \(publicFound.count)")
+            }
+            .listSectionSeparator(.hidden, edges: .top)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+    }
+
+    @ViewBuilder private func privateRow(_ candidate: SavedResearchSearch.Candidate) -> some View {
+        if candidate.kind == .privateBrief {
+            Button {
+                // Checked again at the tap, exactly as Privately saved does.
+                privateStart = OwnerSavedList.start(candidate.versionID, in: owner)
+            } label: {
+                PrivateSavedSearchRow(candidate: candidate)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this exact saved version of \(candidate.symbol) in your private workspace, also when not connected")
+            .accessibilityIdentifier("saved.search.private.\(candidate.symbol)")
+        } else {
+            // No saved title or text, and nothing opens. Removal stays in Private research.
+            PrivateSavedSearchRow(candidate: candidate)
+                .accessibilityHint("This saved version can’t be shown now. Manage it in Private research.")
+        }
     }
 
     private func hasDifferentVersion(_ snapshot: SavedSnapshot) -> Bool {
@@ -185,5 +276,39 @@ struct SavedRow: View {
          "Published \(ResearchDate.display(snapshot.brief.publishedAt))",
          hasNewerVersion ? "A different version is in Today" : nil]
             .compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
+/// A private search result. The lock and “Private research” label keep it distinct from public saves.
+struct PrivateSavedSearchRow: View {
+    let candidate: SavedResearchSearch.Candidate
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Private research · review not verified", systemImage: "lock.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                Text(candidate.title ?? "Saved version unavailable").font(.headline)
+                    .foregroundStyle(candidate.title == nil ? Palette.muted : Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text([candidate.symbol, candidate.company].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if let savedAt = candidate.savedAt {
+                    Text("Saved \(savedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                }
+            }
+            Spacer(minLength: 0)
+            if candidate.kind == .privateBrief {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                    .padding(.top, 14).accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Private research", candidate.title ?? "Saved version unavailable", candidate.symbol, candidate.company,
+                             candidate.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .shortened))" }]
+            .compactMap { $0 }.joined(separator: ". "))
     }
 }
