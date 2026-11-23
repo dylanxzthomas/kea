@@ -100,6 +100,8 @@ The private service at `daec51d` and native HTTPS client verified TSMC's six pla
 
 The same combined simulator walkthrough verified the Quarterly Compare trend chart, including a selected point's two exact fiscal periods and both filing links, the acceleration cue and missing-quarter behavior. The walkthrough used authored issuer receipts. [Opus comparison result](../tasks/CLAUDE-73-COMPARE-REVENUE-HISTORY-RESULT.md)
 
+The private service at `875d188` serves TSMC's reported diluted EPS for Q1, Q2 and Q3 2026 with each same-filing prior-year quarter. The original statement and its EPS note agree. Q3 was TWD 29.43 per diluted ordinary share versus TWD 17.44. The native client verified all three pairs and their separate filing-index and exhibit links in the Reported calendar, and the latest Overview projection. Compare retains each period's same-filing source and per-share unit. The rollout preserved the original retrieval times, earlier revenue figures, filing monitor, issuer calendar and platform receipts. The full iPhone source check passed, and the iPhone update remains batched. [TSMC Q3 Form 6-K financial statements](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm)
+
 Opus's filing notification topics are integrated at `3d3c89a`. Existing settings retain all four types by default. The integrated native check passed 85 assertions, including the TSMC source path, an exact 6-K notification route and quiet re-enabling after earlier filings were observed. Simulator acceptance is pending. [Opus filing notification result](../tasks/CLAUDE-70-FILING-ALERT-TOPICS-RESULT.md)
 
 ## November 22 private iPhone build
