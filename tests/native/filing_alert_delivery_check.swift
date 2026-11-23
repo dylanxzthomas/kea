@@ -327,7 +327,7 @@ import Foundation
         check(center.added.isEmpty, "all topics off: nothing notifies")
         check(store.baseline?.entries.filter { $0.state == .seen }.count == 4, "filings are still observed while their topic is off")
         if case .nothingNew = store.outcome {} else { check(false, "all-off outcome") }
-        check(store.status(sampleMode: false, connected: true).contains("every filing type is off"), "all-off status")
+        check(store.status(sampleMode: false, connected: true).hasPrefix("All filing types are off."), "all-off status")
         check(store.status(sampleMode: true, connected: true).contains("sample"), "sample status unchanged")
 
         // Re-enabling a topic, even after a relaunch, never replays filings seen while it was off.
@@ -380,5 +380,22 @@ import Foundation
         let amended = FilingAlert.plan(receipt([item("AAPL", apple, 41, form: "10-Q/A", published: "2026-11-23")]), scope: followed,
                                        baseline: queued, now: now, topics: all)
         check(!amended.deliver.contains { $0.eventID.hasSuffix("-26-000041") }, "amendments still never notify")
+
+        let tsm = company("TSM").cik
+        let tsmIssuer = [tsm: ["TSM"]]
+        let tsmScope = scope(["TSM"])
+        await store.observe(receipt([], symbols: tsmIssuer), scope: tsmScope)
+        store.setTopic(.monthlyRevenue, on: true)
+        var monthly = item("TSM", tsm, 51, form: "6-K", published: "2026-11-22T15:00:00Z")
+        monthly["source_url"] = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000051/tsm-revenue20261122.htm"
+        monthly["reported_monthly_revenue"] = ["schema_version": "sec-tsm-monthly-revenue-v1", "currency": "TWD",
+                                                "source_sha256": String(repeating: "a", count: 64), "retrieved_at": "2026-11-22T15:05:00Z",
+                                                "current": ["period_end": "2026-10-31", "amount_thousands": "12345"],
+                                                "prior": ["period_end": "2025-10-31", "amount_thousands": "10000"]] as [String: Any]
+        let unclassified = item("TSM", tsm, 52, form: "6-K", published: "2026-11-22T15:00:00Z")
+        await store.observe(receipt([monthly, unclassified], symbols: tsmIssuer), scope: tsmScope)
+        check(center.added.count == 2 && center.added.last?.title == "TSM · Monthly revenue report (6-K)", "the monthly topic delivers only a verified monthly filing")
+        check(center.added.last.flatMap { FilingAlert.route(from: $0.userInfo) }?.eventID == monthly["event_id"] as? String,
+              "the monthly notification opens the exact 6-K")
     }
 }

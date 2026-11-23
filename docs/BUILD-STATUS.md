@@ -82,6 +82,10 @@ Opus's reported earnings calendar is integrated at `28bca23`. The native client 
 
 Build 18 includes Broadcom publisher news, named saved comparisons, TSMC's monthly history and the reported earnings calendar. The iPhone build compiled from `cda3bd7` and is signed at `.cache/device-builds/Kea-build-18-signed-h0vy26iw/Kea.app`. The existing profile's expiration is November 27, 2026. The paired iPhone has build 15. The user requested one combined iPhone update later in the development session, so build 18 is a staged fallback.
 
+The private runtime at `013531c` serves twelve official Google headlines alongside Apple, AMD, Broadcom and NVIDIA. The focused native checks verified that an Alphabet headline has one identity with both GOOG and GOOGL eligible for matching, and earlier servers still return their previous publisher sets. The device changes are in the development checkout. [News from Google](https://blog.google/about/)
+
+Opus's filing notification topics are integrated at `3d3c89a`. Existing settings retain all four types by default. The integrated native check passed 85 assertions, including the TSMC source path, an exact 6-K notification route and quiet re-enabling after earlier filings were observed. Simulator acceptance is pending. [Opus filing notification result](../tasks/CLAUDE-70-FILING-ALERT-TOPICS-RESULT.md)
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.

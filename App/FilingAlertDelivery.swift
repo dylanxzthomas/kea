@@ -380,7 +380,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         }
         if authorization == .denied { return "Notifications for Kea are turned off in Settings, so nothing is delivered." }
         if topics.isEmpty {
-            return "On, but every filing type is off, so nothing will notify. Kea still records new filings, so turning a type back on won't announce ones it has already seen."
+            return "All filing types are off. Choose a type to get alerts for new filings."
         }
         if !connected { return "On. Kea checks for new filings only when it reads your private filing monitor on this iPhone." }
         func time(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
