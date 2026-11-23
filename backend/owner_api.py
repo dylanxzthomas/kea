@@ -27,6 +27,7 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
+from .owner_stock_screen import STOCK_SCREEN_ROUTE, SCREEN_FIELDS, SCREEN_PERIODS
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
                            OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
@@ -339,6 +340,20 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     identities = holding_queries(values["listing"])
                     self.send_json(200, holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
+                    return
+                if target.path == STOCK_SCREEN_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                    if set(values) != {"metric", "period"} or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    metric, period = values["metric"][0], values["period"][0]
+                    if metric not in SCREEN_FIELDS or period not in SCREEN_PERIODS:
+                        raise ValueError()
+                    try:
+                        if service.listings is None:
+                            raise ResearchError("The SEC stock screen requires an archive.")
+                        self.send_json(200, service.listings.stock_screen(metric, period))
+                    except ResearchError:
+                        self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
                     return
                 if target.path == LISTING_REPORT_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)

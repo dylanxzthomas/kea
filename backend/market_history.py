@@ -246,6 +246,28 @@ class MarketHistory:
                 FROM sec_reported_fact GROUP BY cik ORDER BY cik
             """).fetchall()
 
+    def screen_inputs(self, *, observed_through, since, concepts, limit):
+        """Read recent normalized facts in one snapshot, without individual SEC requests."""
+        placeholders = ','.join('?' for _ in concepts)
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("BEGIN")
+            universe = connection.execute("SELECT count(DISTINCT cik) FROM sec_company_snapshot WHERE retrieved_at <= ?",
+                                          (observed_through,)).fetchone()[0]
+            inputs = connection.execute(f"""
+                WITH selected AS (
+                    SELECT cik FROM sec_company_snapshot WHERE retrieved_at <= ?
+                    GROUP BY cik ORDER BY max(retrieved_at) DESC,cik LIMIT ?
+                )
+                SELECT f.cik,f.taxonomy,f.concept,f.unit,f.period_start,f.period_end,
+                       f.accession,f.form,f.filed_at,f.value,f.observed_at
+                FROM selected s JOIN sec_reported_fact f ON f.cik = s.cik
+                WHERE f.concept IN ({placeholders}) AND f.period_end >= ? AND f.period_start != ''
+                    AND f.observed_at <= ?
+                ORDER BY f.cik,f.taxonomy,f.concept,f.unit,f.period_end DESC,f.filed_at DESC
+            """, (observed_through, limit, *concepts, since, observed_through)).fetchall()
+        return universe, inputs
+
     def latest_snapshot(self, cik, now):
         """Supply a bounded copy for the reader to revalidate when its primary receipt is unavailable."""
         try:

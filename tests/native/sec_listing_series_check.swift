@@ -24,16 +24,18 @@
                 "accounting_basis": basis, "points": points]
     }
 
-    static func receipt(quarterly: Any?, includeKey: Bool = true, financialsRetrieved: Any = "2026-11-23T11:00:00Z") -> SECListingDetailReceipt {
+    static func receipt(quarterly: Any?, includeKey: Bool = true, financialsRetrieved: Any = "2026-11-23T11:00:00Z",
+                        annualUnit: String = "USD", extended: Bool = false) -> SECListingDetailReceipt {
         var object: [String: Any] = [
             "schema_version": "sec-listing-detail-v1",
             "listing": ["symbol": "NVDA", "name": "NVIDIA CORP", "cik": "0001045810", "exchange": "Nasdaq"],
             "filings_retrieved_at": NSNull(), "financials_retrieved_at": financialsRetrieved, "filings": [],
-            "annual_metrics": financialsRetrieved is NSNull ? [] : [metric("revenue", [
+            "annual_metrics": financialsRetrieved is NSNull ? [] : [metric("revenue", unit: annualUnit, [
                 ["value": "130497000000", "period_start": "2025-01-27", "period_end": "2026-01-25", "form": "10-K", "filed_at": "2026-02-25",
                  "accession": "0001045810-26-000021", "filing_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"]])]
         ]
         if includeKey { object["quarterly_metrics"] = quarterly ?? NSNull() }
+        if extended { object["financials_depth"] = "extended" }
         let decoded = try! ResearchJSON.decoder.decode(SECListingDetailReceipt.self, from: JSONSerialization.data(withJSONObject: object))
         try! decoded.validate(expected: listing, now: now)   // annual always remains valid and usable
         return decoded
@@ -67,6 +69,9 @@
                                                    filedAt: "2026-11-19", accession: "0001045810-26-000150", filingUrl: folder + "nvda-q.htm")
         precondition(SECListingSeries.valueText(perShare, unit: "USD/shares", locale: locale) == "USD 2.31 per diluted share")
         precondition(SECListingSeries.unitText("USD/shares") == "US dollars per diluted share" && SECListingSeries.unitText("USD") == "US dollars")
+        let originalCurrency = receipt(quarterly: [metric("revenue", unit: "EUR", threeQuarters)], annualUnit: "EUR")
+        let euro = originalCurrency.validatedQuarterlyMetrics(now: now).first!
+        precondition(euro.unit == "EUR" && SECListingSeries.valueText(euro.points[0], unit: euro.unit, locale: locale) == "EUR 57.01B")
 
         // Each invalid series is dropped on its own; valid ones remain.
         let invalid: [(String, [String: Any])] = [
@@ -81,7 +86,7 @@
             ("bad value", metric("net_income", [quarter("1,000", "2026-07-28", "2026-10-26")])),
             ("duplicate period", metric("net_income", [quarter("1", "2026-07-28", "2026-10-26"), quarter("2", "2026-07-28", "2026-10-26")])),
             ("label", metric("net_income", label: "Profit", [quarter("1", "2026-07-28", "2026-10-26")])),
-            ("unit", metric("net_income", unit: "EUR", [quarter("1", "2026-07-28", "2026-10-26")])),
+            ("income in per-share units", metric("net_income", unit: "EUR/shares", [quarter("1", "2026-07-28", "2026-10-26")])),
             ("basis", metric("net_income", basis: "JGAAP", [quarter("1", "2026-07-28", "2026-10-26")])),
             ("unsupported id", metric("gross_profit", label: "Gross profit", [quarter("1", "2026-07-28", "2026-10-26")])),
             ("empty", metric("net_income", [])),
@@ -98,6 +103,9 @@
         // Twelve standalone quarters are allowed; gaps (missing quarters) are fine.
         let twelve = (0..<12).map { quarter("\($0 + 1)", "20\(14 + $0)-07-28", "20\(14 + $0)-10-26", filed: "20\(14 + $0)-11-19") }
         precondition(ids(receipt(quarterly: [metric("revenue", twelve)])) == ["revenue"])
+        precondition(ids(receipt(quarterly: [metric("revenue", twelve + [threeQuarters[0]])])).isEmpty)
+        let extended = receipt(quarterly: [metric("revenue", [threeQuarters[0]] + twelve.reversed())], extended: true)
+        precondition(extended.validatedQuarterlyMetrics(now: now).first?.points.count == 13)
 
         // Selection persists per listing; corrupt storage starts fresh.
         var store = SECListingSeries.Store()

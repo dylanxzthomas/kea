@@ -1,0 +1,105 @@
+"""Authored archive tests, including data gaps and exact SEC identity."""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from backend.market_history import MarketHistory
+from backend.owner_api import OwnerResearchService
+from backend.owner_listings import LISTINGS_SOURCE, OwnerSECListings
+from backend.owner_stock_screen import STOCK_SCREEN_ROUTE
+from backend.research_api import SECClient
+from tests.test_financial_history import REVENUE, payload
+from tests.test_owner_api import request
+
+
+NOW = "2026-11-23T15:00:00Z"
+PLTR = "0001321655"
+BRK = "0001067983"
+ASML = "0000937966"
+UNLISTED = "0000000009"
+OPERATING_INCOME = "OperatingIncomeLoss"
+CATALOG = {"fields": ["ticker", "exchange", "name", "cik"], "data": [
+    ["PLTR", "Nasdaq", "Authored Palantir", int(PLTR)], ["PLTR-W", "Nasdaq", "Authored Warrant", int(PLTR)],
+    ["BRK-B", "NYSE", "Authored Berkshire", int(BRK)], ["ASML", "Nasdaq", "Authored ASML", int(ASML)],
+]}
+
+
+def observation(cik, value, *, start="2026-07-01", end="2026-09-30", form="10-Q", filed="2026-11-03", filing="000001"):
+    return {"accn": cik + "-26-" + filing, "val": value, "form": form, "filed": filed, "start": start, "end": end}
+
+
+class ReportedStockScreenTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.archive = MarketHistory(self.directory / "source.sqlite3")
+
+        def fetch(url, **_):
+            self.assertEqual(url, LISTINGS_SOURCE)
+            return json.dumps(CATALOG).encode()
+
+        self.fetch = Mock(side_effect=fetch)
+        sec = SECClient("Authored Fixture contact@invalid.invalid", cache_dir=self.directory, fetcher=self.fetch)
+        listings = OwnerSECListings(sec, now=lambda: NOW, history_archive=self.archive)
+        self.owner = OwnerResearchService(Mock(), listings=listings, owner_inspection=True)
+
+    def _retain(self, cik, **groups):
+        self.archive.index_company_facts(cik, payload(cik, **groups), retrieved_at=NOW, now=NOW)
+
+    def _route(self, metric, period="quarterly"):
+        return STOCK_SCREEN_ROUTE + f"?metric={metric}&period={period}"
+
+    def test_exact_period_growth_with_an_archive_only_data_read(self):
+        current = observation(PLTR, 180)
+        prior = observation(PLTR, 120, start="2025-07-01", end="2025-09-30")
+        other_filing = observation(PLTR, 10, start="2025-07-01", end="2025-09-30", filing="000002")
+        cumulative = observation(PLTR, 1000, start="2026-01-01")
+        self._retain(PLTR, us_gaap={REVENUE: {"units": {"USD": [current, prior, other_filing, cumulative]}}})
+        self._retain(UNLISTED, us_gaap={REVENUE: {"units": {"USD": [observation(UNLISTED, 300)]}}})
+        url = self._route("revenue_growth")
+        self.assertEqual(request(self.owner, url, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, url + "&period=annual")[0], 400)
+        self.assertEqual(request(self.owner, self._route("buy"))[0], 400)
+        self.fetch.assert_not_called()
+        status, data, headers = request(self.owner, url)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual(data["schema_version"], "sec-reported-screen-v1")
+        self.assertEqual((data["archived_issuers"], data["considered_issuers"], data["evaluated_listed"], data["matched"]), (2, 2, 1, 1))
+        row, = data["results"]
+        self.assertEqual(row["listing"]["symbol"], "PLTR")
+        self.assertEqual((row["percent"], row["revenue"], row["previous_revenue"]), ("50.000000", "180", "120"))
+        self.assertEqual((row["accession"], row["previous_end"], row["period_end"]), (current["accn"], "2025-09-30", "2026-09-30"))
+        self.assertTrue(row["source_url"].endswith(current["accn"] + "-index.html"))
+        self.assertIsNone(row["operating_income"])
+        self.fetch.assert_called_once()
+
+    def test_annual_ifrs_and_us_gaap_rank_with_exact_signs_and_currency(self):
+        for cik, value, op, taxonomy, unit in [(BRK, 200, -20, "us_gaap", "USD"), (ASML, 150, 60, "ifrs", "EUR")]:
+            form = "10-K" if taxonomy == "us_gaap" else "20-F"
+            revenue = observation(cik, value, form=form, start="2025-01-01", end="2025-12-31", filed="2026-02-25")
+            tags = [REVENUE, OPERATING_INCOME] if taxonomy == "us_gaap" else ["Revenue", "ProfitLossFromOperatingActivities"]
+            inputs = {tags[0]: {"units": {unit: [revenue]}}, tags[1]: {"units": {unit: [{**revenue, "val": op}]}}}
+            self._retain(cik, **{taxonomy: inputs})
+        result = request(self.owner, self._route("operating_margin", "annual"))[1]
+        self.assertEqual(result["matched"], 2)
+        self.assertEqual([(row["listing"]["symbol"], row["percent"], row["basis"], row["unit"], row["operating_income"])
+                          for row in result["results"]], [("ASML", "40.000000", "IFRS", "EUR", "60"),
+                                                           ("BRK-B", "-10.000000", "US GAAP", "USD", "-20")])
+        self.assertTrue(all(row["previous_revenue"] is None for row in result["results"]))
+
+    def test_missing_comparison_and_mixed_currency_are_not_ranked(self):
+        current = observation(PLTR, 180)
+        prior = observation(PLTR, 120, start="2025-07-01", end="2025-09-30", filing="000002")
+        self._retain(PLTR, us_gaap={REVENUE: {"units": {"USD": [current, prior]}},
+                                  OPERATING_INCOME: {"units": {"USD": [{**current, "accn": prior["accn"], "val": 10}]}}})
+        brk = observation(BRK, 200)
+        self._retain(BRK, us_gaap={REVENUE: {"units": {"USD": [brk], "EUR": [{**brk, "val": 185}]}},
+                                 OPERATING_INCOME: {"units": {"USD": [{**brk, "val": 120}]}}})
+        for metric in ("revenue_growth", "operating_margin"):
+            result = request(self.owner, self._route(metric))[1]
+            self.assertEqual((result["evaluated_listed"], result["matched"], result["results"]), (2, 0, []))

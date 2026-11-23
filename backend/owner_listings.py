@@ -12,9 +12,11 @@ import tempfile
 import threading
 
 from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, METRICS, SUPPLEMENTAL_METRICS,
-                                _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _metric_history, _point)
+                                _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _filed_comparison,
+                                _metric_history, _point)
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
+from .owner_stock_screen import read_reported_screen
 from .research_api import (
     MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
     filing_url, sec_current_report_notice, utc_now, validate_user_agent, valid_filing_date,
@@ -220,26 +222,6 @@ def _company_profile(snapshot, filings):
             "business_report": business_report}
 
 
-def _filed_comparison(current, rows, scope, cik, as_of):
-    """Compare the same line item as reported in the same filing."""
-    start, end = (date.fromisoformat(current[key]) for key in ("period_start", "period_end"))
-    window_start, window_end = end - timedelta(days=381), end - timedelta(days=349)
-    prior = {}
-    for raw in rows:
-        if (not isinstance(raw, dict) or raw.get("accn") != current["accession"]
-                or raw.get("filed") != current["filed_at"] or raw.get("form") != current["form"]):
-            continue
-        matched = _point(raw, cik, as_of)
-        if matched is None or matched[0] != scope:
-            continue
-        previous = matched[1]
-        before_start, before_end = (date.fromisoformat(previous[key]) for key in ("period_start", "period_end"))
-        if (window_start <= before_end <= window_end and 349 <= (start - before_start).days <= 381
-                and abs((end - start).days - (before_end - before_start).days) <= 7):
-            prior[(before_start, before_end, Decimal(previous["value"]))] = previous
-    return next(iter(prior.values())) if len(prior) == 1 else None
-
-
 def _collect_changes(groups, projection, facts, cik, as_of):
     taxonomy, concept, unit = (projection[key] for key in ("taxonomy", "concept", "unit"))
     rows = facts[taxonomy][concept]["units"][unit]
@@ -420,6 +402,12 @@ class OwnerSECListings:
             return listing_search_response()
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
+
+    def stock_screen(self, metric, period):
+        catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
+        if catalog is None or self._history_archive is None:
+            raise ResearchError("The reported screen cannot verify SEC listings and history.")
+        return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now())
 
     def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False):
         cik = listing["cik"]

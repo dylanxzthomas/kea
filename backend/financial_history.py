@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, DecimalException
 import fcntl
 from hashlib import sha256
@@ -145,6 +145,26 @@ def _point(raw, cik, as_of):
         "form": form, "filed_at": filed, "accession": accession,
         "filing_url": filing_url(cik, accession, f"{accession}-index.html"),
     }
+
+
+def _filed_comparison(current, rows, scope, cik, as_of):
+    """Compare the same line item as reported in the same filing."""
+    start, end = (date.fromisoformat(current[key]) for key in ("period_start", "period_end"))
+    window_start, window_end = end - timedelta(days=381), end - timedelta(days=349)
+    prior = {}
+    for raw in rows:
+        if (not isinstance(raw, dict) or raw.get("accn") != current["accession"]
+                or raw.get("filed") != current["filed_at"] or raw.get("form") != current["form"]):
+            continue
+        matched = _point(raw, cik, as_of)
+        if matched is None or matched[0] != scope:
+            continue
+        previous = matched[1]
+        before_start, before_end = (date.fromisoformat(previous[key]) for key in ("period_start", "period_end"))
+        if (window_start <= before_end <= window_end and 349 <= (start - before_start).days <= 381
+                and abs((end - start).days - (before_end - before_start).days) <= 7):
+            prior[(before_start, before_end, Decimal(previous["value"]))] = previous
+    return next(iter(prior.values())) if len(prior) == 1 else None
 
 
 def _latest_points(rows, cik, as_of):
