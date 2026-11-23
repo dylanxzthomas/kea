@@ -402,6 +402,43 @@ enum SECListingSeries {
 
     static func unitText(_ unit: String) -> String { unit == "USD/shares" ? "US dollars per diluted share" : "US dollars" }
 }
+
+/// Labels for as-filed statement periods. Interim cash flows are named by their complete cumulative range.
+enum SECListingStatementText {
+    static func months(start: String, end: String, interim: Bool) -> Int? {
+        guard let from = OwnerFilingCheckValidator.timestamp(start, dateAllowed: true),
+              let to = OwnerFilingCheckValidator.timestamp(end, dateAllowed: true) else { return nil }
+        return SECListingDetailReceipt.cashFlowMonths(start: from, end: to, interim: interim)
+    }
+
+    /// "Fiscal year Jan 27, 2025 – Jan 25, 2026", "Three months …", "Six months … (year to date)".
+    static func period(start: String, end: String, interim: Bool, locale: Locale = .current) -> String {
+        let range = "\(day(start, locale)) – \(day(end, locale))"
+        switch months(start: start, end: end, interim: interim) {
+        case 12?: return "Fiscal year \(range)"
+        case 3?: return "Three months \(range)"
+        case 6?: return "Six months \(range) (year to date)"
+        case 9?: return "Nine months \(range) (year to date)"
+        default: return range
+        }
+    }
+
+    /// Short chip titles: "FY Jan 25, 2026", "3 mo · Jul 27, 2026", "6 mo · Jul 27, 2026".
+    static func chip(start: String, end: String, interim: Bool, locale: Locale = .current) -> String {
+        guard let months = months(start: start, end: end, interim: interim) else { return day(end, locale) }
+        return months == 12 ? "FY \(day(end, locale))" : "\(months) mo · \(day(end, locale))"
+    }
+
+    private static func day(_ value: String, _ locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return value }
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)
+        style.timeZone = TimeZone(secondsFromGMT: 0)!
+        return date.formatted(style)
+    }
+}
 // END FOUNDATION SEC LISTING SERIES
 
 struct SECListingView: View {
@@ -558,6 +595,144 @@ private struct SECListingFinancials: View {
         if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
             CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
         }
+        }
+    }
+}
+
+/// As-filed balance sheets and cash-flow statements for a listed company. Each report keeps its exact
+/// dates (interim cash flows by their full cumulative range), currency, basis and original filing.
+private struct SECListingStatements: View {
+    let listing: SECListing
+    let receipt: SECListingDetailReceipt
+    @Environment(\.locale) private var locale
+    /// Statement, period and report per listing, kept when sources open and close.
+    @SceneStorage("kea.secListingStatements.v1") private var stored = Data()
+
+    private enum Kind: String, Codable, CaseIterable { case balance = "Balance sheet", cashFlow = "Cash flow" }
+    private struct Choice: Codable, Equatable { var kind: Kind = .balance; var interim = false; var report: String? }
+
+    private var choice: Choice {
+        ((try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:])[listing.id] ?? .init()
+    }
+    private func save(_ next: Choice) {
+        var all = (try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:]
+        all[listing.id] = next
+        if let data = try? JSONEncoder().encode(all) { stored = data }
+    }
+
+    var body: some View {
+        let now = Date()
+        let sheets = receipt.validatedBalanceSheets(now: now), flows = receipt.validatedCashFlows(now: now)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Statements", detail: "As filed with the SEC, each report on its own dates.")
+            if sheets.isEmpty && flows.isEmpty {
+                Text("As-filed statements aren’t available for this company from this private desk. The figures above are unaffected.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            } else {
+                let current = choice
+                let kind: Kind = current.kind == .balance ? (sheets.isEmpty ? .cashFlow : .balance) : (flows.isEmpty ? .balance : .cashFlow)
+                Picker("Statement", selection: Binding(get: { kind }, set: { save(.init(kind: $0, interim: current.interim)) })) {
+                    ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if kind == .balance { balance(sheets, choice: current) } else { cash(flows, choice: current) }
+            }
+        }
+    }
+
+    @ViewBuilder private func periodPicker(annual: Bool, interim: Bool, choice: Choice) -> some View {
+        if annual && interim {
+            Picker("Period", selection: Binding(get: { choice.interim }, set: { save(.init(kind: choice.kind, interim: $0)) })) {
+                Text("Annual").tag(false)
+                Text("Interim").tag(true)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder private func balance(_ sheets: SECListingDetailReceipt.ValidatedStatements<OwnerFinancialHistory.BalanceSheets.Balance>, choice: Choice) -> some View {
+        if sheets.isEmpty {
+            Text("Balance sheets aren’t available for this company. Cash-flow statements are listed under Cash flow.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        } else {
+            periodPicker(annual: !sheets.annual.isEmpty, interim: !sheets.interim.isEmpty, choice: choice)
+            let interim = sheets.annual.isEmpty || (choice.interim && !sheets.interim.isEmpty)
+            let reports = interim ? sheets.interim : sheets.annual
+            let selected = reports.first { $0.accession + $0.asOf == choice.report } ?? reports[0]
+            chips(reports.map { ($0.accession + $0.asOf, ResearchDate.display($0.asOf)) }, selected: selected.accession + selected.asOf, choice: choice)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("As of \(ResearchDate.display(selected.asOf))").font(.subheadline.weight(.semibold))
+                ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
+                    if let raw = selected.values[field.rawValue] { line(field.label, raw: raw, unit: selected.unit) }
+                }
+                source(form: selected.form, filed: selected.filedAt, basis: selected.accountingBasis, unit: selected.unit,
+                       accession: selected.accession, url: selected.filingUrl)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    @ViewBuilder private func cash(_ flows: SECListingDetailReceipt.ValidatedStatements<OwnerFinancialHistory.CashFlowStatements.Report>, choice: Choice) -> some View {
+        if flows.isEmpty {
+            Text("Cash-flow statements aren’t available for this company. Balance sheets are listed under Balance sheet.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        } else {
+            periodPicker(annual: !flows.annual.isEmpty, interim: !flows.interim.isEmpty, choice: choice)
+            let interim = flows.annual.isEmpty || (choice.interim && !flows.interim.isEmpty)
+            let reports = interim ? flows.interim : flows.annual
+            let key: (OwnerFinancialHistory.CashFlowStatements.Report) -> String = { $0.accession + $0.periodStart + $0.periodEnd }
+            let selected = reports.first { key($0) == choice.report } ?? reports[0]
+            chips(reports.map { (key($0), SECListingStatementText.chip(start: $0.periodStart, end: $0.periodEnd, interim: interim)) },
+                  selected: key(selected), choice: choice)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(SECListingStatementText.period(start: selected.periodStart, end: selected.periodEnd, interim: interim))
+                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
+                    if let raw = selected.values[field.rawValue] {
+                        line(field.label + (field.isOutlay ? " (outflow)" : ""), raw: raw, unit: selected.unit)
+                    }
+                }
+                if !interim, let free = selected.freeCashFlow {
+                    line("Operating cash flow less capital expenditure", raw: "\(free)", unit: selected.unit)
+                }
+                source(form: selected.form, filed: selected.filedAt, basis: selected.accountingBasis, unit: selected.unit,
+                       accession: selected.accession, url: selected.documentUrl ?? selected.filingUrl)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func chips(_ items: [(id: String, title: String)], selected: String, choice: Choice) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.id) { item in
+                    FilterChip(title: item.title, isSelected: item.id == selected) {
+                        save(.init(kind: choice.kind, interim: choice.interim, report: item.id))
+                    }
+                }
+            }
+        }
+    }
+
+    private func line(_ label: String, raw: String, unit: String) -> some View {
+        let amount = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        return HStack(alignment: .firstTextBaseline) {
+            Text(label).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Text(amount.map { "\(unit) \($0.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))" } ?? raw)
+                .font(.footnote.weight(.semibold)).monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func source(form: String, filed: String, basis: String, unit: String, accession: String, url: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(unit) · \(basis) · \(accession)").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            if let link = listing.originalURL(url, accession: accession) {
+                CompactSECFilingLink(title: "Original \(form) · Filed \(ResearchDate.display(filed))", url: link)
+            }
         }
     }
 }
@@ -867,8 +1042,15 @@ private struct SECListingReader: View {
                 Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
                 aboutBlock("Business and revenue model") {
                     if let report = profile.businessReport, let url = listing.originalURL(report.documentUrl, accession: report.accession) {
-                        Text(SECListingAbout.businessGuide(form: report.form))
-                            .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        if let passages = receipt.validatedPassages(now: Date()) {
+                            quote(passages.passages.business, label: "From the business section", report: report)
+                            if let revenue = passages.passages.revenue {
+                                quote(revenue, label: "On how it earns revenue", report: report)
+                            }
+                        } else {
+                            Text(SECListingAbout.businessGuide(form: report.form))
+                                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        }
                         CompactSECFilingLink(title: "Business and revenue model · \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
                     } else {
                         Text("No original 10-K, 20-F or 40-F was found in the checked SEC filings. Recent filings are listed below.")
@@ -909,6 +1091,20 @@ private struct SECListingReader: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// A short excerpt quoted from the issuer's own annual report, attributed and marked when clipped.
+    private func quote(_ passage: SECListingDetailReceipt.BusinessPassages.Passage, label: String,
+                       report: SECListingDetailReceipt.Filing) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("“\(passage.text.trimmingCharacters(in: .whitespacesAndNewlines))\(passage.truncated ? " …" : "")”")
+                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Text("\(label) · quoted from the \(report.form) filed \(ResearchDate.display(report.filedAt))\(passage.truncated ? " · excerpt clipped" : "")")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
+        .accessibilityElement(children: .combine)
+    }
+
     private func aboutBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
@@ -919,12 +1115,38 @@ private struct SECListingReader: View {
     @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
         if receipt.financialsRetrievedAt != nil {
             SECListingFinancials(listing: listing, receipt: receipt)
+            SECListingStatements(listing: listing, receipt: receipt)
+            valuation(receipt)
         } else {
             SectionHeader(title: "Financials", detail: "From SEC Company Facts.")
             Text("SEC financials are unavailable.")
             Button("Retry financials") { pass += 1 }
         }
         Hairline()
+    }
+
+    /// The existing editable DCF, seeded only by a validated annual cash-flow report. Currency comes from
+    /// that report; net debt and shares are never filled in.
+    private func valuation(_ receipt: SECListingDetailReceipt) -> some View {
+        let reference = receipt.dcfReference(now: Date())
+        return NavigationLink {
+            CompanyDiscountedCashFlowView(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                          isSample: false, referenceSession: owner.sessionID, reference: reference)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Discounted cash flow").font(.headline)
+                    Text(reference.map { "Reference: filed cash flow for the year ended \(ResearchDate.display($0.periodEnd)), \($0.unit)" }
+                         ?? "No validated annual cash flow; enter your own inputs")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("sec.listing.dcf")
     }
 
     @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {

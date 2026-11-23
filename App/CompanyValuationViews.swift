@@ -819,7 +819,8 @@ private struct CompanyValuationReader: View {
     }
 }
 
-private struct CompanyDiscountedCashFlowView: View {
+/// Shared with the SEC listing page, which seeds it only from a validated annual cash-flow report.
+struct CompanyDiscountedCashFlowView: View {
     let company: ResearchCompany
     let isSample: Bool
     let referenceSession: UUID

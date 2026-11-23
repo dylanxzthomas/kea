@@ -77,6 +77,126 @@ struct SECListingDetailReceipt: Decodable {
     /// Optional `quarterly_metrics`: up to twelve standalone 10-Q quarters per supported metric. Older
     /// servers omit it; an unreadable value is ignored so annual figures always remain usable.
     var quarterlyMetrics: LossyMetrics? = nil
+    /// Optional as-filed statements in the Company Financials shapes. Each section is independent and
+    /// unreadable values are ignored, so annual, quarterly and About stay usable.
+    var balanceSheets: LossyStatements<OwnerFinancialHistory.BalanceSheets>? = nil
+    var cashFlowStatements: LossyStatements<OwnerFinancialHistory.CashFlowStatements>? = nil
+
+    struct LossyStatements<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+        init(_ value: Value?) { self.value = value }
+    }
+
+    /// Statement reports that pass every check, newest first. Invalid reports are left out individually;
+    /// a period reported twice is left out entirely.
+    struct ValidatedStatements<Report> {
+        var annual: [Report] = []
+        var interim: [Report] = []
+        var isEmpty: Bool { annual.isEmpty && interim.isEmpty }
+    }
+
+    private func statementClock(now: Date) -> Date? {
+        guard let raw = financialsRetrievedAt, let clock = OwnerFilingCheckValidator.timestamp(raw),
+              clock <= now.addingTimeInterval(300) else { return nil }
+        return clock
+    }
+
+    private static func statementDay(_ text: String) -> Date? {
+        guard text.count == 10 else { return nil }
+        return OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
+    }
+
+    private static let amountPattern = #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#
+    private static let annualForms = ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]
+    private static let interimForms = ["10-Q", "10-Q/A"]
+
+    private func statementBasics(form: String, interim: Bool, unit: String, basis: String, accession: String,
+                                 filingUrl: String, documentUrl: String? = nil) -> Bool {
+        (interim ? Self.interimForms : Self.annualForms).contains(form)
+            && unit.count == 3 && unit.allSatisfy({ $0.isASCII && $0.isUppercase })
+            && ["US GAAP", "IFRS"].contains(basis)
+            && listing.originalURL(filingUrl, accession: accession) != nil
+            && (documentUrl.map { listing.originalURL($0, accession: accession) != nil } ?? true)
+    }
+
+    func validatedBalanceSheets(now: Date) -> ValidatedStatements<OwnerFinancialHistory.BalanceSheets.Balance> {
+        guard let sheets = balanceSheets?.value, let clock = statementClock(now: now),
+              sheets.annual.count <= 5, sheets.quarterly.count <= 12 else { return .init() }
+        func valid(_ list: [OwnerFinancialHistory.BalanceSheets.Balance], interim: Bool) -> [OwnerFinancialHistory.BalanceSheets.Balance] {
+            let counts = Dictionary(grouping: list, by: \.asOf).mapValues(\.count)
+            return list.filter { report in
+                guard counts[report.asOf] == 1,
+                      statementBasics(form: report.form, interim: interim, unit: report.unit, basis: report.accountingBasis,
+                                      accession: report.accession, filingUrl: report.filingUrl),
+                      let asOf = Self.statementDay(report.asOf), let filed = Self.statementDay(report.filedAt), asOf <= filed, filed <= clock,
+                      !report.values.isEmpty else { return false }
+                return report.values.allSatisfy { field, value in
+                    OwnerFinancialHistory.BalanceSheets.Balance.Field(rawValue: field) != nil
+                        && value.range(of: Self.amountPattern, options: .regularExpression) != nil
+                }
+            }.sorted { $0.asOf > $1.asOf }
+        }
+        return .init(annual: valid(sheets.annual, interim: false), interim: valid(sheets.quarterly, interim: true))
+    }
+
+    func validatedCashFlows(now: Date) -> ValidatedStatements<OwnerFinancialHistory.CashFlowStatements.Report> {
+        guard let flows = cashFlowStatements?.value, let clock = statementClock(now: now),
+              flows.annual.count <= 5, flows.quarterly.count <= 12 else { return .init() }
+        typealias Report = OwnerFinancialHistory.CashFlowStatements.Report
+        func valid(_ list: [Report], interim: Bool) -> [Report] {
+            let counts = Dictionary(grouping: list, by: { $0.periodStart + "|" + $0.periodEnd }).mapValues(\.count)
+            return list.filter { report in
+                guard counts[report.periodStart + "|" + report.periodEnd] == 1,
+                      statementBasics(form: report.form, interim: interim, unit: report.unit, basis: report.accountingBasis,
+                                      accession: report.accession, filingUrl: report.filingUrl, documentUrl: report.documentUrl),
+                      let start = Self.statementDay(report.periodStart), let end = Self.statementDay(report.periodEnd),
+                      let filed = Self.statementDay(report.filedAt), end <= filed, filed <= clock,
+                      SECListingDetailReceipt.cashFlowMonths(start: start, end: end, interim: interim) != nil,
+                      !report.values.isEmpty else { return false }
+                return report.values.allSatisfy { field, value in
+                    guard let kind = Report.Field(rawValue: field), value.range(of: Self.amountPattern, options: .regularExpression) != nil else { return false }
+                    return !kind.isOutlay || (report.amount(kind) ?? -1) >= 0
+                }
+            }.sorted { ($0.periodEnd, $0.periodStart) > ($1.periodEnd, $1.periodStart) }
+        }
+        return .init(annual: valid(flows.annual, interim: false), interim: valid(flows.quarterly, interim: true))
+    }
+
+    /// The length of a cash-flow period by its complete date range: 12 for a fiscal year; 3, 6 or 9 for an
+    /// interim report's quarter or year-to-date cumulative period. Anything else isn't a reported period.
+    static func cashFlowMonths(start: Date, end: Date, interim: Bool) -> Int? {
+        let days = Int((end.timeIntervalSince(start) / 86_400).rounded()) + 1
+        if !interim { return (350...380).contains(days) ? 12 : nil }
+        switch days {
+        case 77...105: return 3
+        case 168...196: return 6
+        case 259...287: return 9
+        default: return nil
+        }
+    }
+
+    /// The latest validated annual cash flow with both operating cash flow and capital expenditure, for the DCF.
+    func dcfReference(now: Date) -> OwnerFinancialHistory.CashFlowStatements.Report? {
+        validatedCashFlows(now: now).annual.first { $0.freeCashFlow != nil }
+    }
+
+    /// Passages only when they quote the exact current business report of this issuer.
+    func validatedPassages(now: Date) -> BusinessPassages? {
+        guard let profile = validatedProfile(now: now), let report = profile.businessReport,
+              let passages = profile.businessPassages?.value,
+              passages.schemaVersion == "sec-business-passages-v1", passages.cik == listing.cik, passages.report == report,
+              let retrieved = OwnerFilingCheckValidator.timestamp(passages.retrievedAt), retrieved <= now.addingTimeInterval(300),
+              let filed = Self.statementDay(report.filedAt), filed <= retrieved,
+              passages.sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { return nil }
+        func readable(_ passage: BusinessPassages.Passage) -> Bool {
+            let text = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !text.isEmpty && passage.text.count <= 1_200
+                && !passage.text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" }
+        }
+        guard readable(passages.passages.business), passages.passages.revenue.map(readable) ?? true else { return nil }
+        return passages
+    }
 
     struct LossyMetrics: Decodable {
         let value: [Metric]?
@@ -127,6 +247,32 @@ struct SECListingDetailReceipt: Decodable {
         let formerNames: [FormerName]
         /// The latest original 10-K, 20-F or 40-F.
         let businessReport: Filing?
+        /// Optional short excerpts from that report. Unreadable values are ignored; the profile stays.
+        var businessPassages: LossyPassages? = nil
+    }
+
+    /// `sec-business-passages-v1`: short, possibly clipped quotes from the current business report.
+    struct BusinessPassages: Decodable, Equatable {
+        struct Passage: Decodable, Equatable {
+            let text: String
+            let truncated: Bool
+        }
+        struct Passages: Decodable, Equatable {
+            let business: Passage
+            let revenue: Passage?
+        }
+        let schemaVersion: String
+        let cik: String
+        let report: Filing
+        let retrievedAt: String
+        let sourceSha256: String
+        let passages: Passages
+    }
+
+    struct LossyPassages: Decodable, Equatable {
+        let value: BusinessPassages?
+        init(from decoder: Decoder) throws { value = try? BusinessPassages(from: decoder) }
+        init(_ value: BusinessPassages?) { self.value = value }
     }
 
     struct LossyCompanyProfile: Decodable {
