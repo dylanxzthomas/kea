@@ -348,6 +348,62 @@ enum SECListingAbout {
 }
 // END FOUNDATION SEC LISTING ABOUT
 
+// BEGIN FOUNDATION SEC LISTING SERIES
+/// Selection rules for a listed company's interactive financials. Annual comes from the validated
+/// annual metrics; quarterly only from validated standalone 10-Q quarters, and only when present.
+enum SECListingSeries {
+    enum Period: String, Codable, CaseIterable { case annual = "Annual", quarterly = "Quarterly" }
+
+    struct Selection: Codable, Equatable {
+        var period: Period = .annual
+        var metric: String? = nil
+    }
+
+    /// The period and metric chosen for each listing, kept when sources open and close.
+    struct Store: Codable, Equatable {
+        var byListing: [String: Selection] = [:]
+        static func decode(_ data: Data) -> Self { (try? JSONDecoder().decode(Self.self, from: data)) ?? .init() }
+    }
+
+    /// Revenue first, then the other reported lines.
+    static func metrics(_ receipt: SECListingDetailReceipt, period: Period, now: Date) -> [SECListingDetailReceipt.Metric] {
+        let source = period == .annual ? receipt.annualMetrics : receipt.validatedQuarterlyMetrics(now: now)
+        return SECPeerComparison.metricOrder.compactMap { id in source.first { $0.id == id } }
+    }
+
+    /// The saved selection where it still applies; otherwise Annual (when quarterly is absent) and revenue or the first metric.
+    static func resolve(_ selection: Selection, receipt: SECListingDetailReceipt, now: Date) -> (period: Period, metric: SECListingDetailReceipt.Metric?) {
+        var period = selection.period
+        if metrics(receipt, period: period, now: now).isEmpty { period = .annual }
+        let available = metrics(receipt, period: period, now: now)
+        return (period, available.first { $0.id == selection.metric } ?? available.first)
+    }
+
+    /// Oldest first, for a chart on real dates.
+    static func chronological(_ metric: SECListingDetailReceipt.Metric) -> [OwnerFinancialHistory.Point] {
+        metric.points.sorted { $0.periodEnd < $1.periodEnd }
+    }
+
+    /// The reported period nearest a touched date; nil for an empty series.
+    static func nearest(_ metric: SECListingDetailReceipt.Metric, to date: Date) -> OwnerFinancialHistory.Point? {
+        metric.points.min { lhs, rhs in
+            let a = OwnerFilingCheckValidator.timestamp(lhs.periodEnd, dateAllowed: true).map { abs($0.timeIntervalSince(date)) } ?? .infinity
+            let b = OwnerFilingCheckValidator.timestamp(rhs.periodEnd, dateAllowed: true).map { abs($0.timeIntervalSince(date)) } ?? .infinity
+            return a < b
+        }
+    }
+
+    /// "USD 130.5B" or "USD 2.94 per diluted share"; exact digits stay available in the row.
+    static func valueText(_ point: OwnerFinancialHistory.Point, unit: String, locale: Locale = .current) -> String {
+        guard let amount = point.decimal else { return point.value }
+        if unit == "USD/shares" { return "USD \(amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale))) per diluted share" }
+        return "USD \(amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+    }
+
+    static func unitText(_ unit: String) -> String { unit == "USD/shares" ? "US dollars per diluted share" : "US dollars" }
+}
+// END FOUNDATION SEC LISTING SERIES
+
 struct SECListingView: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -359,6 +415,149 @@ struct SECListingView: View {
         } else {
             RouteUnavailableView(title: "SEC listing unavailable",
                                  message: "Return to Companies to find a listing on your connected private desk.")
+        }
+    }
+}
+
+/// A listed company's financials: Annual or Quarterly, one metric at a time (revenue first), on a chart
+/// with real period-end dates. The selected figure shows its exact interval, unit, basis and original filing.
+private struct SECListingFinancials: View {
+    let listing: SECListing
+    let receipt: SECListingDetailReceipt
+    @Environment(\.locale) private var locale
+    /// Period and metric per listing, kept when sources open and close and when returning here.
+    @SceneStorage("kea.secListingSeries.v1") private var stored = Data()
+    @State private var selectedEnd: String?
+    @State private var touched: Date?
+
+    private var selection: SECListingSeries.Selection { SECListingSeries.Store.decode(stored).byListing[listing.id] ?? .init() }
+
+    private func save(_ next: SECListingSeries.Selection) {
+        var store = SECListingSeries.Store.decode(stored)
+        store.byListing[listing.id] = next
+        if let data = try? JSONEncoder().encode(store) { stored = data }
+        selectedEnd = nil
+    }
+
+    var body: some View {
+        let now = Date()
+        let resolved = SECListingSeries.resolve(selection, receipt: receipt, now: now)
+        let quarterly = !SECListingSeries.metrics(receipt, period: .quarterly, now: now).isEmpty
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Financials", detail: resolved.period == .annual
+                          ? "Up to five fiscal years from SEC Company Facts."
+                          : "Up to twelve standalone quarters reported in 10-Q filings.")
+            if let time = receipt.financialsRetrievedAt {
+                Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
+            }
+            if quarterly {
+                Picker("Period", selection: Binding(get: { resolved.period }, set: { save(.init(period: $0, metric: resolved.metric?.id)) })) {
+                    ForEach(SECListingSeries.Period.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } else {
+                Text("Quarterly figures aren’t available for this company from this private desk; annual figures are shown.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            let available = SECListingSeries.metrics(receipt, period: resolved.period, now: now)
+            if let metric = resolved.metric {
+                if available.count > 1 {
+                    Picker("Metric", selection: Binding(get: { metric.id }, set: { save(.init(period: resolved.period, metric: $0)) })) {
+                        ForEach(available) { Text($0.label).tag($0.id) }
+                    }
+                    .pickerStyle(.menu).tint(Palette.accent)
+                }
+                let points = SECListingSeries.chronological(metric)
+                let selected = points.first { $0.periodEnd == selectedEnd } ?? points.last
+                chart(points, metric: metric, selected: selected)
+                if let selected { detail(selected, metric: metric, period: resolved.period) }
+                if resolved.period == .quarterly {
+                    Text("Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                DisclosureGroup("All \(points.count) \(resolved.period == .annual ? "fiscal years" : "quarters")") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(points.reversed()) { point in row(point, metric: metric) }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.subheadline.weight(.semibold))
+            } else {
+                Text("No comparable \(resolved.period == .annual ? "annual" : "quarterly") figures were found in the checked SEC facts.")
+                    .font(.footnote)
+            }
+        }
+        .onChange(of: resolved.metric?.id) { _, _ in selectedEnd = nil }
+    }
+
+    private func chart(_ points: [OwnerFinancialHistory.Point], metric: SECListingDetailReceipt.Metric,
+                       selected: OwnerFinancialHistory.Point?) -> some View {
+        struct Bar: Identifiable { let end: Date; let value: Double; let key: String; var id: String { key } }
+        let bars = points.compactMap { point -> Bar? in
+            guard let end = OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true), let amount = point.decimal else { return nil }
+            let value = NSDecimalNumber(decimal: amount).doubleValue
+            return value.isFinite ? Bar(end: end, value: value, key: point.periodEnd) : nil
+        }
+        return Chart(bars) { bar in
+            BarMark(x: .value("Period ended", bar.end), y: .value(metric.label, bar.value), width: .fixed(bars.count > 8 ? 10 : 18))
+                .foregroundStyle(bar.key == selected?.periodEnd ? Palette.focus : Palette.faint)
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Palette.hairline)
+                AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits)).foregroundStyle(Palette.muted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine().foregroundStyle(Palette.hairline)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) { Text(number.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))) }
+                }.foregroundStyle(Palette.muted)
+            }
+        }
+        .chartXSelection(value: $touched)
+        .onChange(of: touched) { _, date in
+            if let date, let point = SECListingSeries.nearest(metric, to: date) { selectedEnd = point.periodEnd }
+        }
+        .frame(height: 150)
+        // The selected figure and the rows below carry every value; the chart is a visual summary.
+        .accessibilityHidden(true)
+    }
+
+    private func detail(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric,
+                        period: SECListingSeries.Period) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(metric.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.display(.title2)).monospacedDigit()
+            Text("\(period == .annual ? "Fiscal year" : "Quarter") \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))")
+                .font(.subheadline)
+            Text("\(SECListingSeries.unitText(metric.unit)) · \(metric.accountingBasis) · reported \(point.value)")
+                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
+                CompactSECFilingLink(title: "Original \(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+        Button { selectedEnd = point.periodEnd } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))").font(.caption).foregroundStyle(Palette.muted)
+                Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.subheadline).monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityHint("Shows this period’s exact figure and original filing above")
+        if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
+            CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+        }
         }
     }
 }
@@ -718,40 +917,11 @@ private struct SECListingReader: View {
     }
 
     @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
-        SectionHeader(title: "Annual financials", detail: "Up to five fiscal years from SEC Company Facts.")
-        if let time = receipt.financialsRetrievedAt {
-            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
-            if receipt.annualMetrics.isEmpty { Text("No comparable annual figures were found in the checked SEC facts.") }
-            ForEach(receipt.annualMetrics) { metric in
-                let points = metric.points.sorted { $0.periodEnd > $1.periodEnd }
-                if let latest = points.first {
-                    DisclosureGroup {
-                        ForEach(points) { point in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))").font(.caption)
-                                Text(metric.unit == "USD/shares" ? "USD \(point.value) per diluted share" : "USD \(point.value)")
-                                    .font(.subheadline).monospacedDigit()
-                                if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
-                                    CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(metric.label).font(.headline)
-                            if let value = latest.decimal {
-                                let amount = metric.unit == "USD/shares" ? value.formatted(.number.precision(.fractionLength(2...8))) + " per share"
-                                    : value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
-                                Text("USD " + amount).font(.headline).monospacedDigit()
-                            }
-                            Text("Year ended \(ResearchDate.display(latest.periodEnd)) · \(metric.accountingBasis)")
-                                .font(.caption).foregroundStyle(Palette.muted)
-                        }
-                    }
-                }
-            }
+        if receipt.financialsRetrievedAt != nil {
+            SECListingFinancials(listing: listing, receipt: receipt)
         } else {
-            Text("Annual SEC financials are unavailable.")
+            SectionHeader(title: "Financials", detail: "From SEC Company Facts.")
+            Text("SEC financials are unavailable.")
             Button("Retry financials") { pass += 1 }
         }
         Hairline()

@@ -74,6 +74,42 @@ struct SECListingDetailReceipt: Decodable {
     /// Optional `company_profile`. Absent or null from older servers; an unreadable value is ignored
     /// rather than failing the receipt, so financials and filings always remain usable.
     var companyProfile: LossyCompanyProfile? = nil
+    /// Optional `quarterly_metrics`: up to twelve standalone 10-Q quarters per supported metric. Older
+    /// servers omit it; an unreadable value is ignored so annual figures always remain usable.
+    var quarterlyMetrics: LossyMetrics? = nil
+
+    struct LossyMetrics: Decodable {
+        let value: [Metric]?
+        init(from decoder: Decoder) throws { value = try? [Metric](from: decoder) }
+        init(_ value: [Metric]?) { self.value = value }
+    }
+
+    /// Quarterly series that pass every check, in their received order. An invalid series is left out on
+    /// its own; a metric id that appears twice is left out entirely. Annual figures are never affected.
+    func validatedQuarterlyMetrics(now: Date) -> [Metric] {
+        guard let metrics = quarterlyMetrics?.value, metrics.count <= 5, let raw = financialsRetrievedAt,
+              let clock = OwnerFilingCheckValidator.timestamp(raw), clock <= now.addingTimeInterval(300) else { return [] }
+        func date(_ text: String) -> Date? {
+            guard text.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
+        }
+        let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
+        let counts = Dictionary(grouping: metrics, by: \.id).mapValues(\.count)
+        return metrics.filter { metric in
+            guard counts[metric.id] == 1, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
+                  metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
+                  (1...12).contains(metric.points.count), Set(metric.points.map(\.periodEnd)).count == metric.points.count,
+                  Set(metric.points.map(\.periodStart)).count == metric.points.count else { return false }
+            return metric.points.allSatisfy { point in
+                guard let start = date(point.periodStart), let end = date(point.periodEnd), let filed = date(point.filedAt),
+                      (77...105).contains(Int((end.timeIntervalSince(start) / 86_400).rounded()) + 1),
+                      end <= filed, filed <= clock, ["10-Q", "10-Q/A"].contains(point.form),
+                      point.value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil,
+                      point.decimal != nil, listing.originalURL(point.filingUrl, accession: point.accession) != nil else { return false }
+                return true
+            }
+        }
+    }
 
     /// Official SEC EDGAR company record fields. It inherits `filingsRetrievedAt` as its retrieval time.
     struct CompanyProfile: Decodable, Equatable {
