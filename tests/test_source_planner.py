@@ -88,6 +88,23 @@ class PureSourcePlannerTests(unittest.TestCase):
             result=planner.plan_passages(snapshot(text),rule())
             self.assertEqual(result.reason_code,'too_many_anchor_matches');self.assertEqual(result.passages,())
 
+    def test_known_closing_headings_accept_both_layouts_without_skipping_boundaries(self):
+        other = 'YEAR END PER SHARE DATA'
+        alternate = rule(passage(end_heading=(END, other)))
+        for ending in (END, other):
+            text = TEXT.replace(END, ending)
+            result = planner.plan_passages(snapshot(text), alternate)
+            self.assertEqual(result.status, 'ready')
+            self.assertEqual(result.passages[0].text, text[:text.index(ending)])
+        with_both = TEXT + other + '\n'
+        selected = planner.plan_passages(snapshot(with_both), alternate)
+        self.assertEqual(selected.passages[0].end_character, with_both.index(END))
+        too_many = (END + '\n') * 3 + (other + '\n') * 3 + TEXT
+        self.assertEqual(planner.plan_passages(snapshot(too_many), alternate).reason_code, 'too_many_anchor_matches')
+        for endings in ((END, END), (START, other), (), [END, other]):
+            with self.assertRaises(planner.SourcePlanningError):
+                passage(end_heading=endings)
+
     def test_no_match_or_case_or_unicode_normalization_never_falls_back_to_prefix(self):
         for chosen in (passage(start_heading='Absent literal heading'),passage(start_heading=START.lower())):
             result=planner.plan_passages(snapshot(),rule(chosen))

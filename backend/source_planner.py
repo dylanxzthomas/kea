@@ -121,7 +121,7 @@ class NormalizedSourceSnapshot:
 class PassageRule:
     role: str
     start_heading: str
-    end_heading: str
+    end_heading: str | tuple[str, ...]
     period_literals: tuple[str, ...]
     unit_literals: tuple[str, ...]
     required_literals: tuple[str, ...]
@@ -132,8 +132,9 @@ class PassageRule:
     def __post_init__(self):
         if self.role not in _ROLES:
             raise SourcePlanningError('A supported current-snapshot passage role is required.')
-        _literal(self.start_heading); _literal(self.end_heading)
-        if self.start_heading == self.end_heading:
+        _literal(self.start_heading)
+        _literals(self.end_headings, minimum=1)
+        if self.start_heading in self.end_headings:
             raise SourcePlanningError('A passage needs distinct literal start and end headings.')
         _literals(self.period_literals, minimum=1)
         _literals(self.unit_literals, minimum=1)
@@ -142,6 +143,10 @@ class PassageRule:
         if (type(self.minimum_characters) is not int or type(self.maximum_characters) is not int
                 or not 200 <= self.minimum_characters <= self.maximum_characters <= MAXIMUM_PASSAGE_CHARACTERS):
             raise SourcePlanningError('A complete passage must be bounded from 200 through 2000 code points.')
+
+    @property
+    def end_headings(self):
+        return (self.end_heading,) if isinstance(self.end_heading, str) else self.end_heading
 
 
 @dataclass(frozen=True)
@@ -247,8 +252,9 @@ def plan_passages(snapshot, rule):
         return cache[literal]
     for passage in rule.passages:
         starts, start_more = anchors(passage.start_heading)
-        ends, end_more = anchors(passage.end_heading)
-        if start_more or end_more:
+        closing = [anchors(heading) for heading in passage.end_headings]
+        ends = [position for matches, _ in closing for position in matches]
+        if start_more or any(more for _, more in closing) or len(ends) > MAXIMUM_ANCHOR_MATCHES:
             return blocked('too_many_anchor_matches')
         if not starts or not ends:
             return blocked('missing_anchor')

@@ -34,6 +34,8 @@ def selection_rule(specification):
     passages = []
     for fields in specification["passages"]:
         fields = dict(fields)
+        if type(fields["end_heading"]) is list:
+            fields["end_heading"] = tuple(fields["end_heading"])
         for name in ("period_literals", "unit_literals", "required_literals", "forbidden_literals"):
             if name in fields:
                 fields[name] = tuple(fields[name])

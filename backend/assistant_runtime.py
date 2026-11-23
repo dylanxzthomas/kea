@@ -265,6 +265,8 @@ def _auto_policies(value, base):
                 _shape(passage, {"role", "start_heading", "end_heading", "period_literals", "unit_literals", "required_literals"},
                        {"forbidden_literals", "minimum_characters", "maximum_characters"})
                 data = dict(passage)
+                if type(data["end_heading"]) is list:
+                    data["end_heading"] = tuple(data["end_heading"])
                 for name in ("period_literals", "unit_literals", "required_literals", "forbidden_literals"):
                     if name in data:
                         if type(data[name]) is not list:
