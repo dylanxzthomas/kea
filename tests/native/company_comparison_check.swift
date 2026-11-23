@@ -27,9 +27,9 @@
         precondition(results(incomeUnit: "TWD")?.operatingMargin == nil)
         precondition(results(incomeUnit: "USD", incomeAccession: "other")?.operatingMargin == nil)
         precondition(!ComparisonFilter.growth.includes(nil) && !ComparisonFilter.profitable.includes(nil))
-        let sample = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "ANT"))!
+        let sample = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "ANT"), symbol: "ANT", period: .annual)!
         precondition(sample.filing == nil && sample.growth == Decimal(36) / 100 && sample.operatingMargin! < 0)
-        let second = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "COST"))!
+        let second = ComparisonFigures(sample: SampleCompanyProfile.metrics(.year, symbol: "COST"), symbol: "COST", period: .annual)!
         precondition(second.growth! < 0 && second.operatingMargin! > 0)
         let screen = SavedCompanyScreen(period: .quarterly, growth: 25, margin: -20, sort: .margin)
         precondition(screen.includes(available) && screen.includes(sample) && !screen.includes(nil) && !screen.includes(second))

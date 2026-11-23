@@ -1461,6 +1461,132 @@ struct ScreenerScopeResolution: Equatable {
 }
 // END FOUNDATION SCREENER SCOPE
 
+// BEGIN FOUNDATION SAVED COMPARISONS
+/// A named comparison: exact listings (ticker and SEC issuer CIK) and a reporting period. Figures are
+/// never stored; reopening reads the current verified figures for whichever listings are still covered.
+struct SavedComparison: Codable, Equatable, Identifiable {
+    struct Listing: Codable, Hashable {
+        let symbol: String
+        let cik: String
+        init(symbol: String, cik: String) { self.symbol = symbol; self.cik = cik }
+        init(_ company: ResearchCompany) { symbol = company.symbol; cik = company.cik }
+    }
+
+    let id: String
+    var name: String
+    var period: FinancialHistorySelection.Period
+    var listings: [Listing]
+
+    static let storageKey = "kea.comparison.savedGroups.v1"
+    static let nameLimit = 60
+
+    static func cleanName(_ value: String) -> String? {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= nameLimit,
+              !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+        return name
+    }
+
+    static func nameKey(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// Another saved comparison already uses this name (ignoring case, accents and spacing).
+    static func nameTaken(_ value: String, in library: [Self], excluding id: String? = nil) -> Bool {
+        guard let name = cleanName(value) else { return false }
+        return library.contains { $0.id != id && nameKey($0.name) == nameKey(name) }
+    }
+
+    func valid(limit: Int) -> Bool {
+        !id.isEmpty && Self.cleanName(name) == name && (1...limit).contains(listings.count)
+            && Set(listings).count == listings.count && Set(listings.map(\.symbol)).count == listings.count
+            && listings.allSatisfy { !$0.symbol.isEmpty && $0.cik.count == 10 && $0.cik.allSatisfy(\.isNumber) }
+    }
+
+    /// The comparison as it can be reopened now: listings still covered with the exact same ticker and CIK,
+    /// and those that aren't. A missing listing is never replaced by another share class or ticker.
+    struct Reopened: Equatable {
+        let period: FinancialHistorySelection.Period
+        let tickers: [String]
+        let unavailable: [Listing]
+    }
+
+    func reopen(in covered: [ResearchCompany]) -> Reopened {
+        let exact = Set(covered.map(Listing.init))
+        return Reopened(period: period, tickers: listings.filter { exact.contains($0) }.map(\.symbol),
+                        unavailable: listings.filter { !exact.contains($0) })
+    }
+}
+
+/// Local library of saved comparisons. Only names, exact listings and periods are stored.
+enum SavedComparisonLibrary {
+    enum Issue: Error, Equatable { case name, duplicateName, notEnoughListings, tooManyListings, unknownListing, missing }
+
+    /// Corrupt or invalid entries are dropped individually; the rest survive a relaunch.
+    static func load(_ data: Data, limit: Int) -> [SavedComparison] {
+        guard !data.isEmpty, let raw = try? JSONDecoder().decode([Lossy].self, from: data) else { return [] }
+        var ids = Set<String>(), names = Set<String>()
+        return raw.compactMap(\.value).filter { entry in
+            entry.valid(limit: limit) && ids.insert(entry.id).inserted && names.insert(SavedComparison.nameKey(entry.name)).inserted
+        }
+    }
+
+    static func encode(_ library: [SavedComparison]) -> Data? { try? JSONEncoder().encode(library) }
+
+    /// Saves the manual comparison's tickers as exact covered listings. Every selected ticker must be
+    /// exactly one covered listing; nothing is guessed.
+    static func save(name: String, period: FinancialHistorySelection.Period, tickers: [String], covered: [ResearchCompany],
+                     into library: [SavedComparison], limit: Int, id: String = UUID().uuidString) -> Result<[SavedComparison], Issue> {
+        guard let clean = SavedComparison.cleanName(name) else { return .failure(.name) }
+        guard !SavedComparison.nameTaken(clean, in: library) else { return .failure(.duplicateName) }
+        var seen = Set<String>()
+        let unique = tickers.filter { seen.insert($0).inserted }
+        guard unique.count >= 2 else { return .failure(.notEnoughListings) }
+        guard unique.count <= limit else { return .failure(.tooManyListings) }
+        var listings: [SavedComparison.Listing] = []
+        for ticker in unique {
+            let matches = covered.filter { $0.symbol == ticker }
+            guard matches.count == 1 else { return .failure(.unknownListing) }
+            listings.append(.init(matches[0]))
+        }
+        let entry = SavedComparison(id: id, name: clean, period: period, listings: listings)
+        guard entry.valid(limit: limit) else { return .failure(.unknownListing) }
+        return .success(library + [entry])
+    }
+
+    static func rename(_ id: String, to name: String, in library: [SavedComparison]) -> Result<[SavedComparison], Issue> {
+        guard let index = library.firstIndex(where: { $0.id == id }) else { return .failure(.missing) }
+        guard let clean = SavedComparison.cleanName(name) else { return .failure(.name) }
+        guard !SavedComparison.nameTaken(clean, in: library, excluding: id) else { return .failure(.duplicateName) }
+        var next = library
+        next[index].name = clean
+        return .success(next)
+    }
+
+    static func remove(_ id: String, from library: [SavedComparison]) -> [SavedComparison] {
+        library.filter { $0.id != id }
+    }
+
+    private struct Lossy: Decodable {
+        let value: SavedComparison?
+        init(from decoder: Decoder) throws { value = try? SavedComparison(from: decoder) }
+    }
+}
+
+extension SavedComparisonLibrary.Issue {
+    var message: String {
+        switch self {
+        case .name: "Enter a name of up to 60 characters."
+        case .duplicateName: "Another saved comparison already uses this name."
+        case .notEnoughListings: "Choose at least two companies to save a comparison."
+        case .tooManyListings: "A saved comparison holds up to four companies."
+        case .unknownListing: "Every company in the comparison must be a covered listing to save it."
+        case .missing: "This saved comparison was already removed."
+        }
+    }
+}
+// END FOUNDATION SAVED COMPARISONS
+
 private struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1493,6 +1619,18 @@ private struct CompanyComparisonDesk: View {
     @AppStorage(ScreenerScope.storageKey) private var scopeRaw = ScreenerScope.all.stored
     private enum PortfolioRead { case loading, loaded([ScreenerPortfolio]), unreadable }
     @State private var portfolioRead = PortfolioRead.loading
+    /// Saved comparisons: names, exact listings and periods only. Never shown or used in sample mode.
+    @AppStorage(SavedComparison.storageKey) private var groupData = Data()
+    private struct Reopened: Equatable { let name: String; let tickers: [String]; let unavailable: [SavedComparison.Listing] }
+    @State private var reopened: Reopened?
+    private enum Naming: Identifiable, Equatable {
+        case save, rename(String)
+        var id: String { if case .rename(let id) = self { return "rename:" + id } else { return "save" } }
+    }
+    @State private var naming: Naming?
+    @State private var proposedName = ""
+    @State private var groupIssue: String?
+    @State private var managingGroups = false
 
     init(initialTicker: String? = nil, initialPeriod: Period = .annual, openFinancials: @escaping (String, Period) -> Void) {
         self.openFinancials = openFinancials
@@ -1581,6 +1719,7 @@ private struct CompanyComparisonDesk: View {
                         })) {
                             ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
+                        if !demo { savedComparisons }
                         if !selections.isEmpty { comparisonTable }
                         HStack {
                             Text("Screener").font(.headline)
@@ -1644,6 +1783,17 @@ private struct CompanyComparisonDesk: View {
                 }
             }
             .sheet(isPresented: $editingScreen) { screenEditor }
+            .sheet(isPresented: $managingGroups) { groupManager }
+            .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField("Name", text: $proposedName)
+                Button("Cancel", role: .cancel) { naming = nil }
+                Button("Save") { commitName() }
+            } message: {
+                Text(naming == .save ? "Saves these companies and the \(period.rawValue.lowercased()) period on this device." : "Enter a new name.")
+            }
+            .alert("Comparison not saved", isPresented: Binding(get: { groupIssue != nil }, set: { if !$0 { groupIssue = nil } })) {
+                Button("OK", role: .cancel) { groupIssue = nil }
+            } message: { Text(groupIssue ?? "") }
         }
     }
 
@@ -1664,6 +1814,123 @@ private struct CompanyComparisonDesk: View {
             case (nil, .some): return false
             default: return left.symbol < right.symbol
             }
+        }
+    }
+
+    // MARK: Saved comparisons
+
+    private var groups: [SavedComparison] { SavedComparisonLibrary.load(groupData, limit: comparisonLimit) }
+
+    /// Every selected ticker is exactly one covered listing, so the saved group records exact identities.
+    private var canSaveGroup: Bool {
+        selections.count >= 2 && selections.allSatisfy { ticker in companies.filter { $0.symbol == ticker }.count == 1 }
+    }
+
+    private var namingTitle: String { naming == .save ? "Save comparison" : "Rename comparison" }
+
+    @ViewBuilder private var savedComparisons: some View {
+        if !groups.isEmpty || canSaveGroup {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Saved comparisons").font(.subheadline)
+                Spacer(minLength: 8)
+                Menu {
+                    ForEach(groups) { group in
+                        Button("\(group.name) · \(group.period.rawValue)") { reopen(group) }
+                    }
+                    if canSaveGroup {
+                        if !groups.isEmpty { Divider() }
+                        Button("Save this comparison…") {
+                            proposedName = ""
+                            naming = .save
+                        }
+                    }
+                    if !groups.isEmpty { Button("Rename or remove…") { managingGroups = true } }
+                } label: {
+                    Text(groups.isEmpty ? "Save" : "\(groups.count) saved").font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("comparison.saved")
+                .accessibilityLabel(groups.isEmpty ? "Save this comparison" : "Saved comparisons, \(groups.count)")
+            }
+        }
+        if let reopened, reopened.tickers == selections {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Opened \(reopened.name)").font(.footnote.weight(.semibold))
+                ForEach(reopened.unavailable, id: \.self) { listing in
+                    Text("\(listing.symbol) (SEC issuer \(listing.cik)) isn't available for comparison now. It wasn't replaced.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Restores the saved period and the listings still covered; current verified figures fill them in.
+    private func reopen(_ group: SavedComparison) {
+        let result = group.reopen(in: companies)
+        if let screen = selectedScreen, screen.criteria.period != result.period { select(.preset(.all)) }
+        period = result.period
+        let tickers = Array(result.tickers.prefix(comparisonLimit))
+        selections = tickers
+        reopened = Reopened(name: group.name, tickers: tickers, unavailable: result.unavailable)
+    }
+
+    private func commitName() {
+        let action = naming
+        naming = nil
+        let library = groups
+        let result: Result<[SavedComparison], SavedComparisonLibrary.Issue>
+        switch action {
+        case .save?:
+            result = SavedComparisonLibrary.save(name: proposedName, period: period, tickers: selections, covered: companies,
+                                                 into: library, limit: comparisonLimit)
+        case .rename(let id)?:
+            result = SavedComparisonLibrary.rename(id, to: proposedName, in: library)
+        case nil:
+            return
+        }
+        switch result {
+        case .success(let next):
+            if let data = SavedComparisonLibrary.encode(next) { groupData = data } else { groupIssue = "This device couldn't save the comparison." }
+        case .failure(let issue):
+            groupIssue = issue.message
+        }
+    }
+
+    private var groupManager: some View {
+        NavigationStack {
+            List {
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(group.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text("\(group.period.rawValue) · \(group.listings.map(\.symbol).joined(separator: ", "))")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                        HStack(spacing: 20) {
+                            Button("Open") { managingGroups = false; reopen(group) }
+                            Button("Rename") {
+                                proposedName = group.name
+                                managingGroups = false
+                                naming = .rename(group.id)
+                            }
+                            Button("Remove", role: .destructive) {
+                                if let data = SavedComparisonLibrary.encode(SavedComparisonLibrary.remove(group.id, from: groups)) { groupData = data }
+                            }
+                        }
+                        .buttonStyle(.borderless).font(.footnote.weight(.semibold))
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onDelete { offsets in
+                    var next = groups
+                    for index in offsets { next = SavedComparisonLibrary.remove(groups[index].id, from: next) }
+                    if let data = SavedComparisonLibrary.encode(next) { groupData = data }
+                }
+                if groups.isEmpty { Text("No saved comparisons.").foregroundStyle(Palette.muted) }
+            }
+            .scrollContentBackground(.hidden)
+            .canvasBackground()
+            .navigationTitle("Saved comparisons").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { managingGroups = false } } }
         }
     }
 
