@@ -19,6 +19,8 @@ from .research_api import COMPANY_BY_SYMBOL, NoRedirect, RequestThrottle, utc_no
 
 
 MARKET_PREFIX = "/owner/v1/market/"
+MARKET_BENCHMARK_ROUTE = "/owner/v1/market-benchmark"
+MARKET_BENCHMARK_TICKER = "SPY"
 LISTING_MARKET_ROUTE = "/owner/v1/listing-market"
 LISTING_QUOTES_ROUTE = "/owner/v1/listing-quotes"
 MARKET_RANGES = {"1D": (7, "5Min"), "1W": (7, "30Min"), "1M": (30, "1Day"),

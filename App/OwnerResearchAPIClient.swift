@@ -318,6 +318,15 @@ final class OwnerResearchAPIClient {
         catch { throw OwnerResearchError.invalidResponse }
     }
 
+    func marketBenchmark(range: MarketRange) async throws -> MarketSnapshot? {
+        let wire: MarketWire? = try await optionalOwnerRead(path: "owner/v1/market-benchmark", query: [
+            .init(name: "range", value: range.rawValue)
+        ])
+        guard let wire else { return nil }
+        do { return try MarketSnapshotValidator.validate(wire, symbol: MarketBenchmark.ticker, range: range) }
+        catch { throw OwnerResearchError.invalidResponse }
+    }
+
     /// A wider SEC listing's price for one range, by its exact ticker, issuer and venue. Nil when
     /// this private desk can't serve one (an older server, or a 404 for this identity).
     func listingMarket(_ listing: SECListing, range: MarketRange) async throws -> SECListingMarketReceipt? {

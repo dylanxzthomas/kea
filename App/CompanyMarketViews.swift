@@ -12,6 +12,7 @@ typealias CompanyMarketLoader = @Sendable (_ symbol: String, _ range: MarketRang
 /// from an earlier session is never drawn and nothing priced outlives it on screen.
 struct CompanyMarketSource {
     let id: String
+    var benchmark: (@Sendable (MarketRange) async throws -> MarketSnapshot?)? = nil
     let load: CompanyMarketLoader
 }
 
@@ -37,10 +38,17 @@ private struct OwnerMarketSourceModifier: ViewModifier {
     private var source: CompanyMarketSource? {
         guard owner.isConnected, owner.canReadMarket else { return nil }
         let session = owner.sessionID
-        return CompanyMarketSource(id: session.uuidString) { [weak owner] symbol, range in
+        var source = CompanyMarketSource(id: session.uuidString) { [weak owner] symbol, range in
             guard let owner else { throw CancellationError() }
             return try await owner.readMarket(symbol: symbol, range: range, session: session)
         }
+        if owner.canReadMarketBenchmark {
+            source.benchmark = { [weak owner] range in
+                guard let owner else { throw CancellationError() }
+                return try await owner.readMarketBenchmark(range: range, session: session)
+            }
+        }
+        return source
     }
 }
 
@@ -104,6 +112,8 @@ struct CompanyMarketSection: View {
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
     @State private var result: (key: String, phase: Phase)?
     @State private var attempt = 0
+    @State private var comparesWithMarket = false
+    @State private var benchmarkResult: (key: String, snapshot: MarketSnapshot?)?
 
     private enum Phase {
         case loaded(MarketSnapshot)
@@ -121,14 +131,23 @@ struct CompanyMarketSection: View {
         return result.phase
     }
 
+    private var benchmarkKey: String? {
+        guard comparesWithMarket, benchmarkCanLoad, case .loaded(let snapshot) = phase,
+              snapshot.points.count >= 2 else { return nil }
+        return key
+    }
+
+    private var benchmarkCanLoad: Bool {
+        symbol != MarketBenchmark.ticker && (isSample || directorySource?.benchmark != nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if isSample {
                 Text("Sample chart · fictional USD prices").font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.muted)
                 if case .loaded(let snapshot)? = phase {
-                    MarketPriceChart(snapshot: snapshot).id(key)
-                    rangePicker
+                    priceChart(snapshot).id(key)
                     Text("Through \(MarketFormat.instant(SampleMarketSeries.end, range: .day))")
                         .font(.caption).foregroundStyle(Palette.muted)
                 }
@@ -146,8 +165,7 @@ struct CompanyMarketSection: View {
                 case .noPath?:
                     compact(title: "Market data unavailable", message: "This private desk has no price for \(symbol).")
                 case .loaded(let snapshot)?:
-                    MarketPriceChart(snapshot: snapshot)
-                    rangePicker
+                    priceChart(snapshot)
                     MarketSourceLine(snapshot: snapshot)
                 case .unavailable(let snapshot)?:
                     compact(title: "No \(range.spoken) price for \(symbol)", message: unavailableMessage(snapshot))
@@ -166,8 +184,66 @@ struct CompanyMarketSection: View {
                 await refreshWhileVisible()
             }
         }
+        .task(id: scenePhase == .active ? benchmarkKey : nil) {
+            guard scenePhase == .active, let requested = benchmarkKey else { return }
+            await loadBenchmark(key: requested, range: range)
+        }
         // A new or ended session drops whatever was shown for the previous one.
         .onChange(of: source?.id) { _, _ in if !isSample { result = nil } }
+    }
+
+    private func priceChart(_ snapshot: MarketSnapshot) -> some View {
+        let receipt = benchmarkResult.flatMap { $0.key == benchmarkKey ? $0 : nil }
+        let comparison = receipt?.snapshot.flatMap { MarketBenchmark(stock: snapshot, fund: $0) }
+        return VStack(alignment: .leading, spacing: 12) {
+            MarketPriceChart(snapshot: snapshot, comparison: comparison)
+            rangePicker
+            if benchmarkCanLoad, snapshot.points.count >= 2 {
+                Button {
+                    comparesWithMarket.toggle()
+                    benchmarkResult = nil
+                } label: {
+                    Label(comparesWithMarket ? "Hide SPY comparison" : "Compare with SPY",
+                          systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.focus)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("company.market.benchmark")
+                if comparesWithMarket, comparison == nil {
+                    if receipt == nil {
+                        ProgressView("Loading SPY prices").font(.footnote)
+                    } else {
+                        Text("No matching SPY prices for this range.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    private func loadBenchmark(key: String, range: MarketRange) async {
+        if isSample {
+            benchmarkResult = (key, SampleMarketSeries.snapshot(symbol: MarketBenchmark.ticker, range: range))
+            return
+        }
+        guard let load = directorySource?.benchmark else { return }
+        while !Task.isCancelled && benchmarkKey == key {
+            do {
+                let snapshot = try await load(range)
+                try Task.checkCancellation()
+                guard benchmarkKey == key else { return }
+                benchmarkResult = (key, snapshot)
+                guard snapshot?.availability == .available else { return }
+                try await Task.sleep(for: .seconds(range == .day ? 25 : 120))
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled, benchmarkKey == key { benchmarkResult = (key, nil) }
+                return
+            }
+        }
     }
 
     /// The same compact state whether the app has no market path or the service has no feed set up.
@@ -249,7 +325,7 @@ struct CompanyMarketSection: View {
             result = (requested, .noPath)
         } catch {
             guard !Task.isCancelled else { return }
-            let message = (error as? LocalizedError)?.errorDescription ?? "The price service didn't answer."
+            let message = (error as? MarketDataError)?.errorDescription ?? "Couldn’t read a price from the quote feed."
             result = (requested, .failed(message))
         }
     }
@@ -261,6 +337,7 @@ private struct MarketPriceChart: View {
     static let chartHeight: CGFloat = 190
 
     let snapshot: MarketSnapshot
+    let comparison: MarketBenchmark?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var priceSize: CGFloat = 46
     @State private var scrubDate: Date?
@@ -280,11 +357,18 @@ private struct MarketPriceChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if points.count >= 2 {
+            if let comparison {
+                MarketBenchmarkChart(comparison: comparison, ticker: snapshot.ticker, range: snapshot.range)
+                    .id(snapshot.ticker + snapshot.range.rawValue)
+            } else if points.count >= 2 {
                 chart
             } else {
                 Text("No \(snapshot.range.spoken) chart from this feed.").font(.footnote).foregroundStyle(Palette.muted)
             }
+        }
+        .onChange(of: comparison != nil) { _, _ in
+            scrubDate = nil
+            voiceIndex = nil
         }
     }
 
@@ -438,6 +522,91 @@ private struct MarketPriceChart: View {
         guard let first = points.first, let last = points.last, let extremes else { return "" }
         return "From \(money(first.price)), \(MarketFormat.point(first.time, range: snapshot.range)), to \(money(last.price)), \(MarketFormat.point(last.time, range: snapshot.range)). Low \(money(extremes.low.price)), high \(money(extremes.high.price))."
     }
+}
+
+private struct MarketBenchmarkChart: View {
+    let comparison: MarketBenchmark
+    let ticker: String
+    let range: MarketRange
+    @State private var scrubDate: Date?
+    @State private var spokenIndex: Int?
+
+    private var selectedIndex: Int? {
+        if let scrubDate {
+            return comparison.points.indices.min {
+                abs(comparison.points[$0].time.timeIntervalSince(scrubDate))
+                    < abs(comparison.points[$1].time.timeIntervalSince(scrubDate))
+            }
+        }
+        return spokenIndex.flatMap { comparison.points.indices.contains($0) ? $0 : nil }
+    }
+
+    var body: some View {
+        let selected = selectedIndex.map { comparison.points[$0] }
+        let point = selected ?? comparison.points[comparison.points.count - 1]
+        VStack(alignment: .leading, spacing: 7) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { readings(point) }
+                VStack(alignment: .leading, spacing: 5) { readings(point) }
+            }
+            Chart {
+                RuleMark(y: .value("Starting price", 0))
+                    .foregroundStyle(Palette.muted.opacity(0.4))
+                ForEach(comparison.points) { entry in
+                    LineMark(x: .value("Time", entry.time), y: .value("Price change", decimalValue(entry.stockChange)),
+                             series: .value("Series", ticker))
+                        .foregroundStyle(MarketTint.line)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                    LineMark(x: .value("Time", entry.time), y: .value("Price change", decimalValue(entry.benchmarkChange)),
+                             series: .value("Series", MarketBenchmark.ticker))
+                        .foregroundStyle(Palette.muted)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 4]))
+                }
+                if let selected {
+                    RuleMark(x: .value("Selected time", selected.time))
+                        .foregroundStyle(Palette.muted.opacity(0.45))
+                    PointMark(x: .value("Time", selected.time), y: .value("Price change", decimalValue(selected.stockChange)))
+                        .foregroundStyle(MarketTint.line)
+                    PointMark(x: .value("Time", selected.time), y: .value("Price change", decimalValue(selected.benchmarkChange)))
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+            .chartLegend(.hidden)
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .chartXScale(range: .plotDimension(padding: 8))
+            .chartXSelection(value: $scrubDate)
+            .frame(height: MarketPriceChart.chartHeight)
+            .onChange(of: scrubDate) { _, date in if date != nil { spokenIndex = nil } }
+            .accessibilityElement()
+            .accessibilityIdentifier("company.market.benchmark.chart")
+            .accessibilityLabel("\(ticker) and SPY price changes")
+            .accessibilityValue("\(ticker) \(MarketFormat.percent(point.stockChange)), SPY \(MarketFormat.percent(point.benchmarkChange)), \(MarketFormat.point(point.time, range: range))")
+            .accessibilityAdjustableAction { direction in
+                let last = comparison.points.count - 1
+                let current = selectedIndex ?? last
+                switch direction {
+                case .increment: spokenIndex = min(last, current + 1)
+                case .decrement: spokenIndex = max(0, current - 1)
+                @unknown default: break
+                }
+            }
+            Text("Since \(MarketFormat.point(comparison.points[0].time, range: range)) · Through \(MarketFormat.point(point.time, range: range))")
+                .font(.caption).foregroundStyle(Palette.muted)
+            Text("SPY tracks the S&P 500. Price changes use matching timestamps and exclude dividends.")
+                .font(.caption).foregroundStyle(Palette.muted)
+        }
+    }
+
+    @ViewBuilder
+    private func readings(_ point: MarketBenchmark.Point) -> some View {
+        Text("\(ticker) \(MarketFormat.percent(point.stockChange))")
+            .foregroundStyle(MarketTint.line)
+        Text("SPY \(MarketFormat.percent(point.benchmarkChange))")
+            .foregroundStyle(Palette.ink)
+    }
+
+    private func decimalValue(_ value: Decimal) -> Double { NSDecimalNumber(decimal: value).doubleValue }
 }
 
 /// "Last trade Nov 20, 3:59 PM CST · Alpaca IEX · USD". A price never appears without its trade

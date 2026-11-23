@@ -30,7 +30,8 @@ from .owner_listings import (
 )
 from .owner_stock_screen import STOCK_SCREEN_ROUTE, supported_screen
 from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
-from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
+from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER,
+                           MARKET_PREFIX, MARKET_RANGES,
                            OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
@@ -186,6 +187,11 @@ class OwnerResearchService:
             return quote_batch_response(market_response(ticker, "1D") for ticker in tickers)
         return self.market_data.read_quotes(tickers)
 
+    def market_benchmark(self, period):
+        if self.market_data is None:
+            return market_response(MARKET_BENCHMARK_TICKER, period)
+        return self.market_data.read_listing(MARKET_BENCHMARK_TICKER, period)
+
     def listing_market(self, symbol, cik, exchange, period):
         if self.listings is None:
             raise ResearchError("SEC listing market identity is unavailable.")
@@ -280,6 +286,12 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if symbol not in COMPANY_BY_SYMBOL or set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
                         raise ValueError()
                     self.send_json(200, service.market(symbol, values["range"][0]))
+                    return
+                if target.path == MARKET_BENCHMARK_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                    if set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
+                        raise ValueError()
+                    self.send_json(200, service.market_benchmark(values["range"][0]))
                     return
                 if target.path == "/owner/v1/quotes":
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)

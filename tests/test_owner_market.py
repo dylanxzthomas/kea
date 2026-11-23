@@ -11,6 +11,7 @@ from tests.test_owner_api import request
 
 NOW = "2026-11-22T19:00:00Z"  # Sunday
 TARGET = "/owner/v1/market/GOOG?range=1D"
+BENCHMARK_TARGET = "/owner/v1/market-benchmark?range=1M"
 LATEST = "2026-11-20T19:05:01Z"
 
 
@@ -78,6 +79,22 @@ class MarketTests(TestCase):
         self.assertEqual(request(self.owner, route)[1], result)
         unconfigured = OwnerResearchService(None, owner_inspection=True)
         self.assertEqual([quote["status"] for quote in request(unconfigured, route)[1]["quotes"]], ["not_configured"] * 3)
+
+    def test_benchmark_only_reads_spy_on_the_private_route(self):
+        self.assertEqual(request(self.owner, BENCHMARK_TARGET, headers=[])[0], 401)
+        for query in ("", "?range=bogus", "?range=1M&range=1Y", "?range=1M&symbol=QQQ"):
+            with self.subTest(query=query):
+                self.assertEqual(request(self.owner, "/owner/v1/market-benchmark" + query)[0], 400)
+        self.assertEqual(self.client.calls, [])
+        status, benchmark, headers = request(self.owner, BENCHMARK_TARGET)
+        self.assertEqual((status, benchmark["ticker"], benchmark["range"], benchmark["feed"]),
+                         (200, "SPY", "1M", "Alpaca IEX"))
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual(self.client.calls[0], ("snapshots", {"symbols": "SPY"}))
+        self.assertEqual((self.client.calls[1][0], self.client.calls[1][1]["adjustment"]), ("SPY/bars", "split"))
+        unconfigured = OwnerResearchService(None, owner_inspection=True)
+        received = request(unconfigured, BENCHMARK_TARGET)[1]
+        self.assertEqual((received["ticker"], received["status"], received["points"]), ("SPY", "not_configured", []))
 
     def test_weekend_chart_uses_last_trade_date_and_cache_retains_clock(self):
         status, body, headers = request(self.owner, TARGET)

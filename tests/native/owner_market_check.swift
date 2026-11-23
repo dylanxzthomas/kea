@@ -61,6 +61,34 @@ final class MarketStubProtocol: URLProtocol {
         do { _ = try await client.market(symbol: "NVDA", range: .year); check(false, "wrong range accepted") }
         catch OwnerResearchError.invalidResponse { check(true, "client rejects a reply for another range") }
 
+        // Compare only shared bar timestamps and measure both moves from the same start.
+        let benchmarkBody = #"{"ticker":"SPY","currency":"USD","range":"1M","status":"available","feed":"Alpaca IEX","points":[{"time":"2026-11-18T05:00:00Z","price":690},{"time":"2026-11-19T05:00:00Z","price":700},{"time":"2026-11-20T05:00:00Z","price":707}]}"#
+        MarketStubProtocol.body = Data(benchmarkBody.utf8)
+        let benchmark = try await client.marketBenchmark(range: .month)
+        check(MarketStubProtocol.lastRequest?.url?.path == "/owner/v1/market-benchmark" &&
+              MarketStubProtocol.lastRequest?.url?.query == "range=1M", "fixed fund request")
+        let comparison = benchmark.flatMap { MarketBenchmark(stock: nvda, fund: $0) }
+        check(comparison?.points.map(\.time) == nvda.points.map(\.time), "first non-shared point discarded")
+        check(comparison?.points.first?.stockChange == 0 && comparison?.points.first?.benchmarkChange == 0,
+              "both moves use the first shared close")
+        check(comparison?.points.last?.benchmarkChange == 1, "700 to 707 is 1 percent")
+        check(comparison?.points.last.map { MarketFormat.percent($0.stockChange, locale: us) } == "+0.90%",
+              "124.25 to 125.37 is approximately 0.90 percent")
+        func alternativeFund(_ json: String) throws -> MarketSnapshot {
+            try MarketSnapshotValidator.decode(Data(json.utf8), symbol: "SPY", range: .month)
+        }
+        let shifted = try alternativeFund(benchmarkBody.replacingOccurrences(of: "20T05:00:00", with: "21T05:00:00"))
+        check(MarketBenchmark(stock: nvda, fund: shifted) == nil, "one shared point cannot define a comparison")
+        let otherFeed = try alternativeFund(benchmarkBody.replacingOccurrences(of: "Alpaca IEX", with: "Other"))
+        check(MarketBenchmark(stock: nvda, fund: otherFeed) == nil, "different providers never mix")
+        let demoStock = SampleMarketSeries.snapshot(symbol: "NVDA", range: .month)
+        let demoFund = SampleMarketSeries.snapshot(symbol: "SPY", range: .month)
+        check(MarketBenchmark(stock: demoStock, fund: demoFund)?.points.count == demoStock.points.count &&
+              MarketBenchmark(stock: demoStock, fund: otherFeed) == nil, "sample pair is offline and isolated")
+        MarketStubProtocol.body = Data(available.utf8)
+        do { _ = try await client.marketBenchmark(range: .month); check(false, "wrong benchmark fund accepted") }
+        catch OwnerResearchError.invalidResponse { check(true, "exact fund identity validated") }
+
         // Store: catalog tickers only, the asking session only, nothing retained across sessions.
         var delay: Duration = .zero
         var calls: [String] = []

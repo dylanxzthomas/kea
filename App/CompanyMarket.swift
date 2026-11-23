@@ -125,6 +125,36 @@ struct MarketSnapshot: Equatable, Sendable {
     }
 }
 
+struct MarketBenchmark: Equatable {
+    static let ticker = "SPY"
+
+    struct Point: Identifiable, Equatable {
+        let time: Date
+        let stockChange: Decimal
+        let benchmarkChange: Decimal
+        var id: Date { time }
+    }
+
+    let points: [Point]
+
+    init?(stock: MarketSnapshot, fund: MarketSnapshot) {
+        guard stock.ticker != Self.ticker, fund.ticker == Self.ticker,
+              stock.availability == .available, fund.availability == .available,
+              stock.range == fund.range, stock.currency == fund.currency,
+              let feed = stock.feed, feed == fund.feed else { return nil }
+        let fundPrices = Dictionary(fund.points.map { ($0.time, $0.price.value) }, uniquingKeysWith: { first, _ in first })
+        let paired = stock.points.compactMap { point -> (Date, Decimal, Decimal)? in
+            guard let fundPrice = fundPrices[point.time] else { return nil }
+            return (point.time, point.price.value, fundPrice)
+        }
+        guard paired.count >= 2, let first = paired.first, first.1 > 0, first.2 > 0 else { return nil }
+        points = paired.map { time, stockPrice, fundPrice in
+            Point(time: time, stockChange: (stockPrice / first.1 - 1) * 100,
+                  benchmarkChange: (fundPrice / first.2 - 1) * 100)
+        }
+    }
+}
+
 /// Fixed fictional USD prices used by the sample experience. Overlapping ranges share the
 /// same price at the same instant. No network, local clock or user's holdings are inputs.
 enum SampleMarketSeries {
@@ -372,8 +402,12 @@ enum MarketFormat {
 
     /// Two decimals, the usual precision for a daily move (1.006 → "+1.01%").
     static func percent(_ amount: MarketDecimal, locale: Locale = .current) -> String {
+        percent(amount.value, locale: locale)
+    }
+
+    static func percent(_ amount: Decimal, locale: Locale = .current) -> String {
         let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(2)).sign(strategy: .always())
-        return amount.value.formatted(style) + "%"
+        return amount.formatted(style) + "%"
     }
 
     static func session(_ raw: String?) -> String? {

@@ -13,6 +13,7 @@ struct OwnerResearchLoaders {
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
+    var marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)?
     var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
     var listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)?
     var listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)?
@@ -46,6 +47,7 @@ struct OwnerResearchLoaders {
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
         market = { try await client.market(symbol: $0, range: $1) }
+        marketBenchmark = { try await client.marketBenchmark(range: $0) }
         marketQuotes = { try await client.marketQuotes(symbols: $0) }
         listingMarket = { try await client.listingMarket($0, range: $1) }
         listingQuotes = { try await client.listingQuotes($0) }
@@ -82,6 +84,7 @@ struct OwnerResearchLoaders {
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
+         marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)? = nil,
          marketQuotes: (([String]) async throws -> [MarketSnapshot]?)? = nil,
          listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)? = nil,
          listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)? = nil,
@@ -102,6 +105,7 @@ struct OwnerResearchLoaders {
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
         self.market = market
+        self.marketBenchmark = marketBenchmark
         self.marketQuotes = marketQuotes
         self.listingMarket = listingMarket
         self.listingQuotes = listingQuotes
@@ -941,6 +945,28 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard response.ticker == symbol, response.range == range else { throw OwnerResearchError.invalidResponse }
         return response
+    }
+
+    var canReadMarketBenchmark: Bool { loaders?.marketBenchmark != nil }
+
+    func readMarketBenchmark(range: MarketRange, session: UUID) async throws -> MarketSnapshot? {
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        guard let read = loaders?.marketBenchmark else { return nil }
+        let response: MarketSnapshot?
+        do { response = try await read(range) }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, sessionID == session else { throw CancellationError() }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        guard let snapshot = response else { return nil }
+        guard snapshot.ticker == MarketBenchmark.ticker, snapshot.range == range else {
+            throw OwnerResearchError.invalidResponse
+        }
+        return snapshot
     }
 
     var canReadListingMarket: Bool { loaders?.listingMarket != nil }
