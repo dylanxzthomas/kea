@@ -29,6 +29,7 @@ from .owner_listings import (
     holding_queries, holdings_response, listing_search_response,
 )
 from .owner_stock_screen import STOCK_SCREEN_ROUTE, supported_screen
+from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
                            OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
@@ -354,6 +355,16 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(404, {"error": "The SEC did not confirm this listing's issuer."})
                     except ResearchError:
                         self.send_json(503, {"error": "SEC listing identity is temporarily unavailable."})
+                    return
+                if target.path == VALUATION_REFERENCE_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                    if set(values) != {"symbol", "cik"} or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    company = COMPANY_BY_SYMBOL.get(values["symbol"][0])
+                    if company is None or company["cik"] != values["cik"][0] or service.listings is None:
+                        self.send_json(404, {"error": "No valuation source was verified for this exact issuer."})
+                        return
+                    self.send_json(200, service.listings.dcf_reference(company))
                     return
                 if target.path == HOLDINGS_FILINGS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)

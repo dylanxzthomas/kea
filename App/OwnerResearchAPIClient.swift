@@ -197,6 +197,15 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func valuationReference(for company: ResearchCompany) async throws -> SECValuationReference? {
+        guard SECValuationReference.issuers[company.symbol] == company.cik else { return nil }
+        let receipt: SECValuationReference? = try await optionalOwnerRead(path: "owner/v1/valuation-reference", query: [
+            .init(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik),
+        ])
+        try receipt?.validate(company: company, now: Date())
+        return receipt
+    }
+
     /// A wider SEC listing's attributed analyst snapshot, by its exact ticker, issuer and venue. Nil from
     /// an older server (or a 404 for this identity); 503 is a failure.
     func listingAnalyst(_ listing: SECListing) async throws -> SECListingAnalystReceipt? {

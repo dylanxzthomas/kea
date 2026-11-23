@@ -836,6 +836,7 @@ struct CompanyDiscountedCashFlowView: View {
     @State private var currency: String
     @State private var proxyPeriod: String?
     @State private var loadedReference: (session: UUID, report: OwnerFinancialHistory.CashFlowStatements.Report)?
+    @State private var filedInputs: (session: UUID, report: SECValuationReference.Report)?
     @State private var selectedYear: Int?
 
     init(company: ResearchCompany, isSample: Bool, referenceSession: UUID, reference: OwnerFinancialHistory.CashFlowStatements.Report?) {
@@ -864,14 +865,20 @@ struct CompanyDiscountedCashFlowView: View {
         return initial ?? loadedReference.flatMap { $0.session == owner.sessionID ? $0.report : nil }
     }
 
+    private var annualInputs: SECValuationReference.Report? {
+        guard owner.isConnected, let filedInputs, filedInputs.session == owner.sessionID else { return nil }
+        return filedInputs.report
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if isSample { SampleBanner(text: "Fictional inputs. This example does not value \(company.symbol).") }
                 Text("Estimate the value of a business from its future cash flow.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
+                if let report = annualInputs { reportedInputs(report) }
                 inputSection
-                if let report = displayedReference, let cash = report.freeCashFlow { reportedCash(report, cash: cash) }
+                if annualInputs == nil, let report = displayedReference, let cash = report.freeCashFlow { reportedCash(report, cash: cash) }
                 if let assumptions, let result = assumptions.calculate() {
                     results(result)
                     forecast(result)
@@ -892,12 +899,63 @@ struct CompanyDiscountedCashFlowView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: owner.sessionID) {
             let session = owner.sessionID
-            guard !isSample, displayedReference == nil, owner.isConnected,
+            guard !isSample, owner.isConnected else { return }
+            if let receipt = try? await owner.readValuationReference(for: company), let report = receipt.report,
+               !Task.isCancelled, owner.isConnected, owner.sessionID == session {
+                filedInputs = (session, report)
+                return
+            }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, displayedReference == nil,
                   let history = try? await owner.readFinancialHistory(for: company),
                   let report = history.cashFlows(for: .annual, depth: .recent).first(where: { $0.freeCashFlow != nil }),
                   !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             loadedReference = (session, report)
         }
+    }
+
+    private func reportedInputs(_ report: SECValuationReference.Report) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Reported DCF inputs", detail: "Fiscal year ended \(ResearchDate.display(report.periodEnd)) · \(report.unit)")
+            if let cash = report.startingCash, let debt = report.netDebt, let shares = report.shares {
+                LabeledContent("Annual cash-flow proxy", value: amount(cash / 1_000_000, currencyCode: report.unit))
+                LabeledContent("Net debt proxy", value: amount(debt / 1_000_000, currencyCode: report.unit))
+                LabeledContent("Common shares outstanding", value: "\(inputMillions(shares))M")
+                if cash > 0 {
+                    Button("Use these reported inputs") {
+                        currency = report.unit
+                        cashFlow = inputMillions(cash)
+                        netDebt = inputMillions(debt)
+                        self.shares = inputMillions(shares)
+                        proxyPeriod = report.periodEnd
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("company.dcf.useAllReported")
+                }
+            }
+            DisclosureGroup("Reported figures and source") {
+                VStack(alignment: .leading, spacing: 8) {
+                    filedFigure("Operating cash flow", report.operatingCashFlow, code: report.unit)
+                    filedFigure(report.outlayBasis.title, report.capitalExpenditure, code: report.unit)
+                    filedFigure("Current term debt", report.termDebtCurrent, code: report.unit)
+                    filedFigure("Noncurrent term debt", report.termDebtNoncurrent, code: report.unit)
+                    if let paper = report.commercialPaper { filedFigure("Commercial paper", paper, code: report.unit) }
+                    filedFigure("Cash and equivalents", report.cashEquivalents, code: report.unit)
+                    Text("The cash-flow proxy deducts the reported purchases above. The debt proxy uses the debt lines above less cash and equivalents. Adjust both for the valuation assumptions you use.")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                    if let source = report.original { CompactSECFilingLink(title: "Original Form 10-K", url: source) }
+                }.padding(.vertical, 8)
+            }
+        }.font(.subheadline)
+    }
+
+    @ViewBuilder private func filedFigure(_ title: String, _ text: String, code: String) -> some View {
+        if let value = SECValuationReference.Report.amount(text) {
+            LabeledContent(title, value: amount(value / 1_000_000, currencyCode: code))
+        }
+    }
+
+    private func inputMillions(_ value: Decimal) -> String {
+        (value / 1_000_000).formatted(.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale))
     }
 
     private var inputSection: some View {

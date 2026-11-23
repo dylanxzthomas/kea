@@ -1,5 +1,99 @@
 import Foundation
 
+struct SECValuationReference: Decodable {
+    enum Status: String, Decodable { case available, unavailable, notCovered = "not_covered" }
+
+    struct Report: Decodable {
+        enum OutlayBasis: String, Decodable {
+            case propertyAndEquipment = "property_and_equipment", productiveAssets = "productive_assets"
+            var title: String { self == .propertyAndEquipment ? "Property and equipment purchases" : "Purchases of productive assets" }
+        }
+
+        let form: String
+        let periodStart: String
+        let periodEnd: String
+        let filedAt: String
+        let accession: String
+        let filingUrl: String
+        let unit: String
+        let accountingBasis: String
+        let retrievedAt: String
+        let sourceSha256: String
+        let operatingCashFlow: String
+        let capitalExpenditure: String
+        let outlayBasis: OutlayBasis
+        let cashEquivalents: String
+        let termDebtCurrent: String
+        let termDebtNoncurrent: String
+        let termDebt: String
+        let commercialPaper: String?
+        let commonShares: String
+        let netDebtProxy: String
+        let freeCashFlowProxy: String
+
+        var startingCash: Decimal? { Self.amount(freeCashFlowProxy) }
+        var netDebt: Decimal? { Self.amount(netDebtProxy) }
+        var shares: Decimal? { Self.amount(commonShares) }
+        var original: URL? { URL(string: filingUrl) }
+
+        static func amount(_ text: String) -> Decimal? {
+            guard text.range(of: #"\A-?(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
+        }
+
+        func valid(cik: String, now: Date) -> Bool {
+            guard let issuer = Int(cik), issuer > 0, form == "10-K", unit == "USD", accountingBasis == "US GAAP",
+                  accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                  filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/\(accession)-index.html",
+                  sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  let start = Self.date(periodStart), let end = Self.date(periodEnd), let filed = Self.date(filedAt),
+                  let checked = OwnerFilingCheckValidator.timestamp(retrievedAt),
+                  (350...380).contains(Int(end.timeIntervalSince(start) / 86_400) + 1),
+                  end <= filed, filed <= checked, checked <= now.addingTimeInterval(60), now.timeIntervalSince(end) < 551 * 86_400,
+                  let cfo = Self.amount(operatingCashFlow), let outlay = Self.amount(capitalExpenditure), outlay >= 0,
+                  let cash = Self.amount(cashEquivalents), cash >= 0,
+                  let current = Self.amount(termDebtCurrent), current >= 0,
+                  let noncurrent = Self.amount(termDebtNoncurrent), noncurrent >= 0,
+                  let term = Self.amount(termDebt), term == current + noncurrent,
+                  let shares, shares > 0, commonShares.range(of: #"\A[0-9]+\z"#, options: .regularExpression) != nil,
+                  let netDebt, let startingCash, startingCash == cfo - outlay else { return false }
+            let paper: Decimal
+            if cik == "0000320193" {
+                guard let value = commercialPaper.flatMap(Self.amount), value >= 0 else { return false }
+                paper = value
+            } else {
+                guard commercialPaper == nil else { return false }
+                paper = 0
+            }
+            let expectedBasis: OutlayBasis = cik == "0001045810" ? .productiveAssets : .propertyAndEquipment
+            return netDebt == term + paper - cash && outlayBasis == expectedBasis
+        }
+
+        private static func date(_ value: String) -> Date? {
+            guard value.count == 10 else { return nil }
+            return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+        }
+    }
+
+    static let issuers = ["AAPL": "0000320193", "NVDA": "0001045810", "MSFT": "0000789019"]
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: Status
+    let report: Report?
+
+    func validate(company: ResearchCompany, now: Date) throws {
+        guard schemaVersion == "sec-valuation-reference-v1", symbol == company.symbol, cik == company.cik else {
+            throw OwnerResearchError.invalidResponse
+        }
+        if status == .available {
+            guard Self.issuers[symbol] == cik, report?.valid(cik: cik, now: now) == true else { throw OwnerResearchError.invalidResponse }
+        } else if report != nil {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+}
+
 enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
     case revenueGrowth = "revenue_growth", operatingMargin = "operating_margin"
     case cashFlowMargin = "cash_flow_margin", freeCashFlowMargin = "free_cash_flow_margin"
