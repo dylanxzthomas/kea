@@ -57,6 +57,12 @@ struct CompanyFollowing: DynamicProperty {
             .resolved(in: owner.companies).map(\.symbol))
     }
 
+    func isFollowing(_ company: ResearchCompany) -> Bool {
+        guard usesPrivateDesk else { return store.isFollowing(company.symbol) }
+        let selection = PrivateWatchlistSelection.load(data, defaults: owner.priorityCompanies)
+        return selection.companies.contains(.init(company))
+    }
+
     func toggle(_ company: ResearchCompany) {
         guard usesPrivateDesk else { store.toggleCompany(company); return }
         var current = PrivateWatchlistSelection.load(data, defaults: owner.priorityCompanies)

@@ -13,7 +13,6 @@ struct CompaniesView: View {
     @State private var selectedFinancials: Route?
     @State private var selectedHolding: String?
 
-
     private var watchlist = CompanyFollowing()
 
     var body: some View {
@@ -22,7 +21,7 @@ struct CompaniesView: View {
         let following = matches.filter { selected.contains($0.symbol) }
         let others = matches.filter { !selected.contains($0.symbol) }
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 if !watchlist.usesPrivateDesk { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
                     Button("Portfolio") { showsPortfolio = true }
@@ -38,13 +37,17 @@ struct CompaniesView: View {
                                     message: "Search Kea's covered companies by ticker or name.",
                                     primary: ("Clear search", { search = "" }))
                 }
-                if !following.isEmpty {
-                    listHeader("Following", count: following.count)
-                    rows(following, followed: true)
-                }
-                if !others.isEmpty {
-                    listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
-                    rows(others, followed: false)
+                // Keep one row identity while a company moves across the two headings.
+                ForEach(following + others) { company in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if company.id == following.first?.id {
+                            listHeader("Following", count: following.count)
+                        } else if company.id == others.first?.id {
+                            listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                        }
+                        CompanyRow(company: company)
+                        if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -88,15 +91,6 @@ struct CompaniesView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func rows(_ companies: [ResearchCompany], followed: Bool) -> some View {
-        ForEach(companies) { company in
-            VStack(spacing: 0) {
-                CompanyRow(company: company, isFollowing: followed) { watchlist.toggle(company) }
-                if company.id != companies.last?.id { Hairline() }
-            }
-        }
-    }
-
     @ViewBuilder private var directoryStatus: some View {
         switch store.directoryState {
         case .bundled, .loaded:
@@ -116,10 +110,12 @@ struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
-    let isFollowing: Bool
-    let toggle: () -> Void
+    private var watchlist = CompanyFollowing()
+
+    init(company: ResearchCompany) { self.company = company }
 
     var body: some View {
+        let isFollowing = watchlist.isFollowing(company)
         // At accessibility sizes the follow control moves under the name, so the name has the
         // row's width and a single word such as "Microsoft" is not hyphenated. The text keeps
         // its size; ordinary sizes keep the side-by-side row.
@@ -144,7 +140,7 @@ struct CompanyRow: View {
             .accessibilityLabel("\(company.name), ticker \(company.symbol)\(isFollowing ? ", following" : "")")
             .accessibilityHint("Opens company research")
 
-            FollowButton(isFollowing: isFollowing, name: company.name, compact: true, action: toggle)
+            FollowButton(isFollowing: isFollowing, name: company.name, compact: true) { watchlist.toggle(company) }
         }
         .padding(.vertical, 12)
     }
@@ -404,7 +400,7 @@ struct CompanyHub: View {
     }
 
     private var companyFollowButton: some View {
-        FollowButton(isFollowing: watchlist.followedSymbols.contains(company.symbol), name: company.name) { watchlist.toggle(company) }
+        FollowButton(isFollowing: watchlist.isFollowing(company), name: company.name) { watchlist.toggle(company) }
     }
 
     @ViewBuilder private var followControl: some View {
