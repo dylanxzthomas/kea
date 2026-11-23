@@ -521,6 +521,10 @@ private final class OwnerOfflineHTTP: URLProtocol {
         try set(detail)
         let loaded = try await api.secListingDetail(expected)
         precondition(loaded?.filings[0].documentUrl == base+"annual.htm" && loaded?.annualMetrics[0].points[0].value == "90.125")
+        precondition(OwnerOfflineHTTP.captured.last?.value(forHTTPHeaderField:"Kea-Listing-History") == "2" && loaded?.quarterlyLimit == 12)
+        try set(detail.merging(["financials_depth":"extended"]) { _,new in new })
+        let extended = try await api.secListingDetail(expected)
+        precondition(extended?.annualLimit == 10 && extended?.quarterlyLimit == 40)
         let params = URLComponents(url:OwnerOfflineHTTP.captured.last!.url!,resolvingAgainstBaseURL:false)!.queryItems!
         precondition(params == [.init(name:"symbol",value:"TEST-B"),.init(name:"cik",value:"0000001234"),.init(name:"exchange",value:"NYSE")])
         for spec in [detail.merging(["listing":identity.merging(["exchange":"Nasdaq"]) { _,x in x }]) { _,x in x },

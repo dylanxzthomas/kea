@@ -482,8 +482,8 @@ private struct SECListingFinancials: View {
         let quarterly = !SECListingSeries.metrics(receipt, period: .quarterly, now: now).isEmpty
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Financials", detail: resolved.period == .annual
-                          ? "Up to five fiscal years from SEC Company Facts."
-                          : "Up to twelve standalone quarters reported in 10-Q filings.")
+                          ? "Up to \(receipt.annualLimit) fiscal years from SEC Company Facts."
+                          : "Up to \(receipt.quarterlyLimit) standalone quarters reported in 10-Q filings.")
             if let time = receipt.financialsRetrievedAt {
                 Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
             }
@@ -492,6 +492,7 @@ private struct SECListingFinancials: View {
                     ForEach(SECListingSeries.Period.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("sec.listing.series.period")
             } else {
                 Text("Quarterly figures aren’t available for this company from this private desk; annual figures are shown.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -1053,7 +1054,7 @@ private struct SECReportedChangesSection: View {
                         ForEach(SECListingDetailReceipt.ReportedChanges.Period.allCases) { period in
                             Text(period.title).tag(period)
                         }
-                    }.pickerStyle(.segmented)
+                    }.pickerStyle(.segmented).accessibilityIdentifier("sec.listing.changes.period")
                 }
                 SECReportedChangeFigures(listing: receipt.listing, comparison: comparison)
             }

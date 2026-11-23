@@ -353,6 +353,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     return
                 if target.path in {SEARCH_ROUTE, DETAIL_ROUTE}:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    extended = self.headers.get_all("Kea-Listing-History", []) == ["2"]
                     required = {"q"} if target.path == SEARCH_ROUTE else {"symbol", "cik", "exchange"}
                     if set(values) != required or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
@@ -363,7 +364,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(503, {"error": "SEC listing research is temporarily unavailable."})
                     else:
                         try:
-                            self.send_json(200, service.listings.detail(*(values[key][0] for key in ("symbol", "cik", "exchange"))))
+                            self.send_json(200, service.listings.detail(*(values[key][0] for key in ("symbol", "cik", "exchange")), extended=extended))
                         except ListingNotFound:
                             self.send_json(404, {"error": "The SEC did not confirm this listing identity."})
                         except ResearchError:

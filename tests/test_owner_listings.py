@@ -10,7 +10,7 @@ from backend.owner_api import OwnerResearchService
 from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
 from backend.owner_market import LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, OwnerMarketData
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
-from tests.test_owner_api import request
+from tests.test_owner_api import TOKEN, request
 
 
 CIK = "0001321655"
@@ -280,3 +280,23 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual((pair["metrics"][0]["current"], pair["metrics"][0]["previous"]), ("800", "780"))
         status, later, _ = request(self.owner, route + FILING_ID)
         self.assertEqual((status, later["status"], later["comparison"]), (200, "no_comparable_period", None))
+
+    def test_extended_listing_history_is_negotiated_and_keeps_the_short_shape(self):
+        quarterly_ranges = (("01-01", "03-31", "05-01"), ("04-01", "06-30", "08-01"), ("07-01", "09-30", "11-01"))
+        rows = [{"start": f"{year}-01-01", "end": f"{year}-12-31", "filed": f"{year + 1}-02-01",
+                 "accn": f"0001321655-{(year + 1) % 100:02d}-000004", "form": "10-K", "val": 1000 + year}
+                for year in range(2012, 2026)]
+        for year in range(2012, 2027):
+            for quarter, (start, end, filed) in enumerate(quarterly_ranges, 1):
+                rows.append({"start": f"{year}-{start}", "end": f"{year}-{end}", "filed": f"{year}-{filed}",
+                             "accn": f"0001321655-{year % 100:02d}-00000{quarter}", "form": "10-Q", "val": year * quarter})
+        tags = self.responses[FACTS]["facts"]["us-gaap"]
+        tags["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"] = rows
+        recent = request(self.owner, DETAIL)[1]
+        self.assertNotIn("financials_depth", recent)
+        self.assertEqual((len(recent["annual_metrics"][0]["points"]), len(recent["quarterly_metrics"][0]["points"])), (5, 12))
+        status, extended, _ = request(self.owner, DETAIL, headers=["Authorization: Bearer " + TOKEN, "Kea-Listing-History: 2"])
+        self.assertEqual(status, 200)
+        self.assertEqual(extended["financials_depth"], "extended")
+        self.assertEqual((len(extended["annual_metrics"][0]["points"]), len(extended["quarterly_metrics"][0]["points"])), (10, 40))
+        self.assertEqual(extended["quarterly_metrics"][0]["points"][:12], recent["quarterly_metrics"][0]["points"])

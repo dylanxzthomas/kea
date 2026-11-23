@@ -146,7 +146,7 @@ final class OwnerResearchAPIClient {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
         let receipt: SECListingDetailReceipt? = try await optionalOwnerRead(path: "owner/v1/listing", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange)
-        ])
+        ], headers: ["Kea-Listing-History": "2"])
         try receipt?.validate(expected: listing, now: Date())
         return receipt
     }
@@ -201,8 +201,8 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
-    private func optionalOwnerRead<T: Decodable>(path: String, query: [URLQueryItem]) async throws -> T? {
-        do { let receipt: T = try await get(path: path, query: query); return receipt }
+    private func optionalOwnerRead<T: Decodable>(path: String, query: [URLQueryItem], headers: [String: String] = [:]) async throws -> T? {
+        do { let receipt: T = try await get(path: path, query: query, headers: headers); return receipt }
         catch OwnerResearchError.draftUnavailable { return nil }
         catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
     }

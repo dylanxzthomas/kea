@@ -50,6 +50,7 @@ struct SECListingSearchReceipt: Decodable {
 }
 
 struct SECListingDetailReceipt: Decodable {
+    enum FinancialsDepth: String, Decodable { case extended }
     struct Filing: Decodable, Identifiable, Equatable {
         let form: String
         let accession: String
@@ -71,6 +72,9 @@ struct SECListingDetailReceipt: Decodable {
     let financialsRetrievedAt: String?
     let filings: [Filing]
     let annualMetrics: [Metric]
+    var financialsDepth: FinancialsDepth? = nil
+    var annualLimit: Int { financialsDepth == .extended ? 10 : 5 }
+    var quarterlyLimit: Int { financialsDepth == .extended ? 40 : 12 }
     /// Optional `company_profile`. Absent or null from older servers; an unreadable value is ignored
     /// rather than failing the receipt, so financials and filings always remain usable.
     var companyProfile: LossyCompanyProfile? = nil
@@ -290,7 +294,7 @@ struct SECListingDetailReceipt: Decodable {
         return metrics.filter { metric in
             guard counts[metric.id] == 1, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
                   metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
-                  (1...12).contains(metric.points.count), Set(metric.points.map(\.periodEnd)).count == metric.points.count,
+                  (1...quarterlyLimit).contains(metric.points.count), Set(metric.points.map(\.periodEnd)).count == metric.points.count,
                   Set(metric.points.map(\.periodStart)).count == metric.points.count else { return false }
             return metric.points.allSatisfy { point in
                 guard let start = date(point.periodStart), let end = date(point.periodEnd), let filed = date(point.filedAt),
@@ -409,7 +413,7 @@ struct SECListingDetailReceipt: Decodable {
         for metric in annualMetrics {
             guard let figureClock, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
                   metric.unit == (kind == .dilutedEPS ? "USD/shares" : "USD"), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
-                  !metric.points.isEmpty, metric.points.count <= 5, Set(metric.points.map(\.periodEnd)).count == metric.points.count else {
+                  !metric.points.isEmpty, metric.points.count <= annualLimit, Set(metric.points.map(\.periodEnd)).count == metric.points.count else {
                 throw OwnerResearchError.invalidResponse
             }
             for point in metric.points {
