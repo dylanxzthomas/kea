@@ -145,6 +145,57 @@ struct InvestorDigest {
     }
 }
 
+/// On-demand filing metadata is separate from the automatic monitor and its baseline.
+struct PortfolioFilingLookup {
+    struct Outcome {
+        let company: ResearchCompany
+        let entries: [InvestorDigest.Entry]
+        let retrieved: String?
+        let acquisition: String?
+        let more: Bool
+        var failed: Bool
+    }
+    var issuers: [String: Outcome] = [:]
+
+    static func batches(_ held: [ResearchCompany]) -> [[String]] {
+        var seen = Set<String>()
+        let symbols = held.sorted { $0.symbol < $1.symbol }.filter { seen.insert($0.cik).inserted }.map(\.symbol)
+        return stride(from: 0, to: symbols.count, by: 5).map { Array(symbols[$0..<min($0 + 5, symbols.count)]) }
+    }
+
+    mutating func accept(_ receipt: OwnerFilingCheckReceipt, requested: [String], directory: [ResearchCompany],
+                         held: [ResearchCompany], now: Date) throws {
+        let eligible = Set(held)
+        guard requested.allSatisfy({ symbol in directory.contains { $0.symbol == symbol && eligible.contains($0) } }) else {
+            throw OwnerFilingCheckError.invalidSelection
+        }
+        try OwnerFilingCheckValidator.validate(receipt, symbols: requested, companies: directory, now: now)
+        for issuer in receipt.results {
+            guard let company = held.first(where: { $0.cik == issuer.companyCik && issuer.symbols.contains($0.symbol) }) else { continue }
+            if issuer.status == "failed" { recordFailure(company); continue }
+            let entries = issuer.items.compactMap { item -> InvestorDigest.Entry? in
+                guard let day = InvestorDigest.publishedDay(item.publishedAt), let url = URL(string: item.primaryUrl) else { return nil }
+                return .init(id: item.filingId, day: day, company: company, title: "Form \(item.form)",
+                             detail: "SEC filing · on-demand check", priority: 3, filing: nil, source: url)
+            }
+            issuers[company.cik] = .init(company: company, entries: entries, retrieved: issuer.metadataRetrievedAt,
+                                         acquisition: issuer.acquisition, more: issuer.hasMore == true, failed: false)
+        }
+    }
+
+    mutating func recordFailure(_ company: ResearchCompany) {
+        if issuers[company.cik] != nil { issuers[company.cik]?.failed = true }
+        else { issuers[company.cik] = .init(company: company, entries: [], retrieved: nil, acquisition: nil, more: false, failed: true) }
+    }
+
+    func combined(with digest: InvestorDigest, held: [ResearchCompany]) -> InvestorDigest {
+        var seen = Set(digest.entries.map(\.id))
+        let additions = Set(held.map(\.cik)).sorted().compactMap { issuers[$0] }.flatMap(\.entries)
+            .filter { seen.insert($0.id).inserted }
+        return .init(entries: digest.entries + additions)
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 
@@ -163,6 +214,18 @@ struct InvestorDigestView: View {
     @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
     @State private var selectedInitialDate = false
     @State private var workspace: OwnerWorkspaceStart?
+
+    private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
+    @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
+    @State private var requested: CheckScope?
+    private var checkScope: CheckScope? {
+        guard portfolio != nil, !isSample, owner.isConnected, !watched.isEmpty else { return nil }
+        return .init(session: owner.sessionID, symbols: watched.map(\.symbol).sorted())
+    }
+    private var checked: PortfolioFilingLookup? {
+        guard let checkScope, lookup?.scope == checkScope else { return nil }
+        return lookup?.result
+    }
 
     private var isSample: Bool { portfolio?.isSample ?? (store.mode == .demo) }
     private var selectedDay: String { InvestorDigest.day(date) }
@@ -191,8 +254,13 @@ struct InvestorDigestView: View {
             return .sample(briefs: briefs, watched: watched)
         }
         let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
-        guard portfolio != nil, owner.isConnected, headlines?.session == owner.sessionID, let newsroom = headlines?.receipt else { return filings }
-        return (filings ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
+        guard portfolio != nil, owner.isConnected else { return filings }
+        var merged = filings
+        if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
+            merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
+        }
+        if let checked { return checked.combined(with: merged ?? .init(entries: []), held: watched) }
+        return merged
     }
 
     var body: some View {
@@ -215,7 +283,23 @@ struct InvestorDigestView: View {
                         .font(.footnote).foregroundStyle(Palette.caution)
                 }
                 if !unconfirmedHoldings.isEmpty {
-                    Text("Source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                if let checkScope {
+                    Button(requested == checkScope ? "Checking holdings…" : "Check holdings for recent SEC filings") {
+                        requested = checkScope
+                    }.buttonStyle(SecondaryButtonStyle()).disabled(requested == checkScope)
+                    if let result = checked {
+                        DisclosureGroup("Filing check results (\(result.issuers.count) issuers)") {
+                            ForEach(result.issuers.keys.sorted(), id: \.self) { cik in
+                                if let item = result.issuers[cik] {
+                                    let status = item.failed ? "Check unavailable" : item.acquisition == "cached_snapshot" ? "Cached SEC metadata" : item.acquisition == "network" ? "SEC checked" : "SEC metadata"
+                                    Text("\(item.company.symbol) · \(status)\(item.retrieved.map { " · " + ownerClock($0) } ?? "")\(item.more ? " · first 100 filings" : "")")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }.font(.footnote)
+                    }
                 }
                 if let portfolio, portfolio.symbols.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
@@ -284,7 +368,31 @@ struct InvestorDigestView: View {
                 selectedInitialDate = true
             }
         }
+        .task(id: requested) {
+            if let scope = requested, scope == checkScope { await checkHoldings(scope) }
+        }
+        .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+    }
+
+    @MainActor private func checkHoldings(_ scope: CheckScope) async {
+        let held = watched
+        var result = checked ?? .init()
+        for symbols in PortfolioFilingLookup.batches(held) {
+            guard !Task.isCancelled, scope == checkScope else { return }
+            do {
+                let receipt = try await owner.checkFilings(symbols: symbols)
+                guard !Task.isCancelled, scope == checkScope else { return }
+                try result.accept(receipt, requested: symbols, directory: owner.companies, held: held, now: Date())
+            } catch {
+                guard !Task.isCancelled, scope == checkScope else { return }
+                for company in held where symbols.contains(company.symbol) { result.recordFailure(company) }
+            }
+            lookup = (scope, result)
+        }
+        if let newest = result.combined(with: .init(entries: []), held: held).days.first,
+           let day = InvestorDigest.pickerDate(newest) { date = day }
+        requested = nil
     }
 
     private var managePositions: some View {
@@ -303,7 +411,8 @@ struct InvestorDigestView: View {
         if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
         } else if portfolio != nil, !isSample, row.filing == nil, let url = row.source {
-            Link("Read issuer update", destination: url)
+            if row.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
+            else { Link("Read issuer update", destination: url) }
         } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.footnote.weight(.semibold))
         } else if let item = row.filing {

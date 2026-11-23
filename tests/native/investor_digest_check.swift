@@ -45,6 +45,42 @@ import Foundation
         precondition(InvestorDigest(entries: []).addingHeadlines(receipt, watched: [nvidia], directory: directory).entries.isEmpty)
         let filtered = try project([apple])
         precondition(filtered.entries.count == 1 && filtered.entries.first?.company == apple)
+        let batch = PortfolioFilingLookup.batches(ResearchCompany.initial)
+        precondition(batch.allSatisfy { $0.count <= 5 } && batch.flatMap { $0 }.count == Set(ResearchCompany.initial.map(\.cik)).count)
+        let otherClass = ResearchCompany(symbol: "APPL.B", name: "Example class", cik: apple.cik)
+        precondition(PortfolioFilingLookup.batches([otherClass, apple]).flatMap { $0 }.count == 1)
+        func checkReceipt(_ primary: String) throws -> OwnerFilingCheckReceipt {
+            let row = item(apple, "000003", nil)
+            let id = row["event_id"] as! String
+            let at = "2026-11-19T12:00:00Z"
+            let issuer: [String: Any] = [
+                "company_cik": apple.cik, "symbols": [apple.symbol], "status": "unseen", "attempt_started_at": at,
+                "attempt_completed_at": at, "metadata_retrieved_at": at, "acquisition": "cached_snapshot", "source_checked_at": NSNull(),
+                "cached_retrieved_at": at, "items": [["filing_id": id, "form": "8-K", "published_at": "2026-11-19", "primary_url": primary]],
+                "current_filing_ids": [id], "has_more": false, "error_code": NSNull()
+            ]
+            let json: [String: Any] = [
+                "schema": "sec-disclosure-check-v1", "scope": "at_most_100_supported_recent_filings_per_issuer", "results": [issuer],
+                "next_baseline": ["schema": "sec-disclosure-baseline-v1", "issuers": [apple.cik: [id]]],
+                "permissions": ["basis": "Authored example", "model_use": false, "excerpt_display": false, "derivative_display": false],
+                "warnings": ["Bounded filing metadata"]
+            ]
+            return try ResearchJSON.decoder.decode(OwnerFilingCheckReceipt.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        var lookup = PortfolioFilingLookup()
+        let source = item(apple, "000003", nil)["source_url"] as! String
+        let recent = try checkReceipt(source)
+        try lookup.accept(recent, requested: [apple.symbol], directory: directory, held: [apple], now: now)
+        precondition(lookup.combined(with: filtered, held: [apple]).entries.count == filtered.entries.count)
+        let manualOnly = lookup.combined(with: .init(entries: []), held: [apple])
+        precondition(manualOnly.entries.count == 1 && manualOnly.entries[0].filing == nil && manualOnly.entries[0].source?.absoluteString == source)
+        precondition(lookup.combined(with: .init(entries: []), held: [nvidia]).entries.isEmpty)
+        lookup.recordFailure(apple)
+        precondition(lookup.issuers[apple.cik]?.failed == true && lookup.issuers[apple.cik]?.entries.count == 1)
+        do { try lookup.accept(recent, requested: [apple.symbol], directory: directory, held: [nvidia], now: now); preconditionFailure("Accepted non-held issuer") }
+        catch OwnerFilingCheckError.invalidSelection {}
+        do { try lookup.accept(checkReceipt("https://example.com/file"), requested: [apple.symbol], directory: directory, held: [apple], now: now); preconditionFailure("Accepted incorrect document") }
+        catch OwnerFilingCheckError.invalidReceipt {}
         raw["items"] = [attention, attention]
         do { _ = try project(directory); preconditionFailure("Duplicate accession accepted") }
         catch OwnerResearchError.invalidResponse { }
