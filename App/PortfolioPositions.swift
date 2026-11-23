@@ -1053,6 +1053,14 @@ private struct LinkedBrokerageAccounts: View {
         let refresh: Int
     }
 
+    private struct PositionMark {
+        let value: Decimal
+        let change: Decimal?
+        let price: Decimal
+        let feed: String
+        let trade: Date
+    }
+
     private var quoteRequest: QuoteRequest? {
         guard owner.isConnected, let market, case .received(let receipt) = state else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
@@ -1172,6 +1180,7 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            marketSummary(selected)
             let heldSymbols = coveredSymbols(in: selected)
             if !heldSymbols.isEmpty {
                 NavigationLink {
@@ -1217,6 +1226,52 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
+    @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        let holdings = accounts.flatMap { $0.positions ?? [] }
+        let marks = holdings.compactMap(mark)
+        let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
+        let unreadableAccounts = accounts.filter { $0.positions == nil }.count
+        if !holdings.isEmpty || unsupported > 0 {
+            if marks.isEmpty {
+                Text("Market prices unavailable").font(.footnote).foregroundStyle(Palette.muted)
+            } else {
+                let total = marks.map(\.value).reduce(0, +)
+                let gains = marks.compactMap(\.change)
+                if !total.isNaN {
+                    SectionHeader(title: "Net market value", detail: "USD · priced positions")
+                    Text(markAmount(total)).font(.display(.title2)).monospacedDigit()
+                    Text("\(marks.count) of \(holdings.count + unsupported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
+                let gain = gains.reduce(0, +)
+                if gains.count == marks.count, !gain.isNaN {
+                    LabeledContent("Unrealized change", value: markAmount(gain)).monospacedDigit()
+                        .accessibilityHint("Based on average cost for priced positions")
+                }
+            }
+        }
+    }
+
+    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> PositionMark? {
+        guard quotedRequest?.sourceID == market?.id, let listing = position.researchCompany(in: owner.companies),
+              let quote = quotes[listing.symbol], let price = quote.price?.value, let feed = quote.feed, let trade = quote.asOf,
+              let value = position.marketValue(at: price) else { return nil }
+        let numberLocale = Locale(identifier: "en_US_POSIX")
+        let change: Decimal?
+        if let rawCost = position.averageCost, var cost = Decimal(string: rawCost, locale: numberLocale),
+           var quantity = Decimal(string: position.quantity, locale: numberLocale) {
+            var basis = Decimal()
+            change = NSDecimalMultiply(&basis, &quantity, &cost, .plain) == .noError ? value - basis : nil
+        } else {
+            change = nil
+        }
+        return .init(value: value, change: change, price: price, feed: feed, trade: trade)
+    }
+
+    private func markAmount(_ value: Decimal) -> String {
+        "USD " + value.formatted(.number.precision(.fractionLength(2)))
+    }
+
     @ViewBuilder private func holding(_ position: BrokeragePortfolioReceipt.Position) -> some View {
         let caption = "\(position.ticker) · \(position.name)"
         if let openCompany, let listing = position.researchCompany(in: owner.companies) {
@@ -1243,15 +1298,14 @@ private struct LinkedBrokerageAccounts: View {
             Text(caption).font(.headline)
         }
         LabeledContent("Quantity", value: position.quantity).monospacedDigit()
-        if quotedRequest?.sourceID == market?.id, let listing = position.researchCompany(in: owner.companies),
-           let quote = quotes[listing.symbol], let price = quote.price, let feed = quote.feed, let trade = quote.asOf {
-            LabeledContent("Last trade", value: "USD " + price.value.formatted(.number.precision(.fractionLength(2...8))))
+        if let mark = mark(position) {
+            LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
                 .monospacedDigit()
-            if let value = position.marketValue(at: price.value) {
-                LabeledContent("Market value", value: "USD " + value.formatted(.number.precision(.fractionLength(2))))
-                    .monospacedDigit()
+            LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
+            if let change = mark.change, !change.isNaN {
+                LabeledContent("Unrealized change", value: markAmount(change)).monospacedDigit()
             }
-            Text("\(feed) · \(trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+            Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
         if let cost = position.averageCost {
