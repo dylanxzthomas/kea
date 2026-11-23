@@ -31,6 +31,28 @@ struct ResearchCompany: Codable, Identifiable, Hashable {
         .init(symbol: "AVGO", name: "Broadcom", cik: "0001730168")
     ]
 
+    func matchesDirectoryQuery(_ search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || [symbol, name, displayName].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// A short, recognizable name for headings and pickers. The registered name stays in `name`
+    /// (About, accessibility). Share classes stay distinct (Alphabet Class A and Class C).
+    var displayName: String {
+        switch (cik, symbol) {
+        case ("0001046179", _): return "TSMC"
+        case ("0001652044", "GOOGL"): return "Alphabet Class A"
+        case ("0001652044", "GOOG"): return "Alphabet Class C"
+        default: break
+        }
+        var short = name
+        for suffix in [", PBC", ", Inc.", " Inc.", ", Inc", " Inc", " Corporation", " Corp.", " Limited", " Ltd."] where short.hasSuffix(suffix) {
+            short = String(short.dropLast(suffix.count))
+            break
+        }
+        return short.isEmpty ? name : short
+    }
+
     /// Official SEC EDGAR filing index for this issuer. This is an original-document
     /// route, not evidence that the app has fetched or analyzed any filing.
     var edgarURL: URL? {

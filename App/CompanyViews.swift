@@ -1415,32 +1415,6 @@ struct CompactBriefRow: View {
     }
 }
 
-// BEGIN FOUNDATION COMPANY DISPLAY NAME
-extension ResearchCompany {
-    func matchesDirectoryQuery(_ search: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [symbol, name, displayName].contains { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    /// A short, recognizable name for headings and pickers. The registered name stays in `name`
-    /// (About, accessibility). Share classes stay distinct (Alphabet Class A and Class C).
-    var displayName: String {
-        switch (cik, symbol) {
-        case ("0001046179", _): return "TSMC"
-        case ("0001652044", "GOOGL"): return "Alphabet Class A"
-        case ("0001652044", "GOOG"): return "Alphabet Class C"
-        default: break
-        }
-        var short = name
-        for suffix in [", PBC", ", Inc.", " Inc.", ", Inc", " Inc", " Corporation", " Corp.", " Limited", " Ltd."] where short.hasSuffix(suffix) {
-            short = String(short.dropLast(suffix.count))
-            break
-        }
-        return short.isEmpty ? name : short
-    }
-}
-// END FOUNDATION COMPANY DISPLAY NAME
-
 // MARK: - Fundamental screening and comparison
 
 private struct ComparisonFigures: ScreenableFigures {
