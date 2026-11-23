@@ -52,6 +52,7 @@ flowchart TD
     Root --> Saved["Saved"]
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
+    Watch --> ListEditor["Edit watchlist · local selection and order"]
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
@@ -70,12 +71,15 @@ flowchart TD
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> Calendar["Earnings calendar · reporting dates by month and company"]
+    Updates --> Digest["Watchlist digest · saved companies and filing changes by day"]
     Updates --> News
     Events --> Desk["Private desk · versioned brief"]
     Saved --> Article
     Saved --> Desk
     Article --> Evidence["Evidence and original documents"]
     Desk --> Evidence
+    Digest --> Desk
+    Digest --> Evidence
     Desk --> Ask["Cited follow-up"]
     Research --> Desk
     Sources --> Evidence
@@ -96,6 +100,7 @@ flowchart TD
 | ResearchStore and ResearchAPI | Follow list, feed, saved brief snapshots | Local reading state, bundled sample or reader API under /v1 |
 | OwnerResearchStore and OwnerResearchAPIClient | Company directory, verified financial history, supplemental reports, versions of private briefs | Private HTTPS service on the Mac |
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
+| Private watchlist and InvestorDigestView | Local company selection and ordering, retained events by day, and links to the original filings | Device preferences and validated filing monitor receipts. Server monitoring coverage is shown separately |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates where covered | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and a separate fictional calendar |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and links to original filings |
 | SavedCompanyScreen and CompanyScorecardView | Screen thresholds, reporting period, sort order, and inspectable operating metrics | Locally saved screen and the same validated company history used by Financials |

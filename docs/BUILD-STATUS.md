@@ -8,6 +8,10 @@ The existing private service now serves expanded SEC Financials. Native HTTPS ve
 
 The stock research revision has built for the simulator and for a generic iPhone target. Simulator walkthroughs passed for chart ranges, comparisons, a saved screen, positions and relaunch, news article reading and alert persistence, earnings call search, fundamentals and valuation scenarios. Physical iPhone verification of these additions is pending. The physical installation recorded below remains build 7.
 
+Build 8 adds the earnings calendar. The simulator verified month and company filters, navigation into Company Research, and preservation of calendar state on return. The private HTTPS source supplied one earnings release and 27 separate statement filing events from four priority companies. A fresh disconnected install also displayed TSMC’s two published monthly sales dates from the November 23 source snapshot. Release compilation passed for the iPhone target. Installation requires the paired iPhone to be available and macOS to finish existing signing approval. [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
+
+The next development revision adds editing and ordering the private watchlist. Today’s figures, the digest and watchlist alert rules use the saved selection. The editor displays the scope of the independent server monitor. The watchlist and digest calculation tests passed, with combined simulator verification underway.
+
 ## November 22 private iPhone build
 
 Kea 0.1.0 build 7 was installed in place on the confirmed iPhone on November 23, 2026. The device reported build 7 and launched it successfully. The signed copy is at `.cache/device-builds/Kea-build-7-signed-Kto8aH/Kea.app`. It uses the existing bundle identity and development profile, which expires November 27, 2026. This device check covered installation and launch. The feature walkthroughs below used the simulator.

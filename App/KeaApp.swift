@@ -41,6 +41,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 enum Route: Hashable, Codable {
     case earningsCalendar
+    case investorDigest
     case company(String)
     case companySection(symbol: String, section: HubTab)
     case companyFinancials(symbol: String, selection: FinancialHistorySelection)
@@ -190,6 +191,7 @@ extension View {
         navigationDestination(for: Route.self) { route in
             switch route {
             case .earningsCalendar: EarningsCalendarView()
+            case .investorDigest: InvestorDigestView()
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .companySection(let symbol, let section):
                 CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)

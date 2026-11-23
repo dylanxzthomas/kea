@@ -179,9 +179,12 @@ private struct MarketNewsDesk: View {
     @State private var ruleTopic: MarketNewsTopic?
     @AppStorage("kea.market-news.sample.rules") private var sampleRules = Data()
     @AppStorage("kea.market-news.live.rules") private var liveRules = Data()
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
 
     private var watched: Set<String> {
-        provider.isSample ? store.symbols : Set(owner.priorityCompanies.map(\.symbol))
+        if provider.isSample { return store.symbols }
+        let companies = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+        return Set(companies.map(\.symbol))
     }
     private var symbols: [String] { Set(articles.map(\.symbol)).union(watched).sorted() }
     private var rules: [MarketNewsRule] {

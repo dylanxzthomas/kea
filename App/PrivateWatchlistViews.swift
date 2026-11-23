@@ -1,6 +1,7 @@
 import Foundation
 
 struct PrivateWatchlistSelection: Codable, Equatable {
+    static let storageKey = "kea.today.privateWatchlist.v1"
     struct CompanyID: Codable, Hashable {
         let symbol: String
         let cik: String
@@ -27,7 +28,7 @@ import SwiftUI
 
 struct PrivateWatchlistSection<Rows: View>: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    @AppStorage("kea.today.privateWatchlist.v1") private var data = Data()
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var data = Data()
     @State private var editing = false
     let watch: OwnerFilingWatch?
     let browse: () -> Void

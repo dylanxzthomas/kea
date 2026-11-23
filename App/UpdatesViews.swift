@@ -16,6 +16,13 @@ struct UpdatesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 0) {
+                    updateTool("Watchlist digest", detail: "What changed by day and company", route: .investorDigest)
+                    Hairline()
+                    updateTool("Earnings calendar", detail: "Browse reporting dates by company", route: .earningsCalendar)
+                    Hairline()
+                    MarketNewsEntry()
+                }
                 filingsSection
                 if owner.isConnected {
                     Hairline()
@@ -27,23 +34,6 @@ struct UpdatesView: View {
                     Hairline()
                     researchSection
                 }
-                Hairline()
-                Button { router.push(.earningsCalendar, in: .updates) } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Earnings calendar").font(.headline).foregroundStyle(Palette.ink)
-                            Text("Browse reporting dates by company")
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RowPressStyle())
-                MarketNewsEntry()
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
@@ -57,6 +47,23 @@ struct UpdatesView: View {
         .onChange(of: owner.sessionID) { _, _ in
             if case .draft? = workspace?.route { workspace = nil }
         }
+    }
+
+    private func updateTool(_ title: String, detail: String, route: Route) -> some View {
+        Button { router.push(route, in: .updates) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).foregroundStyle(Palette.ink)
+                    Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
     }
 
     private var filingsSection: some View {
