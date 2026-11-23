@@ -600,7 +600,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
                                 issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage,
-                                listings=OwnerSECListings(sec))
+                                listings=OwnerSECListings(sec, history_archive=market_history))
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,

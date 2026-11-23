@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_listings import DETAIL_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
@@ -61,9 +62,9 @@ class SECListingTests(unittest.TestCase):
             raise response
         return json.dumps(response).encode()
 
-    def new_service(self):
+    def new_service(self, *, history_archive=None):
         return OwnerSECListings(SECClient("Authored Fixture contact@invalid.invalid", cache_dir=self.directory,
-                                          fetcher=self.fetch), now=lambda: self.now)
+                                          fetcher=self.fetch), now=lambda: self.now, history_archive=history_archive)
 
     def test_search_alias_limit_order_and_one_retained_acquisition(self):
         endpoint = SEARCH_ROUTE + "?q="
@@ -118,3 +119,23 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(request(self.owner, DETAIL)[1]["financials_retrieved_at"], NOW)
         self.responses[FACTS] = ResearchError("fixture outage")
         self.assertIsNone(request(self.owner, DETAIL)[1]["financials_retrieved_at"])
+
+    def test_expanded_listing_retains_annual_and_quarterly_facts_after_restart(self):
+        archive = MarketHistory(self.directory / "facts.sqlite3")
+        original = self.new_service(history_archive=archive).detail("PLTR", CIK, "Nasdaq")
+        self.assertEqual(archive.coverage(), [(CIK, 3, "2025-12-31", "2026-03-31", 2)])
+        concept = "RevenueFromContractWithCustomerExcludingAssessedTax"
+        observed = archive.series(CIK, "us-gaap", concept, "USD", through_filing_date="2026-11-23", known_by=NOW)
+        self.assertEqual([row["value"] for row in observed], ["222", "1000"])
+        self.assertEqual(archive.series(CIK, "us-gaap", concept, "USD", through_filing_date="2026-11-23",
+                                        known_by="2026-11-22T12:00:00Z"), [])
+        self.fetch.reset_mock()
+        reused = self.new_service(history_archive=archive).detail("PLTR", CIK, "Nasdaq")
+        self.assertEqual(reused["annual_metrics"], original["annual_metrics"])
+        self.assertNotIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
+        self.now = "2026-11-25T12:00:00Z"
+        self.responses[FACTS] = ResearchError("fixture outage")
+        fallback = self.new_service(history_archive=archive).detail("PLTR", CIK, "Nasdaq")
+        self.assertIn(FACTS, [call.args[0] for call in self.fetch.call_args_list])
+        self.assertEqual(fallback["annual_metrics"], original["annual_metrics"])
+        self.assertEqual(fallback["financials_retrieved_at"], NOW)

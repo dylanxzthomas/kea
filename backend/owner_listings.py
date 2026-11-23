@@ -1,14 +1,17 @@
 """Read-only company discovery and issuer records from the SEC's public stock listing data."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import tempfile
 import threading
 
 from .financial_history import METRICS, SUPPLEMENTAL_METRICS, _metric_history
+from .market_history import SEC_FACTS_BASE
 from .research_api import (
     MAX_COMPANY_FACTS_BYTES, ResearchError, SECNotFound, filing_url, utc_now, validate_user_agent, valid_filing_date,
 )
@@ -20,6 +23,7 @@ LISTINGS_SOURCE = "https://www.sec.gov/files/company_tickers_exchange.json"
 _LISTING_LIMIT = 12
 _CATALOG_BYTES = 1_200_000
 _CATALOG_TTL = timedelta(days=1)
+_FACTS_TTL = timedelta(days=1)
 _QUERY_LENGTH = 96
 _EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
@@ -149,22 +153,20 @@ def _issuer_financials(listing, payload, captured_at):
 
 
 class OwnerSECListings:
-    def __init__(self, sec_client, *, now=utc_now):
+    def __init__(self, sec_client, *, now=utc_now, history_archive=None):
         self._sec = sec_client
         self._now = now
+        self._history_archive = history_archive
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._lock = threading.Lock()
         self._cached = None
 
-    def _read(self, url, deadline, size, *, parse_float=float):
+    def _download(self, url, deadline, size):
         self._sec.user_agent = validate_user_agent(self._sec.user_agent)
         raw = self._sec.fetcher(url, deadline=deadline, maximum_bytes=size)
         if type(raw) is not bytes or len(raw) > size:
             raise ValueError("SEC response exceeded the bound.")
-        decoded = json.loads(raw, parse_float=parse_float)
-        if type(decoded) is not dict:
-            raise ValueError("Unexpected SEC response.")
-        return decoded
+        return raw
 
     def _stored(self, now):
         try:
@@ -211,12 +213,12 @@ class OwnerSECListings:
                 self._cached = cached
                 return cached
             try:
-                payload = self._read(LISTINGS_SOURCE, deadline, _CATALOG_BYTES)
+                payload = json.loads(self._download(LISTINGS_SOURCE, deadline, _CATALOG_BYTES))
                 captured_at = self._now()
                 cached = (captured_at, _catalog(payload))
                 self._cached = cached
                 self._store(captured_at, payload)
-            except (ResearchError, OSError, ValueError, RecursionError):
+            except (ResearchError, OSError, ValueError, AttributeError, RecursionError):
                 pass
             return cached
         finally:
@@ -231,6 +233,38 @@ class OwnerSECListings:
             return listing_search_response()
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
+
+    def _annual_metrics(self, listing, deadline):
+        cik = listing["cik"]
+        now = self._now()
+        url = f"{SEC_FACTS_BASE}{cik}.json"
+        previous = None
+        if self._history_archive is not None and (snapshot := self._history_archive.latest_snapshot(cik, now)) is not None:
+            header, raw = snapshot
+            if (header["source_url"] == url and 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
+                    and sha256(raw).hexdigest() == header["raw_sha256"]):
+                try:
+                    captured_at = header["retrieved_at"]
+                    metrics = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+                    previous = metrics, captured_at
+                    if _clock(now) - _clock(captured_at) <= _FACTS_TTL:
+                        return previous
+                except (ValueError, AttributeError, DecimalException, RecursionError):
+                    pass
+        try:
+            raw = self._download(url, deadline, MAX_COMPANY_FACTS_BYTES)
+            captured_at = self._now()
+            metrics = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+        except SECNotFound:
+            return previous or ([], self._now())
+        except (ResearchError, OSError, ValueError, AttributeError, DecimalException, RecursionError):
+            return previous or ([], None)
+        if self._history_archive is not None:
+            try:
+                self._history_archive.index_company_facts(cik, raw, retrieved_at=captured_at, now=self._now())
+            except (sqlite3.Error, OSError, ValueError, DecimalException, RecursionError):
+                pass  # Storage availability does not invalidate a verified source response.
+        return metrics, captured_at
 
     def detail(self, symbol, cik, exchange):
         if not _SYMBOL.fullmatch(symbol) or not _CIK.fullmatch(cik) or exchange not in _EXCHANGES:
@@ -252,14 +286,5 @@ class OwnerSECListings:
             raise
         except (ResearchError, OSError, ValueError, RecursionError):
             return record
-        try:
-            url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
-            parsed = self._read(url, deadline, MAX_COMPANY_FACTS_BYTES, parse_float=Decimal)
-            captured_at = self._now()
-            record["annual_metrics"] = _issuer_financials(listing, parsed, captured_at)
-            record["financials_retrieved_at"] = captured_at
-        except SECNotFound:
-            record["financials_retrieved_at"] = self._now()
-        except (ResearchError, OSError, ValueError, DecimalException, RecursionError):
-            pass
+        record["annual_metrics"], record["financials_retrieved_at"] = self._annual_metrics(listing, deadline)
         return record

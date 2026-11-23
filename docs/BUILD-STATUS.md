@@ -18,6 +18,8 @@ The private service at `47bcbff` broadens stock search to 7,611 SEC listings in 
 
 Watchlist and Portfolio updates show reported revenue and diluted EPS alongside the prior-year period when the filing provides a verified comparison. TSMC monthly releases show the two reported revenue figures. The digest checks verified matching disclosure periods, original exhibits and omission when EPS does not match the revenue exhibit.
 
+The development digest can read the selected day's portfolio or watchlist updates aloud using on-device speech and includes a transcript with original sources. Script, source and playback configuration checks passed. Playback across a locked phone, an interruption or a car audio system still needs physical validation. [Audio implementation checks](../tasks/CLAUDE-77-PORTFOLIO-AUDIO-RESULT.md)
+
 The active development build adds reported watchlist revenue on Today, a local portfolio, stock comparison and a saved screener, issuer disclosures and in-app alert rules, and company financial statements, fundamentals, earnings documents, and valuation. The charts, earnings calls, and consensus screens have labeled fictional samples. The architecture diagram maps those routes, stores, and data sources. [Architecture](ARCHITECTURE.md#native-app-routes-and-data-sources)
 
 The existing private service now serves expanded SEC Financials. Native HTTPS verification returned eight quarterly diluted EPS observations each for NVIDIA, Apple, and Alphabet. TSMC and Anthropic did not have compatible quarterly EPS in those receipts. Apple’s expanded response also included balance-sheet history. The filing monitor remained reachable after the update. The service retained its existing private address and ledger.

@@ -3,9 +3,11 @@ from contextlib import closing
 from decimal import Decimal
 import argparse
 import gzip
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import sqlite3
 import zlib
 
@@ -25,6 +27,8 @@ _TAGS = {
     for taxonomy, field in (("us-gaap", "us_gaap"), ("ifrs-full", "ifrs"))
 }
 _FORMS = _ANNUAL_FORMS | _QUARTERLY_FORMS
+_CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
+SEC_FACTS_BASE = "https://data.sec.gov/api/xbrl/companyfacts/CIK"
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sec_company_snapshot (
     cik TEXT NOT NULL,
@@ -76,8 +80,7 @@ def _canonical_decimal(value):
     return number.rstrip("0").rstrip(".") if "." in number else number
 
 
-def _observations(raw, header):
-    facts = json.loads(raw, parse_float=Decimal)["facts"]
+def _observations(facts, header):
     received = header["retrieved_at"]
     for taxonomy, permitted in _TAGS.items():
         tagged = facts.get(taxonomy)
@@ -115,6 +118,23 @@ class MarketHistory:
     def __init__(self, database):
         self.database = Path(database)
 
+    @staticmethod
+    def _index(connection, header, raw, *, facts=None):
+        cik, digest, retrieved = (header[key] for key in ("cik", "raw_sha256", "retrieved_at"))
+        existing = connection.execute(
+            "SELECT retrieved_at FROM sec_company_snapshot WHERE cik = ? AND sha256 = ?", (cik, digest),
+        ).fetchone()
+        if existing is not None and existing[0] <= retrieved:
+            return False
+        if facts is None:
+            facts = json.loads(raw, parse_float=Decimal)["facts"]
+        with connection:
+            connection.execute(_SNAPSHOT_UPSERT, (
+                cik, digest, retrieved, header["source_url"], gzip.compress(raw, compresslevel=5, mtime=0),
+            ))
+            connection.executemany(_FACT_UPSERT, _observations(facts, header))
+        return True
+
     def index_receipts(self, directory, *, now=None):
         """Retryable per-issuer ingestion. Already indexed or missing receipts are inexpensive."""
         receipts = _FinancialReceipts(directory)
@@ -129,20 +149,26 @@ class MarketHistory:
                     unavailable.append(cik)
                     continue
                 header, raw = snapshot
-                digest = header["raw_sha256"]
-                retrieved = header["retrieved_at"]
-                existing = connection.execute(
-                    "SELECT retrieved_at FROM sec_company_snapshot WHERE cik = ? AND sha256 = ?", (cik, digest),
-                ).fetchone()
-                if existing is not None and existing[0] <= retrieved:
-                    continue
-                with connection:
-                    connection.execute(_SNAPSHOT_UPSERT, (
-                        cik, digest, retrieved, header["source_url"], gzip.compress(raw, compresslevel=5, mtime=0),
-                    ))
-                    connection.executemany(_FACT_UPSERT, _observations(raw, header))
-                imported.append(cik)
+                if self._index(connection, header, raw):
+                    imported.append(cik)
         return {"indexed": imported, "without_verified_receipts": unavailable}
+
+    def index_company_facts(self, cik, raw, *, retrieved_at, now=None):
+        """Retain original verified SEC bytes acquired for a wider-market listing."""
+        if (not isinstance(cik, str) or _CIK.fullmatch(cik) is None or int(cik) == 0
+                or type(raw) is not bytes or not 0 < len(raw) <= MAX_COMPANY_FACTS_BYTES
+                or _receipt_clock(retrieved_at) > _receipt_clock(now or utc_now())):
+            raise ValueError("A bounded SEC snapshot and valid acquisition time are required.")
+        payload = json.loads(raw, parse_float=Decimal)
+        if (type(payload) is not dict or type(payload.get("cik")) is not int
+                or payload["cik"] != int(cik) or type(payload.get("facts")) is not dict):
+            raise ValueError("SEC Company Facts must belong to the requested issuer.")
+        header = {"cik": cik, "raw_sha256": sha256(raw).hexdigest(), "retrieved_at": retrieved_at,
+                  "source_url": f"{SEC_FACTS_BASE}{cik}.json"}
+        with closing(sqlite3.connect(self.database, timeout=0.25)) as connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.executescript(_SCHEMA)
+            return self._index(connection, header, raw, facts=payload["facts"])
 
     def coverage(self):
         """Coverage describes indexed observations, including repeated fiscal periods across filings."""
