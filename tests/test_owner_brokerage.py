@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from backend.assistant_runtime import BrokerageSettings, RuntimeConfigurationError
 from backend.owner_api import OwnerResearchService
-from backend.owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, SnapTradePersonalReader, _signature
+from backend.owner_brokerage import BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, SnapTradePersonalReader, _signature
 from tests.test_owner_api import TOKEN, request
 
 
@@ -49,6 +49,7 @@ class BrokerReadChecks(unittest.TestCase):
                 "/accounts/all": {"results": []},
                 f"/accounts/{ACCOUNT}/positions/all": {"results": [], "data_freshness": {"as_of": NOW}},
                 f"/accounts/{ACCOUNT}/balances": [],
+                f"/accounts/{ACCOUNT}/balanceHistory": {"currency": "USD", "history": []},
             }[parsed.path]
             return Response(json.dumps(body).encode())
         client._opener = Mock()
@@ -56,9 +57,10 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(client.accounts(deadline=3), [])
         self.assertEqual(client.positions(ACCOUNT, deadline=3), ([], NOW))
         self.assertEqual(client.cash(ACCOUNT, deadline=3), [])
+        self.assertEqual(client.value_history(ACCOUNT, deadline=3), ("USD", []))
         with self.assertRaises(ValueError):
             client.positions("../orders", deadline=3)
-        self.assertEqual(client._opener.open.call_count, 3)
+        self.assertEqual(client._opener.open.call_count, 4)
 
     def test_snapshot_keeps_accounts_separate_and_independent_timestamps(self):
         reader = Mock()
@@ -123,6 +125,53 @@ class BrokerReadChecks(unittest.TestCase):
         no_config = OwnerResearchService(Mock(), owner_inspection=True)
         status, value, _ = request(no_config, BROKERAGE_ROUTE)
         self.assertEqual((status, value["status"], value["source"]), (200, "not_configured", None))
+
+    def test_account_history_keeps_source_day_currency_and_opaque_identity(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = [account(ACCOUNT, "Main"), account(RETIREMENT, "Retirement", kind="investment")]
+        reader.value_history.return_value = ("CAD", [
+            {"date": "2026-11-23T00:00:00.000Z", "total_value": "26.123"},
+            {"date": "2025-10-01", "total_value": "900"},
+            {"date": "2026-11-01", "total_value": "-5.09"},
+        ])
+        clock = [1]
+        service = OwnerBrokerage(reader, monotonic=lambda: clock[0], now=lambda: NOW)
+        owner = OwnerResearchService(Mock(), owner_inspection=True, brokerage=service)
+        opaque = reader.account_id(ACCOUNT)
+        route = BROKERAGE_HISTORY_ROUTE + "?account="
+        self.assertEqual(request(owner, route + opaque, headers=[])[0], 401)
+        self.assertEqual(request(owner, route + ACCOUNT)[0], 400)
+        reader.accounts.assert_not_called()
+        self.assertEqual(request(owner, route + "c" * 64)[1]["status"], "account_unavailable")
+        reader.value_history.assert_not_called()
+        status, result, headers = request(owner, route + opaque)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Cache-Control: no-store", headers)
+        self.assertEqual((result["account_id"], result["status"], result["currency"], result["retrieved_at"]),
+                         (opaque, "available", "CAD", NOW))
+        self.assertEqual(result["points"], [{"date": "2026-11-01", "value": "-5.09"}, {"date": "2026-11-23", "value": "26.123"}])
+        self.assertNotIn(ACCOUNT, json.dumps(result))
+        self.assertEqual(request(owner, route + opaque)[1], result)
+        reader.value_history.assert_called_once()
+        self.assertEqual(reader.value_history.call_args.args, (ACCOUNT,))
+        clock[0] += 601
+        reader.value_history.return_value = ("CAD", [{"date": "2026-11-14", "total_value": "24"}])
+        replacement = request(owner, route + opaque)[1]
+        self.assertEqual(replacement["points"], [{"date": "2026-11-14", "value": "24"}])
+
+    def test_account_history_rejects_conflicting_rows_and_shows_missing_capability(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = [account(ACCOUNT, "Main")]
+        reader.value_history.return_value = ("USD", [{"date": "2026-11-01", "total_value": "25"},
+                                                      {"date": "2026-11-01", "total_value": "26"}])
+        data = OwnerBrokerage(reader, now=lambda: NOW)
+        account_id = reader.account_id(ACCOUNT)
+        observed = data.history(account_id)
+        self.assertEqual((observed["status"], observed["retrieved_at"], observed["points"]), ("unavailable", None, []))
+        local = OwnerResearchService(Mock(), owner_inspection=True)
+        self.assertEqual(request(local, BROKERAGE_HISTORY_ROUTE + "?account=" + account_id)[1]["status"], "not_configured")
 
     def test_dedicated_credential_variable_names_and_values(self):
         settings = BrokerageSettings("BROKER_CLIENT", "BROKER_KEY")

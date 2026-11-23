@@ -20,7 +20,8 @@ from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
-from .owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, brokerage_response
+from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_history_response,
+                              brokerage_response, valid_history_account)
 from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
@@ -206,6 +207,11 @@ class OwnerResearchService:
             return brokerage_response("not_configured")
         return self.brokerage.read()
 
+    def brokerage_history(self, account):
+        if self.brokerage is None:
+            return brokerage_history_response(account, "not_configured")
+        return self.brokerage.history(account)
+
     def quarter_report(self):
         if self.quarter_report_reader is None:
             raise QuarterReportUnavailable()
@@ -286,6 +292,12 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if target.query:
                         raise ValueError()
                     self.send_json(200, service.brokerage_portfolio())
+                    return
+                if target.path == BROKERAGE_HISTORY_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                    if set(values) != {"account"} or len(values["account"]) != 1 or not valid_history_account(values["account"][0]):
+                        raise ValueError()
+                    self.send_json(200, service.brokerage_history(values["account"][0]))
                     return
                 if target.path == ANALYST_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)

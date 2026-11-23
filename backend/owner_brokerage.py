@@ -1,6 +1,6 @@
 """Read-only, single-owner brokerage snapshots from a SnapTrade Personal account."""
 from base64 import b64encode
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import hmac
@@ -17,6 +17,7 @@ from .research_api import NoRedirect, utc_now
 
 
 BROKERAGE_ROUTE = "/owner/v1/brokerage"
+BROKERAGE_HISTORY_ROUTE = "/owner/v1/brokerage-history"
 _SOURCE = "SnapTrade"
 _HOST = "https://api.snaptrade.com"
 _KINDS = {"stock", "adr", "etf"}
@@ -25,6 +26,8 @@ _TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,19}\Z", re.ASCII)
 _CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 _EXCHANGE = re.compile(r"[A-Z0-9]{4}\Z", re.ASCII)
 _DECIMAL = re.compile(r"-?\d{1,19}(?:\.\d{1,12})?\Z", re.ASCII)
+_OPAQUE_ACCOUNT = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
+_HISTORY_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.0{1,9})?(?:Z|\+00:00))?\Z", re.ASCII)
 _MAX_PROVIDER_REPLY = 1_000_000
 _SNAPSHOT_TTL_SECONDS = 600
 _FAILURE_TTL_SECONDS = 30
@@ -35,6 +38,16 @@ def brokerage_response(status, *, captured_at=None, accounts=()):
     return {"schema_version": "brokerage-portfolio-v1", "status": status,
             "source": None if status == "not_configured" else _SOURCE,
             "retrieved_at": captured_at, "accounts": list(accounts)}
+
+
+def brokerage_history_response(account, status, *, captured_at=None, currency=None, points=()):
+    return {"schema_version": "brokerage-value-history-v1", "account_id": account, "status": status,
+            "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
+            "currency": currency, "points": list(points)}
+
+
+def valid_history_account(value):
+    return isinstance(value, str) and _OPAQUE_ACCOUNT.fullmatch(value) is not None
 
 
 def _uuid(value):
@@ -107,7 +120,7 @@ def _signature(path, query, key):
 
 
 class SnapTradePersonalReader:
-    """Only the account-list, holdings and cash GETs are callable."""
+    """Only account-list, holdings, cash and value history GETs are callable."""
 
     def __init__(self, client_id, consumer_key, *, monotonic=time.monotonic, unix_time=time.time):
         if (not all(isinstance(s, str) and _CREDENTIAL.fullmatch(s) for s in (client_id, consumer_key))
@@ -158,6 +171,12 @@ class SnapTradePersonalReader:
             raise ValueError("Invalid brokerage account identity.")
         return _rows(self._get(f"/accounts/{account}/balances", deadline))
 
+    def value_history(self, account, *, deadline):
+        if _uuid(account) is None:
+            raise ValueError("Invalid brokerage account identity.")
+        value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
+        return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
+
 
 def _position(row):
     instrument = _object(row.get("instrument"))
@@ -184,6 +203,25 @@ def _cash(rows):
     return [{"currency": code, "amount": amount} for code, amount in sorted(values.items())]
 
 
+def _history_points(rows, today):
+    if len(rows) > 500:
+        raise ValueError("The provider supplied too much history.")
+    points = {}
+    lower = today - timedelta(days=365)
+    for row in rows:
+        timestamp = row.get("date")
+        if not isinstance(timestamp, str) or _HISTORY_DAY.fullmatch(timestamp) is None:
+            raise ValueError("The provider date has an ambiguous accounting day.")
+        day = date.fromisoformat(timestamp[:10])
+        if day < lower:
+            continue
+        value = _number(row.get("total_value"))
+        if day > today or value is None or (day in points and Decimal(points[day]) != Decimal(value)):
+            raise ValueError("The provider history contains an ambiguous value.")
+        points[day] = value
+    return [{"date": day.isoformat(), "value": points[day]} for day in sorted(points)]
+
+
 class OwnerBrokerage:
     """Keeps a short in-memory read cache independent of SEC, quotes and AI."""
 
@@ -192,6 +230,8 @@ class OwnerBrokerage:
         self._monotonic, self._now = monotonic, now
         self._lock = threading.Lock()
         self._cached = None
+        self._history_lock = threading.Lock()
+        self._history_cached = None
 
     def read(self):
         cache = self._cached
@@ -216,6 +256,12 @@ class OwnerBrokerage:
 
     def _snapshot(self, deadline):
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
+        accounts = self._investment_accounts(now, deadline)
+        snapshots = [self._account(*entry, now, deadline) for entry in accounts.values()]
+        snapshots.sort(key=lambda entry: (entry["name"].casefold(), entry["id"]))
+        return brokerage_response("available", captured_at=self._now(), accounts=snapshots)
+
+    def _investment_accounts(self, now, deadline):
         accounts = {}
         for item in self._reader.accounts(deadline=deadline):
             if item.get("kind") != "investment" or item.get("status") != "open" or item.get("is_paper") is not False:
@@ -231,9 +277,40 @@ class OwnerBrokerage:
             existing = accounts.get(identity)
             if existing is None or (stamp or "") > (existing[1] or ""):
                 accounts[identity] = (raw_id, stamp, item)
-        snapshots = [self._account(*entry, now, deadline) for entry in accounts.values()]
-        snapshots.sort(key=lambda entry: (entry["name"].casefold(), entry["id"]))
-        return brokerage_response("available", captured_at=self._now(), accounts=snapshots)
+        return accounts
+
+    def history(self, account):
+        if not valid_history_account(account):
+            raise ValueError("Select an exact connected account.")
+        if not self._history_lock.acquire(blocking=False):
+            return brokerage_history_response(account, "unavailable")
+        try:
+            cache = self._history_cached
+            if cache is not None and cache[1]["account_id"] == account and self._monotonic() < cache[0]:
+                return cache[1]
+            result = self._read_history(account)
+            ttl = _SNAPSHOT_TTL_SECONDS if result["status"] in {"available", "empty"} else _FAILURE_TTL_SECONDS
+            self._history_cached = (self._monotonic() + ttl, result)
+            return result
+        finally:
+            self._history_lock.release()
+
+    def _read_history(self, account):
+        deadline = self._monotonic() + _READ_DEADLINE_SECONDS
+        now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
+        try:
+            eligible = self._investment_accounts(now, deadline)
+            raw_id = next((row[0] for row in eligible.values() if hmac.compare_digest(self._reader.account_id(row[0]), account)), None)
+            if raw_id is None:
+                return brokerage_history_response(account, "account_unavailable")
+            currency, values = self._reader.value_history(raw_id, deadline=deadline)
+            if currency is None:
+                return brokerage_history_response(account, "unavailable")
+            points = _history_points(values, now.date())
+        except (ValueError, InvalidOperation, OverflowError):
+            return brokerage_history_response(account, "unavailable")
+        return brokerage_history_response(account, "available" if points else "empty", captured_at=self._now(),
+                                          currency=currency, points=points)
 
     def _account(self, raw_id, sync_stamp, item, now, deadline):
         positions, cash = None, None
