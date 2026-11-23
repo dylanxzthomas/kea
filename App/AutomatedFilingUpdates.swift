@@ -1,6 +1,40 @@
 import SwiftUI
 
+struct FilingUpdatePage: View {
+    let symbol: String
+    let eventID: String
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var workspace: OwnerWorkspaceStart?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if owner.isConnected {
+                    AutomatedFilingUpdates(focus: .init(symbol: symbol, eventID: eventID)) {
+                        workspace = .init(route: $0)
+                    }.id(owner.sessionID)
+                } else {
+                    Text("Connect your private desk to open this filing.")
+                        .foregroundStyle(Palette.muted)
+                    Button("Connection settings") { router.showSettings = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Filing update")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+        .onChange(of: owner.sessionID) { _, _ in workspace = nil }
+    }
+}
+
 struct AutomatedFilingUpdates: View {
+    struct Focus {
+        let symbol: String
+        let eventID: String
+    }
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
@@ -12,13 +46,18 @@ struct AutomatedFilingUpdates: View {
     @State private var reportedFigure: (request: AutomatedFilingFigure.Request, value: AutomatedFilingFigure)?
     @State private var showAllFilings = false
 
+    var focus: Focus? = nil
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
-    private var isVisible: Bool { router.tab == .updates && router.updates.isEmpty && scenePhase == .active }
+    private var isVisible: Bool {
+        guard router.tab == .updates, scenePhase == .active else { return false }
+        if let focus { return router.updates.last == .filingUpdate(symbol: focus.symbol, eventID: focus.eventID) }
+        return router.updates.isEmpty
+    }
 
     private var figureRequest: AutomatedFilingFigure.Request? {
-        guard isVisible, owner.isConnected, let item = receipt?.lead(now: receiptReadAt), item.status == .ready,
+        guard isVisible, owner.isConnected, let receipt, let item = featured(in: receipt), item.status == .ready,
               let company = owner.ownerCompany(item.symbol), let draft = owner.availableDraft(lead),
               item.matches(draft, issuer: company), draft.comparisons.isEmpty else { return nil }
         return .init(item: item, company: company, session: owner.sessionID)
@@ -28,17 +67,23 @@ struct AutomatedFilingUpdates: View {
         let request = figureRequest
         return VStack(alignment: .leading, spacing: 12) {
             if let receipt {
-                let featured = receipt.lead(now: receiptReadAt)
+                let selected = featured(in: receipt)
                 if phase == .failed {
                     NoticeView(text: "Couldn’t refresh automatic updates. Showing the previous result.",
                                symbol: "exclamationmark.triangle", tone: .caution)
                 }
-                monitorStatus(receipt)
-                if let featured {
-                    featuredBrief(featured, figureRequest: request)
+                if focus == nil { monitorStatus(receipt) }
+                if let selected {
+                    featuredBrief(selected, figureRequest: request)
+                } else if focus != nil {
+                    note("This filing has left the recent Updates list.")
+                    Button("Browse recent filings") { router.updates = [] }
+                        .buttonStyle(SecondaryButtonStyle())
                 }
-                recentFilings(receipt, excluding: featured?.id)
-                coverage(receipt)
+                if focus == nil {
+                    recentFilings(receipt, excluding: selected?.id)
+                    coverage(receipt)
+                }
             } else {
                 switch phase {
                 case .loading:
@@ -64,6 +109,11 @@ struct AutomatedFilingUpdates: View {
                   !Task.isCancelled, figureRequest == request else { return }
             reportedFigure = (request, figure)
         }
+    }
+
+    private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {
+        if let focus { return receipt.filingUpdate(symbol: focus.symbol, eventID: focus.eventID, now: receiptReadAt) }
+        return receipt.lead(now: receiptReadAt)
     }
 
     @ViewBuilder private func monitorStatus(_ receipt: OwnerFilingWatch) -> some View {
@@ -134,8 +184,8 @@ struct AutomatedFilingUpdates: View {
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
                 if let revenue = item.verifiedRevenue(now: receiptReadAt) { releaseRevenue(revenue, item: item) }
             } else {
-                // A newer verified release whose Kea brief isn't ready: the reported change leads.
-                Text("\(company?.displayName ?? item.symbol) earnings release")
+                let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
+                Text("\(company?.displayName ?? item.symbol) \(kind)")
                     .font(.display(.title3)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
                 note(label(for: item.status))
@@ -379,6 +429,7 @@ struct AutomatedFilingUpdates: View {
                     phase = .unavailable
                     return
                 }
+                guard !Task.isCancelled, owner.sessionID == session else { return }
                 receipt = value
                 receiptReadAt = Date()
                 phase = .loaded
@@ -397,7 +448,7 @@ struct AutomatedFilingUpdates: View {
 
     @MainActor private func readLead(_ value: OwnerFilingWatch, session: UUID) async {
         // Only a ready card has a brief title to read.
-        guard let item = value.lead(now: receiptReadAt), item.status == .ready, let version = item.versionId else { lead = nil; return }
+        guard let item = featured(in: value), item.status == .ready, let version = item.versionId else { lead = nil; return }
         let issuer = owner.ownerCompany(item.symbol)
         if let lead, item.matches(lead, issuer: issuer), owner.availableDraft(lead) != nil { return }
         lead = nil

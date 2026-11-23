@@ -25,6 +25,7 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Off until the owner opens the private desk from Settings. Private drafts are never feed items.
     @AppStorage("owner.showOnToday") private var showOwnerDesk = false
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var privateWatchlist = Data()
     /// The connected private desk's newest automatic SEC update. Never a feed item or a sample.
     @StateObject private var latestFiling = TodayFilingModel()
     @State private var filingRefresh = 0
@@ -50,6 +51,12 @@ struct TodayView: View {
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
     private var showsWatchedCompanies: Bool { PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode) }
     private var privateDeskOnly: Bool { owner.isConnected && store.mode == nil }
+    private var featuredFiling: TodayFiling? {
+        guard showsWatchedCompanies else { return nil }
+        let followed = PrivateWatchlistSelection.load(privateWatchlist, defaults: owner.priorityCompanies)
+            .resolved(in: owner.companies)
+        return latestFiling.featured(companies: owner.companies, followed: followed, session: owner.sessionID)
+    }
 
     var body: some View {
         ScrollView {
@@ -57,9 +64,9 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     TodayHeader()
                         // Always present, so the read is tied to Today itself and not to the card it may show.
-                        .background { TodayFilingReader(model: latestFiling, refreshToken: filingRefresh) }
+                        .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
-                    TodayFilingSection(model: latestFiling)
+                    TodayFilingSection(filing: featuredFiling, notRefreshed: latestFiling.notRefreshed)
                     if showsWatchedCompanies { watchedCompanies }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
@@ -69,7 +76,7 @@ struct TodayView: View {
                 }
                 .padding(.bottom, 8)
                 // Only a filing arriving, changing or clearing animates here: a short fade, nothing with Reduce Motion.
-                .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: latestFiling.filing?.item.id)
+                .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: featuredFiling?.item.id)
                 .id("top")
 
                 Section {
@@ -341,13 +348,19 @@ struct TodayFiling: Equatable {
     let session: UUID
     let readAt: Date
 
-    /// The same filing Updates features: the newest ready brief, or a more recent filing whose
-    /// reported figure verified. Nil when nothing qualifies or its issuer is not in the
-    /// authenticated company registry. `receipt` must already have passed `validate`.
-    static func select(from receipt: OwnerFilingWatch, companies: [ResearchCompany], session: UUID, readAt: Date) -> TodayFiling? {
-        guard let item = receipt.lead(now: readAt),
-              let company = companies.first(where: { $0.symbol == item.symbol }),
-              receipt.issuers.contains(where: { $0.cik == company.cik && $0.symbols.contains(item.symbol) }) else { return nil }
+    /// Prefer a ready brief or a verified figure for a followed issuer. An original notice
+    /// gives the reader a source when no verified figure or brief is available.
+    /// `receipt` must already have passed `validate`.
+    static func select(from receipt: OwnerFilingWatch, companies: [ResearchCompany], followed: [ResearchCompany],
+                       session: UUID, readAt: Date) -> TodayFiling? {
+        let followedIssuers = Set(followed.filter { selection in
+            companies.contains { $0.symbol == selection.symbol && $0.cik == selection.cik }
+        }.map(\.cik))
+        let watchedSymbols = Set(receipt.issuers.filter { followedIssuers.contains($0.cik) }.flatMap { issuer in
+            issuer.symbols.filter { symbol in companies.contains { $0.symbol == symbol && $0.cik == issuer.cik } }
+        })
+        guard let item = receipt.lead(now: readAt, matching: { watchedSymbols.contains($0.symbol) }, allowingNotice: true),
+              let company = companies.first(where: { $0.symbol == item.symbol }) else { return nil }
         let figure = item.verifiedMonthlyRevenue(now: readAt).map(Figure.month) ?? item.verifiedRevenue(now: readAt).map(Figure.quarter)
         return TodayFiling(item: item, company: company, figure: figure, session: session, readAt: readAt)
     }
@@ -382,47 +395,48 @@ struct TodayFilingReadPolicy: Equatable {
 /// route only; it never caches across sessions, persists, or substitutes a sample.
 @MainActor
 final class TodayFilingModel: ObservableObject {
-    @Published private(set) var filing: TodayFiling?
-    /// The newest read failed and `filing` is the same session's earlier result.
+    /// The newest read failed and the same session has an earlier result.
     @Published private(set) var notRefreshed = false
-    @Published private var receipt: (session: UUID, watch: OwnerFilingWatch)?
+    @Published private var receipt: (session: UUID, watch: OwnerFilingWatch, readAt: Date)?
     func watch(for session: UUID) -> OwnerFilingWatch? {
         receipt?.session == session ? receipt?.watch : nil
     }
+    func featured(companies: [ResearchCompany], followed: [ResearchCompany], session: UUID) -> TodayFiling? {
+        guard let receipt, receipt.session == session else { return nil }
+        return TodayFiling.select(from: receipt.watch, companies: companies, followed: followed, session: session, readAt: receipt.readAt)
+    }
     private var policy = TodayFilingReadPolicy()
-    private var reading: UUID?
+    private var reading: (session: UUID, attempt: UUID)?
     private var seenRefreshToken = 0
 
-    func update(owner: OwnerResearchStore, visible: Bool, refreshToken: Int) {
+    func update(owner: OwnerResearchStore, enabled: Bool, visible: Bool, refreshToken: Int) {
         let explicit = refreshToken != seenRefreshToken
         seenRefreshToken = refreshToken
         let session = owner.sessionID
-        guard owner.isConnected else {
-            filing = nil; receipt = nil; notRefreshed = false; policy.reset()
+        guard enabled, owner.isConnected else {
+            reading = nil; receipt = nil; notRefreshed = false; policy.reset()
             return
         }
-        if receipt?.session != session { receipt = nil }
-        if let filing, filing.session != session { self.filing = nil; notRefreshed = false }
-        guard reading != session,
+        if receipt?.session != session { receipt = nil; notRefreshed = false }
+        guard reading?.session != session,
               policy.shouldRead(visible: visible, connected: true, session: session, now: Date(), explicit: explicit) else { return }
         policy.began(session: session, at: Date())
-        reading = session
+        let attempt = UUID()
+        reading = (session, attempt)
         // Not the view's task: leaving Today mid-read must not drop a result that is still valid.
         Task { [weak self, weak owner] in
             let outcome: Result<OwnerFilingWatch?, Error>
             do { outcome = .success(try await owner?.readFilingWatch()) } catch { outcome = .failure(error) }
-            guard let self else { return }
-            if self.reading == session { self.reading = nil }
+            guard let self, self.reading?.attempt == attempt else { return }
+            self.reading = nil
             guard let owner, owner.isConnected, owner.sessionID == session else { return }
             switch outcome {
             case .success(let receipt):
-                self.receipt = receipt.map { (session, $0) }
-                let readAt = Date()
-                self.filing = receipt.flatMap { TodayFiling.select(from: $0, companies: owner.companies, session: session, readAt: readAt) }
+                self.receipt = receipt.map { (session, $0, Date()) }
                 self.notRefreshed = false
             case .failure:
                 // Keep this session's earlier validated filing, marked. Never invent or replace one.
-                self.notRefreshed = self.filing != nil
+                self.notRefreshed = self.receipt != nil
             }
         }
     }
@@ -435,11 +449,12 @@ private struct TodayFilingReader: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var model: TodayFilingModel
+    let enabled: Bool
     let refreshToken: Int
 
     private struct Key: Equatable {
         let session: UUID
-        let connected: Bool
+        let enabled: Bool
         let visible: Bool
         let refreshToken: Int
     }
@@ -449,8 +464,8 @@ private struct TodayFilingReader: View {
     var body: some View {
         Color.clear
             .accessibilityHidden(true)
-            .task(id: Key(session: owner.sessionID, connected: owner.isConnected, visible: visible, refreshToken: refreshToken)) {
-                model.update(owner: owner, visible: visible, refreshToken: refreshToken)
+            .task(id: Key(session: owner.sessionID, enabled: enabled, visible: visible, refreshToken: refreshToken)) {
+                model.update(owner: owner, enabled: enabled, visible: visible, refreshToken: refreshToken)
             }
     }
 }
@@ -459,19 +474,13 @@ private struct TodayFilingReader: View {
 private struct TodayFilingSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
-    @ObservedObject var model: TodayFilingModel
-
-    /// Checked at render time, so a replaced or ended session cannot show for even one frame.
-    private var current: TodayFiling? {
-        model.filing.flatMap { $0.isCurrent(connected: owner.isConnected, session: owner.sessionID) ? $0 : nil }
-    }
+    let filing: TodayFiling?
+    let notRefreshed: Bool
 
     var body: some View {
-        if let filing = current {
-            TodayFilingCard(filing: filing, briefTitle: briefTitle(filing), notRefreshed: model.notRefreshed) {
-                // The same filing leads the Updates root, with its brief and original SEC link.
-                // Today's own stack and Saved are not touched.
-                router.updates = []
+        if let filing, filing.isCurrent(connected: owner.isConnected, session: owner.sessionID) {
+            TodayFilingCard(filing: filing, briefTitle: briefTitle(filing), notRefreshed: notRefreshed) {
+                router.updates = [.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id)]
                 router.show(.updates)
             }
             // Fades in place; Today's header animates the insertion (no travel, none with Reduce Motion).
@@ -566,7 +575,7 @@ private struct TodayFilingCard: View {
                 Image(systemName: "bell").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Featured SEC filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text("Watchlist filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -600,10 +609,10 @@ private struct TodayFilingCard: View {
         .buttonStyle(.plain)
         // One element on the button itself: the whole card reads and activates as a single control.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(["Featured SEC filing", title, reported?.spoken, detail,
+        .accessibilityLabel(["Watchlist filing", title, reported?.spoken, detail,
                              showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
             .compactMap { $0 }.joined(separator: ". "))
-        .accessibilityHint("Opens Updates")
+        .accessibilityHint("Opens this filing in Updates")
         // A replaced element does not inherit the button's role.
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("today.latestFiling")

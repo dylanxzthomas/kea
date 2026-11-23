@@ -30,14 +30,15 @@
             return w
         }
         let session = UUID(), other = UUID()
-        func select(_ w: OwnerFilingWatch, companies: [ResearchCompany] = ResearchCompany.initial) -> TodayFiling? {
-            TodayFiling.select(from: w, companies: companies, session: session, readAt: now)
+        func select(_ w: OwnerFilingWatch, companies: [ResearchCompany] = ResearchCompany.initial,
+                    followed: [ResearchCompany] = ResearchCompany.initial) -> TodayFiling? {
+            TodayFiling.select(from: w, companies: companies, followed: followed, session: session, readAt: now)
         }
         let ready = item("NVDA", "0001045810", "000011", form: "10-Q", published: "2026-10-20T20:00:00Z", status: "ready", revenue: false, ready: true)
         let release = item("AAPL", "0000320193", "000101", published: "2026-10-30T20:30:00Z", status: "queued", revenue: true)
         let plain = item("AAPL", "0000320193", "000102", published: "2026-10-31T20:00:00Z", status: "filing_available", revenue: false)
 
-        // Selection: exactly the filing Updates features.
+        // With both issuers followed, keep the filing priority used by Updates.
         let both = try watch([release, ready])
         let lead = select(both)
         check(lead?.item.id == both.lead(now: now)?.id && lead?.item.symbol == "AAPL", "Today shows the same lead Updates features")
@@ -52,18 +53,33 @@
         let onlyReady = select(try watch([ready, plain]))
         check(onlyReady?.item.symbol == "NVDA" && onlyReady?.item.status == .ready, "a newer filing without a verified figure does not displace the ready brief")
         check(onlyReady?.figure == nil, "no figure is shown when none verified")
-        check(select(try watch([plain])) == nil, "filing notices alone: no card")
+        check(select(try watch([plain]))?.item.status == .filingAvailable, "use a labeled original notice when it is the only update")
         check(select(try watch([])) == nil, "empty receipt: no card")
 
         // A figure that fails verification is never shown, and cannot make a pending filing lead.
         let amended = item("AAPL", "0000320193", "000103", form: "8-K/A", published: "2026-10-31T00:00:00Z", status: "queued", revenue: true)
-        check(select(try watch([amended])) == nil, "unverified figure on a pending filing: no card")
+        check(select(try watch([amended]))?.figure == nil, "unverified figure on a pending filing never becomes a reported result")
         check(select(try watch([amended, ready]))?.item.symbol == "NVDA", "unverified figure does not displace the ready brief")
 
         // The issuer must be in the registry passed at selection time.
-        check(select(both, companies: ResearchCompany.initial.filter { $0.symbol != "AAPL" }) == nil, "lead outside the registry: no card")
+        check(select(both, companies: ResearchCompany.initial.filter { $0.symbol != "AAPL" })?.item.symbol == "NVDA",
+              "exclude the filing outside the registry")
         let foreign = ResearchCompany.initial.map { $0.symbol == "AAPL" ? ResearchCompany(symbol: "AAPL", name: $0.name, cik: "0000000001") : $0 }
-        check(select(both, companies: foreign) == nil, "registry issuer mismatch: no card")
+        check(select(both, companies: foreign)?.item.symbol == "NVDA", "exclude the registry issuer mismatch")
+        let apple = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let nvidia = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        check(select(both, followed: [nvidia])?.item.symbol == "NVDA", "a newer unfollowed company does not take over Today")
+        check(select(both, followed: []) == nil, "a saved empty watchlist gets no filing")
+        let releaseID = select(both, followed: [apple])!.item.id
+        check(both.filingUpdate(symbol: "AAPL", eventID: releaseID, now: now)?.id == releaseID, "open the exact retained filing")
+        check(both.filingUpdate(symbol: "NVDA", eventID: releaseID, now: now) == nil, "event and ticker must both match")
+        check(both.filingUpdate(symbol: "AAPL", eventID: "unavailable", now: now) == nil, "never switch to a different filing if the chosen one is gone")
+
+        let alphabet = ResearchCompany.initial.first { $0.symbol == "GOOGL" }!
+        let issuer: [String: Any] = ["cik": alphabet.cik, "symbols": ["GOOG"], "state": "quiet", "checked_at": NSNull()]
+        let googleNotice = item("GOOG", alphabet.cik, "000201", form: "10-Q", published: "2026-10-31", status: "filing_available", revenue: false)
+        let google = try watch([googleNotice], issuers: [issuer])
+        check(select(google, followed: [alphabet])?.item.symbol == "GOOG", "the second share class follows the same registered SEC issuer")
 
         // Session binding.
         check(lead?.isCurrent(connected: true, session: session) == true, "the session that read it may show it")

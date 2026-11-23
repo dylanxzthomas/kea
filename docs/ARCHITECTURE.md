@@ -52,6 +52,7 @@ flowchart TD
     Root --> Saved["Saved"]
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
+    Today --> FilingUpdate["Watchlist filing · exact SEC event in Updates"]
     Watch --> ListEditor["Edit watchlist · local selection and order"]
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
@@ -87,6 +88,8 @@ flowchart TD
     Updates --> News
     Updates --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]
+    FilingUpdate --> Desk
+    FilingUpdate --> Evidence
     Saved --> Article
     Saved --> Desk
     Saved --> Notebook["Company notes archive · search and reopen"]

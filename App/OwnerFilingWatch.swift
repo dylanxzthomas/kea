@@ -392,10 +392,17 @@ extension OwnerFilingWatch {
     /// filing already carries a verified reported figure (sec-earnings-revenue-v1), even while its
     /// own brief is queued, running or failed. A filing without that figure never displaces a ready
     /// brief. Equal publication times keep the ready brief.
-    func lead(now: Date) -> Item? {
-        let ready = newestReady
-        let verified = items.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil || $0.verifiedMonthlyRevenue(now: now) != nil) }
-        return ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
+    func lead(now: Date, matching include: (Item) -> Bool = { _ in true }, allowingNotice: Bool = false) -> Item? {
+        let eligible = items.filter(include)
+        let ready = eligible.filter { $0.status == .ready && $0.versionId != nil }.max { Self.published($0) < Self.published($1) }
+        let verified = eligible.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil || $0.verifiedMonthlyRevenue(now: now) != nil) }
+        let featured = ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
+        return featured ?? (allowingNotice ? eligible.max { Self.published($0) < Self.published($1) } : nil)
+    }
+
+    func filingUpdate(symbol: String, eventID: String, now: Date) -> Item? {
+        let matches: (Item) -> Bool = { $0.symbol == symbol && $0.id == eventID }
+        return items.first(where: matches) ?? retainedMonthlyItem(now: now).flatMap { matches($0) ? $0 : nil }
     }
 
     private static func published(_ item: Item) -> Date {
