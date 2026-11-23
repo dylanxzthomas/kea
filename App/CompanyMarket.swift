@@ -198,10 +198,20 @@ struct MarketQuoteBatch: Decodable {
 }
 
 enum WatchlistMarketRanking {
-    /// Compare latest moves from the same Eastern market day so stale securities stay out of the ranked rows.
-    static func movers(_ quotes: [MarketSnapshot]) -> [MarketSnapshot] {
+    private static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }()
+
+    static func marketDay(_ date: Date) -> String? {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    /// Compare latest moves from the same Eastern market day so stale securities stay out of the ranked rows.
+    static func movers(_ quotes: [MarketSnapshot]) -> [MarketSnapshot] {
         let priced = quotes.filter { $0.availability == .available && $0.price != nil && $0.changePercent != nil }
         guard let newest = priced.compactMap(\.asOf).max() else { return [] }
         let current = priced.filter { $0.asOf.map { calendar.isDate($0, inSameDayAs: newest) } ?? false }

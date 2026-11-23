@@ -232,6 +232,22 @@ import Foundation
         precondition(script.estimatedMinutes == 1 && !script.transcript.contains("Fictional"))
         // No usable disclosures: nothing to say.
         precondition(DigestBriefingScript.make(groups: [], day: "2026-11-20", scope: "your watchlist", isSample: false) == nil)
+
+        let trade = Data("""
+            {"ticker":"AAPL","currency":"USD","range":"1D","status":"available","feed":"Authored IEX",
+             "as_of":"2026-11-20T01:45:00Z","price":123,"change":3,"change_percent":2.5,"points":[]}
+            """.utf8)
+        let quote = try MarketSnapshotValidator.decode(trade, symbol: "AAPL", range: .day)
+        let move = DigestBriefingScript.MarketMove(company: apple, quote: quote)!
+        precondition(move.day == "2026-11-19" && move.traded == "2026-11-20T01:45:00Z")
+        let pricesOnly = DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "your watchlist", isSample: false,
+                                                    market: [move], locale: locale)!
+        precondition(pricesOnly.itemCount == 1 && pricesOnly.segments[1].text.contains("AAPL up 2.5%"))
+        precondition(pricesOnly.segments[1].text.contains("Authored IEX, last trade") && pricesOnly.segments[1].source == nil)
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-20", scope: "your watchlist", isSample: false,
+                                               market: [move], locale: locale) == nil)
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "sample", isSample: true,
+                                               market: [move], locale: locale) == nil)
         // A portfolio scope and the monthly figures.
         let monthScript = DigestBriefingScript.make(groups: paired.groups(on: "2026-11-10"), day: "2026-11-10", scope: "your portfolio Core", isSample: false, locale: locale)!
         precondition(monthScript.segments[0].text.hasPrefix("Kea briefing for Nov 10, 2026, your portfolio Core. 1 update"))
