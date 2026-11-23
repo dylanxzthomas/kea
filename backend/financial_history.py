@@ -170,7 +170,7 @@ def _latest_points(rows, cik, as_of):
     return retained
 
 
-def _metric_history(metric, facts, cik, as_of):
+def _metric_history(metric, facts, cik, as_of, *, accession=None):
     record = {
         "id": metric.identifier, "label": metric.label, "status": "unavailable", "accounting_basis": None,
         "taxonomy": None, "concept": None, "unit": None, "annual": [], "quarterly": [],
@@ -188,6 +188,8 @@ def _metric_history(metric, facts, cik, as_of):
             rows = units.get(unit) if isinstance(units, dict) else None
             if not isinstance(rows, list):
                 continue
+            if accession is not None:
+                rows = [item for item in rows if isinstance(item, dict) and item.get("accn") == accession]
             series = _latest_points(rows, cik, as_of)
             latest_end = max((point["period_end"] for points in series.values() for point in points), default="")
             # Choose one recent taxonomy/concept/currency, never splice tag histories.

@@ -158,6 +158,17 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func listingStatement(_ listing: SECListing, filing: SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt? {
+        guard listing.valid, SECListingStatementReceipt.comparisonPeriod(filing.form) != nil,
+              listing.originalURL(filing.documentUrl, accession: filing.accession) != nil else { throw OwnerResearchError.invalidResponse }
+        let receipt: SECListingStatementReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-report", query: [
+            .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik),
+            .init(name: "exchange", value: listing.exchange), .init(name: "accession", value: filing.accession)
+        ])
+        try receipt?.validate(listing: listing, filing: filing, now: Date())
+        return receipt
+    }
+
     /// Follows or unfollows one exact listing (idempotent) and returns the whole updated receipt.
     /// nil when the server doesn't support following or can't find the listing (404).
     func setListingWatch(_ listing: SECListing, followed: Bool) async throws -> SECListingWatchReceipt? {

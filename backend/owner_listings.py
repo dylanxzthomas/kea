@@ -23,6 +23,7 @@ from .research_api import (
 
 SEARCH_ROUTE = "/owner/v1/listings"
 DETAIL_ROUTE = "/owner/v1/listing"
+LISTING_REPORT_ROUTE = "/owner/v1/listing-report"
 HOLDINGS_FILINGS_ROUTE = "/owner/v1/holdings-filings"
 LISTINGS_SOURCE = "https://www.sec.gov/files/company_tickers_exchange.json"
 _LISTING_LIMIT = 12
@@ -34,7 +35,9 @@ _QUERY_LENGTH = 96
 _EXCHANGES = {"NYSE", "Nasdaq", "NYSE American"}
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,19}\Z", re.ASCII)
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
+_ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z", re.ASCII)
 _FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
+_REPORT_FORMS = _FORMS - {"6-K", "6-K/A", "8-K", "8-K/A"}
 _BUSINESS_REPORTS = {"10-K", "20-F", "40-F"}
 _SEARCH_SECONDS = 8
 _DETAIL_SECONDS = 12
@@ -260,7 +263,7 @@ def _collect_changes(groups, projection, facts, cik, as_of):
         })
 
 
-def _issuer_financials(listing, payload, captured_at):
+def _issuer_financials(listing, payload, captured_at, *, compared_accession=None):
     if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
         raise ValueError("SEC facts do not match the selected issuer.")
     facts = payload["facts"]
@@ -269,19 +272,20 @@ def _issuer_financials(listing, payload, captured_at):
     result = _empty_financial_fields(captured_at)
     changes = {"annual": {}, "quarterly": {}}
     for metric in _ISSUER_METRICS:
-        projection = _metric_history(metric, facts, cik, as_of)
+        projection = _metric_history(metric, facts, cik, as_of, accession=compared_accession)
         if projection["unit"] not in {"USD", "USD/shares"}:
             continue
         info = {key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
-        if projection["annual"]:
+        if projection["annual"] and compared_accession is None:
             result["annual_metrics"].append(info | {"points": projection["annual"][:5]})
-        if projection["quarterly"]:
+        if projection["quarterly"] and compared_accession is None:
             result["quarterly_metrics"].append(info | {"points": projection["quarterly"][:12]})
         _collect_changes(changes, projection, facts, cik, as_of)
-    for key, statements in (("balance_sheets", _balance_sheets(facts, cik, as_of)),
-                            ("cash_flow_statements", _cash_flow_statements(facts, cik, as_of))):
-        if any(statements.values()):
-            result[key] = {"annual": statements["annual"][:5], "quarterly": statements["quarterly"][:12]}
+    if compared_accession is None:
+        for key, statements in (("balance_sheets", _balance_sheets(facts, cik, as_of)),
+                                ("cash_flow_statements", _cash_flow_statements(facts, cik, as_of))):
+            if any(statements.values()):
+                result[key] = {"annual": statements["annual"][:5], "quarterly": statements["quarterly"][:12]}
     if any(changes.values()):
         result["reported_changes"] = {scope: groups[max(groups)] for scope, groups in changes.items() if groups}
     return result
@@ -374,7 +378,7 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def _reported_financial_fields(self, listing, deadline):
+    def _reported_financial_fields(self, listing, deadline, *, compared_accession=None):
         cik = listing["cik"]
         now = self._now()
         url = f"{SEC_FACTS_BASE}{cik}.json"
@@ -385,7 +389,8 @@ class OwnerSECListings:
                     and sha256(raw).hexdigest() == header["raw_sha256"]):
                 try:
                     captured_at = header["retrieved_at"]
-                    previous = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+                    previous = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at,
+                                                  compared_accession=compared_accession)
                     if _clock(now) - _clock(captured_at) <= _FACTS_TTL:
                         return previous
                 except (ValueError, AttributeError, DecimalException, RecursionError):
@@ -393,7 +398,8 @@ class OwnerSECListings:
         try:
             raw = self._download(url, deadline, MAX_COMPANY_FACTS_BYTES)
             captured_at = self._now()
-            reported = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at)
+            reported = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at,
+                                          compared_accession=compared_accession)
         except SECNotFound:
             return previous if previous is not None else _empty_financial_fields(self._now())
         except (ResearchError, OSError, ValueError, AttributeError, DecimalException, RecursionError):
@@ -432,6 +438,25 @@ class OwnerSECListings:
         snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES,
                                                   allow_cached=False)
         return snapshot.retrieved_at, _filed_records(listing, snapshot)[:_LISTING_LIMIT]
+
+    def report_changes(self, symbol, cik, exchange, accession):
+        if not isinstance(accession, str) or _ACCESSION.fullmatch(accession) is None:
+            raise ValueError("Choose an exact SEC report.")
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        listing = self._confirmed(symbol, cik, exchange, deadline)
+        snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES)
+        filing = next((entry for entry in _filed_records(listing, snapshot) if entry["accession"] == accession), None)
+        if filing is None or filing["form"] not in _REPORT_FORMS:
+            raise ListingNotFound("The SEC did not confirm a statement report with this identity.")
+        facts = self._reported_financial_fields(listing, deadline, compared_accession=accession)
+        kind = "quarterly" if filing["form"] in {"10-Q", "10-Q/A"} else "annual"
+        report = facts.get("reported_changes", {}).get(kind)
+        if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filing["filed_at"], filing["form"]):
+            report = None
+        checked = facts["financials_retrieved_at"]
+        return {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
+                "financials_retrieved_at": checked, "comparison": report,
+                "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
 
     def detail(self, symbol, cik, exchange):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS

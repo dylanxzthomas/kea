@@ -81,6 +81,23 @@
             invalid[key] = value
             precondition(receipt(["reported_changes": ["annual": invalid]]).reportedChange(for: .annual, now: now) == nil)
         }
+        let filingRecord: [String: String] = ["form": "10-K", "accession": "0001045810-26-000030", "filed_at": "2026-02-25",
+                                               "document_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000030/annual.htm"]
+        let event: [String: Any] = ["schema_version": "sec-listing-report-v1",
+                                    "listing": ["symbol": "NVDA", "name": "NVIDIA", "cik": "0001045810", "exchange": "Nasdaq"],
+                                    "filing": filingRecord, "financials_retrieved_at": "2026-11-20T00:00:00Z",
+                                    "status": "available", "comparison": yearPair]
+        let selected = try! ResearchJSON.decoder.decode(SECListingDetailReceipt.Filing.self, from: JSONSerialization.data(withJSONObject: filingRecord))
+        func eventReceipt(_ object: [String: Any]) -> SECListingStatementReceipt {
+            try! ResearchJSON.decoder.decode(SECListingStatementReceipt.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let direct = eventReceipt(event)
+        try! direct.validate(listing: full.listing, filing: selected, now: now)
+        var changedReport = yearPair
+        changedReport["accession"] = "0001045810-26-000031"
+        var altered = event
+        altered["comparison"] = changedReport
+        precondition((try? eventReceipt(altered).validate(listing: full.listing, filing: selected, now: now)) == nil)
         let b = full.validatedBalanceSheets(now: now), c = full.validatedCashFlows(now: now)
         precondition(b.annual.map(\.asOf) == ["2026-01-25", "2025-01-26"] && b.interim.map(\.asOf) == ["2026-07-27"])
         precondition(b.annual[0].values["cash"] == "8589000000")

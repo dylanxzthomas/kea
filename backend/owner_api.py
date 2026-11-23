@@ -23,7 +23,7 @@ from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_history_response,
                               brokerage_response, valid_history_account)
 from .owner_listings import (
-    DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
+    DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_PREFIX, MARKET_RANGES,
@@ -335,6 +335,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     identities = holding_queries(values["listing"])
                     self.send_json(200, holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
+                    return
+                if target.path == LISTING_REPORT_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+                    required = ("symbol", "cik", "exchange", "accession")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    if service.listings is None:
+                        self.send_json(503, {"error": "SEC report research is temporarily unavailable."})
+                        return
+                    try:
+                        self.send_json(200, service.listings.report_changes(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "The SEC did not confirm this exact financial statement filing."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC report research is temporarily unavailable."})
                     return
                 if target.path in {SEARCH_ROUTE, DETAIL_ROUTE}:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)

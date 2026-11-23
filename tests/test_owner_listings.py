@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
-from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
+from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
 from backend.owner_market import LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, OwnerMarketData
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
 from tests.test_owner_api import request
@@ -257,3 +257,26 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual([metric["id"] for metric in annual["metrics"]], ["revenue"])
         revenue.append({**prior_quarter, "val": 130})
         self.assertNotIn("quarterly", request(self.owner, DETAIL)[1]["reported_changes"])
+
+    def test_exact_event_report_does_not_replace_older_comparison_with_current_report(self):
+        earlier = "0001321655-25-000012"
+        recent = self.responses[SUBMISSIONS]["filings"]["recent"]
+        for column, value in (("accessionNumber", earlier), ("form", "10-K"),
+                              ("filingDate", "2025-02-01"), ("primaryDocument", "earlier.htm")):
+            recent[column].append(value)
+        tags = self.responses[FACTS]["facts"]["us-gaap"]
+        revenue = tags["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"]
+        for start, end, value in [("2024-01-01", "2024-12-31", 800), ("2023-01-01", "2023-12-31", 780)]:
+            revenue.append({"start": start, "end": end, "val": value, "form": "10-K", "accn": earlier, "filed": "2025-02-01"})
+        route = f"{LISTING_REPORT_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&accession="
+        self.assertEqual(request(self.owner, route + earlier, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, route + "other")[0], 400)
+        self.assertEqual(request(self.owner, route + "0001321655-26-000002")[0], 404)
+        status, item, _ = request(self.owner, route + earlier)
+        self.assertEqual((status, item["schema_version"], item["status"]), (200, "sec-listing-report-v1", "available"))
+        self.assertEqual(item["filing"]["accession"], earlier)
+        pair = item["comparison"]
+        self.assertEqual((pair["accession"], pair["period_end"], pair["previous_end"]), (earlier, "2024-12-31", "2023-12-31"))
+        self.assertEqual((pair["metrics"][0]["current"], pair["metrics"][0]["previous"]), ("800", "780"))
+        status, later, _ = request(self.owner, route + FILING_ID)
+        self.assertEqual((status, later["status"], later["comparison"]), (200, "no_comparable_period", None))

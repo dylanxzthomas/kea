@@ -1038,7 +1038,6 @@ private struct SECPeerComparisonSection: View {
 
 private struct SECReportedChangesSection: View {
     let receipt: SECListingDetailReceipt
-    @Environment(\.locale) private var locale
     @State private var preferred = SECListingDetailReceipt.ReportedChanges.Period.quarterly
 
     var body: some View {
@@ -1056,17 +1055,26 @@ private struct SECReportedChangesSection: View {
                         }
                     }.pickerStyle(.segmented)
                 }
-                Text("\(interval(comparison.periodStart, comparison.periodEnd)) vs \(interval(comparison.previousStart, comparison.previousEnd))")
-                    .font(.caption).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(comparison.metrics) { metric in
-                    if let amounts = metric.amounts {
-                        metricRow(metric, current: amounts.current, prior: amounts.prior)
-                    }
-                }
-                if let source = receipt.listing.originalURL(comparison.filingUrl, accession: comparison.accession) {
-                    CompactSECFilingLink(title: "Original \(comparison.form) · Filed \(ResearchDate.display(comparison.filedAt))", url: source)
-                }
+                SECReportedChangeFigures(listing: receipt.listing, comparison: comparison)
+            }
+        }
+    }
+}
+
+private struct SECReportedChangeFigures: View {
+    let listing: SECListing
+    let comparison: SECListingDetailReceipt.ReportedChanges.Report
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(interval(comparison.periodStart, comparison.periodEnd)) vs \(interval(comparison.previousStart, comparison.previousEnd))")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            ForEach(comparison.metrics) { metric in
+                if let amounts = metric.amounts { metricRow(metric, current: amounts.current, prior: amounts.prior) }
+            }
+            if let source = listing.originalURL(comparison.filingUrl, accession: comparison.accession) {
+                CompactSECFilingLink(title: "Original \(comparison.form) · Filed \(ResearchDate.display(comparison.filedAt))", url: source)
             }
         }
     }
@@ -1112,6 +1120,60 @@ private struct SECReportedChangesSection: View {
         }
         let number = value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
         return "USD \(number)"
+    }
+}
+
+struct SECListingStatementView: View {
+    let listing: SECListing
+    let filing: SECListingDetailReceipt.Filing
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var result: (session: UUID, receipt: SECListingStatementReceipt?)?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "\(listing.symbol) · \(filing.form)", detail: "Filed \(ResearchDate.display(filing.filedAt))")
+                if !owner.isConnected {
+                    Text("Connect your private desk to load the reported comparison.").foregroundStyle(Palette.muted)
+                } else if failed {
+                    Text("The financial comparison couldn’t be read.").foregroundStyle(Palette.muted)
+                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                } else if let result, result.session == owner.sessionID {
+                    if let source = result.receipt?.comparison {
+                        Text("Current and prior-year figures from this filing.").font(.footnote).foregroundStyle(Palette.muted)
+                        SECReportedChangeFigures(listing: listing, comparison: source)
+                    } else if result.receipt?.status == .noComparablePeriod {
+                        Text("The available SEC data has no comparable prior-year figures for this filing.").foregroundStyle(Palette.muted)
+                    } else {
+                        Text("A reported comparison is unavailable for this filing.").foregroundStyle(Palette.muted)
+                    }
+                    if let checked = result.receipt?.financialsRetrievedAt {
+                        Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
+                    }
+                } else {
+                    ProgressView("Reading this filing’s figures")
+                }
+                if let original = listing.originalURL(filing.documentUrl, accession: filing.accession) {
+                    CompactSECFilingLink(title: "Open filed statement", url: original)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("What changed").navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(filing.id)|\(attempt)") {
+            result = nil
+            failed = false
+            guard owner.isConnected else { return }
+            let session = owner.sessionID
+            do {
+                let receipt = try await owner.readListingStatement(listing, filing: filing)
+                try Task.checkCancellation()
+                result = (session, receipt)
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled && owner.sessionID == session { failed = true } }
+        }
     }
 }
 

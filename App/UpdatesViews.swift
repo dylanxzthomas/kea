@@ -620,6 +620,14 @@ struct FollowedListingFilingsView: View {
                 let relation = SECListingWatchText.relation(filedAt: filing.filedAt, followedAt: entry.followedAt)
                 Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
                     .font(.caption).foregroundStyle(Palette.muted)
+                if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
+                    NavigationLink {
+                        SECListingStatementView(listing: entry.listing, filing: filing)
+                    } label: {
+                        Text("Read what changed").font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                    }
+                    .accessibilityIdentifier("updates.report.\(filing.accession)")
+                }
                 CompactSECFilingLink(title: "Original \(filing.form)", url: url)
             }
             .accessibilityElement(children: .contain)

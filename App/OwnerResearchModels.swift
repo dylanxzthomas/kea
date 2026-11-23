@@ -141,11 +141,17 @@ struct SECListingDetailReceipt: Decodable {
 
     func reportedChange(for period: ReportedChanges.Period, now: Date) -> ReportedChanges.Report? {
         guard let report = reportedChanges?.value?[period], let checked = statementClock(now: now),
+              Self.validReportedChange(report, period: period, listing: listing, checked: checked) else { return nil }
+        return report
+    }
+
+    static func validReportedChange(_ report: ReportedChanges.Report, period: ReportedChanges.Period, listing: SECListing, checked: Date) -> Bool {
+        guard
               let filed = Self.statementDay(report.filedAt), filed <= checked,
               let start = Self.statementDay(report.periodStart), let end = Self.statementDay(report.periodEnd), end <= filed,
               let previousStart = Self.statementDay(report.previousStart), let previousEnd = Self.statementDay(report.previousEnd),
               (period == .annual ? Self.annualForms : Self.interimForms).contains(report.form),
-              listing.originalURL(report.filingUrl, accession: report.accession) != nil else { return nil }
+              listing.originalURL(report.filingUrl, accession: report.accession) != nil else { return false }
         let currentMonths = Self.cashFlowMonths(start: start, end: end, interim: period == .quarterly)
         let previousMonths = Self.cashFlowMonths(start: previousStart, end: previousEnd, interim: period == .quarterly)
         let expectedMonths = period == .annual ? 12 : 3
@@ -153,14 +159,13 @@ struct SECListingDetailReceipt: Decodable {
         let endGap = (end.timeIntervalSince(previousEnd) / 86_400).rounded()
         guard currentMonths == expectedMonths, previousMonths == expectedMonths, abs(endGap - startGap) <= 7,
               (349...381).contains(startGap), (349...381).contains(endGap),
-              (1...5).contains(report.metrics.count), Set(report.metrics.map(\.id)).count == report.metrics.count else { return nil }
+              (1...5).contains(report.metrics.count), Set(report.metrics.map(\.id)).count == report.metrics.count else { return false }
         let allowed = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
-        guard report.metrics.allSatisfy({ metric in
+        return report.metrics.allSatisfy { metric in
             guard let definition = allowed.first(where: { $0.rawValue == metric.id }) else { return false }
             return metric.label == definition.label && metric.unit == (definition == .dilutedEPS ? "USD/shares" : "USD")
                 && ["US GAAP", "IFRS"].contains(metric.accountingBasis) && metric.amounts != nil
-        }) else { return nil }
-        return report
+        }
     }
 
     private func statementClock(now: Date) -> Date? {
@@ -718,6 +723,49 @@ struct SECListingWatchReceipt: Decodable {
                     throw OwnerResearchError.invalidResponse
                 }
             }
+        }
+    }
+}
+
+struct SECListingStatementReceipt: Decodable {
+    enum Status: String, Decodable { case available, noComparablePeriod = "no_comparable_period", unavailable }
+
+    let schemaVersion: String
+    let listing: SECListing
+    let filing: SECListingDetailReceipt.Filing
+    let financialsRetrievedAt: String?
+    let comparison: SECListingDetailReceipt.ReportedChanges.Report?
+    let status: Status
+
+    static func comparisonPeriod(_ form: String) -> SECListingDetailReceipt.ReportedChanges.Period? {
+        switch form {
+        case "10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A": .annual
+        case "10-Q", "10-Q/A": .quarterly
+        default: nil
+        }
+    }
+
+    func validate(listing expected: SECListing, filing requested: SECListingDetailReceipt.Filing, now: Date) throws {
+        guard schemaVersion == "sec-listing-report-v1", expected.valid, listing.valid, listing.id == expected.id,
+              filing == requested, let period = Self.comparisonPeriod(filing.form),
+              listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,
+              filing.filedAt.count == 10, let date = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true), date <= now else {
+            throw OwnerResearchError.invalidResponse
+        }
+        if status == .unavailable {
+            guard comparison == nil, financialsRetrievedAt == nil else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard let retrieved = financialsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+              retrieved <= now.addingTimeInterval(300) else { throw OwnerResearchError.invalidResponse }
+        if status == .noComparablePeriod {
+            guard comparison == nil else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard let comparison, comparison.accession == filing.accession, comparison.form == filing.form,
+              comparison.filedAt == filing.filedAt,
+              SECListingDetailReceipt.validReportedChange(comparison, period: period, listing: listing, checked: retrieved) else {
+            throw OwnerResearchError.invalidResponse
         }
     }
 }
