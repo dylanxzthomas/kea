@@ -38,6 +38,8 @@ The most recent eligible income-statement date anchors each filing. For interim 
 
 TSMC’s optional `filed_cash_flow_statements` array carries the consolidated annual cash flow statements within the FY2025 Form 20-F in TWD. Each row also includes `document_url` and its own `retrieved_at`. The server checks the original bytes and extracts whole-issuer IFRS facts with exact fiscal-year dates. Positive capital expenditure and dividend payments use TSMC’s IFRS tags. Financials chooses one report per period by filing date, favors the original report when dates tie, and applies the selected history limit. The original document and Company Facts retain their own acquisition dates. [TSMC FY2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
 
+A TSMC original statement can also carry `annual_revenue`, a positive decimal string in full TWD. It is the undimensioned consolidated `ifrs-full:RevenueFromContractsWithCustomers` value for that exact fiscal period in the same 20-F. The app can pair it with operating cash flow and capital expenditure from that filing to calculate annual free cash flow margin. If SEC Company Facts supplies a different IFRS revenue concept, its earlier periods remain a separate series and any quarterly series keeps its own basis and source. Older receipts can omit `annual_revenue`. [TSMC consolidated statements](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
+
 ## Availability and operation
 
 - `200` with `status: unavailable` means the SEC returned no Company Facts file or no compatible observations. For a verified file containing no compatible observations, `retrieved_at` identifies the acquisition.

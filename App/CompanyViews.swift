@@ -1247,8 +1247,8 @@ private struct ComparisonFigures: ScreenableFigures {
     var freeCashMargin: Decimal? { cash.ratio }
 
     init?(history: OwnerFinancialHistory, quarterly: Bool) {
-        guard history.status == .available,
-              let sales = history.metrics.first(where: { $0.id == .revenue && $0.status == .available }),
+        let selection: FinancialHistorySelection.Period = quarterly ? .quarterly : .annual
+        guard let sales = history.reportedRevenue(period: selection), sales.status == .available,
               let point = (quarterly ? sales.quarterly : sales.annual).first, let amount = point.decimal,
               let currency = sales.unit, let basis = sales.accountingBasis else { return nil }
         self.period = point.periodEnd
@@ -1265,8 +1265,7 @@ private struct ComparisonFigures: ScreenableFigures {
             $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd && $0.accession == point.accession
         }
         operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
-        cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis,
-                              period: quarterly ? .quarterly : .annual)
+        cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis, period: selection)
     }
 
     init(report: CompanyLatestReport) {

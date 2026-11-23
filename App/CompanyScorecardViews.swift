@@ -43,8 +43,8 @@ struct CompanyScorecard {
     let priorFiling: URL?
 
     init?(history: OwnerFinancialHistory, for company: ResearchCompany, period selection: FinancialHistorySelection.Period) {
-        guard history.status == .available, history.symbol == company.symbol, history.cik == company.cik,
-              let sales = history.metrics.first(where: { $0.id == .revenue && $0.status == .available }),
+        guard history.symbol == company.symbol, history.cik == company.cik,
+              let sales = history.reportedRevenue(period: selection), sales.status == .available,
               let current = (selection == .annual ? sales.annual : sales.quarterly).first,
               let revenue = current.decimal, let currency = sales.unit, let basis = sales.accountingBasis else { return nil }
         self.currency = currency
@@ -59,12 +59,21 @@ struct CompanyScorecard {
         priorPeriod = matched.map { "\($0.periodStart) – \($0.periodEnd)" }
         priorRevenue = matched?.decimal
         priorFiling = matched.flatMap { URL(string: $0.filingUrl) }
-        let rows = history.statements(for: selection).first { $0.revenue.accession == current.accession && $0.revenue.periodStart == current.periodStart && $0.revenue.periodEnd == current.periodEnd }?.rows
+        let rows = history.statements(for: selection).first {
+            $0.revenue.accession == current.accession && $0.revenue.periodStart == current.periodStart
+                && $0.revenue.periodEnd == current.periodEnd && $0.currency == currency && $0.basis == basis
+        }?.rows
         func amount(_ metric: OwnerFinancialHistory.Metric.ID) -> Decimal? {
             rows?.first { $0.metric == metric }?.amount
         }
+        let auditedCash = history.filedCashFlowStatements?.first {
+            $0.accession == current.accession && $0.periodStart == current.periodStart && $0.periodEnd == current.periodEnd
+                && $0.documentUrl == current.filingUrl && $0.unit == currency && $0.accountingBasis == basis
+        }
+        let cash = auditedCash == nil ? amount(.cashFlow) : auditedCash?.amount(.operating)
+        let capex = auditedCash == nil ? amount(.capitalExpenditure) : auditedCash?.amount(.capitalExpenditure)
         measures = Self.measures(revenue: revenue, prior: priorRevenue, gross: amount(.grossProfit),
-                                 operating: amount(.operatingIncome), cash: amount(.cashFlow), capex: amount(.capitalExpenditure))
+                                 operating: amount(.operatingIncome), cash: cash, capex: capex)
     }
 
     init?(supplemental report: CompanyLatestReport?, period selection: FinancialHistorySelection.Period) {

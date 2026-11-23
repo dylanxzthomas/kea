@@ -106,7 +106,7 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
-        let metrics = history.allMetrics.map { history.chartMetric($0, depth: depth) }
+        let metrics = history.allMetrics.map { history.chartMetric($0, depth: depth, period: period) }
         let currentID = selection.metric ?? metrics.first(where: { $0.status == .available })?.id ?? .revenue
         if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
            metrics.contains(where: { $0.status == .available }) {
@@ -116,10 +116,15 @@ struct OwnerFinancialHistorySection: View {
             statementSummary(history)
             cashFlowSections(history, depth: depth)
             let original = history.filedCashFlowStatements?.first
-            let showsOriginal = period == .annual && metric.id == .cashFlow && original?.documentUrl.map { url in
+            let showsOriginal = period == .annual && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
             } == true
             series(metric, originalRetrievedAt: showsOriginal ? original?.retrievedAt : nil)
+            if showsOriginal, let earlier = history.earlierCompanyFactsRevenue(before: metric, depth: depth) {
+                DisclosureGroup("Earlier SEC Company Facts revenue") {
+                    series(earlier, originalRetrievedAt: nil)
+                }.tint(Palette.focus)
+            }
         } else {
             if history.filedCashFlowStatements != nil {
                 periodPicker

@@ -117,6 +117,8 @@ import Foundation
         precondition(history.cashFlowStatements?.annual.first?.amount(.financing) == Decimal(string: "-12.5"))
         precondition(history.cashFlowStatements?.annual.first?.freeCashFlow == nil)
         precondition(history.cashFlowStatements?.quarterly.first?.freeCashFlow == Decimal(string: "-13.75"))
+        object["cash_flow_statements"] = ["annual": [annual.merging(["annual_revenue": "300"]) { _, new in new }], "quarterly": [interim]]
+        try mustReject(object)
         object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim, interim]]
         try mustReject(object)
         annual["values"] = ["operating": "120.25", "repurchases": "10"]
@@ -185,6 +187,26 @@ import Foundation
         precondition(chart.annual.map(\.periodEnd) == rows.map(\.periodEnd) && chart.quarterly.isEmpty)
         precondition(chart.annual.first?.filingUrl == directory + "tsm-20251231.htm")
         precondition(chart.annual.first?.decimal == Decimal(string: "110.25"))
+        precondition(current.reportedRevenue(period: .annual)?.concept == "Revenue")
+
+        var withAudited = object
+        withAudited["filed_cash_flow_statements"] = [
+            report.merging(["annual_revenue": "200"]) { _, new in new },
+            prior.merging(["annual_revenue": "160"]) { _, new in new },
+            older.merging(["annual_revenue": "100"]) { _, new in new },
+        ]
+        var authoredMetrics = withAudited["metrics"] as! [[String: Any]]
+        let previousFacts = point("50", start: "2022-01-01", end: "2022-12-31", filed: "2026-04-27", form: "20-F")
+        let facts = (authoredMetrics[0]["annual"] as! [[String: String]]) + [previousFacts]
+        authoredMetrics[0]["annual"] = facts
+        withAudited["metrics"] = authoredMetrics
+        let audited = try validated(withAudited)
+        let auditedRevenue = audited.reportedRevenue(period: .annual)!
+        precondition(auditedRevenue.annual.map(\.value) == ["200", "160", "100"])
+        precondition(auditedRevenue.concept == OwnerFinancialHistory.auditedRevenueConcept && auditedRevenue.yearOverYear(quarterly: false)?.percent == 25)
+        precondition(auditedRevenue.annual.first?.filingUrl == report["document_url"] as? String)
+        precondition(audited.earlierCompanyFactsRevenue(before: auditedRevenue, depth: .recent)?.annual.map(\.value) == ["50"])
+        precondition(audited.reportedRevenue(period: .quarterly)?.concept == "Revenue")
 
         var metrics = object["metrics"] as! [[String: Any]]
         let index = metrics.firstIndex { ($0["id"] as? String) == "operating_cash_flow" }!
@@ -205,6 +227,7 @@ import Foundation
         for (key, value): (String, Any) in [("document_url", "https://example.com/report.htm"), ("unit", "USD"),
             ("filing_url", directory + "\(accession)-index.html"),
             ("retrieved_at", "2026-09-01T12:30:00Z"), ("period_start", "2025-02-01"),
+            ("annual_revenue", "0"), ("annual_revenue", "-50"), ("annual_revenue", "5e2"),
             ("values", ["operating": "1", "investing": "2", "financing": "3", "repurchases": "4"])] {
             object["filed_cash_flow_statements"] = [report.merging([key: value]) { _, new in new }]
             try mustReject(object)

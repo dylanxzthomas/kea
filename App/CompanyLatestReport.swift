@@ -19,12 +19,14 @@ struct CompanyLatestReport: Equatable {
     let change: Decimal?
 
     static func from(_ history: OwnerFinancialHistory, for company: ResearchCompany) -> Self? {
-        guard history.status == .available, history.symbol == company.symbol, history.cik == company.cik,
-              let revenue = history.metrics.first(where: { $0.id == .revenue && $0.status == .available }),
-              let currency = revenue.unit, let basis = revenue.accountingBasis else { return nil }
+        guard history.symbol == company.symbol, history.cik == company.cik else { return nil }
+        let annual = history.reportedRevenue(period: .annual)
+        let interim = history.reportedRevenue(period: .quarterly)
         // At a shared fiscal year-end the annual statement gives the full-year result.
-        let quarterly = (revenue.quarterly.first?.periodEnd ?? "") > (revenue.annual.first?.periodEnd ?? "")
-        guard let reported = (quarterly ? revenue.quarterly : revenue.annual).first,
+        let quarterly = (interim?.quarterly.first?.periodEnd ?? "") > (annual?.annual.first?.periodEnd ?? "")
+        guard let revenue = quarterly ? interim : annual, revenue.status == .available,
+              let currency = revenue.unit, let basis = revenue.accountingBasis,
+              let reported = (quarterly ? revenue.quarterly : revenue.annual).first,
               let current = period(reported), current.amount >= 0 else { return nil }
 
         // A later-filed prior-period revision is outside the current filing's comparison.

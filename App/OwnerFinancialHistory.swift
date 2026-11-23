@@ -129,6 +129,7 @@ struct OwnerFinancialHistory: Decodable {
             let values: [String: String]
             var documentUrl: String? = nil
             var retrievedAt: String? = nil
+            var annualRevenue: String? = nil
 
             enum Field: String, CaseIterable {
                 case operating, investing, financing
@@ -152,6 +153,13 @@ struct OwnerFinancialHistory: Decodable {
 
             func amount(_ field: Field) -> Decimal? {
                 values[field.rawValue].flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+            }
+
+            var auditedRevenue: Decimal? {
+                guard let annualRevenue,
+                      annualRevenue.range(of: #"\A(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil,
+                      let value = Decimal(string: annualRevenue, locale: Locale(identifier: "en_US_POSIX")), value > 0 else { return nil }
+                return value
             }
 
             var freeCashFlow: Decimal? {
@@ -188,7 +196,7 @@ struct OwnerFinancialHistory: Decodable {
                           durations.contains(where: { $0.contains(Int(end.timeIntervalSince(start) / 86_400) + 1) }),
                           report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
                           report.filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(path)/\(report.accession)-index.html",
-                          report.documentUrl == nil, report.retrievedAt == nil,
+                          report.documentUrl == nil, report.retrievedAt == nil, report.annualRevenue == nil,
                           report.validCashAmounts(originalTSM: false) else { throw OwnerResearchError.invalidResponse }
                 }
             }
@@ -250,28 +258,57 @@ struct OwnerFinancialHistory: Decodable {
     }
 
     var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
+    static let auditedRevenueConcept = "RevenueFromContractsWithCustomers"
 
-    /// The chart and statement should agree on what the original annual filing reported.
-    func chartMetric(_ metric: Metric, depth: FinancialHistoryDepth) -> Metric {
-        let concept = "CashFlowsFromUsedInOperatingActivities"
-        guard metric.id == .cashFlow, let originals = filedCashFlowStatements, !originals.isEmpty,
-              metric.status == .unavailable || (metric.unit == "TWD" && metric.accountingBasis == "IFRS"
-                  && metric.taxonomy == "ifrs-full" && metric.concept == concept) else { return metric }
-        var annual = metric.annual
+    func reportedRevenue(period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth = .recent) -> Metric? {
+        metrics.first(where: { $0.id == .revenue }).map { chartMetric($0, depth: depth, period: period) }
+    }
+
+    /// The chart and statement share the original filing's annual series. Distinct IFRS concepts retain separate series.
+    func chartMetric(_ metric: Metric, depth: FinancialHistoryDepth,
+                     period: FinancialHistorySelection.Period = .annual) -> Metric {
+        guard period == .annual, let originals = filedCashFlowStatements, !originals.isEmpty else { return metric }
+        let concept: String
+        switch metric.id {
+        case .revenue: concept = Self.auditedRevenueConcept
+        case .cashFlow: concept = "CashFlowsFromUsedInOperatingActivities"
+        default: return metric
+        }
+        let sameConcept = metric.unit == "TWD" && metric.accountingBasis == "IFRS"
+            && metric.taxonomy == "ifrs-full" && metric.concept == concept
+        guard metric.id == .revenue || sameConcept || metric.status == .unavailable else { return metric }
+        var annual = sameConcept ? metric.annual : []
+        var usedOriginal = false
         for report in originals {
-            guard let amount = report.values[CashFlowStatements.Report.Field.operating.rawValue], let document = report.documentUrl else { continue }
+            let originalRevenue = report.auditedRevenue == nil ? nil : report.annualRevenue
+            let value = metric.id == .revenue ? originalRevenue : report.values[CashFlowStatements.Report.Field.operating.rawValue]
+            guard let amount = value, let document = report.documentUrl else { continue }
             let point = Point(value: amount, periodStart: report.periodStart, periodEnd: report.periodEnd, form: report.form,
                               filedAt: report.filedAt, accession: report.accession, filingUrl: document)
             if let index = annual.firstIndex(where: { $0.periodEnd == point.periodEnd }) {
-                if annual[index].filedAt <= point.filedAt { annual[index] = point }
+                guard annual[index].filedAt <= point.filedAt else { continue }
+                annual[index] = point
             } else {
                 annual.append(point)
             }
+            usedOriginal = true
         }
-        guard !annual.isEmpty else { return metric }
+        guard usedOriginal else { return metric }
         annual.sort { $0.periodEnd > $1.periodEnd }
         return Metric(id: metric.id, label: metric.label, status: .available, accountingBasis: "IFRS", taxonomy: "ifrs-full",
-                      concept: concept, unit: "TWD", annual: Array(annual.prefix(depth.limit(quarterly: false))), quarterly: metric.quarterly)
+                      concept: concept, unit: "TWD", annual: Array(annual.prefix(depth.limit(quarterly: false))),
+                      quarterly: sameConcept ? metric.quarterly : [])
+    }
+
+    func earlierCompanyFactsRevenue(before audited: Metric, depth: FinancialHistoryDepth) -> Metric? {
+        guard audited.id == .revenue, audited.concept == Self.auditedRevenueConcept,
+              let oldest = audited.annual.last?.periodEnd, let prior = metrics.first(where: { $0.id == .revenue }),
+              prior.concept != audited.concept, prior.unit == audited.unit, prior.accountingBasis == audited.accountingBasis else { return nil }
+        let count = max(0, depth.limit(quarterly: false) - audited.annual.count)
+        let earlier = Array(prior.annual.filter { $0.periodEnd < oldest }.prefix(count))
+        guard !earlier.isEmpty else { return nil }
+        return Metric(id: prior.id, label: prior.label, status: .available, accountingBasis: prior.accountingBasis,
+                      taxonomy: prior.taxonomy, concept: prior.concept, unit: prior.unit, annual: earlier, quarterly: [])
     }
 
     func cashFlows(for period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth) -> [CashFlowStatements.Report] {
@@ -304,6 +341,7 @@ struct OwnerFinancialHistory: Decodable {
                   report.filingUrl == directory + "\(accession)-index.htm",
                   report.documentUrl == directory + "tsm-20251231.htm", report.retrievedAt == retrieved,
                   report.unit == "TWD", report.accountingBasis == "IFRS",
+                  report.annualRevenue == nil || report.auditedRevenue != nil,
                   report.amount(.operating) != nil, report.amount(.investing) != nil, report.amount(.financing) != nil,
                   report.validCashAmounts(originalTSM: true) else { throw OwnerResearchError.invalidResponse }
         }
