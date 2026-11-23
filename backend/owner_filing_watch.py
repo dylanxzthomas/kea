@@ -151,13 +151,14 @@ class OwnerFilingWatch:
     Normal HTTP reads do not perform an SEC check or admit any work.
     """
     def __init__(self, *, path, research_db, sec_client, source_basis, policies,
-                 budget_snapshot, open_ended=False, now=utc_now, monthly_documents=None):
+                 budget_snapshot, open_ended=False, now=utc_now, monthly_documents=None, read_earnings_archive=None):
         self.path, self.research_db = Path(path), research_db
         self.sec_client, self.source_basis = sec_client, source_basis
         self.policies = {policy.cik: policy for policy in policies}
         self.budget_snapshot = budget_snapshot
         self.open_ended, self.now = open_ended, now
         self.monthly_documents = monthly_documents
+        self.read_earnings_archive = read_earnings_archive
 
     def _load(self):
         try:
@@ -514,7 +515,7 @@ class OwnerFilingWatch:
             versions.setdefault(event_id, []).append((identifier,))
         return versions
 
-    def _reported_figures(self, item, monthly, read_at):
+    def _reported_figures(self, item, monthly, read_at, archived):
         figures = {}
         if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
@@ -532,6 +533,12 @@ class OwnerFilingWatch:
                                 figures["reported_eps"] = eps
                 except (TypeError, ValueError):
                     pass
+        if "reported_revenue" not in figures and archived is not None and all(
+                item[key] == archived[key] for key in ("symbol", "form", "published_at", "source_url")):
+            figures["reported_revenue"] = archived["reported_revenue"]
+            eps = _verified_eps(item, figures["reported_revenue"], archived.get("reported_eps"), read_at)
+            if eps is not None:
+                figures["reported_eps"] = eps
         return figures
 
     def _visible_items(self, assistant, state, monthly, read_at):
@@ -540,12 +547,16 @@ class OwnerFilingWatch:
 
         ordered = sorted(state["items"], key=filing_order, reverse=True)[:MAX_ITEMS]
         versions = self._snapshot_versions(ordered)
+        archived = {}
+        if self.read_earnings_archive is not None:
+            ciks = {COMPANY_BY_SYMBOL[item["symbol"]]["cik"] for item in ordered if item["form"] == "8-K"}
+            archived = {row["event_id"]: row for cik in ciks for row in self.read_earnings_archive(cik)}
         recent, featured = [], {}
         found_ready = found_figure = False
         for index, item in enumerate(ordered):
             if index >= VISIBLE_ITEMS and found_ready and found_figure:
                 break
-            figures = self._reported_figures(item, monthly, read_at)
+            figures = self._reported_figures(item, monthly, read_at, archived.get(item["event_id"]))
             has_figure = any(figures.values()) and not found_figure
             if index >= VISIBLE_ITEMS and found_ready and not has_figure:
                 continue

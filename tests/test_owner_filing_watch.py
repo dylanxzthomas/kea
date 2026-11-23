@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
 from backend.documents import DocumentError
-from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue
+from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue, earnings_figures
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
 from backend.owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp, _verified_eps
 from backend.owner_jobs import MAX_QUEUED, JobStore
@@ -64,6 +64,40 @@ class OwnerFilingWatchTests(unittest.TestCase):
                 other = dict(row, event_id=filing_id(NVDA if symbol != "NVDA" else AAPL, 9))
                 self.assertIsNone(_verified_eps(other, revenue, eps, self.clock))
                 self.assertIsNone(_verified_eps(row, revenue, dict(eps, exhibit_url=row["source_url"]), self.clock))
+
+    def test_exhausted_ai_budget_can_show_figures_for_the_exact_archived_filing(self):
+        self.first()
+        self.balance = Decimal(0)
+        self.clock += timedelta(minutes=30)
+        published = "2026-11-18T20:20:00Z"
+        filing = FilingIdentity(NVDA, filing_id(NVDA, 2).split(":")[-1], "8-K", "cover.htm", published)
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol,
+                              [(2, "8-K", published, "cover.htm")] if symbol == "NVDA" else [], retrieved=self.now())
+                              for symbol in MONITORED_SYMBOLS}
+        watch = self.watch(policy=watched("NVDA", form="8-K"))
+        watch.tick(self.service)
+        base = watch.snapshot(self.service)["items"][0]
+        self.assertEqual(base["status"], "budget_exhausted")
+        self.assertNotIn("reported_revenue", base)
+        selection = ExhibitSelection("earnings.htm", 2)
+        source = IndexedDocument(filing, selection, filing.document_url(selection.filename), filing.index_url,
+                                 "a" * 64, self.now(), 5000)
+        current, prior = date(2026, 10, 25), date(2025, 10, 26)
+        eps = ReportedDilutedEPS(ReportedQuarterEPS(current, Decimal("2.70")), ReportedQuarterEPS(prior, Decimal("1.30")), None)
+        report = EarningsHeadline(source, self.now(), "b" * 64, "Revenue", "Three Months Ended",
+                                  ReportedQuarterRevenue(current, Decimal(120)), ReportedQuarterRevenue(prior, Decimal(90)),
+                                  1_000_000, None, "In millions", eps)
+        values = earnings_figures(report)
+        archived = {key: base[key] for key in ("symbol", "event_id", "form", "published_at", "source_url")}
+        archived.update(reported_revenue=values["revenue"], reported_eps=values["eps"])
+        watch.read_earnings_archive = lambda cik: [archived] if cik == NVDA else []
+        result = watch.snapshot(self.service)["items"][0]
+        self.assertEqual(result["status"], "budget_exhausted")
+        self.assertEqual(result["reported_revenue"], values["revenue"])
+        self.assertEqual(result["reported_eps"], values["eps"])
+        archived["source_url"] = filing.document_url("other.htm")
+        self.assertEqual(watch.snapshot(self.service)["items"][0], base)
+        self.generation.submit.assert_not_called()
 
     def tick_at(self, minutes, rows, *, acquisition="network"):
         self.clock += timedelta(minutes=minutes)

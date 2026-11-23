@@ -30,6 +30,8 @@ An existing watched Apple, Alphabet or NVIDIA 8-K can carry optional `reported_e
 
 Projection checks the issuer, accession-bound exhibit, hash, retrieval time, units and exact matching quarterly dates. The stored capture expiry and the current source-policy expiry both apply at read time. Earlier revenue-only checkpoints remain readable. Replaying a retained exhibit can enrich its existing event under the watch worker lock. An older filing absent from the watch belongs in company history and replaying it does not create a notification.
 
+The independent [earnings archive](FINANCIAL-HISTORY-API.md#recent-sec-earnings-releases) also supplies figures for an exact retained Updates event when its automation has no usable figure. The original 8-K, event identity, publication time and issuer must match. A spent AI balance can still leave the release's reported numbers visible when the SEC capture succeeds.
+
 ## Candidate selection
 
 `backend.filing_watch.plan_filing_watch` takes a bounded receipt from the server's `check_disclosures`, a CIK-keyed map of configured `AutoIssuerPolicy` values, and an explicit publication window. It returns a frozen result per checked issuer. This step uses the existing SEC metadata, filing identity and curated rule types.
