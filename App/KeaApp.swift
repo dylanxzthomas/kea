@@ -1,7 +1,9 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct KeaApp: App {
+    @UIApplicationDelegateAdaptor(ReportingNotificationDelegate.self) private var reportingNotifications
     @StateObject private var store = ResearchStore()
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
@@ -16,6 +18,7 @@ struct KeaApp: App {
                 .environmentObject(store)
                 .environmentObject(ownerStore)
                 .environmentObject(router)
+                .environmentObject(reportingNotifications)
                 .tint(Palette.accent)
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)
                 .task { store.bootstrap() }
@@ -24,6 +27,34 @@ struct KeaApp: App {
             if phase != .active { store.flush() }
             else { ownerStore.refreshAccess() }
         }
+    }
+}
+
+@MainActor
+final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
+    @Published private(set) var pendingRoute: Route?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let request = response.notification.request
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let event = ReportingReminder.route(from: request.content.userInfo),
+              request.identifier == ReportingReminder.identifier(symbol: event.symbol, eventID: event.eventID) else { return }
+        let route = Route.reportingEvent(symbol: event.symbol, eventID: event.eventID)
+        await MainActor.run { pendingRoute = route }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix(ReportingReminder.prefix) ? [.banner, .list, .sound] : []
+    }
+
+    func takePendingRoute() -> Route? {
+        defer { pendingRoute = nil }
+        return pendingRoute
     }
 }
 
@@ -41,6 +72,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 enum Route: Hashable, Codable {
     case earningsCalendar
+    case reportingEvent(symbol: String, eventID: String)
     case investorDigest
     case priceAlerts(symbol: String?)
     case companyNotebook(symbol: String)
@@ -127,6 +159,7 @@ final class AppRouter: ObservableObject {
 struct ResearchRootView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var reportingNotifications: ReportingNotificationDelegate
     @SceneStorage("research.navigation") private var navigationData: Data?
     @State private var restored = false
 
@@ -139,7 +172,12 @@ struct ResearchRootView: View {
             }
         }
         .settingsPanel(isPresented: $router.showSettings)
-        .onAppear(perform: restoreNavigation)
+        .onAppear {
+            restoreNavigation()
+            openReportingReminder()
+        }
+        .onChange(of: reportingNotifications.pendingRoute) { _, _ in openReportingReminder() }
+        .onChange(of: store.onboardingComplete) { _, _ in openReportingReminder() }
         .onChange(of: router.today) { _, _ in persistNavigation() }
         .onChange(of: router.companies) { _, _ in persistNavigation() }
         .onChange(of: router.updates) { _, _ in persistNavigation() }
@@ -187,6 +225,13 @@ struct ResearchRootView: View {
         guard restored else { return }
         navigationData = try? JSONEncoder().encode(router.snapshot)
     }
+
+    private func openReportingReminder() {
+        guard restored, store.onboardingComplete, let route = reportingNotifications.takePendingRoute() else { return }
+        router.showSettings = false
+        router.updates = [route]
+        router.show(.updates)
+    }
 }
 
 extension View {
@@ -194,6 +239,7 @@ extension View {
         navigationDestination(for: Route.self) { route in
             switch route {
             case .earningsCalendar: EarningsCalendarView()
+            case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
             case .investorDigest: InvestorDigestView()
             case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
             case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)

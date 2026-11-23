@@ -218,6 +218,7 @@ struct EarningsCalendarView: View {
                         Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
                     }
                 }
+                if !sample && upcoming { ReportingReminderCleanup(events: events, sample: false) }
                 let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
                 if visible.isEmpty {
                     emptyState
@@ -287,6 +288,9 @@ struct EarningsCalendarView: View {
                     CompactSECFilingLink(title: "Original SEC document", url: source)
                 }
             }
+            if !sample && event.kind.isUpcoming {
+                ReportingReminderControl(event: event, sample: false, showsSource: false)
+            }
         }
     }
 
@@ -332,6 +336,56 @@ struct EarningsCalendarView: View {
         guard !Task.isCancelled, current == request else { return }
         report = Report(request: current, events: combined,
                         unavailable: watchData == nil && filed.isEmpty && tsmResults.isEmpty)
+    }
+}
+
+/// The exact scheduled event remains reachable after the reminder fires.
+struct ReportingEventPage: View {
+    let symbol: String
+    let eventID: String
+    let origin: AppTab
+
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    private var company: ResearchCompany? {
+        owner.companies.first { $0.symbol == symbol } ?? store.company(symbol)
+    }
+
+    private var event: EarningsCalendarEvent? {
+        guard store.mode != .demo, let company else { return nil }
+        return EarningsCalendarEvent.issuerSchedule(companies: [company], now: .distantPast)
+            .first { $0.symbol == symbol && $0.id == eventID }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let event {
+                    SectionHeader(title: "\(event.symbol) · \(event.kind.rawValue)",
+                                  detail: event.date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
+                    if let source = event.source {
+                        SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
+                    }
+                    if event.date > Date() {
+                        ReportingReminderControl(event: event, sample: false, showsSource: false)
+                    }
+                    Button("Open \(event.symbol) research") {
+                        router.push(.companySection(symbol: event.symbol, section: .research), in: origin)
+                    }.buttonStyle(PrimaryButtonStyle())
+                } else {
+                    SectionHeader(title: "Reporting event unavailable", detail: "Check the current calendar for confirmed dates.")
+                }
+                Button("Earnings calendar") { router.push(.earningsCalendar, in: origin) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(20).readableWidth()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .canvasBackground()
+        .navigationTitle("Reporting event")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 #endif

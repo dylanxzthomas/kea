@@ -78,6 +78,9 @@ flowchart TD
     Hub --> Sources["Company Sources"]
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> Calendar["Earnings calendar · reporting dates by month and following scope"]
+    Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
+    ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]
+    ReportingEvent --> Research
     Updates --> Digest["Watchlist digest · saved companies and filing changes by day"]
     Updates --> News
     Updates --> PriceAlerts
@@ -115,6 +118,7 @@ flowchart TD
 | Filing monitor | SEC submissions, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events by day, and links to the original filings | Device preferences and validated filing monitor receipts. Server monitoring coverage is shown separately |
 | EarningsCalendarView | Published earnings releases, statement filing dates, and confirmed upcoming dates filtered by followed issuers or the covered universe | Filing monitor, Financials receipts, a dated TSMC investor-calendar snapshot, and separate sample and real calendar state |
+| ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. The dated TSMC schedule provides the current eligible events |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts | Shared native financial projections and source links. Comparisons can be saved as a CSV with exact values |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period and sort order, and inspectable operating and free cash flow margins | Local screen preferences and validated company history |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. Interim cash flow keeps the filed interval |
