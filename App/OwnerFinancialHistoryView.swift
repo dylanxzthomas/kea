@@ -489,6 +489,10 @@ struct RevenueMixSection: View {
                     Text("Consolidated revenue").font(.caption).foregroundStyle(Palette.muted)
                     Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
                 }
+                if report.kind == .marketPlatforms {
+                    Text("NVIDIA’s current platform categories. Amounts are rounded to $100 million.")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
                 ForEach(report.kind.components) { component in
                     if let value = period.value(component) {
                         Hairline()
@@ -537,7 +541,7 @@ struct RevenueMixSection: View {
                 Text("\(percent(share)) of total")
                     .font(.caption).foregroundStyle(Palette.muted)
                 if let growth = report.growth(for: component, period: period) {
-                    Text("\(percent(growth, signed: true)) year over year")
+                    Text("\(percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)) year over year")
                         .font(.caption).foregroundStyle(Palette.muted)
                 }
             } else {
@@ -545,11 +549,13 @@ struct RevenueMixSection: View {
                     .font(.caption).foregroundStyle(Palette.muted)
             }
         }
+        .padding(.leading, report.kind == .marketPlatforms && component.isDataCenterDetail ? 16 : 0)
         .accessibilityElement(children: .combine)
     }
 
     private func label(_ component: OwnerFinancialHistory.RevenueMix.Component) -> some View {
         Text(component.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            .accessibilityLabel(component.isDataCenterDetail ? "\(component.label), within Data Center" : component.label)
     }
 
     private func figure(_ value: Decimal, _ component: OwnerFinancialHistory.RevenueMix.Component,
@@ -559,8 +565,8 @@ struct RevenueMixSection: View {
             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
     }
 
-    private func percent(_ value: Decimal, signed: Bool = false) -> String {
-        let style = Decimal.FormatStyle.Percent().precision(.fractionLength(1)).locale(locale)
+    private func percent(_ value: Decimal, signed: Bool = false, fractionDigits: Int = 1) -> String {
+        let style = Decimal.FormatStyle.Percent().precision(.fractionLength(fractionDigits)).locale(locale)
         return signed ? value.formatted(style.sign(strategy: .always(includingZero: false))) : value.formatted(style)
     }
 

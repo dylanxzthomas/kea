@@ -1,5 +1,6 @@
 from dataclasses import replace
 from hashlib import sha256
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -65,7 +66,43 @@ def apple_exhibit(*, mutate=lambda html: html):
     return _response(indexed, mutate(_apple_statement().replace("</table>", "".join(categories) + "</table>")))
 
 
+def nvidia_exhibit():
+    _, url = QUARTERLY_REVENUE_FILES["NVDA"]
+    rows = (
+        ("Revenue by Market Platform",),
+        ("($ in billions)", "Q3 FY27", "Q2 FY27", "Q3 FY26", "Q/Q*", "Y/Y*"),
+        ("Data Center", "$40.0", "$32.0", "$20.0", "25", "%", "100", "%"),
+        ("Hyperscale", "27.0", "22.0", "16.0", "23", "%", "69", "%"),
+        ("AI Clouds, Industrial, & Enterprise", "13.0", "10.0", "4.0", "30", "%", "225", "%"),
+        ("Edge Computing", "6.0", "5.0", "5.0", "20", "%", "21", "%"),
+        ("Total", "$46.0", "$37.0", "$25.0", "24", "%", "84", "%"),
+        ("*Q/Q and Y/Y calculated based on $ in millions",),
+    )
+    table = ''.join('<tr>' + ''.join(f'<td>{escape(value)}</td>' for value in row) + '</tr>' for row in rows)
+    fixture = ('<DOCUMENT>\n<TYPE>EX-99.2\n<SEQUENCE>3\n<FILENAME>q3fy27cfocommentary.htm\n'
+               '<DESCRIPTION>EX-99.2\n<TEXT>\n<html><body>'
+               '<div>CFO Commentary on Third Quarter Fiscal 2027 Results</div><div>Q3 Fiscal 2027 Summary</div>'
+               f'<table>{table}</table></body></html>\n</TEXT>\n</DOCUMENT>\n')
+    return FetchResponse(200, fixture.encode(), url)
+
+
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_nvidia_quarter_preserves_reported_rates_and_bound_hierarchy(self):
+        report = extract_quarterly_revenue_mix("NVDA", nvidia_exhibit(), retrieved_at=NOW)
+        self.assertEqual((report["kind"], report["fiscal_quarter"]), ("market_platforms", 3))
+        latest, prior = report["periods"]
+        self.assertEqual((latest["total"], prior["total"]), ("46000000000", "25000000000"))
+        self.assertEqual(latest["components"]["data_center"], "40000000000")
+        self.assertEqual(latest["reported_growth_percent"]["edge_computing"], "21")
+        self.assertNotIn("reported_growth_percent", prior)
+        raw = nvidia_exhibit()
+        for source, target in (
+            (b"Q3 FY26", b"Q2 FY26"), (b">6.0<", b">6.1<"), (b"$40.0", b"$41.0"),
+            (b"<TYPE>EX-99.2", b"<TYPE>EX-99.1"), (b">69<", b">0.69<"),
+        ):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                extract_quarterly_revenue_mix("NVDA", replace(raw, body=raw.body.replace(source, target, 1)), retrieved_at=NOW)
+
     def test_apple_quarter_uses_categories_and_ignores_cumulative_amounts(self):
         report = extract_quarterly_revenue_mix("AAPL", apple_exhibit(), retrieved_at=NOW)
         self.assertEqual(report["fiscal_quarter"], 4)

@@ -123,6 +123,35 @@ import Foundation
             object["quarterly_revenue_mix"] = badQuarter
             try mustReject(object, issuer: alphabet, checkedAt: later)
         }
+
+        let nvidia = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
+        object["symbol"] = nvidia.symbol
+        object["cik"] = nvidia.cik
+        object["source_url"] = "https://data.sec.gov/api/xbrl/companyfacts/CIK\(nvidia.cik).json"
+        object.removeValue(forKey: "annual_revenue_mix")
+        let platforms: [String: String] = ["data_center": "40000000000", "hyperscale": "27000000000",
+                                          "ai_clouds_industrial_enterprise": "13000000000", "edge_computing": "6000000000"]
+        let reported: [String: Any] = ["fiscal_year": 2027, "period_start": "2026-07-27", "period_end": "2026-10-25",
+                                       "total": "46000000000", "components": platforms,
+                                       "reported_growth_percent": ["data_center": "100", "hyperscale": "69",
+                                                                   "ai_clouds_industrial_enterprise": "225", "edge_computing": "21"]]
+        let past: [String: Any] = ["fiscal_year": 2026, "period_start": "2025-07-28", "period_end": "2025-10-26",
+                                   "total": "25000000000", "components": ["data_center": "20000000000", "hyperscale": "16000000000",
+                                                                           "ai_clouds_industrial_enterprise": "4000000000", "edge_computing": "5000000000"]]
+        let reportURL = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27cfocommentary.htm"
+        let nvda = quarter.merging(["kind": "market_platforms", "source_url": reportURL, "accession": "0001045810-26-000088",
+                                    "filed_at": "2026-11-17", "periods": [reported, past]]) { _, new in new }
+        object["quarterly_revenue_mix"] = nvda
+        let platformQuarter = try validated(object, issuer: nvidia, checkedAt: later).quarterlyRevenueMix!
+        precondition(platformQuarter.sourceTitle == "Original CFO commentary")
+        precondition(platformQuarter.growth(for: .edgeComputing, period: platformQuarter.periods[0]) == Decimal(21) / 100)
+        precondition(platformQuarter.growth(for: .edgeComputing, period: platformQuarter.periods[1]) == nil)
+        let badDetail = reported.merging(["components": platforms.merging(["hyperscale": "28000000000"]) { _, new in new }]) { _, new in new }
+        let inventedPrecision = reported.merging(["components": platforms.merging(["hyperscale": "27000000001", "ai_clouds_industrial_enterprise": "12999999999"]) { _, new in new }]) { _, new in new }
+        for periods in [[reported], [badDetail, past], [inventedPrecision, past]] {
+            object["quarterly_revenue_mix"] = nvda.merging(["periods": periods]) { _, new in new }
+            try mustReject(object, issuer: nvidia, checkedAt: later)
+        }
     }
 
     private static func verifyEarningsArchive() throws {

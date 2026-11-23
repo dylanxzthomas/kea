@@ -4,8 +4,8 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 import re
 
-from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _decode_html
-from .earnings_headline import apple_earnings_revenue_categories
+from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _VisibleTextParser, _decode_html, _reject_block_page
+from .earnings_headline import _exhibit_html, apple_earnings_revenue_categories
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
 from .source_documents import FilingIdentity, _stamp
@@ -63,6 +63,12 @@ REVENUE_MIX_LAYOUTS = {
 _APPLE_Q4_EXHIBIT = "a8-kex991q4202609262026.htm"
 _APPLE_Q4_FILING = FilingIdentity("0000320193", "0000320193-26-000024", "8-K", "aapl-20261102.htm", "2026-11-02")
 _APPLE_Q4_PERIODS = ((2026, "2026-06-28", "2026-09-26"), (2025, "2025-06-29", "2025-09-27"))
+_NVIDIA_Q3_EXHIBIT = "q3fy27cfocommentary.htm"
+_NVIDIA_Q3_FILING = FilingIdentity("0001045810", "0001045810-26-000088", "8-K", "nvda-20261117.htm", "2026-11-17")
+_NVIDIA_Q3_PERIODS = ((2027, "2026-07-27", "2026-10-25"), (2026, "2025-07-28", "2025-10-26"))
+_NVIDIA_PLATFORMS = (("data_center", "Data Center"), ("hyperscale", "Hyperscale"),
+                     ("ai_clouds_industrial_enterprise", "AI Clouds, Industrial, & Enterprise"),
+                     ("edge_computing", "Edge Computing"), ("total", "Total"))
 _ALPHABET_Q3 = replace(
     REVENUE_MIX_LAYOUTS["GOOG"],
     filing=FilingIdentity("0001652044", "0001652044-26-000084", "10-Q", "goog-20260930.htm", "2026-10-29"),
@@ -73,6 +79,7 @@ _ALPHABET_Q3 = replace(
 QUARTERLY_REVENUE_FILES = {
     "AAPL": (_APPLE_Q4_FILING, _APPLE_Q4_FILING.document_url(_APPLE_Q4_EXHIBIT)),
     "GOOG": (_ALPHABET_Q3.filing, _ALPHABET_Q3.source_url),
+    "NVDA": (_NVIDIA_Q3_FILING, _NVIDIA_Q3_FILING.document_url(_NVIDIA_Q3_EXHIBIT)),
 }
 
 
@@ -86,15 +93,55 @@ def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
 def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
     if symbol == "GOOG":
         return _inline_revenue_mix(_ALPHABET_Q3, response, retrieved_at, quarter=3)
-    if symbol != "AAPL":
+    if symbol not in QUARTERLY_REVENUE_FILES:
         raise ValueError("The original quarterly filing is not supported.")
     filing, source = QUARTERLY_REVENUE_FILES[symbol]
     _check_response(response, filing, source, retrieved_at)
+    if symbol == "NVDA":
+        periods = _nvidia_market_platforms(response)
+        return _report("market_platforms", filing, source, retrieved_at, periods, quarter=3)
     dates, amounts = apple_earnings_revenue_categories(response, filename=_APPLE_Q4_EXHIBIT, sequence=2)
     if dates != tuple(end for _, _, end in _APPLE_Q4_PERIODS):
         raise ValueError("Apple's reported quarters do not match the selected fiscal periods.")
     periods = [_period(*interval, total, figures) for interval, (total, figures) in zip(_APPLE_Q4_PERIODS, amounts)]
     return _report("products_and_services", filing, source, retrieved_at, periods, quarter=4)
+
+
+def _nvidia_market_platforms(response):
+    html = _exhibit_html(response, 3, _NVIDIA_Q3_EXHIBIT, document_type="EX-99.2")
+    parser = _VisibleTextParser()
+    parser.feed(html)
+    parser.close()
+    visible = parser.visible_text()
+    _reject_block_page(html, visible)
+    lines = [line for line in visible.splitlines() if line.strip()]
+    heading = "Revenue by Market Platform"
+    if lines[:2] != ["CFO Commentary on Third Quarter Fiscal 2027 Results", "Q3 Fiscal 2027 Summary"] or lines.count(heading) != 1:
+        raise ValueError("A unique NVIDIA fiscal-quarter platform breakdown is required.")
+    index = lines.index(heading)
+    header, *rows = lines[index+1:index+8]
+    if (header != "($ in billions)\tQ3 FY27\tQ2 FY27\tQ3 FY26\tQ/Q*\tY/Y*"
+            or len(rows) != 6 or rows[-1] != "*Q/Q and Y/Y calculated based on $ in millions"):
+        raise ValueError("NVIDIA's period, unit or growth headers could not be verified.")
+    amounts, growth = {}, {}
+    for (field, label), row in zip(_NVIDIA_PLATFORMS, rows[:-1]):
+        cells = row.split("\t")
+        dollar = r"\$" if field in {"total", "data_center"} else ""
+        if (len(cells) != 8 or cells[0] != label or cells[5::2] != ["%", "%"]
+                or any(not re.fullmatch(dollar + r"[0-9]{1,3}\.[0-9]", cell) for cell in cells[1:4])
+                or any(not re.fullmatch(r"(?:0|[1-9][0-9]{0,2})", cell) for cell in cells[4::2])):
+            raise ValueError("The NVIDIA platform values do not match their reported columns.")
+        amounts[field] = tuple(Decimal(cell.lstrip("$")).scaleb(9) for cell in cells[1:4])
+        if field != "total":
+            growth[field] = cells[6]
+    for data_center, hyperscale, acie, edge, total in zip(*amounts.values()):
+        if hyperscale + acie != data_center or data_center + edge != total or total <= 0:
+            raise ValueError("NVIDIA's platform revenues do not reconcile at the reported precision.")
+    total = amounts.pop("total")
+    periods = [_period(*period, total[column], {name: series[column] for name, series in amounts.items()})
+               for period, column in zip(_NVIDIA_Q3_PERIODS, (0, 2))]
+    periods[0]["reported_growth_percent"] = growth
+    return periods
 
 
 def _check_response(response, filing, source, retrieved_at):

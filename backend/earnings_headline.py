@@ -43,7 +43,7 @@ _UNITS = re.compile(
 )
 _NVIDIA_UNITS = re.compile(r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, except per share data\)\Z", re.ASCII)
 _ENVELOPE = re.compile(
-    rb"\A<DOCUMENT>\r?\n<TYPE>EX-99\.1\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
+    rb"\A<DOCUMENT>\r?\n<TYPE>(EX-99\.[12])\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
     rb"<FILENAME>([A-Za-z0-9_.-]{1,200})\r?\n<DESCRIPTION>[^<>\r\n]{1,200}\r?\n<TEXT>\r?\n"
 )
 _ENVELOPE_END = re.compile(rb"\r?\n</TEXT>\r?\n</DOCUMENT>(?:\r?\n)?\Z")
@@ -209,11 +209,11 @@ def _check_exhibit(source, response, retrieved_at):
     return _exhibit_html(response, source.selection.sequence, source.selection.filename)
 
 
-def _exhibit_html(response, sequence, filename):
+def _exhibit_html(response, sequence, filename, *, document_type="EX-99.1"):
     start = _ENVELOPE.match(response.body)
     end = _ENVELOPE_END.search(response.body)
     if (start is None or end is None or start.end() >= end.start()
-            or start[1] != str(sequence).encode("ascii") or start[2] != filename.encode("ascii")):
+            or start.groups() != (document_type.encode("ascii"), str(sequence).encode("ascii"), filename.encode("ascii"))):
         raise _UnprovedHeadline("The exhibit envelope conflicts with the bound index selection.")
     body = response.body[start.end():end.start()]
     if _NESTED_ENVELOPE.search(body):
