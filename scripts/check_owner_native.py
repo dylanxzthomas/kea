@@ -14,14 +14,16 @@ SOURCES = (
     "App/OwnerFilingChecks.swift", "App/OwnerFilingWatch.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
 )
 CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_financial_history", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_connection_platform", "owner_return", "owner_research_jobs")
+FEATURE_SOURCES = {"company_dividend_history": ("App/CompanyValuationViews.swift",)}
 
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="research-owner-checks-") as directory:
         temporary = Path(directory)
-        for name in CHECKS:
+        checks = (*CHECKS, *FEATURE_SOURCES)
+        for name in checks:
             subprocess.run(
-                ["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
+                ["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, *FEATURE_SOURCES.get(name, ()),
                  f"tests/native/{name}_check.swift", "-o", str(temporary / name)],
                 cwd=ROOT, check=True, timeout=240,
             )
@@ -31,7 +33,7 @@ def main() -> int:
             [sys.executable, "-m", "tests.native.write_owner_fixtures", str(fixtures)],
             cwd=ROOT, check=True, timeout=30,
         )
-        for name in CHECKS:
+        for name in checks:
             subprocess.run([str(temporary / name), str(fixtures)], cwd=ROOT, check=True, timeout=60)
     print("Private-owner Foundation checks passed; authored fixtures, no source/model/network calls.")
     return 0
