@@ -19,6 +19,7 @@ from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
+from .owner_brokerage import BROKERAGE_ROUTE, OwnerBrokerage, brokerage_response
 from .owner_market import MARKET_PREFIX, MARKET_RANGES, OwnerMarketData, market_response
 from .owner_projection import (
     MAX_OWNER_RESPONSE_BYTES, OWNER_WARNINGS, OwnerUnavailable,
@@ -93,7 +94,8 @@ class DatabaseOwnerReader:
 
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
-                 quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None):
+                 quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None,
+                 brokerage=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -111,9 +113,12 @@ class OwnerResearchService:
             raise ValueError("An explicit issuer headline capability is required.")
         if issuer_calendar is not None and not isinstance(issuer_calendar, IssuerCalendar):
             raise ValueError("An explicit issuer calendar capability is required.")
+        if brokerage is not None and not isinstance(brokerage, OwnerBrokerage):
+            raise ValueError("An explicit read-only brokerage capability is required.")
         self.market_data = market_data
         self.issuer_news = issuer_news
         self.issuer_calendar = issuer_calendar
+        self.brokerage = brokerage
         self.filing_checker = filing_checker
         self.financial_history = financial_history
         self.quarter_report_reader = quarter_report
@@ -155,6 +160,11 @@ class OwnerResearchService:
         if self.market_data is None:
             return market_response(symbol, period)
         return self.market_data.read(symbol, period)
+
+    def brokerage_portfolio(self):
+        if self.brokerage is None:
+            return brokerage_response("not_configured")
+        return self.brokerage.read()
 
     def quarter_report(self):
         if self.quarter_report_reader is None:
@@ -203,6 +213,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if symbol not in COMPANY_BY_SYMBOL or set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
                         raise ValueError()
                     self.send_json(200, service.market(symbol, values["range"][0]))
+                    return
+                if target.path == BROKERAGE_ROUTE:
+                    if target.query:
+                        raise ValueError()
+                    self.send_json(200, service.brokerage_portfolio())
                     return
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
                                        "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",

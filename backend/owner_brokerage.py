@@ -1,0 +1,260 @@
+"""Read-only, single-owner brokerage snapshots from a SnapTrade Personal account."""
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+import hashlib
+import hmac
+from http.client import HTTPException
+import json
+import re
+import threading
+import time
+from urllib import error, request
+from urllib.parse import urlencode
+from uuid import UUID
+
+from .research_api import NoRedirect, utc_now
+
+
+BROKERAGE_ROUTE = "/owner/v1/brokerage"
+_SOURCE = "SnapTrade"
+_HOST = "https://api.snaptrade.com"
+_KINDS = {"stock", "adr", "etf"}
+_CREDENTIAL = re.compile(r"[!-~]{1,512}\Z", re.ASCII)
+_TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,19}\Z", re.ASCII)
+_CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
+_EXCHANGE = re.compile(r"[A-Z0-9]{4}\Z", re.ASCII)
+_DECIMAL = re.compile(r"-?\d{1,19}(?:\.\d{1,12})?\Z", re.ASCII)
+_MAX_PROVIDER_REPLY = 1_000_000
+_SNAPSHOT_TTL_SECONDS = 600
+_FAILURE_TTL_SECONDS = 30
+_READ_DEADLINE_SECONDS = 10
+
+
+def brokerage_response(status, *, captured_at=None, accounts=()):
+    return {"schema_version": "brokerage-portfolio-v1", "status": status,
+            "source": None if status == "not_configured" else _SOURCE,
+            "retrieved_at": captured_at, "accounts": list(accounts)}
+
+
+def _uuid(value):
+    if not isinstance(value, str) or len(value) != 36:
+        return None
+    try:
+        parsed = str(UUID(value))
+        return parsed if parsed == value.lower() else None
+    except ValueError:
+        return None
+
+
+def _text(value):
+    if not isinstance(value, str) or len(value) > 160:
+        return None
+    return " ".join(value.split()) if value.isprintable() and value.strip() else None
+
+
+def _code(value, pattern):
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def _number(value, *, nonnegative=False):
+    if type(value) is str:
+        if not _DECIMAL.fullmatch(value):
+            return None
+        value = Decimal(value)
+    if type(value) is int:
+        value = Decimal(value)
+    if (type(value) is not Decimal or not value.is_finite() or value.adjusted() > 18
+            or value.as_tuple().exponent < -12 or (nonnegative and value < 0)):
+        return None
+    return format(value, "f")
+
+
+def _object(payload):
+    return payload if isinstance(payload, dict) else {}
+
+
+def _rows(value):
+    if type(value) is not list or not all(isinstance(row, dict) for row in value):
+        raise ValueError("Unexpected brokerage data shape.")
+    return value
+
+
+def _fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate brokerage response field.")
+        fields[key] = value
+    return fields
+
+
+def _provider_time(value, now):
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.tzinfo is None or stamp > now + timedelta(minutes=1):
+            return None
+        return stamp.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    except (ValueError, OverflowError):
+        return None
+
+
+def _signature(path, query, key):
+    payload = json.dumps({"content": None, "path": path, "query": query}, separators=(",", ":"), sort_keys=True)
+    return b64encode(hmac.digest(key.encode(), payload.encode(), "sha256")).decode("ascii")
+
+
+class SnapTradePersonalReader:
+    """Only the account-list, holdings and cash GETs are callable."""
+
+    def __init__(self, client_id, consumer_key, *, monotonic=time.monotonic, unix_time=time.time):
+        if (not all(isinstance(s, str) and _CREDENTIAL.fullmatch(s) for s in (client_id, consumer_key))
+                or hmac.compare_digest(client_id, consumer_key)):
+            raise ValueError("Dedicated brokerage credentials are required.")
+        self._client_id, self._consumer_key = client_id, consumer_key
+        self._monotonic, self._unix_time = monotonic, unix_time
+        self._opener = request.build_opener(request.ProxyHandler({}), NoRedirect())
+
+    def account_id(self, raw_id):
+        return hmac.digest(self._consumer_key.encode(), ("account:" + raw_id).encode(), "sha256").hex()
+
+    def _get(self, path, deadline):
+        remaining = deadline - self._monotonic()
+        if remaining <= 0:
+            raise ValueError("Brokerage read deadline passed.")
+        query = urlencode({"clientId": self._client_id, "timestamp": int(self._unix_time())})
+        req = request.Request(_HOST + path + "?" + query, headers={
+            "Accept": "application/json", "Accept-Encoding": "identity",
+            "Signature": _signature(path, query, self._consumer_key),
+        }, method="GET")
+        try:
+            with self._opener.open(req, timeout=min(3, remaining)) as response:
+                if (response.status != 200 or response.headers.get_content_type() != "application/json"
+                        or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
+                    raise ValueError("Unexpected brokerage response.")
+                raw = response.read(_MAX_PROVIDER_REPLY + 1)
+            if len(raw) > _MAX_PROVIDER_REPLY or self._monotonic() > deadline:
+                raise ValueError("Brokerage response exceeded its read bounds.")
+            return json.loads(raw, parse_float=Decimal, object_pairs_hook=_fields)
+        except error.HTTPError as exc:
+            exc.close()
+            raise ValueError("Brokerage read unavailable.") from None
+        except (OSError, HTTPException, RecursionError) as exc:
+            raise ValueError("Brokerage read unavailable.") from None
+
+    def accounts(self, *, deadline):
+        return _rows(_object(self._get("/accounts/all", deadline)).get("results"))
+
+    def positions(self, account, *, deadline):
+        if _uuid(account) is None:
+            raise ValueError("Invalid brokerage account identity.")
+        result = _object(self._get(f"/accounts/{account}/positions/all", deadline))
+        return _rows(result.get("results")), _object(result.get("data_freshness")).get("as_of")
+
+    def cash(self, account, *, deadline):
+        if _uuid(account) is None:
+            raise ValueError("Invalid brokerage account identity.")
+        return _rows(self._get(f"/accounts/{account}/balances", deadline))
+
+
+def _position(row):
+    instrument = _object(row.get("instrument"))
+    instrument_id = _uuid(instrument.get("id"))
+    kind = instrument.get("kind")
+    ticker = _code(instrument.get("symbol"), _TICKER)
+    quantity = _number(row.get("units"))
+    if (instrument_id is None or not isinstance(kind, str) or kind not in _KINDS
+            or ticker is None or quantity is None or row.get("cash_equivalent") is True):
+        return None
+    currency = _code(row.get("currency"), _CURRENCY)
+    return {"id": instrument_id, "kind": kind, "ticker": ticker, "name": _text(instrument.get("description")) or ticker,
+            "exchange": _code(instrument.get("exchange"), _EXCHANGE), "quantity": quantity,
+            "average_cost": _number(row.get("cost_basis"), nonnegative=True) if currency else None, "currency": currency}
+
+
+def _cash(rows):
+    values = {}
+    for row in rows:
+        code = _code(_object(row.get("currency")).get("code"), _CURRENCY)
+        if code is None or code in values:
+            raise ValueError("A brokerage currency balance is ambiguous.")
+        values[code] = _number(row.get("cash"))
+    return [{"currency": code, "amount": amount} for code, amount in sorted(values.items())]
+
+
+class OwnerBrokerage:
+    """Keeps a short in-memory read cache independent of SEC, quotes and AI."""
+
+    def __init__(self, reader, *, monotonic=time.monotonic, now=utc_now):
+        self._reader = reader
+        self._monotonic, self._now = monotonic, now
+        self._lock = threading.Lock()
+        self._cached = None
+
+    def read(self):
+        cache = self._cached
+        if cache is not None and self._monotonic() < cache[0]:
+            return cache[1]
+        if not self._lock.acquire(blocking=False):
+            return brokerage_response("unavailable")
+        try:
+            cache = self._cached
+            if cache is not None and self._monotonic() < cache[0]:
+                return cache[1]
+            deadline = self._monotonic() + _READ_DEADLINE_SECONDS
+            try:
+                snapshot = self._snapshot(deadline)
+            except (ValueError, InvalidOperation, OverflowError):
+                snapshot = brokerage_response("unavailable")
+            ttl = _SNAPSHOT_TTL_SECONDS if snapshot["status"] == "available" else _FAILURE_TTL_SECONDS
+            self._cached = (self._monotonic() + ttl, snapshot)
+            return snapshot
+        finally:
+            self._lock.release()
+
+    def _snapshot(self, deadline):
+        now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
+        accounts = {}
+        for item in self._reader.accounts(deadline=deadline):
+            if item.get("kind") != "investment" or item.get("status") != "open" or item.get("is_paper") is not False:
+                continue
+            raw_id = _uuid(item.get("id"))
+            if raw_id is None:
+                raise ValueError("The provider supplied an invalid investment account identity.")
+            institution = _uuid(item.get("institution_id"))
+            institution_account = _text(item.get("institution_account_id"))
+            identity = (institution, institution_account) if institution and institution_account else (None, raw_id)
+            sync = _object(item.get("sync_status"))
+            stamp = _provider_time(sync.get("positions"), now)
+            existing = accounts.get(identity)
+            if existing is None or (stamp or "") > (existing[1] or ""):
+                accounts[identity] = (raw_id, stamp, item)
+        snapshots = [self._account(*entry, now, deadline) for entry in accounts.values()]
+        snapshots.sort(key=lambda entry: (entry["name"].casefold(), entry["id"]))
+        return brokerage_response("available", captured_at=self._now(), accounts=snapshots)
+
+    def _account(self, raw_id, sync_stamp, item, now, deadline):
+        positions, cash = None, None
+        position_clock, cash_clock = None, None
+        unsupported = 0
+        try:
+            rows, actual = self._reader.positions(raw_id, deadline=deadline)
+            parsed = [_position(row) for row in rows]
+            positions = [row for row in parsed if row is not None]
+            unsupported = len(rows) - len(positions)
+            if len({row["id"] for row in positions}) != len(positions):
+                positions, unsupported = None, 0
+            else:
+                position_clock = _provider_time(actual, now) or sync_stamp
+        except (ValueError, InvalidOperation, OverflowError):
+            pass
+        try:
+            cash = _cash(self._reader.cash(raw_id, deadline=deadline))
+            cash_clock = _provider_time(_object(item.get("sync_status")).get("balances"), now)
+        except (ValueError, InvalidOperation, OverflowError):
+            pass
+        return {"id": self._reader.account_id(raw_id), "name": _text(item.get("display_name")) or "Investment account",
+                "positions_as_of": position_clock, "cash_as_of": cash_clock, "positions": positions,
+                "cash": cash, "unsupported_positions": unsupported}
