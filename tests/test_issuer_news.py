@@ -1,0 +1,96 @@
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import unittest
+from unittest.mock import Mock
+
+from backend.issuer_news import IssuerNewsProvider, SOURCES, parse_headlines
+
+
+NOW = "2026-11-23T12:00:00Z"
+APPLE = "https://www.apple.com/au/newsroom/2026/11/sample-release/"
+NVIDIA = "https://nvidianews.nvidia.com/news/sample-release"
+ATOM = f"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Sample release</title>
+<updated>2026-11-20T02:00:00+02:00</updated><link href="{APPLE}"/>
+<link rel="enclosure" href="https://www.apple.com/image.jpg"/><content>Not retained</content></entry></feed>""".encode()
+RSS = f"""<rss><channel><item><title>Another release</title><link>{NVIDIA}</link>
+<pubDate>Fri, 20 Nov 2026 11:00:00 GMT</pubDate><description>Not retained</description></item></channel></rss>""".encode()
+
+
+class IssuerNewsTests(unittest.TestCase):
+    def test_projects_metadata_only_and_differentiates_update_from_publication(self):
+        apple, = parse_headlines("AAPL", ATOM, NOW)
+        self.assertEqual(apple, dict(symbol="AAPL", publisher=SOURCES["AAPL"].publisher, title="Sample release",
+                                     url=APPLE, timestamp="2026-11-20T00:00:00Z", timestamp_kind="updated"))
+        published = ATOM.replace(b"</updated>", b"</updated><published>2026-11-15T00:00:00Z</published>")
+        self.assertEqual(parse_headlines("AAPL", published, NOW)[0]["timestamp"], "2026-11-15T00:00:00Z")
+        nvidia, = parse_headlines("NVDA", RSS, NOW)
+        self.assertEqual(nvidia["timestamp_kind"], "published")
+        self.assertEqual(set(nvidia), set(apple))
+        self.assertNotIn("Not retained", str(apple) + str(nvidia))
+
+    def test_rejects_unbound_links_and_malformed_metadata(self):
+        for raw in (ATOM.replace(APPLE.encode(), b"https://www.apple.com.evil.example/newsroom/2026/11/x/"),
+                    ATOM.replace(APPLE.encode(), APPLE.encode() + b"?redirect=outside"),
+                    ATOM.replace(b"<feed", b"<!DOCTYPE feed><feed"),
+                    ATOM.replace(b"2026-11-20", b"2028-11-20"), b"x" * 1_000_001,
+                    RSS, ATOM.replace(b"<link href", b'<link href="https://example.com/"/><link href')):
+            with self.subTest(raw=raw[:50]), self.assertRaises(ValueError):
+                parse_headlines("AAPL", raw, NOW)
+
+    def test_duplicate_urls_and_empty_feed(self):
+        item = RSS.split(b"<channel>")[1].split(b"</channel>")[0]
+        result = parse_headlines("NVDA", b"<rss><channel>" + 2 * item + b"</channel></rss>", NOW)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(parse_headlines("NVDA", b"<rss><channel/></rss>", NOW), [])
+
+    def test_independent_coverage_cache_stale_expiry_and_retry(self):
+        clock = [1.0]
+        fetch = Mock(side_effect=lambda s: ATOM if s == SOURCES["AAPL"] else RSS)
+        provider = IssuerNewsProvider(fetcher=fetch, now=lambda: NOW, monotonic=lambda: clock[0])
+        self.addCleanup(provider.close)
+        first = provider.headlines(["AAPL", "NVDA"])
+        self.assertEqual([i["symbol"] for i in first["items"]], ["NVDA", "AAPL"])
+        first["items"][0]["title"] = "Caller changed only their copy"
+        self.assertEqual(provider.headlines(["NVDA"])["items"][0]["title"], "Another release")
+        self.assertEqual(fetch.call_count, 2)
+        clock[0] += 901
+
+        def partly_offline(source):
+            if source == SOURCES["NVDA"]:
+                raise OSError("offline")
+            return ATOM
+        fetch.side_effect = partly_offline
+        retained = provider.headlines(["AAPL", "NVDA"])
+        self.assertEqual([x["status"] for x in retained["sources"]], ["available", "stale"])
+        self.assertEqual(len(retained["items"]), 2)
+        provider.headlines(["NVDA"])
+        self.assertEqual(fetch.call_count, 4)
+        clock[0] += 86_400
+        expired = provider.headlines(["NVDA"])
+        self.assertEqual(expired["sources"][0]["status"], "unavailable")
+        self.assertEqual(expired["items"], [])
+
+    def test_concurrent_reads_share_acquisition(self):
+        entered, release = threading.Event(), threading.Event()
+        def waiting(source):
+            entered.set()
+            release.wait(2)
+            return RSS
+        fetch = Mock(side_effect=waiting)
+        provider = IssuerNewsProvider(fetcher=fetch, now=lambda: NOW)
+        self.addCleanup(provider.close)
+        with ThreadPoolExecutor(max_workers=3) as callers:
+            tasks = [callers.submit(provider.headlines, ["NVDA"]) for _ in range(3)]
+            self.assertTrue(entered.wait(1))
+            release.set()
+            self.assertTrue(all(t.result()["sources"][0]["status"] == "available" for t in tasks))
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_unsupported_symbols_make_no_provider_requests(self):
+        fetch = Mock()
+        p = IssuerNewsProvider(fetcher=fetch, now=lambda: NOW)
+        self.addCleanup(p.close)
+        for symbols in ([], ["OTHER"], ["NVDA", "NVDA"], ["GOOG", "AAPL", "NVDA"], "AAPL"):
+            with self.assertRaises(ValueError):
+                p.headlines(symbols)
+        fetch.assert_not_called()
