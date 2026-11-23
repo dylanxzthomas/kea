@@ -44,6 +44,10 @@ Listing and holding filings may include `notice_kind` on 8-K forms when SEC item
 
 Listing detail also returns `quarterly_metrics` in the same format as `annual_metrics`. Older readers can omit the added field from their decoding. A quarterly series shows up to twelve periods, bound to an original 10-Q or 10-Q/A with an inclusive interval of 77–105 days. Cumulative interim cash-flow periods stay outside these standalone quarters.
 
+Optional `balance_sheets` and `cash_flow_statements` use the same annual and quarterly report shapes as private Company Financials, with up to five annual and twelve interim periods. Balance sheets carry their observation date. Cash-flow periods carry both dates, including the issuer's reported three-, six- or nine-month intervals. The exact filing, accounting basis and currency remain attached. Reports only carry fields present in that filing at the given interval.
+
+An enriched `company_profile` can include optional `business_passages` from the current original annual report. This record carries `schema_version: "sec-business-passages-v1"`, `cik`, the exact `report` matching `business_report`, `retrieved_at`, `source_sha256`, and `passages`. Each passage has `text` and `truncated`. The supported keys are `business` and optional `revenue`. These are short excerpts from the issuer's filing and each quote links to that original. An annual report with no verified passage retains the ordinary source link.
+
 ## Private batched market prices
 
 `GET /owner/v1/quotes?symbols=AAPL,NVDA` returns `market-quote-batch-v1` with `quotes` in exactly the requested order. The request accepts distinct symbols from the private company directory and uses owner authentication. Each quote has the existing market fields, with `range: "1D"` and no chart points. A configured Alpaca IEX connector obtains missing snapshots in one provider call. A quote reports the trade timestamp and its feed. Change and change percentage use the provider's previous daily close when that basis is verified. Missing and unconfigured entries remain independently unavailable.

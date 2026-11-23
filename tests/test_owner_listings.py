@@ -133,6 +133,21 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(profile["business_report"]["accession"], FILING_ID)
         self.assertEqual(profile["business_report"]["form"], "10-K")
 
+    def test_wider_listing_reports_exact_balance_and_cash_flow_line_items(self):
+        concepts = self.responses[FACTS]["facts"]["us-gaap"]
+        report = concepts["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"][0]
+        instant = {k: v for k, v in report.items() if k != "start"}
+        concepts["Assets"] = {"units": {"USD": [{**instant, "val": 7850}]}}
+        concepts["NetCashProvidedByUsedInOperatingActivities"] = {"units": {"USD": [{**report, "val": 720}]}}
+        concepts["PaymentsToAcquirePropertyPlantAndEquipment"] = {"units": {"USD": [{**report, "val": 93}]}}
+        item = request(self.owner, DETAIL)[1]
+        balance = item["balance_sheets"]["annual"][0]
+        self.assertEqual((balance["as_of"], balance["values"], balance["accession"]), ("2025-12-31", {"assets": "7850"}, FILING_ID))
+        flow = item["cash_flow_statements"]["annual"][0]
+        self.assertEqual((flow["period_start"], flow["period_end"], flow["accession"]), ("2025-01-01", "2025-12-31", FILING_ID))
+        self.assertEqual(flow["values"], {"operating": "720", "capital_expenditure": "93"})
+        self.assertEqual(balance["filing_url"], flow["filing_url"])
+
     def test_unavailable_facts_preserve_original_filings_and_clock(self):
         self.responses[FACTS]["cik"] = 123
         status, value, _ = request(self.owner, DETAIL)
