@@ -24,6 +24,7 @@ FEATURE_SOURCES = {
     "reporting_reminder": ("App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift"),
     "reported_earnings_scorecard": ("App/AnalystCoverageViews.swift",),
     "saved_research_search": ("App/SavedResearchSearch.swift",),
+    "watchlist_research_sort": ("App/PrivateWatchlistViews.swift", "App/CompanyLatestReport.swift"),
 }
 
 
