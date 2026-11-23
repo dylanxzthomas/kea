@@ -36,11 +36,12 @@ import Foundation
         let tsmSchedule = schedule.filter { $0.symbol == "TSM" }
         precondition(schedule.count == 3 && tsmSchedule.count == 2 && tsmSchedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
         precondition(tsmSchedule.map(\.periodEnd) == ["2026-11-30", "2026-12-31"])
+        let amd = records.first { $0.symbol == "AMD" }!
         let broadcom = records.first { $0.symbol == "AVGO" }!
         let candidate = ResearchCompany(symbol: "AVGO", name: "Another issuer", cik: "0000000001")
         let base = [alphabet, company]
         let expanded = EarningsCalendarEvent.coveredCompanies(priority: base, directory: records)
-        precondition(expanded == base + [broadcom])
+        precondition(expanded == base + [amd, broadcom])
         precondition(EarningsCalendarEvent.coveredCompanies(priority: expanded, directory: records) == expanded)
         precondition(EarningsCalendarEvent.coveredCompanies(priority: base, directory: [candidate]) == base)
         precondition(EarningsCalendarEvent.issuerSchedule(companies: [candidate], now: now).isEmpty)
@@ -80,6 +81,19 @@ import Foundation
         precondition(releases.count == 1 && releases[0].id == identity && releases[0].kind == .release)
         precondition(releases[0].source?.absoluteString == url)
         precondition(EarningsCalendarEvent.releases(watch, companies: records.filter { $0 != company }, now: now).isEmpty)
+
+        let amdIdentity = "sec:\(amd.cik):0000002488-26-000002"
+        let amdURL = "https://www.sec.gov/Archives/edgar/data/2488/000000248826000002/results.htm"
+        let amdReceipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": timestamp,
+                                         "issuers": [["cik": amd.cik, "symbols": [amd.symbol], "state": "policy_unavailable", "checked_at": timestamp]],
+                                         "items": [["symbol": amd.symbol, "event_id": amdIdentity, "form": "8-K", "published_at": timestamp,
+                                                    "source_url": amdURL, "status": "filing_available", "notice_kind": "earnings_release"]]]
+        let amdWatch = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: amdReceipt))
+        try amdWatch.validate(companies: records, now: now)
+        let amdReleases = EarningsCalendarEvent.releases(amdWatch, companies: expanded, now: now)
+        precondition(amdReleases.count == 1 && amdReleases[0].id == amdIdentity && amdReleases[0].source?.absoluteString == amdURL)
+        precondition(EarningsCalendarEvent.inMonth(amdReleases, month: now, symbol: "AMD", upcoming: false, calendar: calendar).count == 1)
+        precondition(EarningsCalendarEvent.inMonth(amdReleases, month: now, symbol: "AVGO", upcoming: false, calendar: calendar).isEmpty)
 
         let duplicate = EarningsCalendarEvent(id: identity, symbol: "AAPL", date: now, kind: .filing, periodEnd: nil, source: nil)
         let combined = EarningsCalendarEvent.merge(releases: releases, filings: [duplicate])

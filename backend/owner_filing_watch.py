@@ -19,6 +19,8 @@ from .tsm_monthly_revenue import MAX_TSM_MONTHLY_BYTES, extract_tsm_monthly_reve
 
 
 WATCH_SYMBOLS = ("NVDA", "AAPL", "GOOG", "TSM", "ANT")
+PEER_WATCH_SYMBOLS = ("AMD", "AVGO")
+WATCH_BATCHES = (WATCH_SYMBOLS, PEER_WATCH_SYMBOLS)
 WATCH_INTERVAL = timedelta(minutes=30)
 RETRY_INTERVAL = timedelta(minutes=15)
 MAX_ITEMS = 100
@@ -184,8 +186,6 @@ class OwnerFilingWatch:
     def _checked(self, state):
         started = state["started_at"] or self.now()
         window = _stamp(_instant(started).replace(hour=0, minute=0, second=0, microsecond=0))
-        previous = {"schema": BASELINE_SCHEMA, "issuers": state["baseline"]}
-        config = DisclosureCheckConfig(WATCH_SYMBOLS, self.source_basis, previous)
         monthly_candidates = []
         notice_kinds = {}
         overflow_by_issuer = {}
@@ -199,8 +199,17 @@ class OwnerFilingWatch:
             overflow_by_issuer[cik] = rows
             notice_kinds.update(_sec_notice_kinds(cik, recent, rows))
 
-        receipt = check_disclosures(config, sec_client=self.sec_client, now=self.now,
-                                    observe_network_window=observe_network_window, observe_network_overflow=observe_network_overflow)
+        observations = []
+        # Each batch keeps the normal five-symbol receipt bound and its own deadline.
+        # A new metadata issuer gets a baseline without changing the curated policies.
+        for batch in WATCH_BATCHES:
+            ciks = {COMPANY_BY_SYMBOL[symbol]["cik"] for symbol in batch}
+            previous = {"schema": BASELINE_SCHEMA, "issuers": {
+                cik: identifiers for cik, identifiers in state["baseline"].items() if cik in ciks}}
+            receipt = check_disclosures(DisclosureCheckConfig(batch, self.source_basis, previous),
+                                        sec_client=self.sec_client, now=self.now,
+                                        observe_network_window=observe_network_window, observe_network_overflow=observe_network_overflow)
+            observations.extend((group, receipt) for group in receipt["results"])
         completed = self.now()
         current_time, watch_start = _instant(completed), _instant(started)
         recent_from = current_time - timedelta(days=7)
@@ -221,7 +230,7 @@ class OwnerFilingWatch:
         first_gaps = {cik: stamp for cik, stamp in (first_gaps.items() if isinstance(first_gaps, dict) else ())
                       if cik not in next_baseline and valid_iso_timestamp(stamp)
                       and watch_start <= _instant(stamp) <= current_time}
-        for group in receipt["results"]:
+        for group, receipt in observations:
             cik = group["company_cik"]
             scope = {"schema": receipt["schema"], "scope": receipt["scope"], "results": [group],
                      "next_baseline": {"schema": BASELINE_SCHEMA, "issuers": {
@@ -437,7 +446,9 @@ class OwnerFilingWatch:
 
     def tick(self, assistant):
         state = self._load()
-        if state["next_check_at"] is None or _instant(self.now()) >= _instant(state["next_check_at"]):
+        known = {symbol for issuer in state["issuers"] for symbol in issuer["symbols"]}
+        added_issuers = any(symbol not in known for batch in WATCH_BATCHES for symbol in batch)
+        if added_issuers or state["next_check_at"] is None or _instant(self.now()) >= _instant(state["next_check_at"]):
             state = self._checked(state)
             self._save(state)
         # Apply the same stable priority when restarting with pending work.

@@ -12,7 +12,7 @@ from backend.assistant_api import PrivateAssistantService
 from backend.documents import DocumentError
 from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
-from backend.owner_filing_watch import OwnerFilingWatch, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
+from backend.owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp
 from backend.owner_jobs import MAX_QUEUED, JobStore
 from backend.research import _instant
 from backend.research_api import COMPANY_BY_SYMBOL
@@ -23,6 +23,9 @@ from tests.test_disclosure_check import BASIS, SEC
 from tests.test_filing_watch import AAPL, NVDA, filing_id, fixture, watched
 from tests.test_owner_api import fixture as draft_fixture
 from tests.test_tsm_monthly_revenue import _report, _response
+
+
+MONITORED_SYMBOLS = (*WATCH_SYMBOLS, *PEER_WATCH_SYMBOLS)
 
 
 class OwnerFilingWatchTests(unittest.TestCase):
@@ -48,7 +51,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.sec.snapshots = {
             COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, rows if symbol == "NVDA" else [],
                                                         retrieved=self.now(), acquisition=acquisition)
-            for symbol in WATCH_SYMBOLS
+            for symbol in MONITORED_SYMBOLS
         }
         self.watch().tick(self.service)
 
@@ -104,6 +107,47 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.assertNotIn("first_check_gaps", watch._load())
         self.generation.submit.assert_not_called()
 
+    def test_upgrade_adds_peer_baselines_and_automatic_notices_without_admitting_research(self):
+        self.first()
+        watch = self.watch()
+        checkpoint = watch._load()
+        peers = {symbol: COMPANY_BY_SYMBOL[symbol]["cik"] for symbol in PEER_WATCH_SYMBOLS}
+        checkpoint["issuers"] = [row for row in checkpoint["issuers"] if row["cik"] not in peers.values()]
+        for table in ("baseline", "last_verified_checks"):
+            for cik in peers.values():
+                checkpoint[table].pop(cik)
+        watch._save(checkpoint)
+        self.assertGreater(checkpoint["next_check_at"], self.now())
+        for symbol, cik in peers.items():
+            self.sec.snapshots[cik] = fixture(symbol, [(1, "10-Q", "2026-11-18T19:30:00Z", "old.htm")], retrieved=self.now())
+        watch.tick(self.service)
+        upgraded = watch._load()
+        self.assertEqual(upgraded["started_at"], checkpoint["started_at"])
+        self.assertEqual({cik: upgraded["baseline"][cik] for cik in checkpoint["baseline"]}, checkpoint["baseline"])
+        self.assertEqual({row["symbols"][0] for row in upgraded["issuers"]}, set(MONITORED_SYMBOLS))
+        self.assertEqual({row["state"] for row in upgraded["issuers"] if row["cik"] in peers.values()}, {"baseline"})
+        self.assertEqual({item["symbol"] for item in upgraded["items"]}, {"NVDA", *PEER_WATCH_SYMBOLS})
+        self.generation.submit.assert_not_called()
+
+        self.clock += timedelta(minutes=30)
+        self.sec.snapshots = {
+            COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
+                symbol, [(2, "8-K", "2026-11-18T20:20:00Z", "results.htm")] if symbol in peers else [], retrieved=self.now())
+            for symbol in MONITORED_SYMBOLS
+        }
+        for cik in peers.values():
+            self.sec.snapshots[cik].payload["filings"]["recent"]["items"] = ["2.02,9.01"]
+        self.watch().tick(self.service)
+        notices = {row["symbol"]: row for row in self.watch().snapshot(self.service)["items"]
+                   if row.get("notice_kind") == "earnings_release"}
+        self.assertEqual(set(notices), set(peers))
+        for symbol, cik in peers.items():
+            self.assertEqual(notices[symbol]["event_id"], filing_id(cik, 2))
+            self.assertEqual(notices[symbol]["status"], "filing_available")
+            self.assertIsNone(notices[symbol]["version_id"])
+            self.assertTrue(notices[symbol]["source_url"].startswith(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/"))
+        self.generation.submit.assert_not_called()
+
     def test_curated_filing_outside_first_100_recovers_once_after_cached_poll(self):
         self.first()
         first_clock = self.now()
@@ -130,7 +174,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.tick_at(30, rows)
         self.assertEqual(self.jobs.research_for_filing(filing_id(NVDA, 3)), (queued,))
         self.generation.submit.assert_called_once()
-        self.assertEqual(len(self.sec.calls), len(WATCH_SYMBOLS) * 4)
+        self.assertEqual(len(self.sec.calls), len(MONITORED_SYMBOLS) * 4)
 
     def test_first_full_snapshot_does_not_backfill_eligible_overflow(self):
         routine = self.routine_window(stamp="2026-11-18T19:55:00Z")
@@ -155,7 +199,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
                                  source_basis=BASIS, policies=(policy,), now=self.now,
                                  budget_snapshot=lambda: {"remaining_usd": self.balance})
-        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in MONITORED_SYMBOLS}
         watch.tick(self.service)
         self.clock += timedelta(minutes=30)
         first_100 = self.routine_window()
@@ -165,7 +209,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
                     (6, "8-K", "2026-11-18T20:00:00Z", "equal-boundary.htm"),
                     (7, "8-K", "2026-11-18", "date-only.htm")]
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, first_100 + overflow if symbol == "NVDA" else [], retrieved=self.now())
-                              for symbol in WATCH_SYMBOLS}
+                              for symbol in MONITORED_SYMBOLS}
         self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["5.02"] * 101 + ["2.02,9.01"] * 4
         watch.tick(self.service)
         self.generation.submit.assert_called_once()
@@ -178,7 +222,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
                                     budget_snapshot=lambda: {"remaining_usd": self.balance})
 
         def poll(nvda, aapl):
-            self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+            self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now()) for symbol in MONITORED_SYMBOLS}
             self.sec.snapshots[NVDA], self.sec.snapshots[AAPL] = nvda, aapl
             watch().tick(self.service)
 
@@ -347,7 +391,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         def poll(minutes, rows):
             self.clock += timedelta(minutes=minutes)
             self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
-                symbol, rows if symbol == "TSM" else [], retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+                symbol, rows if symbol == "TSM" else [], retrieved=self.now()) for symbol in MONITORED_SYMBOLS}
             watch().tick(self.service)
 
         poll(0, [])
@@ -377,7 +421,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
                 .replace("2028", "2026").replace("2027", "2025"))
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
             symbol, [(8, filing.form, filing.published_at, filing.primary_filename)] if symbol == "TSM" else [],
-            retrieved=self.now()) for symbol in WATCH_SYMBOLS}
+            retrieved=self.now()) for symbol in MONITORED_SYMBOLS}
         documents = Mock()
         documents._acquire.return_value = (_response(html, filing), self.now())
         watch = OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec,
@@ -395,14 +439,14 @@ class OwnerFilingWatchTests(unittest.TestCase):
                                  source_basis=BASIS, policies=(watched("NVDA", form="8-K"),), now=self.now,
                                  budget_snapshot=lambda: {"remaining_usd": self.balance})
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now())
-                              for symbol in WATCH_SYMBOLS}
+                              for symbol in MONITORED_SYMBOLS}
         watch.tick(self.service)
         self.clock += timedelta(minutes=30)
         rows = [(2, "8-K", "2026-11-18T20:10:00Z", "results.htm"),
                 (3, "8-K", "2026-11-18T20:11:00Z", "officer.htm"),
                 (4, "8-K", "2026-11-18T20:12:00Z", "unclassified.htm")]
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, rows if symbol == "NVDA" else [], retrieved=self.now())
-                              for symbol in WATCH_SYMBOLS}
+                              for symbol in MONITORED_SYMBOLS}
         self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02,9.01", "5.02,9.01", "not item codes"]
         watch.tick(self.service)
         items = {item["event_id"]: item for item in watch.snapshot(self.service)["items"]}
@@ -422,7 +466,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         policy = replace(periodic, rules=(*periodic.rules, replace(earnings, rule_id="authored-earnings")))
         poll = self.watch(policy=policy)
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, [], retrieved=self.now())
-                              for symbol in WATCH_SYMBOLS}
+                              for symbol in MONITORED_SYMBOLS}
         poll.tick(self.service)
         # Simulate two free job slots without preferring this new poll over
         # requests that were already accepted by the durable worker.
@@ -463,7 +507,7 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.sec.snapshots = {
             COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
                 symbol, [(8, "8-K", published, "cover.htm")] if symbol == "AAPL" else [], retrieved=self.now())
-            for symbol in WATCH_SYMBOLS
+            for symbol in MONITORED_SYMBOLS
         }
         def watch():
             return OwnerFilingWatch(path=self.path, research_db=self.research, sec_client=self.sec, source_basis=BASIS,

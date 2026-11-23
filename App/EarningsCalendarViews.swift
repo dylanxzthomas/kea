@@ -36,9 +36,11 @@ struct EarningsCalendarEvent: Identifiable {
     private static let broadcomCIK = "0001730168"
 
     static func coveredCompanies(priority: [ResearchCompany], directory: [ResearchCompany]) -> [ResearchCompany] {
-        guard let broadcom = directory.first(where: { $0.symbol == "AVGO" && $0.cik == broadcomCIK }),
-              !priority.contains(where: { $0.symbol == broadcom.symbol }) else { return priority }
-        return priority + [broadcom]
+        let peers = [("AMD", "0000002488"), ("AVGO", broadcomCIK)]
+        return priority + peers.compactMap { symbol, cik in
+            guard !priority.contains(where: { $0.symbol == symbol }) else { return nil }
+            return directory.first { $0.symbol == symbol && $0.cik == cik }
+        }
     }
 
     /// Issuer schedules checked November 23, 2026. Each source can publish revisions.
@@ -208,7 +210,7 @@ struct EarningsCalendarView: View {
     }
     private var request: Request? {
         guard owner.isConnected, !sample else { return nil }
-        return Request(session: owner.sessionID, companies: owner.priorityCompanies, attempt: attempt)
+        return Request(session: owner.sessionID, companies: companies, attempt: attempt)
     }
     private var currentReport: Report? {
         guard let request, report?.request == request else { return nil }

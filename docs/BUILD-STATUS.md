@@ -44,7 +44,7 @@ The Watchlist digest combines original issuer headlines with SEC events and rese
 
 The Broadcom calendar walkthrough verified the December 9 call time and a day-before reminder option, opened the exact investor announcement and returned to the same December and company filter. No reminder was scheduled in that walkthrough.
 
-Opus’s comparison of two same-company cash flow periods is in Financials. It uses matching reporting intervals and shows the source for each period. The independent Foundation test passed 73 assertions, including unsupported durations, missing amounts, signed changes and exact filing references. The integrated simulator test is pending.
+Opus’s comparison of two same-company cash flow periods is in Financials. It uses matching reporting intervals and shows the source for each period. The independent Foundation test passed 73 assertions, including unsupported durations, missing amounts, signed changes and exact filing references. The simulator compared TSMC FY2025 and FY2024 using authored statement values, showed the calculated annual difference and opened the shared 20-F. Both periods remained selected after returning from the source.
 
 ## November 22 private iPhone build
 
