@@ -23,10 +23,8 @@ struct EarningsCallEntry: View {
             } else {
                 Text("Call transcripts are unavailable. Earnings releases may be included in company filings.")
                     .font(.footnote).foregroundStyle(Palette.muted)
-                if let index = company.edgarURL {
-                    Link("Browse \\(company.symbol) filings on EDGAR", destination: index)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
-                }
+                Button("View earnings documents") { reading = true }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
             }
         }
         .sheet(isPresented: $reading) {
@@ -151,7 +149,7 @@ private struct SampleCallReader: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Fictional sample for \\(company.symbol). Kea wrote this example dialogue.")
+                    Text("Fictional sample for \(company.symbol). Kea wrote this example dialogue.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     Picker("Call section", selection: $section) {
                         ForEach(CallPart.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -171,7 +169,7 @@ private struct SampleCallReader: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
             .canvasBackground()
-            .navigationTitle("\\(company.symbol) sample call")
+            .navigationTitle("\(company.symbol) sample call")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Search this call")
             .toolbar {
