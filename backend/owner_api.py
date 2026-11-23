@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from .earnings_headline import PEER_EARNINGS_SYMBOLS
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
@@ -135,10 +136,14 @@ class OwnerResearchService:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
-    def financials(self, symbol, *, extended=False):
+    def financials(self, symbol, *, extended=False, peer_earnings=False):
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
-        return self.financial_history.history(symbol, extended=extended)
+        result = self.financial_history.history(symbol, extended=extended)
+        if not peer_earnings and symbol in PEER_EARNINGS_SYMBOLS:
+            # Older iPhone builds reject unfamiliar issuers in the optional archive.
+            return {field: value for field, value in result.items() if field != "earnings_releases"}
+        return result
 
     def market(self, symbol, period):
         if self.market_data is None:
@@ -237,7 +242,9 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                             or ("history" in values and values["history"] != ["extended"])):
                         raise ValueError()
                     try:
-                        self.send_json(200, service.financials(values["symbol"][0], extended="history" in values))
+                        peer_earnings = self.headers.get_all("Kea-Earnings-Archive", []) == ["2"]
+                        self.send_json(200, service.financials(values["symbol"][0], extended="history" in values,
+                                                               peer_earnings=peer_earnings))
                     except FinancialHistoryBusy:
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)
                     except Exception:

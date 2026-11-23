@@ -7,11 +7,13 @@ from unittest.mock import Mock, patch
 
 from backend.earnings_headline import extract_earnings_headline
 from backend.financial_history import OwnerFinancialHistory
+from backend.owner_api import OwnerResearchService
 from backend.owner_earnings_archive import OwnerEarningsArchive
 from backend.research_api import SECClient
-from tests.test_earnings_headline import _ACQUIRED, _ALPHABET, _NVIDIA, _alphabet_statement, _nvidia_statement, _response, _source
+from tests.test_earnings_headline import _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _NVIDIA, _alphabet_statement, _nvidia_statement, _peer_statement, _response, _source
 from tests.test_financial_history import REVENUE, fact, payload
 from tests.test_filing_watch import fixture
+from tests.test_owner_api import TOKEN, request
 
 
 NOW = "2026-11-23T14:00:00Z"
@@ -32,6 +34,32 @@ def report(cik=_NVIDIA, *, number=None, end=None):
 class OwnerEarningsArchiveTests(unittest.TestCase):
     def directory(self):
         return Path(self.enterContext(TemporaryDirectory())).resolve()
+
+    def test_peer_releases_require_the_supported_client_header_and_preserve_other_financials(self):
+        sec = Mock(spec=SECClient)
+        sec.monotonic = lambda: 10
+        sec.company_facts.side_effect = lambda cik, **_: payload(cik)
+        history = OwnerFinancialHistory(sec, receipt_dir=self.directory(), now=lambda: NOW)
+        history.earnings_archive.retain_verified(report())
+        service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=history)
+        auth, accept = "Authorization: Bearer " + TOKEN, "Kea-Earnings-Archive: 2"
+        for cik, symbol in ((_AMD, "AMD"), (_BROADCOM, "AVGO")):
+            source = _source(cik)
+            parsed = extract_earnings_headline(source, _response(source, _peer_statement(amd=cik == _AMD)), retrieved_at=_ACQUIRED)
+            archive = history.earnings_archive.retain_verified(parsed)
+            target = f"/owner/v1/financials?symbol={symbol}&history=extended"
+            legacy_status, legacy, _ = request(service, target)
+            peer_status, peer, _ = request(service, target, headers=[auth, accept])
+            self.assertEqual((legacy_status, peer_status), (200, 200))
+            self.assertNotIn("earnings_releases", legacy)
+            self.assertEqual(peer.pop("earnings_releases"), archive)
+            self.assertEqual(peer, legacy)
+            for headers in ([auth, accept, accept], [auth, "Kea-Earnings-Archive: 3"]):
+                self.assertEqual(request(service, target, headers=headers)[:2], (200, legacy))
+            self.assertEqual(request(service, target, headers=[accept])[0], 401)
+        nvidia = "/owner/v1/financials?symbol=NVDA"
+        self.assertIn("earnings_releases", request(service, nvidia)[1])
+        self.assertEqual(request(service, nvidia, headers=[auth, accept])[:2], request(service, nvidia)[:2])
 
     def test_store_survives_restart_retains_distinct_last_four_and_preserves_clock(self):
         root = self.directory()

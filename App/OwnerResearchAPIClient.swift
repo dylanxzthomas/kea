@@ -97,7 +97,8 @@ final class OwnerResearchAPIClient {
         guard ResearchCompanyValidator.validSymbol(company.symbol) else { throw OwnerResearchError.invalidResponse }
         var query = [URLQueryItem(name: "symbol", value: company.symbol)]
         if depth == .extended { query.append(.init(name: "history", value: depth.rawValue)) }
-        let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: query)
+        let value: OwnerFinancialHistory = try await get(path: "owner/v1/financials", query: query,
+                                                         headers: ["Kea-Earnings-Archive": "2"])
         try value.validate(for: company, depth: depth)
         return value
     }
@@ -203,16 +204,18 @@ final class OwnerResearchAPIClient {
         }
     }
 
-    private func get<T: Decodable>(path: String, query: [URLQueryItem] = []) async throws -> T {
-        try await send(method: "GET", path: path, query: query, accepted: [200])
+    private func get<T: Decodable>(path: String, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> T {
+        try await send(method: "GET", path: path, query: query, headers: headers, accepted: [200])
     }
 
-    private func send<T: Decodable>(method: String, path: String, query: [URLQueryItem] = [], body: Data? = nil, accepted: Set<Int>) async throws -> T {
+    private func send<T: Decodable>(method: String, path: String, query: [URLQueryItem] = [],
+                                     headers: [String: String] = [:], body: Data? = nil, accepted: Set<Int>) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw OwnerResearchError.invalidConnection }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.httpMethod = method
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + sessionToken, forHTTPHeaderField: "Authorization")
         if let body {

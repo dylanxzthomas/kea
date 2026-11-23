@@ -158,6 +158,20 @@ private final class OwnerOfflineHTTP: URLProtocol {
         check(OwnerOfflineHTTP.captured.count == 3 && OwnerOfflineHTTP.captured.allSatisfy { $0.value(forHTTPHeaderField:"Authorization") == "Bearer "+token && $0.value(forHTTPHeaderField:"Cookie") == nil && $0.url?.absoluteString.contains(token) == false }, "Token is header-only on scoped requests; no cookies")
 
         let issuer = value.company.researchCompany
+        let calendarIssuer = companies.companies.first { $0.symbol == "NVDA" }!.researchCompany
+        OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: [
+            "schema_version": "financial-history-v1", "symbol": calendarIssuer.symbol, "cik": calendarIssuer.cik,
+            "status": "unavailable", "retrieved_at": NSNull(),
+            "source_url": "https://data.sec.gov/api/xbrl/companyfacts/CIK\(calendarIssuer.cik).json",
+            "metrics": OwnerFinancialHistory.Metric.ID.core.map { metric in
+                ["id": metric.rawValue, "label": metric.label, "status": "unavailable", "accounting_basis": NSNull(),
+                 "taxonomy": NSNull(), "concept": NSNull(), "unit": NSNull(), "annual": [], "quarterly": []] as [String: Any]
+            },
+        ])
+        let oldFinancials = try await api.financialHistory(company: calendarIssuer, depth: .extended)
+        let financialRequest = OwnerOfflineHTTP.captured.last!
+        check(oldFinancials.earningsReleases == nil && financialRequest.value(forHTTPHeaderField: "Kea-Earnings-Archive") == "2"
+              && financialRequest.url?.query == "symbol=NVDA&history=extended", "Peer archive capability preserves the existing Financials route and accepts older responses")
         let event = "sec:\(issuer.cik):0001045810-26-999999"
         let item: [String: Any] = [
             "symbol": issuer.symbol, "event_id": event, "form": "10-Q",
