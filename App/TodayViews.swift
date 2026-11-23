@@ -51,22 +51,23 @@ struct TodayView: View {
     private var filterBinding: Binding<TodayFilter> { Binding(get: { filter }, set: { filterRaw = $0.rawValue }) }
     private var showsWatchedCompanies: Bool { PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode) }
     private var privateDeskOnly: Bool { owner.isConnected && store.mode == nil }
-    private var featuredFiling: TodayFiling? {
-        guard showsWatchedCompanies else { return nil }
+    private var watchlistFilings: [TodayFiling] {
+        guard showsWatchedCompanies else { return [] }
         let followed = PrivateWatchlistSelection.load(privateWatchlist, defaults: owner.priorityCompanies)
             .resolved(in: owner.companies)
-        return latestFiling.featured(companies: owner.companies, followed: followed, session: owner.sessionID)
+        return latestFiling.highlights(companies: owner.companies, followed: followed, session: owner.sessionID)
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                let filings = watchlistFilings
                 VStack(alignment: .leading, spacing: 14) {
                     TodayHeader()
                         // Always present, so the read is tied to Today itself and not to the card it may show.
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
-                    TodayFilingSection(filing: featuredFiling, notRefreshed: latestFiling.notRefreshed)
+                    TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     if showsWatchedCompanies { watchedCompanies }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
@@ -76,7 +77,7 @@ struct TodayView: View {
                 }
                 .padding(.bottom, 8)
                 // Only a filing arriving, changing or clearing animates here: a short fade, nothing with Reduce Motion.
-                .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: featuredFiling?.item.id)
+                .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: filings.map(\.item.id))
                 .id("top")
 
                 Section {
@@ -380,18 +381,28 @@ struct TodayFiling: Equatable {
     /// Prefer a ready brief or a verified figure for a followed issuer. An original notice
     /// gives the reader a source when no verified figure or brief is available.
     /// `receipt` must already have passed `validate`.
-    static func select(from receipt: OwnerFilingWatch, companies: [ResearchCompany], followed: [ResearchCompany],
-                       session: UUID, readAt: Date) -> TodayFiling? {
+    static func highlights(from receipt: OwnerFilingWatch, companies: [ResearchCompany], followed: [ResearchCompany],
+                           session: UUID, readAt: Date) -> [TodayFiling] {
         let followedIssuers = Set(followed.filter { selection in
             companies.contains { $0.symbol == selection.symbol && $0.cik == selection.cik }
         }.map(\.cik))
-        let watchedSymbols = Set(receipt.issuers.filter { followedIssuers.contains($0.cik) }.flatMap { issuer in
-            issuer.symbols.filter { symbol in companies.contains { $0.symbol == symbol && $0.cik == issuer.cik } }
-        })
-        guard let item = receipt.lead(now: readAt, matching: { watchedSymbols.contains($0.symbol) }, allowingNotice: true),
-              let company = companies.first(where: { $0.symbol == item.symbol }) else { return nil }
-        let figure = item.verifiedMonthlyRevenue(now: readAt).map(Figure.month) ?? item.verifiedRevenue(now: readAt).map(Figure.quarter)
-        return TodayFiling(item: item, company: company, figure: figure, session: session, readAt: readAt)
+        let watchedCompanies = companies.filter { company in
+            followedIssuers.contains(company.cik) &&
+                receipt.issuers.contains { $0.cik == company.cik && $0.symbols.contains(company.symbol) }
+        }
+        var remaining = followedIssuers
+        var results: [TodayFiling] = []
+        while results.count < 3,
+              let item = receipt.lead(now: readAt, matching: { item in
+                  watchedCompanies.contains { $0.symbol == item.symbol && remaining.contains($0.cik) }
+              }, allowingNotice: true),
+              let company = watchedCompanies.first(where: { $0.symbol == item.symbol }) {
+            let figure = item.verifiedMonthlyRevenue(now: readAt).map(Figure.month) ??
+                item.verifiedRevenue(now: readAt).map(Figure.quarter)
+            results.append(TodayFiling(item: item, company: company, figure: figure, session: session, readAt: readAt))
+            remaining.remove(company.cik)
+        }
+        return results
     }
 
     /// Only the connected session that read this receipt may show it.
@@ -430,9 +441,9 @@ final class TodayFilingModel: ObservableObject {
     func watch(for session: UUID) -> OwnerFilingWatch? {
         receipt?.session == session ? receipt?.watch : nil
     }
-    func featured(companies: [ResearchCompany], followed: [ResearchCompany], session: UUID) -> TodayFiling? {
-        guard let receipt, receipt.session == session else { return nil }
-        return TodayFiling.select(from: receipt.watch, companies: companies, followed: followed, session: session, readAt: receipt.readAt)
+    func highlights(companies: [ResearchCompany], followed: [ResearchCompany], session: UUID) -> [TodayFiling] {
+        guard let receipt, receipt.session == session else { return [] }
+        return TodayFiling.highlights(from: receipt.watch, companies: companies, followed: followed, session: session, readAt: receipt.readAt)
     }
     private var policy = TodayFilingReadPolicy()
     private var reading: (session: UUID, attempt: UUID)?
@@ -499,22 +510,41 @@ private struct TodayFilingReader: View {
     }
 }
 
-/// The card itself, or nothing: disconnected, first-run and no-result Today are unchanged.
+/// A short watchlist summary above the company list. The digest supplies the complete timeline.
 private struct TodayFilingSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
-    let filing: TodayFiling?
+    let filings: [TodayFiling]
     let notRefreshed: Bool
 
     var body: some View {
-        if let filing, filing.isCurrent(connected: owner.isConnected, session: owner.sessionID) {
-            TodayFilingCard(filing: filing, briefTitle: briefTitle(filing), notRefreshed: notRefreshed) {
-                router.updates = [.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id)]
-                router.show(.updates)
+        if let first = filings.first, first.isCurrent(connected: owner.isConnected, session: owner.sessionID) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "What changed")
+                TodayFilingCard(filing: first, briefTitle: briefTitle(first), notRefreshed: notRefreshed) {
+                    open(first)
+                }
+                ForEach(filings.dropFirst(), id: \.item.id) { filing in
+                    TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: true) {
+                        open(filing)
+                    }
+                }
+                Button {
+                    router.updates = [.investorDigest]
+                    router.show(.updates)
+                } label: {
+                    Label("Watchlist digest", systemImage: "list.bullet.rectangle")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("today.watchlistDigest")
             }
-            // Fades in place; Today's header animates the insertion (no travel, none with Reduce Motion).
             .transition(.opacity)
         }
+    }
+
+    private func open(_ filing: TodayFiling) {
+        router.updates = [.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id)]
+        router.show(.updates)
     }
 
     /// The exact private brief's title, only when this device can already read that version:
@@ -533,6 +563,7 @@ private struct TodayFilingCard: View {
     let filing: TodayFiling
     let briefTitle: String?
     let notRefreshed: Bool
+    var compact = false
     let open: () -> Void
 
     private struct Reported {
@@ -604,7 +635,9 @@ private struct TodayFilingCard: View {
                 Image(systemName: "bell").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Watchlist filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    if !compact {
+                        Text("Watchlist filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    }
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -631,7 +664,7 @@ private struct TodayFilingCard: View {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.faint)
                     .padding(.top, 8).accessibilityHidden(true)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, compact ? 8 : 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -644,7 +677,7 @@ private struct TodayFilingCard: View {
         .accessibilityHint("Opens this filing in Updates")
         // A replaced element does not inherit the button's role.
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("today.latestFiling")
+        .accessibilityIdentifier(compact ? "today.watchlistFiling.\(item.symbol)" : "today.latestFiling")
         .padding(.horizontal, 12)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }

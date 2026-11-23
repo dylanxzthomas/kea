@@ -32,7 +32,7 @@
         let session = UUID(), other = UUID()
         func select(_ w: OwnerFilingWatch, companies: [ResearchCompany] = ResearchCompany.initial,
                     followed: [ResearchCompany] = ResearchCompany.initial) -> TodayFiling? {
-            TodayFiling.select(from: w, companies: companies, followed: followed, session: session, readAt: now)
+            TodayFiling.highlights(from: w, companies: companies, followed: followed, session: session, readAt: now).first
         }
         let ready = item("NVDA", "0001045810", "000011", form: "10-Q", published: "2026-10-20T20:00:00Z", status: "ready", revenue: false, ready: true)
         let release = item("AAPL", "0000320193", "000101", published: "2026-10-30T20:30:00Z", status: "queued", revenue: true)
@@ -80,6 +80,14 @@
         let googleNotice = item("GOOG", alphabet.cik, "000201", form: "10-Q", published: "2026-10-31", status: "filing_available", revenue: false)
         let google = try watch([googleNotice], issuers: [issuer])
         check(select(google, followed: [alphabet])?.item.symbol == "GOOG", "the second share class follows the same registered SEC issuer")
+
+        let combined = try watch([plain, release, ready, googleNotice], issuers: issuers + [issuer])
+        let followed = [apple, nvidia, alphabet, ResearchCompany.initial.first { $0.symbol == "GOOG" }!]
+        let highlights = TodayFiling.highlights(from: combined, companies: ResearchCompany.initial, followed: followed,
+                                                session: session, readAt: now)
+        check(highlights.map(\.item.symbol) == ["AAPL", "NVDA", "GOOG"], "one ranked event per followed issuer, even with two share classes")
+        check(highlights.map(\.item.id) == [releaseID, onlyReady!.item.id, select(google)!.item.id],
+              "each highlight has its own exact original event")
 
         // Session binding.
         check(lead?.isCurrent(connected: true, session: session) == true, "the session that read it may show it")
