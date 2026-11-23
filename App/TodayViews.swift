@@ -221,13 +221,10 @@ struct TodayView: View {
     }
 
     private var watchedCompanies: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            let companies = owner.priorityCompanies
-            SectionHeader(title: companies.isEmpty ? "Companies" : "Watched companies",
-                          trailing: ("Browse all", { router.companies = []; router.show(.companies) }))
-            if !companies.isEmpty {
-                Text("Latest reported revenue").font(.footnote).foregroundStyle(Palette.muted)
-            }
+        PrivateWatchlistSection(watch: latestFiling.watch(for: owner.sessionID), browse: {
+            router.companies = []
+            router.show(.companies)
+        }) { companies in
             ForEach(companies) { company in
                 TodayRevenueRow(company: company, watch: latestFiling.watch(for: owner.sessionID), refresh: filingRefresh)
                     .id(RevenueIdentity(session: owner.sessionID, company: company))
