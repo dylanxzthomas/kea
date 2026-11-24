@@ -105,8 +105,71 @@ struct IssuerEarningsRelease: Identifiable {
     let revenue: OwnerFilingWatch.VerifiedRevenue
     let eps: OwnerFilingWatch.VerifiedEPS?
     let outlook: OwnerFilingWatch.VerifiedOutlook?
+    /// Broadcom's own approximate revenue point for the next quarter, from this release. Nil when absent, unverified, or
+    /// when the archive and monitor copies of this release disagree.
+    var guidance: OwnerFilingWatch.VerifiedBroadcomGuidance? = nil
+    /// This quarter's actual revenue against an earlier release's guidance for exactly this quarter.
+    var priorGuidance: GuidanceComparison? = nil
 
     var id: String { item.eventId }
+
+    /// Actual USD revenue against a single earlier management point for the same exact quarter end. No range is
+    /// invented around the point, and non-GAAP margin guidance is never compared with reported results.
+    struct GuidanceComparison: Equatable {
+        let actualMillions: Decimal
+        let guidedMillions: Decimal
+        let periodEnd: String
+        let guidancePublishedAt: String
+        let guidanceExhibit: URL
+        var differenceMillions: Decimal { actualMillions - guidedMillions }
+    }
+
+    /// "USD 29.591B" from reported millions; "+USD 191M" for a signed difference.
+    static func usd(_ millions: Decimal, signed: Bool = false, locale: Locale) -> String {
+        let magnitude = abs(millions)
+        let billions = magnitude >= 1_000
+        let digits = (billions ? magnitude / 1_000 : magnitude).formatted(.number.precision(.fractionLength(0...3)).locale(locale))
+        let sign = millions < 0 ? "-" : signed && millions > 0 ? "+" : ""
+        return "\(sign)USD \(digits)\(billions ? "B" : "M")"
+    }
+
+    /// True once the guided quarter has ended: a dated, expired forecast kept for research.
+    static func expired(_ guidance: OwnerFilingWatch.VerifiedBroadcomGuidance, now: Date) -> Bool {
+        guard let end = OwnerFinancialHistory.calendarDay(guidance.targetPeriodEnd) else { return true }
+        return now >= end.addingTimeInterval(86_400)
+    }
+
+    /// An earlier point qualifies only from a different, earlier release published before that quarter ended, for the
+    /// same exact target period end, in USD. Conflicting points for the same quarter give no comparison.
+    static func comparison(for release: Self, among releases: [Self]) -> GuidanceComparison? {
+        guard release.item.symbol == "AVGO", release.revenue.currency == "USD",
+              let published = OwnerFilingCheckValidator.timestamp(release.item.publishedAt, dateAllowed: true),
+              let quarterEnd = OwnerFinancialHistory.calendarDay(release.revenue.current.periodEnd) else { return nil }
+        let candidates = releases.compactMap { other -> (Self, OwnerFilingWatch.VerifiedBroadcomGuidance)? in
+            guard other.item.eventId != release.item.eventId, let point = other.guidance,
+                  point.targetPeriodEnd == release.revenue.current.periodEnd,
+                  let issued = OwnerFilingCheckValidator.timestamp(other.item.publishedAt, dateAllowed: true),
+                  issued < published, issued < quarterEnd else { return nil }
+            return (other, point)
+        }
+        guard let first = candidates.first,
+              Set(candidates.map(\.1.approximateRevenueMillions)).count == 1 else { return nil }
+        return GuidanceComparison(actualMillions: release.revenue.current.amountMillions, guidedMillions: first.1.approximateRevenueMillions,
+                                  periodEnd: release.revenue.current.periodEnd, guidancePublishedAt: first.0.item.publishedAt,
+                                  guidanceExhibit: first.1.exhibit)
+    }
+
+    /// Two copies of one release disagree when any guidance field differs; retrieval metadata may differ.
+    static func guidanceConflicts(_ first: OwnerFilingWatch.BroadcomGuidanceWire?, _ second: OwnerFilingWatch.BroadcomGuidanceWire?) -> Bool {
+        guard let first, let second else { return false }
+        func number(_ value: String?) -> Decimal? { value.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) } }
+        return first.exhibitUrl != second.exhibitUrl || first.currency != second.currency
+            || first.reportedPeriodEnd != second.reportedPeriodEnd || first.targetPeriodEnd != second.targetPeriodEnd
+            || first.fiscalYear != second.fiscalYear || first.fiscalQuarter != second.fiscalQuarter
+            || number(first.approximateRevenueMillions) != number(second.approximateRevenueMillions)
+            || (first.nonGaapOperatingMargin == nil) != (second.nonGaapOperatingMargin == nil)
+            || number(first.nonGaapOperatingMargin) != number(second.nonGaapOperatingMargin)
+    }
 
     static func supports(_ company: ResearchCompany) -> Bool {
         OwnerFilingWatch.reportedRevenueIssuers[company.symbol == "GOOGL" ? "GOOG" : company.symbol] == company.cik
@@ -117,27 +180,40 @@ struct IssuerEarningsRelease: Identifiable {
         guard supports(company) else { return [] }
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
+        var conflicted = Set<String>()
         for item in filed + (watch?.items ?? []) {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
                   let revenue = item.verifiedRevenue(now: now) else { continue }
             let key = revenue.current.periodEnd
             let eps = item.verifiedDilutedEPS(now: now)
             let outlook = item.verifiedOutlook(now: now)
+            let guidance = item.verifiedBroadcomGuidance(now: now)
             if let previous = byQuarter[key] {
                 guard let earlier = OwnerFilingCheckValidator.timestamp(previous.item.publishedAt, dateAllowed: true),
                       let later = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { continue }
                 if item.eventId == previous.item.eventId && item.publishedAt == previous.item.publishedAt
                     && revenue.exhibit == previous.revenue.exhibit && revenue.currency == previous.revenue.currency
                     && revenue.current == previous.revenue.current && revenue.prior == previous.revenue.prior {
+                    // Archive and monitor copies of one release: a guidance conflict drops only the guidance.
+                    if guidanceConflicts(previous.item.reportedGuidance, item.reportedGuidance)
+                        || (previous.guidance != nil && guidance != nil && previous.guidance != guidance) {
+                        conflicted.insert(item.eventId)
+                    }
+                    let merged = conflicted.contains(item.eventId) ? nil : previous.guidance ?? guidance
                     byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
-                                         eps: previous.eps ?? eps, outlook: previous.outlook ?? outlook)
+                                         eps: previous.eps ?? eps, outlook: previous.outlook ?? outlook, guidance: merged)
                     continue
                 }
                 guard later > earlier else { continue }
             }
-            byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook)
+            byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook, guidance: guidance)
         }
-        return byQuarter.keys.sorted(by: >).prefix(4).compactMap { byQuarter[$0] }
+        let all = Array(byQuarter.values)
+        return byQuarter.keys.sorted(by: >).prefix(4).compactMap { key in
+            guard var release = byQuarter[key] else { return nil }
+            release.priorGuidance = comparison(for: release, among: all)
+            return release
+        }
     }
 }
 
@@ -287,8 +363,13 @@ private struct EarningsDocumentReader: View {
                     reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
                                  prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
                 }
+                if let comparison = selected.priorGuidance {
+                    BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
+                }
                 if let outlook = selected.outlook {
                     IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
+                } else if let guidance = selected.guidance {
+                    BroadcomOutlookSection(guidance: guidance)
                 } else {
                     CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
                 }
@@ -399,6 +480,54 @@ struct IssuerOutlookSection: View {
     private func range(_ low: Decimal, _ high: Decimal) -> String {
         let format = Decimal.FormatStyle.number.precision(.fractionLength(0...3)).locale(locale)
         return "\(low.formatted(format))–\(high.formatted(format))"
+    }
+}
+
+/// Actual revenue against the single management point an earlier release gave for this exact quarter.
+private struct BroadcomGuidanceComparisonSection: View {
+    let comparison: IssuerEarningsRelease.GuidanceComparison
+    let exhibit: URL
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Hairline()
+            SectionHeader(title: "Against earlier management guidance", detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
+            LabeledContent("Actual revenue", value: IssuerEarningsRelease.usd(comparison.actualMillions, locale: locale)).monospacedDigit()
+            LabeledContent("Guided on \(ResearchDate.display(comparison.guidancePublishedAt))",
+                           value: "about " + IssuerEarningsRelease.usd(comparison.guidedMillions, locale: locale)).monospacedDigit()
+            Text("\(IssuerEarningsRelease.usd(comparison.differenceMillions, signed: true, locale: locale)) versus management’s approximate point.")
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+            CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
+            CompactSECFilingLink(title: "Open the earlier release with the guidance", url: comparison.guidanceExhibit)
+        }
+        .font(.subheadline)
+        .accessibilityIdentifier("company.earnings.guidanceComparison")
+    }
+}
+
+/// Broadcom's own forward point, kept apart from reported results. A quarter that has ended stays dated for research.
+private struct BroadcomOutlookSection: View {
+    let guidance: OwnerFilingWatch.VerifiedBroadcomGuidance
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Hairline()
+            SectionHeader(title: "Management outlook", detail: "Q\(guidance.fiscalQuarter) FY\(guidance.fiscalYear) · Issued \(ResearchDate.display(guidance.publishedAt))")
+            LabeledContent("Revenue", value: "about " + IssuerEarningsRelease.usd(guidance.approximateRevenueMillions, locale: locale)).monospacedDigit()
+            Text("For the quarter ending \(ResearchDate.display(guidance.targetPeriodEnd)).").font(.caption).foregroundStyle(Palette.muted)
+            if let margin = guidance.nonGAAPOperatingMargin {
+                LabeledContent("Non-GAAP operating margin", value: "about \(margin.formatted(.number.precision(.fractionLength(0...3)).locale(locale)))%")
+                Text("A non-GAAP forecast, not compared with reported GAAP results.").font(.caption).foregroundStyle(Palette.muted)
+            }
+            if IssuerEarningsRelease.expired(guidance, now: .now) {
+                Text("This forecast’s quarter has ended. It’s kept, with its date, for research.").font(.caption).foregroundStyle(Palette.muted)
+            }
+            CompactSECFilingLink(title: "Open the original earnings release", url: guidance.exhibit)
+        }
+        .font(.subheadline)
+        .accessibilityIdentifier("company.earnings.broadcomOutlook")
     }
 }
 
