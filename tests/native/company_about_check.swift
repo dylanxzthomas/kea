@@ -21,7 +21,7 @@ import Foundation
             // Consistent sections.
             precondition(!profile.whatItDoes.isEmpty && !profile.howItMakesMoney.isEmpty && profile.howItMakesMoney.allSatisfy { !$0.isEmpty }, name)
             // No figures or dates in the profile text: no currency, amounts, percentages, decimals or years.
-            // Sourced numbers live in Revenue breakdown; the period date lives in the attribution line.
+            // Sourced numbers belong in separately attributed disclosures or Revenue breakdown.
             let text = [profile.whatItDoes] + profile.howItMakesMoney + profile.operations.flatMap { [$0.label, $0.value] }
             let figure = #"[$€£¥]|\d[\d,]*\.\d|\d{1,3}(,\d{3})+|\b\d+\s*(%|percent|billion|million|thousand|trillion)\b|\b(19|20)\d{2}\b"#
             precondition(text.allSatisfy { $0.range(of: figure, options: [.regularExpression, .caseInsensitive]) == nil }, "\(name) text has no figures or years")
@@ -49,6 +49,20 @@ import Foundation
             let attribution = profile.attribution(locale: Locale(identifier: "en_US"))
             precondition(attribution.hasPrefix("From the \(profile.report)"), name)
         }
+
+        // Customer measures keep the issuer, original filing, units and reported period attached.
+        let concentrations = Dictionary(uniqueKeysWithValues: covered.compactMap { company in
+            CompanyAboutProfile.lookup(company)?.customerConcentration.map { (company.symbol, $0) }
+        })
+        precondition(Set(concentrations.keys) == ["ANT", "NVDA"])
+        let antConcentration = concentrations["ANT"]!
+        precondition(antConcentration.period == "Nine months ended September 30, 2026")
+        precondition(antConcentration.facts.map(\.value) == ["About 25%", "10% or less"])
+        precondition(antConcentration.sourceURL.hasSuffix("/2130357/000162828026074944/anthropicpbc-424b4.htm"))
+        let nvdaConcentration = concentrations["NVDA"]!
+        precondition(nvdaConcentration.period == "Quarter ended October 25, 2026")
+        precondition(nvdaConcentration.facts.map(\.value) == ["14%, 11% and 11%"])
+        precondition(nvdaConcentration.sourceURL.hasSuffix("/1045810/000104581026000088/supplementalfinancialinfor.htm"))
 
         // Share classes: one issuer, its own listing fact per class.
         let goog = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOG" }!)!

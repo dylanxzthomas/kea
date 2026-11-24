@@ -20,6 +20,13 @@ struct CompanyAboutProfile {
         let sourceURL: String
     }
 
+    struct CustomerConcentration: Equatable {
+        let period: String
+        let facts: [Fact]
+        let sourceTitle: String
+        let sourceURL: String
+    }
+
     /// A dated, qualitative statement of what the company says it is focusing on, from one cited report.
     /// No figures; the date names the report it comes from. Omitted when no report states it clearly.
     struct Focus: Equatable {
@@ -48,6 +55,7 @@ struct CompanyAboutProfile {
     /// Who buys from the company, as its cited report describes them. Customer types only; no concentration or counts.
     var whoPays: [String] = []
     var currentFocus: Focus? = nil
+    var customerConcentration: CustomerConcentration? = nil
 
     /// The shared reading order for every profile.
     static let storyOrder = ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"]
@@ -103,7 +111,13 @@ struct CompanyAboutProfile {
             currentFocus: .init(text: "NVIDIA began shipping its Vera Rubin AI systems, with early deployments at several cloud providers.",
                                 report: "NVIDIA Q3 FY2027 earnings release",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm",
-                                dated: .filed("2026-11-17"))
+                                dated: .filed("2026-11-17")),
+            customerConcentration: .init(
+                period: "Quarter ended October 25, 2026",
+                facts: [.init(label: "Individual shares of total revenue for three direct customers", value: "14%, 11% and 11%")],
+                sourceTitle: "NVIDIA SEC exhibit · Customer Concentration",
+                sourceURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/supplementalfinancialinfor.htm"
+            )
         ),
         "AAPL": .init(
             cik: "0000320193",
@@ -152,7 +166,14 @@ struct CompanyAboutProfile {
             currentFocus: .init(text: "The prospectus describes Anthropic’s push to expand computing capacity and put Claude into more enterprise workflows.",
                                 report: "Anthropic final IPO prospectus",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
-                                dated: .filed("2026-11-19"))
+                                dated: .filed("2026-11-19")),
+            customerConcentration: .init(
+                period: "Nine months ended September 30, 2026",
+                facts: [.init(label: "Total revenue from the five largest customers", value: "About 25%"),
+                        .init(label: "Share from any one customer", value: "10% or less")],
+                sourceTitle: "Anthropic SEC prospectus · Risk Factors",
+                sourceURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"
+            )
         ),
         "MSFT": .init(
             cik: "0000789019",
@@ -326,6 +347,15 @@ struct CompanyAboutSection: View {
                         }
                     }
                 }
+                if let concentration = profile.customerConcentration, let source = URL(string: concentration.sourceURL) {
+                    block("Customer concentration") {
+                        Text(concentration.period).font(.footnote).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(concentration.facts, id: \.label) { fact($0) }
+                        CompactSECFilingLink(title: concentration.sourceTitle, url: source)
+                            .accessibilityIdentifier("company.about.customerConcentration.source")
+                    }
+                }
                 if !profile.operations.isEmpty {
                     block("Operations") { ForEach(profile.operations, id: \.label) { fact($0) } }
                 }
@@ -338,7 +368,7 @@ struct CompanyAboutSection: View {
                             .frame(minHeight: 44, alignment: .leading)
                     }
                 }
-                // Qualitative and dated, with its own source inline; figures stay in Revenue breakdown.
+                // Qualitative and dated, with its own source inline.
                 if let focus = profile.currentFocus, let source = URL(string: focus.sourceURL) {
                     block("Current focus") {
                         Text(focus.text).font(.subheadline).foregroundStyle(Palette.ink)
