@@ -16,7 +16,7 @@ from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
 from .earnings_headline import (
     EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline,
-    verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
+    verified_broadcom_guidance, verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
 from .owner_filing_watch import _sec_notice_kinds, _verified_eps
@@ -37,6 +37,7 @@ def _item(symbol, filing, report):
     return {"symbol": symbol, "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
             "source_url": filing.document_url(filing.primary_filename), "status": "filing_available", "version_id": None,
             "notice_kind": "earnings_release", "reported_revenue": figures["revenue"],
+            **({"reported_operating_income": figures["operating_income"]} if "operating_income" in figures else {}),
             **({"reported_cash_distribution": figures["cash_distribution"]} if "cash_distribution" in figures else {}),
             **({"reported_outlook": figures["outlook"]} if "outlook" in figures else {}),
             **({"reported_guidance": figures["guidance"]} if "guidance" in figures else {}),
@@ -86,7 +87,7 @@ def _valid_item(item, cik, now):
             return False
         gross, cost = point.get("gross_profit_millions"), point.get("cost_of_revenue_millions")
         if gross is not None or cost is not None:
-            if (cik != "0001045810" or any(not isinstance(value, str) or not _MILLIONS.fullmatch(value) for value in (gross, cost))
+            if (cik not in {"0001045810", "0000320193"} or any(not isinstance(value, str) or not _MILLIONS.fullmatch(value) for value in (gross, cost))
                     or Decimal(gross) + Decimal(cost) != Decimal(amount)):
                 return False
             profit_periods += 1
@@ -96,9 +97,11 @@ def _valid_item(item, cik, now):
         return False
     eps = item.get("reported_eps")
     outlook = item.get("reported_outlook")
+    income = item.get("reported_operating_income")
     distribution = item.get("reported_cash_distribution")
     guidance = item.get("reported_guidance")
     return ((eps is None or _verified_eps(item, revenue, eps, now) is not None)
+            and (income is None or verified_operating_income(item["symbol"], item["published_at"], revenue, income, now) is not None)
             and (distribution is None or verified_cash_distribution(item["symbol"], item["published_at"], revenue, distribution, now) is not None)
             and (outlook is None or verified_outlook(item["symbol"], item["published_at"], revenue, outlook, now) is not None)
             and (guidance is None or verified_broadcom_guidance(item["symbol"], item["published_at"], revenue, guidance, now) is not None))
@@ -223,6 +226,9 @@ class OwnerEarningsArchive:
                         # Same original SEC bytes. Keep the established acquisition receipt.
                         additions["reported_revenue"] = {**old_revenue, "current": new_revenue["current"], "prior": new_revenue["prior"]}
                     outlook = verified_outlook(item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)
+                    if "reported_operating_income" not in existing and (income := verified_operating_income(
+                            item["symbol"], item["published_at"], old_revenue, item.get("reported_operating_income"), now)):
+                        additions["reported_operating_income"] = income
                     if same_amounts and outlook and (enriched := _enrich_outlook(existing.get("reported_outlook"), outlook)):
                         # Independently acquired bytes can differ while the reported amounts and the exhibit are unchanged.
                         additions["reported_outlook"] = enriched

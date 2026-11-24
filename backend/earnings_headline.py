@@ -85,6 +85,13 @@ class ReportedDilutedEPS:
 
 
 @dataclass(frozen=True)
+class ReportedOperatingIncome:
+    operating: Decimal
+    other: Decimal
+    before_tax: Decimal
+
+
+@dataclass(frozen=True)
 class NVIDIAOutlook:
     fiscal_year: int
     fiscal_quarter: int
@@ -129,6 +136,7 @@ class EarningsHeadline:
     outlook: NVIDIAOutlook | None = None
     cash_distribution: CashDistribution | None = None
     broadcom_guidance: BroadcomGuidance | None = None
+    income: tuple[ReportedOperatingIncome, ReportedOperatingIncome] | None = None
 
 
 _QUARTER_ORDER = ("first", "second", "third", "fourth")
@@ -588,7 +596,51 @@ def _extract_table(parser, *, apple, metric_label):
         if count != 4 or rows[2].cells != {(3, 12): "(unaudited)", (21, 24): "(unaudited)"}:
             raise _UnprovedHeadline("Alphabet's supplemental statement header is ambiguous.")
     current, prior = _quarter_pair(ends, amounts, current_index=0 if apple else 1)
+    if apple and (margin := _apple_gross_profit(rows, metric, count, amounts)) is not None:
+        costs, profits = margin
+        current = replace(current, gross_profit=profits[0], cost_of_revenue=costs[0])
+        prior = replace(prior, gross_profit=profits[1], cost_of_revenue=costs[1])
     return label, current, prior, "USD" if units["usd"] is not None else None
+
+
+def _apple_gross_profit(rows, revenue_index, count, sales):
+    """Use Apple's adjacent cost and gross-profit rows only if all printed columns reconcile."""
+    offset = revenue_index + 1
+    if len(rows) < offset + 5 or rows[offset].cells != {(0, 3): "Cost of sales:"}:
+        return None
+    try:
+        products, services, costs, profits = (
+            _amounts(row, label, count, dollars=False)
+            for row, label in zip(rows[offset + 1:offset + 5], ("Products", "Services", "Total cost of sales", "Gross margin"))
+        )
+    except _UnprovedHeadline:
+        return None
+    if not all(product + service == cost and sales_total - cost == gross
+               for product, service, cost, sales_total, gross in zip(products, services, costs, sales, profits)):
+        return None
+    return costs, profits
+
+
+def _alphabet_operating_income(parser):
+    rows = [row for row in parser.rows if row.cells]
+    labels = ("Income from operations", "Other income (expense), net", "Income before income taxes")
+    positions = [[index for index, row in enumerate(rows) if row.cells.get((0, 3)) == label] for label in labels]
+    if any(len(matches) != 1 for matches in positions):
+        return None
+    first = positions[0][0]
+    if [matches[0] for matches in positions] != list(range(first, first + 3)):
+        return None
+    try:
+        _, _, count = _quarter_headers(rows[0], rows[1], apple=False)
+        operating, other, pretax = (_amounts(row, label, count, dollars=False, accounting=True)
+                                     for row, label in zip(rows[first:first + 3], labels))
+    except _UnprovedHeadline:
+        return None
+    if any(operations + non_operating != combined for operations, non_operating, combined in zip(operating, other, pretax)):
+        return None
+    # Alphabet's table prints the prior year before the current year.
+    return (ReportedOperatingIncome(operating[1], other[1], pretax[1]),
+            ReportedOperatingIncome(operating[0], other[0], pretax[0]))
 
 
 def apple_earnings_revenue_categories(response, *, filename, sequence):
@@ -887,10 +939,36 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         outlook = _nvidia_outlook(visible, filed.year) if cik == _NVIDIA else None
         distribution = _nvidia_cash_distribution(visible, filed) if cik == _NVIDIA else None
         guidance = _broadcom_guidance(visible, current.period_end, filed) if cik == _BROADCOM else None
+        income = _alphabet_operating_income(parser) if cik == _ALPHABET else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution, guidance)
+                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution, guidance, income)
     except ValueError:
         return None
+
+
+def verified_operating_income(symbol, published, revenue, income, now):
+    identity = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "current", "prior"}
+    fields = {"period_end", "operating_millions", "other_millions", "pretax_millions"}
+    if symbol != "GOOG" or not isinstance(revenue, dict) or not isinstance(income, dict) or set(income) != identity:
+        return None
+    try:
+        if (income["schema_version"] != "sec-earnings-operating-income-v1"
+                or any(income[key] != revenue[key] for key in ("exhibit_url", "source_sha256", "currency"))
+                or not _stamp(published, allow_date=True) <= _stamp(income["retrieved_at"]) <= now):
+            return None
+        for scope in ("current", "prior"):
+            point = income[scope]
+            if not isinstance(point, dict) or set(point) != fields or point["period_end"] != revenue[scope]["period_end"]:
+                return None
+            values = [point[key] for key in ("operating_millions", "other_millions", "pretax_millions")]
+            if any(not isinstance(value, str) or not re.fullmatch(r"-?(?:0|[1-9][0-9]{0,13})", value) for value in values):
+                return None
+            operating, other, combined = map(Decimal, values)
+            if operating + other != combined:
+                return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return income
 
 
 def earnings_figures(report: EarningsHeadline) -> dict:
@@ -904,6 +982,13 @@ def earnings_figures(report: EarningsHeadline) -> dict:
             revenue[label].update(gross_profit_millions=format(point.gross_profit, "f"),
                                   cost_of_revenue_millions=format(point.cost_of_revenue, "f"))
     figures = {"revenue": revenue}
+    if report.income is not None:
+        income = {"schema_version": "sec-earnings-operating-income-v1", **identity}
+        for label, period, point in zip(("current", "prior"), (report.current, report.prior), report.income):
+            income[label] = {"period_end": period.period_end.isoformat(),
+                             "operating_millions": format(point.operating, "f"),
+                             "other_millions": format(point.other, "f"), "pretax_millions": format(point.before_tax, "f")}
+        figures["operating_income"] = income
     if report.diluted_eps is not None:
         eps = report.diluted_eps
         encoded = {"schema_version": "sec-earnings-diluted-eps-v1", **identity,

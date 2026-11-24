@@ -807,6 +807,7 @@ struct OwnerFinancialHistory: Decodable {
                   !release.exhibit.lastPathComponent.hasSuffix("-index.htm"),
                   !release.exhibit.lastPathComponent.hasSuffix("-index.html"),
                   item.reportedEps == nil || item.verifiedDilutedEPS(now: now) != nil,
+                  item.reportedOperatingIncome == nil || item.verifiedOperatingIncome(now: now) != nil,
                   previousEnd.map({ $0 > release.current.periodEnd }) ?? true else { throw OwnerResearchError.invalidResponse }
             previousEnd = release.current.periodEnd
         }

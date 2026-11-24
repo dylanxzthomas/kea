@@ -9,7 +9,8 @@ import tempfile
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
 from .earnings_headline import (
-    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
+    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution,
+    verified_operating_income, verified_outlook,
 )
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
@@ -572,7 +573,7 @@ class OwnerFilingWatch:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
         earnings = item.get("earnings")
         if isinstance(earnings, dict) and {"expires_at", "revenue"} <= earnings.keys() <= {
-            "expires_at", "revenue", "eps", "outlook", "guidance", "cash_distribution",
+            "expires_at", "revenue", "eps", "outlook", "guidance", "cash_distribution", "operating_income",
         }:
             policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
             if policy is not None:
@@ -584,6 +585,9 @@ class OwnerFilingWatch:
                             eps = _verified_eps(item, earnings["revenue"], earnings["eps"], read_at)
                             if eps is not None:
                                 figures["reported_eps"] = eps
+                        if income := verified_operating_income(item["symbol"], item["published_at"], earnings["revenue"],
+                                                               earnings.get("operating_income"), read_at):
+                            figures["reported_operating_income"] = income
                         if outlook := verified_outlook(item["symbol"], item["published_at"], earnings["revenue"],
                                                        earnings.get("outlook"), read_at):
                             figures["reported_outlook"] = outlook
@@ -603,6 +607,9 @@ class OwnerFilingWatch:
                     figures["reported_eps"] = eps
             has_same_periods = all(figures["reported_revenue"].get(period) == archived["reported_revenue"].get(period)
                                    for period in ("current", "prior"))
+            if has_same_periods and "reported_operating_income" not in figures and (income := verified_operating_income(
+                    item["symbol"], item["published_at"], figures["reported_revenue"], archived.get("reported_operating_income"), read_at)):
+                figures["reported_operating_income"] = income
             if has_same_periods and "reported_outlook" not in figures and (outlook := verified_outlook(
                     item["symbol"], item["published_at"], figures["reported_revenue"], archived.get("reported_outlook"), read_at)):
                 figures["reported_outlook"] = outlook

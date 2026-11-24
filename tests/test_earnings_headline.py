@@ -9,7 +9,7 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    earnings_figures, extract_earnings_headline, verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
+    earnings_figures, extract_earnings_headline, verified_broadcom_guidance, verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from backend.planned_source_acquisition import _unique_exhibit
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp, bind_exhibit
@@ -281,6 +281,47 @@ class EarningsHeadlineTests(unittest.TestCase):
                     self.assertIsNone(proof.current.gross_profit)
 
                 self.assertIsNone(proof.currency, "A dollar symbol alone does not prove USD.")
+
+    def test_apple_gross_profit_reconciles_with_reported_sales_and_costs(self):
+        source = _source()
+        rows = (
+            _row((0, 3, "Cost of sales:")),
+            _amount_row("Products", ("6,000", "5,600", "26,000", "24,000"), dollars=False),
+            _amount_row("Services", ("1,000", "800", "4,000", "3,200"), dollars=False),
+            _amount_row("Total cost of sales", ("7,000", "6,400", "30,000", "27,200"), dollars=False),
+            _amount_row("Gross margin", ("5,000", "3,600", "16,000", "14,800"), dollars=False),
+        )
+        compared = "".join(rows)
+        for table, expected_profit in ((compared, Decimal(5000)), (compared.replace("14,800", "14,801"), None)):
+            with self.subTest(expected_profit=expected_profit):
+                statement = _apple_statement().replace("</table>", table + "</table>")
+                proof = extract_earnings_headline(source, _response(source, statement), retrieved_at=_ACQUIRED)
+                self.assertEqual(proof.current.amount, Decimal(12000))
+                self.assertEqual(proof.prior.amount, Decimal(10000))
+                self.assertEqual(proof.current.gross_profit, expected_profit)
+                self.assertEqual(proof.prior.gross_profit, Decimal(3600) if expected_profit is not None else None)
+
+    def test_alphabet_income_distinguishes_a_net_expense_and_reconciles_to_pretax(self):
+        source = _source(_ALPHABET)
+        rows = (
+            _amount_row("Income from operations", ("3,000", "4,000", "9,000", "12,000"), dollars=False),
+            _amount_row("Other income (expense), net", ("1,000", "(800)", "4,000", "5,000"), dollars=False),
+            _amount_row("Income before income taxes", ("4,000", "3,200", "13,000", "17,000"), dollars=False),
+        )
+        compared = "".join(rows)
+        statement = _alphabet_statement().replace("</table>", compared + "</table>")
+        receipt = earnings_figures(extract_earnings_headline(source, _response(source, statement), retrieved_at=_ACQUIRED))
+        income = receipt["operating_income"]
+        self.assertEqual(income["current"]["other_millions"], "-800")
+        self.assertEqual(income["prior"]["other_millions"], "1000")
+        self.assertIsNotNone(verified_operating_income("GOOG", source.filing.published_at, receipt["revenue"], income,
+                                                       _stamp(_ACQUIRED)))
+        self.assertIsNone(verified_operating_income("GOOG", source.filing.published_at, receipt["revenue"],
+                                                    {**income, "source_sha256": "a" * 64}, _stamp(_ACQUIRED)))
+        corrupted = statement.replace("3,200", "3,201")
+        parsed = extract_earnings_headline(source, _response(source, corrupted), retrieved_at=_ACQUIRED)
+        self.assertEqual(parsed.current.amount, Decimal(12_000))
+        self.assertIsNone(parsed.income)
 
     def test_explicit_currency_requires_the_statement_unit_header(self):
         source = _source()

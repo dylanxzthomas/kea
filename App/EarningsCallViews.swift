@@ -111,6 +111,7 @@ struct IssuerEarningsRelease: Identifiable {
     /// This quarter's actual revenue against an earlier release's guidance for exactly this quarter.
     var priorGuidance: GuidanceComparison? = nil
     var priorOutlook: OutlookComparison? = nil
+    var operatingIncome: OwnerFilingWatch.VerifiedOperatingIncome? = nil
 
     var id: String { item.eventId }
 
@@ -234,6 +235,7 @@ struct IssuerEarningsRelease: Identifiable {
             let eps = item.verifiedDilutedEPS(now: now)
             let outlook = item.verifiedOutlook(now: now)
             let guidance = item.verifiedBroadcomGuidance(now: now)
+            let operatingIncome = item.verifiedOperatingIncome(now: now)
             if let previous = byQuarter[key] {
                 guard let earlier = OwnerFilingCheckValidator.timestamp(previous.item.publishedAt, dateAllowed: true),
                       let later = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { continue }
@@ -250,14 +252,19 @@ struct IssuerEarningsRelease: Identifiable {
                     if outlooksDisagree(previous.outlook, outlook) { conflictingOutlooks.insert(item.eventId) }
                     let richer = outlook?.reportedFiscalPeriod != nil && previous.outlook?.reportedFiscalPeriod == nil
                         ? outlook : previous.outlook ?? outlook
+                    var income = previous.operatingIncome
+                    if previous.revenue.sourceSHA256 == revenue.sourceSHA256, let operatingIncome {
+                        income = income == nil || income == operatingIncome ? operatingIncome : nil
+                    }
                     byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
-                                         eps: previous.eps ?? eps, outlook: conflictingOutlooks.contains(item.eventId) ? nil : richer, guidance: merged)
+                                         eps: previous.eps ?? eps, outlook: conflictingOutlooks.contains(item.eventId) ? nil : richer,
+                                         guidance: merged, operatingIncome: income)
                     continue
                 }
                 guard later > earlier else { continue }
             }
             if guidanceWires[item.eventId] == nil { guidanceWires[item.eventId] = item.reportedGuidance }
-            byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook, guidance: guidance)
+            byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook, guidance: guidance, operatingIncome: operatingIncome)
         }
         let all = Array(byQuarter.values)
         return byQuarter.keys.sorted(by: >).prefix(4).compactMap { key in
@@ -468,6 +475,7 @@ private struct EarningsDocumentReader: View {
         guard bundled.exhibit == current.exhibit, bundled.current == current.current,
               bundled.prior == current.prior, bundled.currency == current.currency else { return false }
         return included.count > live.count || (bundled.grossMargin != nil && current.grossMargin == nil)
+            || (included.first?.operatingIncome != nil && live.first?.operatingIncome == nil)
     }
 
     private func reportedQuarter(_ selected: IssuerEarningsRelease, reports: [IssuerEarningsRelease], included: Bool) -> some View {
@@ -520,6 +528,10 @@ private struct EarningsDocumentReader: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("earnings.reported.grossMargin")
+            }
+            if let income = selected.operatingIncome {
+                operatingIncome(income)
             }
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
@@ -539,6 +551,30 @@ private struct EarningsDocumentReader: View {
 
     private var revenueFormat: Decimal.FormatStyle {
         .number.precision(.fractionLength(0...4)).locale(locale)
+    }
+
+    private func operatingIncome(_ income: OwnerFilingWatch.VerifiedOperatingIncome) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            SectionHeader(title: "Operating and other income", detail: income.currency.map { "\($0) millions" } ?? "Reported millions")
+            if income.current.operating > income.prior.operating && income.prior.other > 0 && income.current.other < 0 {
+                Text("Operating income rose year over year, while net other income turned into an expense.")
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.ink)
+            }
+            incomeLine("Operating income", income.current.operating, income.prior.operating)
+            incomeLine("Other income or expense, net", income.current.other, income.prior.other)
+            incomeLine("Income before taxes", income.current.pretax, income.prior.pretax)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("earnings.reported.operatingIncome")
+    }
+
+    private func incomeLine(_ title: String, _ current: Decimal, _ prior: Decimal) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text("\(current.formatted(revenueFormat)) · \(prior.formatted(revenueFormat)) a year earlier")
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func quarterChart(_ reports: [IssuerEarningsRelease], selected: IssuerEarningsRelease) -> some View {

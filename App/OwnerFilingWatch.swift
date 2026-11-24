@@ -42,6 +42,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         /// drops only this figure, never the filing notice or its brief route. Use
         /// `verifiedRevenue(now:)`, never this raw value, for display.
         let reportedRevenue: ReportedRevenueWire?
+        let reportedOperatingIncome: OperatingIncomeWire?
         let reportedEps: ReportedEPSWire?
         let reportedMonthlyRevenue: MonthlyRevenueWire?
         let reportedOutlook: OutlookWire?
@@ -52,13 +53,14 @@ struct OwnerFilingWatch: Decodable, Equatable {
 
         private enum CodingKeys: String, CodingKey {
             case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind
-            case reportedRevenue, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedGuidance, reportedCashDistribution
+            case reportedRevenue, reportedOperatingIncome, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedGuidance, reportedCashDistribution
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
              status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil,
              noticeKind: NoticeKind? = nil, reportedEps: ReportedEPSWire? = nil, reportedOutlook: OutlookWire? = nil,
-             reportedCashDistribution: CashDistributionWire? = nil, reportedGuidance: BroadcomGuidanceWire? = nil) {
+             reportedCashDistribution: CashDistributionWire? = nil, reportedGuidance: BroadcomGuidanceWire? = nil,
+             reportedOperatingIncome: OperatingIncomeWire? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
             self.reportedMonthlyRevenue = reportedMonthlyRevenue
@@ -67,6 +69,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             self.reportedOutlook = reportedOutlook
             self.reportedGuidance = reportedGuidance
             self.reportedCashDistribution = reportedCashDistribution
+            self.reportedOperatingIncome = reportedOperatingIncome
         }
 
         init(from decoder: Decoder) throws {
@@ -80,6 +83,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             versionId = try values.decodeIfPresent(String.self, forKey: .versionId)
             noticeKind = ["8-K", "8-K/A"].contains(form) ? (try? values.decodeIfPresent(NoticeKind.self, forKey: .noticeKind)) ?? nil : nil
             reportedRevenue = (try? values.decodeIfPresent(ReportedRevenueWire.self, forKey: .reportedRevenue)) ?? nil
+            reportedOperatingIncome = (try? values.decodeIfPresent(OperatingIncomeWire.self, forKey: .reportedOperatingIncome)) ?? nil
             reportedEps = (try? values.decodeIfPresent(ReportedEPSWire.self, forKey: .reportedEps)) ?? nil
             reportedMonthlyRevenue = (try? values.decodeIfPresent(MonthlyRevenueWire.self, forKey: .reportedMonthlyRevenue)) ?? nil
             reportedOutlook = (try? values.decodeIfPresent(OutlookWire.self, forKey: .reportedOutlook)) ?? nil
@@ -103,6 +107,33 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let amountPerShare: String
         let recordDate: String
         let paymentDate: String
+    }
+
+    struct OperatingIncomeWire: Decodable, Equatable {
+        struct Period: Decodable, Equatable {
+            let periodEnd: String
+            let operatingMillions: String
+            let otherMillions: String
+            let pretaxMillions: String
+        }
+        let schemaVersion: String
+        let exhibitUrl: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String?
+        let current: Period
+        let prior: Period
+    }
+
+    struct VerifiedOperatingIncome: Equatable {
+        struct Period: Equatable {
+            let operating: Decimal
+            let other: Decimal
+            let pretax: Decimal
+        }
+        let current: Period
+        let prior: Period
+        let currency: String?
     }
 
     struct VerifiedCashDistribution: Equatable {
@@ -475,7 +506,7 @@ extension OwnerFilingWatch.Item {
         let change = (current.amountMillions - prior.amountMillions) / prior.amountMillions * 100
         guard !change.isNaN else { return nil }
         let margin: OwnerFilingWatch.VerifiedRevenue.GrossMargin?
-        if symbol == "NVDA",
+        if ["NVDA", "AAPL"].contains(symbol),
            let currentProfit = Self.grossProfit(wire.current, revenue: current.amountMillions),
            let priorProfit = Self.grossProfit(wire.prior, revenue: prior.amountMillions) {
             margin = .init(current: currentProfit / current.amountMillions, prior: priorProfit / prior.amountMillions)
@@ -484,6 +515,28 @@ extension OwnerFilingWatch.Item {
         }
         return .init(current: current, prior: prior, changePercent: change, currency: wire.currency,
                      exhibit: exhibit, sourceSHA256: wire.sourceSha256, grossMargin: margin)
+    }
+
+    func verifiedOperatingIncome(now: Date) -> OwnerFilingWatch.VerifiedOperatingIncome? {
+        guard symbol == "GOOG", let wire = reportedOperatingIncome, wire.schemaVersion == "sec-earnings-operating-income-v1",
+              let revenue = verifiedRevenue(now: now), wire.exhibitUrl == revenue.exhibit.absoluteString,
+              wire.sourceSha256 == revenue.sourceSHA256, wire.currency == revenue.currency,
+              wire.current.periodEnd == revenue.current.periodEnd, wire.prior.periodEnd == revenue.prior.periodEnd,
+              let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
+              let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true), retrieved >= published,
+              retrieved <= now.addingTimeInterval(5 * 60),
+              let current = Self.incomePeriod(wire.current), let prior = Self.incomePeriod(wire.prior) else { return nil }
+        return .init(current: current, prior: prior, currency: wire.currency)
+    }
+
+    private static func incomePeriod(_ wire: OwnerFilingWatch.OperatingIncomeWire.Period) -> OwnerFilingWatch.VerifiedOperatingIncome.Period? {
+        func value(_ raw: String) -> Decimal? {
+            guard Self.matches(raw, #"\A-?(?:0|[1-9][0-9]{0,13})\z"#) else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        guard let operating = value(wire.operatingMillions), let other = value(wire.otherMillions),
+              let pretax = value(wire.pretaxMillions), operating + other == pretax else { return nil }
+        return .init(operating: operating, other: other, pretax: pretax)
     }
 
     /// Binds EPS to the exact already-verified exhibit and quarter columns.
