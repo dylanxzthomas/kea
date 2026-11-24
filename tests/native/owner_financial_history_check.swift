@@ -145,8 +145,9 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count >= 59)
-        for id in ["0001811074:TPL:NYSE", "0002104882:EROK:NYSE", "0001121404:SNY:Nasdaq", "0001104506:INSM:Nasdaq"] {
+        precondition(listed.count >= 61)
+        for id in ["0001811074:TPL:NYSE", "0002104882:EROK:NYSE", "0001121404:SNY:Nasdaq", "0001104506:INSM:Nasdaq",
+                   "0000006951:AMAT:Nasdaq", "0000319201:KLAC:Nasdaq"] {
             precondition(listed[id] != nil, id)
         }
         for receipt in listed.values {
@@ -156,6 +157,9 @@ import Foundation
             precondition(receipt.validatedProfile(now: now)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
         }
         precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
+        let kla = listed["0000319201:KLAC:Nasdaq"]!
+        let splitEPS = kla.validatedQuarterlyMetrics(now: now).first { $0.id == "diluted_eps" }!
+        precondition(splitEPS.points.map(\.value) == ["1.18", "0.85"] && splitEPS.points.allSatisfy { $0.filedAt >= "2026-06-11" })
         precondition(listed["0001321655:PLTR:Nasdaq"]?.validatedPassages(now: now)?.cik == "0001321655")
         let uiPath = listed["0001734722:PATH:NYSE"]!
         let uiPathRevenue = uiPath.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!

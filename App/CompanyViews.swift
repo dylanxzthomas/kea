@@ -311,6 +311,17 @@ private struct SECListingSearchSection: View {
 /// other, last about as long, and share unit and accounting basis. Otherwise the pair is shown with its
 /// actual dates and the reason, and nothing is computed across the two.
 enum SECPeerComparison {
+    /// The original annual reports describe the equipment these issuers sell. Their SEC SIC codes differ.
+    private static let equipmentMakerIDs = ["0000707549:LRCX:Nasdaq", "0000006951:AMAT:Nasdaq",
+                                             "0000319201:KLAC:Nasdaq", "0000937966:ASML:Nasdaq"]
+
+    static func equipmentPeers(for listing: SECListing, in directory: [SECListing]) -> [SECListing] {
+        guard listing.valid, equipmentMakerIDs.contains(listing.id) else { return [] }
+        return equipmentMakerIDs.compactMap { id in
+            directory.first { $0.id == id && rejection(first: listing, candidate: $0) == nil }
+        }
+    }
+
     enum Rejection: Equatable {
         case invalid, sameListing
         /// Another share class or listing of the same SEC issuer.
@@ -537,6 +548,10 @@ enum SECListingAbout {
 /// Selection rules for a listed company's interactive financials. Annual comes from the validated
 /// annual metrics; quarterly only from validated standalone 10-Q quarters, and only when present.
 enum SECListingSeries {
+    static let klaListingID = "0000319201:KLAC:Nasdaq"
+    private static let klaSplitDate = "2026-06-11"
+    static let klaPerShareBasis = "KLA’s per-share chart uses filings after its June 2026 ten-for-one split."
+
     enum Period: String, Codable, CaseIterable { case annual = "Annual", quarterly = "Quarterly" }
 
     struct Selection: Codable, Equatable {
@@ -553,7 +568,14 @@ enum SECListingSeries {
     /// Revenue first, then the other reported lines.
     static func metrics(_ receipt: SECListingDetailReceipt, period: Period, now: Date) -> [SECListingDetailReceipt.Metric] {
         let source = period == .annual ? receipt.annualMetrics : receipt.validatedQuarterlyMetrics(now: now)
-        return SECPeerComparison.metricOrder.compactMap { id in source.first { $0.id == id } }
+        return SECPeerComparison.metricOrder.compactMap { id in
+            guard let metric = source.first(where: { $0.id == id }) else { return nil }
+            guard receipt.listing.id == klaListingID, id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue else { return metric }
+            let restated = metric.points.filter { $0.filedAt >= klaSplitDate }
+            guard !restated.isEmpty else { return nil }
+            return .init(id: metric.id, label: metric.label, unit: metric.unit, accountingBasis: metric.accountingBasis,
+                         points: restated, revenueConcept: metric.revenueConcept)
+        }
     }
 
     /// The saved selection where it still applies; otherwise Annual (when quarterly is absent) and revenue or the first metric.
@@ -1022,6 +1044,9 @@ private struct SECListingFinancials: View {
                     }
                     .pickerStyle(.menu).tint(Palette.accent)
                 }
+                if listing.id == SECListingSeries.klaListingID && metric.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue {
+                    Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
                 let points = SECListingSeries.chronological(metric)
                 let selected = points.first { $0.periodEnd == selectedEnd } ?? points.last
                 chart(points, metric: metric, selected: selected)
@@ -1454,7 +1479,8 @@ private struct SECPeerComparisonSection: View {
     private var included: Bool { firstReceipt == nil }
     private func metrics(_ receipt: SECListingDetailReceipt) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
         guard receipt.financialsRetrievedAt != nil else { return [:] }
-        return [.annual: receipt.annualMetrics, .quarterly: receipt.validatedQuarterlyMetrics(now: .now)]
+        return [.annual: SECListingSeries.metrics(receipt, period: .annual, now: .now),
+                .quarterly: SECListingSeries.metrics(receipt, period: .quarterly, now: .now)]
     }
 
     private func includedMetrics(_ listing: SECListing) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
@@ -1541,6 +1567,11 @@ private struct SECPeerComparisonSection: View {
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported financials.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            let equipment = SECPeerComparison.equipmentPeers(for: first, in: IncludedListedFinancialHistory.listings)
+            if !equipment.isEmpty {
+                SectionHeader(title: "Equipment makers")
+                ForEach(equipment) { listing in peerOption(listing) }
+            }
             if let peers = industryPeers, let assignment = peers.classification, !peers.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Same SEC industry", detail: "\(assignment.name) · SIC \(assignment.code)")
@@ -1548,7 +1579,7 @@ private struct SECPeerComparisonSection: View {
                         NavigationLink("Screen industry", value: Route.reportedIndustryScreen(code: assignment.code))
                             .font(.kea(.subheadline, weight: .semibold))
                     }
-                    ForEach(peers.candidates) { entry in
+                    ForEach(peers.candidates.filter { entry in !equipment.contains(where: { $0.id == entry.listing.id }) }) { entry in
                         peerOption(entry.listing)
                     }
                     SafariLinkButton(title: "How the SEC classifies industries", url: SECIndustryPeers.source, prominent: false)
@@ -1635,6 +1666,9 @@ private struct SECPeerComparisonSection: View {
             if let calculation = SECPeerComparison.marginFormula(id) {
                 Text(calculation).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.marginFormula")
+            }
+            if [first.id, peer.id].contains(SECListingSeries.klaListingID), id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue {
+                Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
             if lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && lhs.isNetRevenue == rhs.isNetRevenue

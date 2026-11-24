@@ -1,4 +1,5 @@
 """Offline SEC Company Facts projection and private routing tests."""
+from decimal import Decimal
 from hashlib import sha256
 import json
 import os
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from backend.financial_history import (
-    FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _projection, _verified_bytes,
+    SUPPLEMENTAL_METRICS, FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory, _metric_history, _projection, _verified_bytes,
 )
 from backend.nvda_annual_cash_flow import NVDA_FY2026_URL
 from backend.owner_api import OwnerResearchService
@@ -43,6 +44,22 @@ def payload(cik=NVDA, *, us_gaap=None, ifrs=None):
 
 
 class FinancialHistoryTests(unittest.TestCase):
+    def test_kla_chart_uses_one_share_basis_without_hiding_older_original_reports(self):
+        cik = "0000319201"
+        eps = next(metric for metric in SUPPLEMENTAL_METRICS if metric.identifier == "diluted_eps")
+        prior_accession = cik + "-26-000010"
+        originals = [
+            {"val": Decimal("9.12"), "start": "2026-01-01", "end": "2026-03-31", "filed": "2026-04-30", "form": "10-Q", "accn": prior_accession},
+            {"val": Decimal("1.18"), "start": "2026-07-01", "end": "2026-09-30", "filed": "2026-10-29", "form": "10-Q", "accn": cik + "-26-000034"},
+            {"val": Decimal("0.85"), "start": "2025-07-01", "end": "2025-09-30", "filed": "2026-10-29", "form": "10-Q", "accn": cik + "-26-000034"},
+        ]
+        source = {"us-gaap": {"EarningsPerShareDiluted": {"units": {"USD/shares": originals}}}}
+        for when, expected in (("2026-05-01", ["9.12"]), ("2026-11-24", ["1.18", "0.85"])):
+            chart = _metric_history(eps, source, cik, when)
+            self.assertEqual([point["value"] for point in chart["quarterly"]], expected)
+        earlier = _metric_history(eps, source, cik, "2026-11-24", accession=prior_accession)
+        self.assertEqual([point["value"] for point in earlier["quarterly"]], ["9.12"])
+
     def test_nvda_cash_generation_is_issuer_only_and_survives_cache_reopen(self):
         raw = nvda_filing(*nvda_totals()).body
         public_facts = Mock(spec=SECClient)

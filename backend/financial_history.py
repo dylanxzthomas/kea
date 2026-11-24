@@ -104,6 +104,10 @@ US_GAAP_ISSUER_REVENUE = {
     "0001878848": "Revenues",
 }
 
+# KLA's Form 10-Q for the quarter ended September 30, 2026 confirms that the
+# June 11 split was ten-for-one and that its comparable figures were restated.
+_KLA_SPLIT = ("0000319201", "2026-06-11")
+
 
 def metric_concepts(metric, taxonomy, cik):
     if metric.identifier == "revenue" and cik in US_GAAP_ISSUER_REVENUE:
@@ -236,6 +240,11 @@ def _metric_history(metric, facts, cik, as_of, *, accession=None, currency=None)
                 continue
             if accession is not None:
                 rows = [item for item in rows if isinstance(item, dict) and item.get("accn") == accession]
+            elif metric.per_share and cik == _KLA_SPLIT[0] and as_of >= _KLA_SPLIT[1]:
+                # A chart needs one share basis. Each separately opened original filing
+                # still shows its own published figures, including before the split.
+                rows = [item for item in rows if isinstance(item, dict) and isinstance(item.get("filed"), str)
+                        and item["filed"] >= _KLA_SPLIT[1]]
             series = _latest_points(rows, cik, as_of)
             latest_end = max((point["period_end"] for points in series.values() for point in points), default="")
             # Choose one recent taxonomy/concept/currency, never splice tag histories.
