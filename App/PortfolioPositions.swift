@@ -1846,6 +1846,15 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            if sample == nil, !selected.isEmpty {
+                NavigationLink {
+                    EarningsCalendarView(linked: .linked(selected, title: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                                                         directory: owner.companies))
+                } label: {
+                    Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("brokerage.calendar")
+            }
             marketSummary(selected)
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(selected)
@@ -1877,16 +1886,6 @@ private struct LinkedBrokerageAccounts: View {
                     Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("brokerage.updates")
-            }
-            // The selected accounts' holdings in the reporting calendar, in memory only; never for the sample.
-            if sample == nil {
-                NavigationLink {
-                    EarningsCalendarView(linked: .linked(selected, title: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                         directory: owner.companies))
-                } label: {
-                    Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("brokerage.calendar")
             }
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {

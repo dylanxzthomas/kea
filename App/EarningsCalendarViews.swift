@@ -150,11 +150,14 @@ struct EarningsCalendarLinkedScope: Equatable, Hashable {
     /// Why nothing can be listed, or nil when covered companies are in scope.
     func emptyMessage(covered: [ResearchCompany], sample: Bool) -> String? {
         if sample { return "Linked holdings don’t scope the fictional sample calendar." }
-        if accounts > 0 && unreadableAccounts == accounts {
+        if accounts == 0 { return "The selected brokerage account is unavailable." }
+        if unreadableAccounts == accounts {
             return accounts == 1 ? "This account couldn’t be read, so no holdings are in scope."
                 : "These accounts couldn’t be read, so no holdings are in scope."
         }
-        if held.isEmpty && unbound.isEmpty { return accounts == 1 ? "This account has no holdings." : "These accounts have no holdings." }
+        if emptyAccounts == accounts - unreadableAccounts {
+            return accounts == 1 ? "This account has no holdings." : "The readable accounts have no holdings."
+        }
         if companies(covered: covered).isEmpty { return "None of these holdings have calendar coverage yet." }
         return nil
     }
@@ -446,9 +449,11 @@ struct EarningsCalendarView: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.calendar) private var calendar
+    @Environment(\.dismiss) private var dismiss
     @State private var today = Date()
     @SceneStorage("kea.calendar.live.page.v1") private var livePage = Data()
     @SceneStorage("kea.calendar.sample.page.v1") private var samplePage = Data()
+    @State private var linkedPage = EarningsCalendarPage(month: .now, upcoming: true)
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
     @State private var preview = false
     @State private var attempt = 0
@@ -490,10 +495,12 @@ struct EarningsCalendarView: View {
     }
     private var page: EarningsCalendarPage {
         get {
-            (try? JSONDecoder().decode(EarningsCalendarPage.self, from: sample ? samplePage : livePage))
-            ?? .init(month: today, upcoming: sample || !owner.isConnected)
+            if linked != nil { return linkedPage }
+            return (try? JSONDecoder().decode(EarningsCalendarPage.self, from: sample ? samplePage : livePage))
+                ?? .init(month: today, upcoming: sample || !owner.isConnected)
         }
         nonmutating set {
+            if linked != nil { linkedPage = newValue; return }
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             if sample { samplePage = data } else { livePage = data }
         }
@@ -547,7 +554,9 @@ struct EarningsCalendarView: View {
     }
     private var request: Request? {
         guard owner.isConnected, !sample else { return nil }
-        return Request(session: owner.sessionID, companies: companies, attempt: attempt)
+        let requested = linked == nil ? companies : scopedCompanies
+        guard !requested.isEmpty else { return nil }
+        return Request(session: owner.sessionID, companies: requested, attempt: attempt)
     }
     private var currentReport: Report? {
         guard let request, report?.request == request else { return nil }
@@ -663,7 +672,7 @@ struct EarningsCalendarView: View {
                         eventRow(event)
                     }
                 }
-                if !sample { Button("Explore sample calendar") { preview = true }.buttonStyle(SecondaryButtonStyle()) }
+                if !sample && linked == nil { Button("Explore sample calendar") { preview = true }.buttonStyle(SecondaryButtonStyle()) }
             }.padding(20).readableWidth()
         }
         .canvasBackground()
@@ -673,9 +682,10 @@ struct EarningsCalendarView: View {
             SafariView(url: source.url).ignoresSafeArea()
         }
         .onChange(of: sample) { _, _ in selectedSource = nil }
+        .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: request) { await loadSchedule(request) }
-        .task { if case .loading = portfolioRead { readPortfolios() } }
+        .task { if linked == nil, case .loading = portfolioRead { readPortfolios() } }
         .refreshable {
             guard let request else { return }
             async let reported: Void = load(request)
@@ -869,7 +879,7 @@ struct EarningsCalendarView: View {
     @MainActor private func load(_ current: Request?) async {
         guard let current, current == request else { return }
         async let watch = try? owner.readFilingWatch()
-        async let tsm = try? owner.readTSMQuarterReport()
+        async let tsm = current.companies.contains(where: { $0.symbol == "TSM" }) ? try? owner.readTSMQuarterReport() : nil
         typealias Read = (filings: [EarningsCalendarEvent], archived: [OwnerFilingWatch.Item])
         let reads = await withTaskGroup(of: Read?.self) { group in
             for company in current.companies {
