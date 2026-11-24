@@ -104,6 +104,8 @@ flowchart TD
     IncludedPeer --> Evidence
     IncludedPeer --> RevenueGrowth["Matched-period revenue growth · original amounts and filings"]
     RevenueGrowth --> Evidence
+    IncludedPeer --> PeerMargins["Comparable gross, operating and net margins · same-filing inputs"]
+    PeerMargins --> Evidence
     ReportedScreen --> ComparisonPicker["Select two issuers with figures in the screened period"]
     ComparisonPicker --> IncludedPeer
     ReportedScreen --> SECCompany
@@ -113,6 +115,9 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    Portfolio --> HoldingsCSV["Positions CSV · column mapping and exact listing checks"]
+    HoldingsCSV --> HoldingsReview["Review one selected portfolio or create one book per source account"]
+    HoldingsReview --> LocalBooks["On-device holdings · atomic confirmed write"]
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
     ImportedActivity --> ActivityReview["Files CSV · explicit portfolio, date range and duplicate review"]
     ActivityReview --> ActivityStore["On-device history · exact signed amounts and transaction filters"]
