@@ -218,10 +218,18 @@ private struct SECListingSearchSection: View {
 
     private enum SearchState { case searching, unsupported, unavailable, found([SECListing]) }
 
+    private var connectedMatches: [SECListing] {
+        guard !included, case .found(let results) = state else { return [] }
+        return results
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if SECListing.validQuery(query) {
                 let funds = FundResearch.localMatches(query)
+                let archived = IncludedReportedScreens.listings(matching: query)
+                let listings = visibleListings(archived: archived, funds: funds)
+                let hasMatch = !listings.isEmpty || !funds.isEmpty || curated.contains { $0.matchesDirectoryQuery(query) }
                 if !funds.isEmpty {
                     SectionHeader(title: "Funds")
                     ForEach(funds) { fund in
@@ -238,51 +246,14 @@ private struct SECListingSearchSection: View {
                         }.buttonStyle(RowPressStyle()).accessibilityIdentifier("companies.fund." + fund.id)
                     }
                 }
-                switch included ? .found(IncludedReportedScreens.listings(matching: query)) : state {
-                case .searching:
-                    ProgressView("Searching SEC listings")
-                case .unsupported:
-                    Text("SEC listing search is unavailable on this private desk.")
-                case .unavailable:
-                    Text("The SEC listing directory couldn’t be read.")
-                    Button("Retry SEC search") { attempt += 1 }
-                case .found(let listings):
-                    let extra = listings.filter { listing in
-                        !funds.contains { $0.id == listing.id }
-                            && !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
-                    }
-                    if !extra.isEmpty {
-                        SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
-                        ForEach(extra) { listing in
-                            Button {
-                                // An SEC legal name can match even when the curated display name did not.
-                                if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
-                                    router.push(.company(local.symbol), in: .companies)
-                                } else {
-                                    router.push(.secListing(listing), in: .companies)
-                                }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(listing.symbol).font(.kea(.headline))
-                                        Text(listing.name).font(.kea(.subheadline))
-                                        Text(listing.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(RowPressStyle())
-                            .accessibilityIdentifier("companies.sec." + listing.id)
-                            Hairline()
-                        }
-                    } else if funds.isEmpty && listings.isEmpty && !curated.contains(where: { $0.matchesDirectoryQuery(query) }) {
-                        Text(included ? "No included SEC listings match “\(query)”."
-                             : "No SEC listings match “\(query)”. Try another ticker or company name.")
+                if !listings.isEmpty {
+                    SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
+                    ForEach(listings) { listing in
+                        stockRow(listing)
+                        Hairline()
                     }
                 }
+                listingStatus(hasMatch: hasMatch)
             } else {
                 Text("Search by ticker or company name using up to 96 characters.")
             }
@@ -301,6 +272,62 @@ private struct SECListingSearchSection: View {
                 } else { state = .unsupported }
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .unavailable } }
+        }
+    }
+
+    private func visibleListings(archived: [SECListing], funds: [SECListing]) -> [SECListing] {
+        // Keep already rendered rows stable while the connected directory adds new matches.
+        var seen = Set(funds.map(\.id))
+        let combined = (archived + connectedMatches).filter { listing in
+            !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
+                && seen.insert(listing.id).inserted
+        }
+        let exact = query.uppercased()
+        return combined.filter { $0.symbol == exact } + combined.filter { $0.symbol != exact }
+    }
+
+    private func stockRow(_ listing: SECListing) -> some View {
+        Button {
+            // The official legal name may match a search when the display name does not.
+            if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
+                router.push(.company(local.symbol), in: .companies)
+            } else {
+                router.push(.secListing(listing), in: .companies)
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(listing.symbol).font(.mono(.headline, weight: .semibold))
+                    Text(listing.name).font(.kea(.subheadline))
+                    Text(listing.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("companies.sec." + listing.id)
+    }
+
+    @ViewBuilder private func listingStatus(hasMatch: Bool) -> some View {
+        switch included ? .found([]) : state {
+        case .searching:
+            ProgressView(hasMatch ? "Checking for more SEC listings" : "Searching SEC listings")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        case .unsupported:
+            Text(hasMatch ? "Showing included results." : "No included match. The connected SEC directory is unavailable.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        case .unavailable:
+            Text(hasMatch ? "Couldn’t check for more listings." : "Couldn’t search the SEC directory.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            Button("Retry SEC search") { attempt += 1 }.frame(minHeight: 44)
+        case .found where !hasMatch:
+            Text(included ? "No included SEC listings match “\(query)”."
+                 : "No SEC listings match “\(query)”. Try another ticker or company name.")
+        case .found:
+            EmptyView()
         }
     }
 }
