@@ -164,6 +164,8 @@ flowchart TD
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
     Calls --> IncludedEarnings["Included earnings · NVIDIA, Apple, Alphabet and TSMC"]
     IncludedEarnings --> ReleaseArchive
+    IncludedEarnings --> Calendar
+    IncludedEarnings --> LastReported
     ReleaseArchive --> IssuerMaterials["Matching investor materials · same issuer and release date"]
     IssuerMaterials --> Evidence
     ReleaseArchive --> ManagementOutlook["Management outlook · dated target quarter, revenue, margin and assumptions"]
@@ -187,6 +189,8 @@ flowchart TD
     UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
     ListedFollow --> ListedFilingFeed
     UpdatesUpcoming --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]
+    UpdatesUpcoming --> LastReported["Last reported · latest followed-company results"]
+    LastReported --> Evidence
     UpdatesUpcoming --> Evidence
     UpdatesUpcoming --> ReportingReminder
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]

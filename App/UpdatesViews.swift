@@ -781,6 +781,10 @@ struct UpdatesUpcomingSection: View {
                 Text("Sample mode has no confirmed reporting dates. The earnings calendar shows fictional dates for exploring.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if !owner.isConnected {
+                let included = EarningsCalendarEvent.includedReports(companies: store.followedCompanies, now: .now)
+                var reportedSymbols = Set<String>()
+                let latest = included.filter { reportedSymbols.insert($0.symbol).inserted }
+                lastReported(Array(latest.prefix(5)), detail: "Latest included SEC figures for your followed companies.")
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Upcoming reports")
                     UpdatesConnectionPrompt()
@@ -852,12 +856,14 @@ struct UpdatesUpcomingSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.upcoming")
-        if !plan.latest.isEmpty {
+        lastReported(plan.latest.compactMap { byID[$0.id] }, detail: "The latest earnings releases and monthly sales in the filings Kea checked.")
+    }
+
+    @ViewBuilder private func lastReported(_ events: [EarningsCalendarEvent], detail: String) -> some View {
+        if !events.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Last reported", detail: "The latest earnings releases and monthly sales in the filings Kea checked.")
-                ForEach(plan.latest, id: \.id) { entry in
-                    if let event = byID[entry.id] { reportedRow(event); Hairline() }
-                }
+                SectionHeader(title: "Last reported", detail: detail)
+                ForEach(events) { event in reportedRow(event); Hairline() }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("updates.lastReported")
@@ -977,6 +983,9 @@ struct UpdatesUpcomingSection: View {
                     Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    if event.includedReport {
+                        Text("Included SEC figures").font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
+                    }
                     if let month = event.monthlyReport {
                         Text(monthlyRevenueSummary(month)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
@@ -1048,8 +1057,9 @@ struct UpdatesUpcomingSection: View {
         let filingWatch = await watch
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
-        let reported = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
-            + EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
+        let reported = filingWatch == nil ? EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
+            : EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
+                + EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
         read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }

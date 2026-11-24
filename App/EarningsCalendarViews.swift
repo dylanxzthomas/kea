@@ -283,6 +283,7 @@ struct EarningsCalendarEvent: Identifiable {
     var result: EarningsCalendarResult? = nil
     /// Two records of this filing carried different verified figures, so none are shown.
     var resultWithheld = false
+    var includedReport = false
 
     private static let broadcomCIK = "0001730168"
 
@@ -430,6 +431,18 @@ struct EarningsCalendarEvent: Identifiable {
         var seen = Set<String>()
         return (releases + filings).filter { seen.insert($0.id).inserted }.sorted { lhs, rhs in
             lhs.date == rhs.date ? lhs.id < rhs.id : lhs.date > rhs.date
+        }
+    }
+
+    static func includedReports(companies: [ResearchCompany], now: Date) -> [Self] {
+        let archived = companies.flatMap { IncludedFinancialHistory.recent(for: $0)?.earningsReleases ?? [] }
+        let archivedReleases = releases(nil, archived: archived, companies: companies, now: now)
+        let tsm = companies.contains { $0.symbol == "TSM" && $0.cik == "0001046179" }
+            ? filedResults(IncludedFinancialHistory.tsmQuarter, now: now) : []
+        return merge(releases: archivedReleases, filings: tsm).map { event in
+            var snapshot = event
+            snapshot.includedReport = true
+            return snapshot
         }
     }
 
@@ -701,7 +714,8 @@ struct EarningsCalendarView: View {
     }
     private var events: [EarningsCalendarEvent] {
         if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
-        let reported = currentReport?.events ?? []
+        let included = EarningsCalendarEvent.includedReports(companies: companies, now: today)
+        let reported = EarningsCalendarEvent.merge(releases: currentReport?.events ?? [], filings: included)
         let monthsReported = Set(reported.lazy.filter { $0.kind == .monthlyResults }.compactMap(\.periodEnd))
         let upcoming = upcomingSchedule.filter { event in
             event.kind != .monthlySales || (event.periodEnd.map { !monthsReported.contains($0) } ?? true)
@@ -715,8 +729,9 @@ struct EarningsCalendarView: View {
                 if sample {
                     SampleBanner(text: "Fictional reporting dates. Usable for exploring the calendar.")
                     if preview && store.mode != .demo { Button("Return to reported dates") { preview = false } }
-                } else if !owner.isConnected {
-                    Text("Connect your private desk for dates from original SEC filings.")
+                } else if !dividendsShown && !owner.isConnected {
+                    Text(upcoming ? "Published issuer schedules included with Kea. Connect to check for changes."
+                         : "Reported dates and figures from the SEC releases included with Kea.")
                         .foregroundStyle(Palette.muted)
                 }
                 if !dividendsShown {
@@ -961,7 +976,9 @@ struct EarningsCalendarView: View {
             Text("Some issuer schedules couldn’t be confirmed.").foregroundStyle(Palette.muted)
         } else {
             Text(linked != nil && !sample && upcoming ? "No confirmed reporting dates for these holdings this month."
-                 : !sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
+                 : !sample && upcoming ? "No confirmed reporting dates this month."
+                 : !sample && !owner.isConnected ? "No included reports for this month."
+                 : "No \(upcoming ? "scheduled" : "reported") events this month.")
                 .foregroundStyle(Palette.muted)
             if let date = scopedEvents.first(where: { $0.kind.isUpcoming == upcoming })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
                 Button("Go to available events") { month = date }
@@ -1019,6 +1036,9 @@ struct EarningsCalendarView: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text("\(event.symbol) · \(event.title)")
                 .font(.kea(.headline)).foregroundStyle(Palette.ink)
+            if event.includedReport {
+                Text("Included SEC figures").font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
+            }
             if let period = event.fiscalPeriod { Text(period).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
             if let checked = event.scheduleCheckedAt, !event.scheduleIsCurrent {
                 Text("Last confirmed \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
@@ -1072,6 +1092,7 @@ struct EarningsCalendarView: View {
             Text("Reported results").font(.kea(.footnote, weight: .semibold))
         }
         .tint(Palette.focus)
+        .accessibilityIdentifier("calendar.results.\(event.id)")
     }
 
     private func resultLine(_ title: String, current: String, detail: String) -> some View {

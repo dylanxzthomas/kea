@@ -359,6 +359,8 @@ private struct EarningsDocumentReader: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 40
     @State private var releases: (session: UUID, reports: [IssuerEarningsRelease], tsm: [TSMEarningsArchive.Report])?
     @State private var loading = false
     @State private var selection: String?
@@ -400,8 +402,8 @@ private struct EarningsDocumentReader: View {
                         }
                         Hairline()
                     }
-                    if !displayed.isEmpty {
-                        reportedQuarters(displayed, included: useIncluded)
+                    if let selected {
+                        reportedQuarter(selected, reports: displayed, included: useIncluded)
                         Hairline()
                     } else if loading {
                         ProgressView("Checking SEC releases")
@@ -468,56 +470,112 @@ private struct EarningsDocumentReader: View {
         return included.count > live.count || (bundled.grossMargin != nil && current.grossMargin == nil)
     }
 
-    @ViewBuilder private func reportedQuarters(_ reports: [IssuerEarningsRelease], included: Bool) -> some View {
-        if let selected = reports.first(where: { $0.id == selectedRelease }) ?? reports.first {
-            let revenue = selected.revenue
-            let unit = revenue.currency.map { "\($0) millions" } ?? "Reported millions"
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Reported quarterly results",
-                              detail: "Filed \(ResearchDate.display(selected.item.publishedAt))")
+    private func reportedQuarter(_ selected: IssuerEarningsRelease, reports: [IssuerEarningsRelease], included: Bool) -> some View {
+        let revenue = selected.revenue
+        let unit = revenue.currency.map { "\($0) millions" } ?? "Reported millions"
+        let plotsAllPeriods = !typeSize.isAccessibilitySize && reports.count > 1
+            && reports.allSatisfy { $0.revenue.currency == revenue.currency && $0.revenue.current.amountMillions > 0 }
+        return VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Reported quarterly results", detail: "Filed \(ResearchDate.display(selected.item.publishedAt))")
+            if reports.count > 1 && !plotsAllPeriods {
+                Picker("Quarter ended", selection: Binding(get: { selected.id }, set: { selectedRelease = $0 })) {
+                    ForEach(reports) { Text(ResearchDate.display($0.revenue.current.periodEnd)).tag($0.id) }
+                }
+                .pickerStyle(.menu).tint(Palette.focus)
+                .accessibilityIdentifier("earnings.reported.quarter")
+            }
+            VStack(alignment: .leading, spacing: 12) {
                 if included {
                     Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 }
-                if reports.count > 1 {
-                    Picker("Quarter ended", selection: Binding(get: { selected.id }, set: { selectedRelease = $0 })) {
-                        ForEach(reports) { Text(ResearchDate.display($0.revenue.current.periodEnd)).tag($0.id) }
-                    }.pickerStyle(.menu).tint(Palette.focus)
-                    .accessibilityIdentifier("earnings.reported.quarter")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Revenue · \(unit)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    FinancialNumberText(text: revenue.current.amountMillions.formatted(revenueFormat),
+                                        value: revenue.current.amountMillions, contextID: selected.id)
+                        .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
+                        .minimumScaleFactor(0.64).lineLimit(1)
+                    Text("\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) year over year")
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text("\(revenue.prior.amountMillions.formatted(revenueFormat)) · prior-year quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
+                .accessibilityElement(children: .combine)
                 Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
-                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                reportedPair("Revenue · \(unit)", current: revenue.current.amountMillions, prior: revenue.prior.amountMillions,
-                             priorEnd: revenue.prior.periodEnd, digits: 0...4)
-                if let eps = selected.eps {
-                    reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
-                                 prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if plotsAllPeriods { quarterChart(reports, selected: selected) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).keaFluidField()
+            if let eps = selected.eps {
+                reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
+                             prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
+            }
+            if let margin = revenue.grossMargin {
+                let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("GAAP gross margin").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    Text(margin.current.formatted(percent))
+                        .font(.display(.title3, weight: .semibold)).monospacedDigit()
+                    Text("\(margin.prior.formatted(percent)) · prior-year quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
-                if let margin = revenue.grossMargin {
-                    let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("GAAP gross margin").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        Text(margin.current.formatted(percent))
-                            .font(.display(.title3, weight: .semibold)).monospacedDigit()
-                        Text("\(margin.prior.formatted(percent)) · prior-year quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
-                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if let comparison = selected.priorGuidance {
-                    BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
-                }
-                if let comparison = selected.priorOutlook {
-                    NVIDIAOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
-                }
-                if let outlook = selected.outlook {
-                    IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
-                } else if let guidance = selected.guidance {
-                    BroadcomOutlookSection(guidance: guidance)
-                } else {
-                    CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
-                }
+                .accessibilityElement(children: .combine)
+            }
+            if let comparison = selected.priorGuidance {
+                BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
+            }
+            if let comparison = selected.priorOutlook {
+                NVIDIAOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
+            }
+            if let outlook = selected.outlook {
+                IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
+            } else if let guidance = selected.guidance {
+                BroadcomOutlookSection(guidance: guidance)
+            } else {
+                CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
         }
+    }
+
+    private var revenueFormat: Decimal.FormatStyle {
+        .number.precision(.fractionLength(0...4)).locale(locale)
+    }
+
+    private func quarterChart(_ reports: [IssuerEarningsRelease], selected: IssuerEarningsRelease) -> some View {
+        let peak = reports.map(\.revenue.current.amountMillions).max() ?? 1
+        return HStack(alignment: .bottom, spacing: 8) {
+            ForEach(reports.reversed()) { report in
+                let period = report.revenue.current.periodEnd
+                let amount = report.revenue.current.amountMillions
+                let height = CGFloat(NSDecimalNumber(decimal: amount / peak).doubleValue) * 52
+                let active = report.id == selected.id
+                Button { selectedRelease = report.id } label: {
+                    VStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(active ? Palette.focus : Palette.focus.opacity(0.33))
+                            .frame(width: 16, height: max(2, height))
+                            .frame(height: 52, alignment: .bottom)
+                        Text(chartDate(period)).font(.mono(.caption2, weight: active ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.72).foregroundStyle(active ? Palette.ink : Palette.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("Quarter ended \(ResearchDate.display(period))")
+                .accessibilityValue(amount.formatted(revenueFormat))
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier("earnings.reported.chart.\(period)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Quarterly revenue history")
+    }
+
+    private func chartDate(_ period: String) -> String {
+        var format = Date.FormatStyle().month(.abbreviated).year(.twoDigits).locale(locale)
+        format.timeZone = .gmt
+        return OwnerFinancialHistory.calendarDay(period)?.formatted(format) ?? period
     }
 
     private func reportedPair(_ title: String, current: Decimal, prior: Decimal, priorEnd: String, digits: ClosedRange<Int>) -> some View {
