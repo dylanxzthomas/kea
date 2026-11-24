@@ -231,6 +231,7 @@ final class OwnerResearchStore: ObservableObject {
         let depth: FinancialHistoryDepth
     }
     private var financialHistoryCache: [FinancialHistoryCacheKey: (history: OwnerFinancialHistory, expiresAt: Date)] = [:]
+    private var financialHistoryReads: [FinancialHistoryCacheKey: Task<OwnerFinancialHistory, Error>] = [:]
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
@@ -359,6 +360,8 @@ final class OwnerResearchStore: ObservableObject {
         detailTask?.cancel(); detailTask = nil; detailID = UUID()
         loaders = nil
         financialHistoryCache.removeAll()
+        financialHistoryReads.values.forEach { $0.cancel() }
+        financialHistoryReads.removeAll()
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -726,16 +729,34 @@ final class OwnerResearchStore: ObservableObject {
             return cached.history
         }
         let capturedSession = sessionID
-        let response = try await read(registered)
+        // Overview, About and Financials can appear together. Keep one read for this identity and depth.
+        let sharedRead = financialHistoryReads[key] ?? startFinancialHistoryRead(key, session: capturedSession, read: read)
+        let response = await sharedRead.result
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
-        let checkedAt = now()
-        try response.validate(for: registered, now: checkedAt, depth: depth)
-        if let retrieved = response.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
-            let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
-            if expiresAt > checkedAt { financialHistoryCache[key] = (response, expiresAt) }
+        return try response.get()
+    }
+
+    private func startFinancialHistoryRead(_ key: FinancialHistoryCacheKey, session: UUID,
+                                           read: @escaping (ResearchCompany) async throws -> OwnerFinancialHistory)
+        -> Task<OwnerFinancialHistory, Error> {
+        let task = Task { [weak self] in
+            defer {
+                if self?.sessionID == session { self?.financialHistoryReads[key] = nil }
+            }
+            let response = try await read(key.company)
+            try Task.checkCancellation()
+            guard let self, isConnected, sessionID == session else { throw CancellationError() }
+            let checkedAt = now()
+            try response.validate(for: key.company, now: checkedAt, depth: key.depth)
+            if let retrieved = response.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
+                let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
+                if expiresAt > checkedAt { financialHistoryCache[key] = (response, expiresAt) }
+            }
+            return response
         }
-        return response
+        financialHistoryReads[key] = task
+        return task
     }
 
     var canReadMarket: Bool { loaders?.market != nil }

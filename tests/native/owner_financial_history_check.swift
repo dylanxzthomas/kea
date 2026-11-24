@@ -603,13 +603,19 @@ import Foundation
         var clock = instant
         var reads = 0
         var extendedReads = 0
+        var holdReads = false
+        var pending: [CheckedContinuation<OwnerFinancialHistory, Error>] = []
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let owner = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { clock }, factory: { _, _ in
             OwnerResearchLoaders(companies: { ResearchCompany.initial },
                                  drafts: { _ in throw OwnerResearchError.offline },
                                  draft: { _, _ in throw OwnerResearchError.offline },
-                                 financialHistory: { _ in reads += 1; return history },
+                                 financialHistory: { _ in
+                                     reads += 1
+                                     guard holdReads else { return history }
+                                     return try await withCheckedThrowingContinuation { pending.append($0) }
+                                 },
                                  extendedFinancialHistory: { _ in extendedReads += 1; return history })
         })
 
@@ -620,6 +626,14 @@ import Foundation
                 try await Task.sleep(for: .milliseconds(5))
             }
             preconditionFailure("Could not connect the local fixture transport")
+        }
+
+        func waitForPendingRead(_ count: Int) async throws {
+            for _ in 0..<100 {
+                if pending.count >= count { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            preconditionFailure("The shared history read did not reach the fixture")
         }
 
         try await connect()
@@ -637,5 +651,36 @@ import Foundation
         clock = instant.addingTimeInterval(301)
         _ = try await owner.readFinancialHistory(for: company)
         precondition(reads == 3)
+
+        holdReads = true
+        let first = Task { try await owner.readFinancialHistory(for: company) }
+        try await waitForPendingRead(1)
+        let second = Task { try await owner.readFinancialHistory(for: company) }
+        try await Task.sleep(for: .milliseconds(15))
+        precondition(reads == 4 && pending.count == 1, "Overview loads share the same pending read")
+        first.cancel()
+        pending[0].resume(returning: history)
+        guard case .failure(let cancelled) = await first.result, cancelled is CancellationError else {
+            preconditionFailure("A canceled screen received shared history")
+        }
+        let shared = try await second.value
+        precondition(shared.symbol == company.symbol && reads == 4, "The other screen still receives the shared receipt")
+
+        let previousSession = Task { try await owner.readFinancialHistory(for: company) }
+        try await waitForPendingRead(2)
+        clock = instant
+        try await connect()
+        let newSession = Task { try await owner.readFinancialHistory(for: company) }
+        try await waitForPendingRead(3)
+        pending[1].resume(returning: history)
+        guard case .failure(let cancelled) = await previousSession.result, cancelled is CancellationError else {
+            preconditionFailure("The earlier session completed after replacement")
+        }
+        let sameNewSession = Task { try await owner.readFinancialHistory(for: company) }
+        try await Task.sleep(for: .milliseconds(15))
+        precondition(reads == 6 && pending.count == 3, "An expired session did not disturb the replacement read")
+        pending[2].resume(returning: history)
+        _ = try await newSession.value
+        _ = try await sameNewSession.value
     }
 }
