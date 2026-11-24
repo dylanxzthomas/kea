@@ -725,6 +725,18 @@ struct SECListingDetailReceipt: Decodable {
     var cashFlowStatements: LossyStatements<OwnerFinancialHistory.CashFlowStatements>? = nil
     var reportedChanges: LossyStatements<ReportedChanges>? = nil
 
+    func profitMargins(quarterly: Bool, now: Date) -> [ReportedMarginSeries] {
+        let metrics = quarterly ? validatedQuarterlyMetrics(now: now) : annualMetrics
+        guard let revenue = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue }) else { return [] }
+        return ReportedMarginSeries.Kind.allCases.compactMap { kind in
+            guard let income = metrics.first(where: {
+                $0.id == kind.metric.rawValue && $0.unit == revenue.unit && $0.accountingBasis == revenue.accountingBasis
+            }) else { return nil }
+            return ReportedMarginSeries(kind: kind, unit: revenue.unit, basis: revenue.accountingBasis,
+                                        revenues: revenue.points, amounts: income.points)
+        }
+    }
+
     struct LossyStatements<Value: Decodable>: Decodable {
         let value: Value?
         init(from decoder: Decoder) throws { value = try? Value(from: decoder) }

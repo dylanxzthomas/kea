@@ -8,8 +8,28 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .market_history import MarketHistory
-from .owner_listings import OwnerSECListings, _clock, _issuer_financials
-from .research_api import utc_now
+from .owner_business import ListedBusinessSources
+from .owner_listings import OwnerSECListings, _clock, _company_profile, _filed_records, _issuer_financials
+from .research_api import MAX_LISTING_SUBMISSIONS_BYTES, SubmissionsSnapshot, utc_now
+
+
+def _included_submissions(sec_cache, listing, now):
+    path = sec_cache / f"{listing['cik']}.json"
+    if not path.is_file():
+        return {"filings_retrieved_at": None, "filings": []}
+    if path.stat().st_size > MAX_LISTING_SUBMISSIONS_BYTES + 1_000:
+        raise ValueError(f"The retained submissions for {listing['symbol']} exceed their byte bound.")
+    cache = json.loads(path.read_text(encoding="utf-8"))
+    if _clock(cache["retrieved_at"]) > _clock(now):
+        raise ValueError(f"The retained submissions for {listing['symbol']} have a future retrieval time.")
+    snapshot = SubmissionsSnapshot(cache["payload"], cache["retrieved_at"], "cached_snapshot")
+    filings = _filed_records(listing, snapshot)
+    profile = _company_profile(snapshot, filings)
+    if report := profile["business_report"]:
+        passages = ListedBusinessSources(sec_cache).read(listing["cik"], report, now=now)
+        if passages is not None:
+            profile["business_passages"] = passages
+    return {"filings_retrieved_at": snapshot.retrieved_at, "filings": filings[:12], "company_profile": profile}
 
 
 def export_history(sec_cache, included_screens, symbols, now):
@@ -50,8 +70,7 @@ def export_history(sec_cache, included_screens, symbols, now):
             "schema_version": "sec-listing-detail-v1",
             "financials_depth": "extended",
             "listing": listing,
-            "filings_retrieved_at": None,
-            "filings": [],
+            **_included_submissions(sec_cache, listing, now),
             "financials_retrieved_at": fields["financials_retrieved_at"],
             "annual_metrics": annual,
             "quarterly_metrics": quarterly,

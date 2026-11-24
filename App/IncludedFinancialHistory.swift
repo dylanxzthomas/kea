@@ -94,11 +94,39 @@ enum IncludedListedFinancialHistory {
     }
 
     static func valid(_ receipt: SECListingDetailReceipt, for listing: SECListing, now: Date) -> Bool {
-        guard receipt.financialsDepth == .extended, receipt.filings.isEmpty,
-              receipt.filingsRetrievedAt == nil, (try? receipt.validate(expected: listing, now: now)) != nil else { return false }
+        guard receipt.financialsDepth == .extended, (try? receipt.validate(expected: listing, now: now)) != nil else { return false }
         let checked = receipt.validatedQuarterlyMetrics(now: now)
         return checked.count == receipt.quarterlyMetrics?.value?.count
             && (!receipt.annualMetrics.isEmpty || !checked.isEmpty)
+    }
+}
+
+enum IncludedListedRevenueMix {
+    struct Reports: Decodable {
+        var annual: OwnerFinancialHistory.RevenueMix? = nil
+        var quarterly: OwnerFinancialHistory.RevenueMix? = nil
+        var isEmpty: Bool { annual == nil && quarterly == nil }
+    }
+
+    private static let data: Data? = {
+        guard let url = Bundle.main.url(forResource: "Listed-revenue-mix", withExtension: "json", subdirectory: "IncludedFinancials") else { return nil }
+        return try? Data(contentsOf: url)
+    }()
+
+    static func reports(for listing: SECListing) -> Reports? {
+        data.flatMap { verified($0, for: listing, now: .now) }
+    }
+
+    static func verified(_ data: Data, for listing: SECListing, now: Date) -> Reports? {
+        guard listing.valid, data.count <= 32_768,
+              let entries = try? ResearchJSON.decoder.decode([String: Reports].self, from: data), entries.count <= 16,
+              let entry = entries[listing.id] else { return nil }
+        func checked(_ report: OwnerFinancialHistory.RevenueMix?, quarterly: Bool) -> OwnerFinancialHistory.RevenueMix? {
+            guard let report, (try? report.validate(cik: listing.cik, quarterly: quarterly, now: now)) != nil else { return nil }
+            return report
+        }
+        let result = Reports(annual: checked(entry.annual, quarterly: false), quarterly: checked(entry.quarterly, quarterly: true))
+        return result.isEmpty ? nil : result
     }
 }
 

@@ -198,7 +198,9 @@ struct OwnerFinancialHistorySection: View {
         if let statement = selection.statement {
             periodPicker
             switch statement {
-            case .income: statementSummary(history, inline: true)
+            case .income:
+                statementSummary(history, inline: true)
+                ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
             case .balance: balanceSheet(history, inline: true)
             case .cashFlow: cashFlowSections(history, depth: depth, inline: true)
             }
@@ -206,6 +208,10 @@ struct OwnerFinancialHistorySection: View {
            metrics.contains(where: { $0.status == .available }) {
             metricPicker(metrics, selected: metric.id)
             periodPicker
+            ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
+            if period == .annual, metric.id == .revenue, let unit = metric.unit, let basis = metric.accountingBasis {
+                ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.annual), unit: unit, basis: basis)
+            }
             balanceSheet(history)
             statementSummary(history)
             cashFlowSections(history, depth: depth)
@@ -965,6 +971,244 @@ struct RevenueMixSection: View {
         let scaled = value / (inBillions ? 1_000_000_000 : 1_000_000)
         let amount = scaled.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
         return "\(amount)\(inBillions ? "B" : "M") \(report.unit)"
+    }
+}
+
+struct ReportedRevenueGrowthView: View {
+    let windows: [ReportedRevenueGrowth]
+    let unit: String
+    let basis: String
+
+    var body: some View {
+        if !windows.isEmpty {
+            NavigationLink {
+                ReportedRevenueGrowthReader(windows: windows, unit: unit, basis: basis)
+            } label: { FinancialHistoryDetailLink(title: "Long-term revenue growth") }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("financials.revenueGrowth.open")
+        }
+    }
+}
+
+private struct ReportedRevenueGrowthReader: View {
+    let windows: [ReportedRevenueGrowth]
+    let unit: String
+    let basis: String
+    @Environment(\.locale) private var locale
+    @State private var source: Source?
+
+    private struct Source: Identifiable { let url: URL; var id: URL { url } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Annualized growth from two reported fiscal years · \(basis)")
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                ForEach(windows) { window in
+                    let formatted = window.annualRate.formatted(
+                        .percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(window.years) years").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                        Text(formatted).font(.display(size: 42, weight: .light)).monospacedDigit()
+                            .accessibilityIdentifier("financials.revenueGrowth.\(window.years)")
+                        if window.current.filingUrl == window.earlier.filingUrl {
+                            Text(figures(window.earlier) + " → " + figures(window.current))
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            filedValue(window.current, label: "Original \(window.current.form)")
+                        } else {
+                            filedValue(window.earlier, label: figures(window.earlier))
+                            filedValue(window.current, label: figures(window.current))
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).surface(padding: 16)
+                }
+            }.padding(20).readableWidth()
+        }
+        .overviewBackground()
+        .navigationTitle("Revenue growth").navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    private func figures(_ point: OwnerFinancialHistory.Point) -> String {
+        let amount = point.decimal?.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)) ?? point.value
+        return "\(ResearchDate.display(point.periodEnd)) · \(unit) \(amount)"
+    }
+
+    @ViewBuilder private func filedValue(_ point: OwnerFinancialHistory.Point, label: String) -> some View {
+        if let url = URL(string: point.filingUrl) {
+            Button { source = Source(url: url) } label: {
+                Label(label, systemImage: "arrow.up.right")
+                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Palette.focus)
+            .accessibilityHint("Opens the original SEC filing")
+        }
+    }
+}
+
+struct ReportedMarginTrend: View {
+    let series: [ReportedMarginSeries]
+    let quarterly: Bool
+
+    var body: some View {
+        if !series.isEmpty {
+            NavigationLink {
+                ReportedMarginReader(series: series, quarterly: quarterly)
+            } label: { FinancialHistoryDetailLink(title: "Profit margins") }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("financials.marginTrend")
+        }
+    }
+}
+
+private struct FinancialHistoryDetailLink: View {
+    let title: String
+
+    var body: some View {
+        HStack {
+            Text(title).font(.kea(.subheadline, weight: .semibold))
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
+                .foregroundStyle(Palette.muted).accessibilityHidden(true)
+        }.frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+private struct ReportedMarginReader: View {
+    let series: [ReportedMarginSeries]
+    let quarterly: Bool
+    @Environment(\.locale) private var locale
+    @State private var selectedKind: ReportedMarginSeries.Kind = .operating
+    @State private var periodEnd: String?
+    @State private var scrubDate: Date?
+    @State private var source: Source?
+
+    private struct Source: Identifiable { let url: URL; var id: URL { url } }
+    private struct Bar: Identifiable {
+        let point: ReportedMarginSeries.Point
+        let date: Date
+        let ratio: Double
+        var id: String { point.id }
+    }
+
+    var body: some View {
+        ScrollView {
+            if let active = series.first(where: { $0.kind == selectedKind }) ?? series.first,
+               let point = active.points.first(where: { $0.id == periodEnd }) ?? active.points.first {
+                    detail(active, point: point)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20).readableWidth()
+            }
+        }
+        .overviewBackground()
+        .navigationTitle("Profit margins").navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    private func detail(_ active: ReportedMarginSeries, point: ReportedMarginSeries.Point) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if series.count > 1 {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { metricButtons(selected: active.kind) }
+                    VStack(alignment: .leading, spacing: 4) { metricButtons(selected: active.kind) }
+                }
+            } else {
+                Text(active.kind.rawValue).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+            }
+            FinancialNumberText(text: point.rate.formatted(.percent.precision(.fractionLength(1...2)).locale(locale)),
+                                value: point.rate, contextID: active.kind.rawValue)
+                .font(.display(size: 37, weight: .light))
+                .accessibilityIdentifier("financials.marginValue")
+            chart(active, selected: point)
+            if active.points.count > 1 {
+                let index = active.points.firstIndex { $0.id == point.id } ?? 0
+                HStack(spacing: 3) {
+                    movePeriod(active.points, to: index + 1, title: "Earlier fiscal period", icon: "chevron.left")
+                    Picker("Fiscal period", selection: Binding(get: { point.id }, set: { periodEnd = $0 })) {
+                        ForEach(active.points) { item in Text(ResearchDate.display(item.id)).tag(item.id) }
+                    }
+                    .pickerStyle(.menu).tint(Palette.focus)
+                    .accessibilityIdentifier("financials.marginPeriod")
+                    movePeriod(active.points, to: index - 1, title: "Later fiscal period", icon: "chevron.right")
+                }
+            }
+            Text("\(ResearchDate.display(point.revenue.periodStart)) – \(ResearchDate.display(point.id)) · \(active.basis)")
+                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            if let revenue = point.revenue.decimal {
+                Text("\(active.kind.metric.label) \(amount(point.income, unit: active.unit)) ÷ revenue \(amount(revenue, unit: active.unit))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("financials.marginInputs")
+            }
+            if let url = URL(string: point.revenue.filingUrl) {
+                Button { source = Source(url: url) } label: {
+                    Label("Original \(point.revenue.form)", systemImage: "arrow.up.right")
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Palette.focus)
+                .accessibilityIdentifier("financials.marginSource")
+            }
+        }
+    }
+
+    private func metricButtons(selected: ReportedMarginSeries.Kind) -> some View {
+        ForEach(series) { item in
+            FilterChip(title: item.kind.shortLabel, isSelected: item.kind == selected) { selectedKind = item.kind }
+                .accessibilityLabel(item.kind.rawValue)
+        }
+    }
+
+    private func movePeriod(_ points: [ReportedMarginSeries.Point], to index: Int, title: String, icon: String) -> some View {
+        Button {
+            guard points.indices.contains(index) else { return }
+            periodEnd = points[index].id
+        } label: {
+            Image(systemName: icon).font(.kea(.footnote, weight: .semibold)).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(points.indices.contains(index) ? Palette.focus : Palette.faint)
+        .accessibilityLabel(title)
+        .disabled(!points.indices.contains(index))
+    }
+
+    @ViewBuilder private func chart(_ active: ReportedMarginSeries, selected: ReportedMarginSeries.Point) -> some View {
+        let bars = active.points.reversed().compactMap { point -> Bar? in
+            guard let date = OwnerFinancialHistory.calendarDay(point.id) else { return nil }
+            let ratio = NSDecimalNumber(decimal: point.rate).doubleValue
+            return ratio.isFinite ? Bar(point: point, date: date, ratio: ratio) : nil
+        }
+        if bars.count > 1, bars.contains(where: { $0.ratio != 0 }) {
+            let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
+            Chart(bars) { bar in
+                BarMark(x: .value("Fiscal period ended", bar.date), y: .value(active.kind.rawValue, bar.ratio),
+                        width: .fixed(bars.count > 12 ? 7 : 14))
+                    .foregroundStyle(bar.id == selected.id ? Palette.accent : Palette.focus.opacity(0.56))
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel(format: quarterly ? dateFormat.month(.abbreviated).year(.twoDigits) : dateFormat.year())
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { mark in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel {
+                        if let ratio = mark.as(Double.self) { Text(ratio.formatted(.percent.precision(.fractionLength(0)).locale(locale))) }
+                    }.foregroundStyle(Palette.muted)
+                }
+            }
+            .chartXSelection(value: $scrubDate)
+            .onChange(of: scrubDate) { _, next in
+                guard let next else { return }
+                periodEnd = bars.min { abs($0.date.timeIntervalSince(next)) < abs($1.date.timeIntervalSince(next)) }?.id
+            }
+            .frame(height: 117).accessibilityHidden(true)
+        }
+    }
+
+    private func amount(_ value: Decimal, unit: String) -> String {
+        "\(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
     }
 }
 

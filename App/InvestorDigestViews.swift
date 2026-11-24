@@ -212,6 +212,23 @@ struct InvestorDigest {
         return Self(entries: entries)
     }
 
+    static func recentIncluded(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [Entry] {
+        let existing = included(companies: companies, listings: listings, now: now)
+        let local = listings.compactMap { listing -> HeldSECFilingReceipt.Entry? in
+            guard let receipt = IncludedListedFinancialHistory.history(for: listing),
+                  let checked = receipt.filingsRetrievedAt, !receipt.filings.isEmpty else { return nil }
+            return .init(requestedSymbol: listing.symbol, exchange: listing.exchange, status: .available,
+                         listing: listing, filingsRetrievedAt: checked, filings: receipt.filings)
+        }
+        let since = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        let today = day(now)
+        return existing.addingListedFilings(local).entries.filter { (since...today).contains($0.day) }.sorted { left, right in
+            if left.day != right.day { return left.day > right.day }
+            if (left.figures != nil) != (right.figures != nil) { return left.figures != nil }
+            return (left.priority, left.company.symbol, left.id) < (right.priority, right.company.symbol, right.id)
+        }
+    }
+
     func addingListedFilings(_ results: [HeldSECFilingReceipt.Entry]) -> Self {
         var known = Set(entries.map(\.id))
         let additions = results.flatMap { result -> [Entry] in

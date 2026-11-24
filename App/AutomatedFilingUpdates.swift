@@ -46,6 +46,8 @@ struct AutomatedFilingUpdates: View {
 
     var focus: Focus? = nil
     var issuerScope: Set<String>? = nil
+    var archiveCompanies: [ResearchCompany] = []
+    var archiveListings: [SECListing] = []
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
@@ -87,8 +89,12 @@ struct AutomatedFilingUpdates: View {
                         recentFilings(receipt, excluding: selected?.id)
                     }
                     coverage(receipt)
+                    let monitored = Set(receipt.issuers.map(\.cik))
+                    let unmonitored = archiveListings.filter { !monitored.contains($0.cik) }
+                    if !unmonitored.isEmpty { IncludedFilingUpdates(companies: [], listings: unmonitored) }
                 }
             } else {
+                if focus == nil { IncludedFilingUpdates(companies: archiveCompanies, listings: archiveListings) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading automatic updates…")

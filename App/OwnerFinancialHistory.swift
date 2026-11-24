@@ -43,6 +43,91 @@ struct FinancialHistorySelection: Codable, Hashable {
     var statement: Statement? = nil
 }
 
+struct ReportedMarginSeries: Identifiable {
+    enum Kind: String, CaseIterable, Identifiable {
+        case gross = "Gross margin", operating = "Operating margin", net = "Net margin"
+
+        var id: Self { self }
+        var shortLabel: String {
+            switch self {
+            case .gross: "Gross"
+            case .operating: "Operating"
+            case .net: "Net"
+            }
+        }
+        var metric: OwnerFinancialHistory.Metric.ID {
+            switch self {
+            case .gross: .grossProfit
+            case .operating: .operatingIncome
+            case .net: .netIncome
+            }
+        }
+    }
+
+    struct Point: Identifiable {
+        let revenue: OwnerFinancialHistory.Point
+        let income: Decimal
+        let rate: Decimal
+        var id: String { revenue.periodEnd }
+    }
+
+    let kind: Kind
+    let unit: String
+    let basis: String
+    let points: [Point]
+    var id: Kind { kind }
+
+    init?(kind: Kind, unit: String, basis: String, revenues: [OwnerFinancialHistory.Point], amounts: [OwnerFinancialHistory.Point]) {
+        let points = revenues.compactMap { Self.match(revenue: $0, amounts: amounts) }
+        guard !points.isEmpty else { return nil }
+        self.kind = kind
+        self.unit = unit
+        self.basis = basis
+        self.points = points
+    }
+
+    static func match(revenue: OwnerFinancialHistory.Point, amounts: [OwnerFinancialHistory.Point]) -> Point? {
+        guard let total = revenue.decimal, total > 0 else { return nil }
+        let exact = amounts.filter {
+            $0.periodStart == revenue.periodStart && $0.periodEnd == revenue.periodEnd && $0.accession == revenue.accession
+                && $0.form == revenue.form && $0.filedAt == revenue.filedAt && $0.filingUrl == revenue.filingUrl
+        }
+        guard exact.count == 1, let income = exact.first?.decimal else { return nil }
+        let rate = income / total
+        return rate.isNaN ? nil : Point(revenue: revenue, income: income, rate: rate)
+    }
+}
+
+struct ReportedRevenueGrowth: Identifiable {
+    let years: Int
+    let current: OwnerFinancialHistory.Point
+    let earlier: OwnerFinancialHistory.Point
+    let annualRate: Double
+    var id: Int { years }
+
+    static func windows(_ annual: [OwnerFinancialHistory.Point]) -> [Self] {
+        let fiscalYears = annual.compactMap { point -> (point: OwnerFinancialHistory.Point, end: Date, amount: Decimal)? in
+            guard let start = OwnerFinancialHistory.calendarDay(point.periodStart),
+                  let end = OwnerFinancialHistory.calendarDay(point.periodEnd),
+                  (350...380).contains(Int(end.timeIntervalSince(start) / 86_400) + 1),
+                  let amount = point.decimal, amount > 0, !amount.isNaN else { return nil }
+            return (point, end, amount)
+        }.sorted { $0.end > $1.end }
+        guard let newest = fiscalYears.first, newest.point.periodEnd == annual.map(\.periodEnd).max() else { return [] }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return [3, 5].compactMap { years in
+            guard let target = calendar.date(byAdding: .year, value: -years, to: newest.end) else { return nil }
+            let matches = fiscalYears.filter { abs($0.end.timeIntervalSince(target)) <= 14 * 86_400 }
+            guard matches.count == 1, let baseline = matches.first else { return nil }
+            let ratio = NSDecimalNumber(decimal: newest.amount / baseline.amount).doubleValue
+            let rate = pow(ratio, 1.0 / Double(years)) - 1
+            guard rate.isFinite else { return nil }
+            return Self(years: years, current: newest.point, earlier: baseline.point, annualRate: rate)
+        }
+    }
+}
+
 struct OwnerFinancialHistory: Decodable {
     enum Availability: String, Decodable { case available, unavailable }
 
@@ -148,6 +233,9 @@ struct OwnerFinancialHistory: Decodable {
             case productivityAndBusinessProcesses = "productivity_and_business_processes", intelligentCloud = "intelligent_cloud"
             case morePersonalComputing = "more_personal_computing"
             case agentsAndInfra = "agents_and_infra", devicesAndConsumer = "devices_and_consumer"
+            case cloudMemory = "cloud_memory", coreDataCenter = "core_data_center", mobileAndClient = "mobile_and_client"
+            case automotiveAndEmbedded = "automotive_and_embedded"
+            case government, commercial
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -190,6 +278,12 @@ struct OwnerFinancialHistory: Decodable {
                 case .morePersonalComputing: "More Personal Computing"
                 case .agentsAndInfra: "Agents and Infra"
                 case .devicesAndConsumer: "Devices and Consumer"
+                case .cloudMemory: "Cloud Memory"
+                case .coreDataCenter: "Core Data Center"
+                case .mobileAndClient: "Mobile and Client"
+                case .automotiveAndEmbedded: "Automotive and Embedded"
+                case .government: "Government"
+                case .commercial: "Commercial"
                 }
             }
         }
@@ -202,6 +296,7 @@ struct OwnerFinancialHistory: Decodable {
             /// Microsoft's two filed segment structures never share a view: FY2026 annual from its 10-K,
             /// and the FY2027 structure from its Q1 FY2027 10-Q (both quarters, prior year restated).
             case microsoftFY2026 = "microsoft_fy2026_segments", microsoftFY2027 = "microsoft_fy2027_segments"
+            case micronSegments = "micron_segments", palantirSegments = "palantir_segments"
 
             var title: String {
                 switch self {
@@ -211,7 +306,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .businesses: "Revenue by business"
                 case .salesPlatforms: "Net revenue by platform"
                 case .amazonCategories: "Net sales by category"
-                case .metaSegments, .microsoftFY2026, .microsoftFY2027: "Revenue by segment"
+                case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments: "Revenue by segment"
                 }
             }
 
@@ -237,6 +332,8 @@ struct OwnerFinancialHistory: Decodable {
                 case .metaSegments: [.familyOfApps, .realityLabs]
                 case .microsoftFY2026: [.productivityAndBusinessProcesses, .intelligentCloud, .morePersonalComputing]
                 case .microsoftFY2027: [.agentsAndInfra, .devicesAndConsumer]
+                case .micronSegments: [.cloudMemory, .coreDataCenter, .mobileAndClient, .automotiveAndEmbedded, .otherSales]
+                case .palantirSegments: [.government, .commercial]
                 }
             }
         }
@@ -320,6 +417,10 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
             "0000789019": .init(kind: .microsoftFY2026, accession: "0001193125-26-323660", filename: "msft-20260630.htm", filedAt: "2026-07-29",
                                 periods: [(2026, "2025-07-01", "2026-06-30"), (2025, "2024-07-01", "2025-06-30"), (2024, "2023-07-01", "2024-06-30")]),
+            "0000723125": .init(kind: .micronSegments, accession: "0000723125-26-000023", filename: "mu-20260903.htm", filedAt: "2026-10-09",
+                                periods: [(2026, "2025-08-29", "2026-09-03"), (2025, "2024-08-30", "2025-08-28"), (2024, "2023-09-01", "2024-08-29")]),
+            "0001321655": .init(kind: .palantirSegments, accession: "0001321655-26-000011", filename: "pltr-20251231.htm", filedAt: "2026-02-17",
+                                periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
@@ -337,6 +438,8 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
             "0000789019": .init(kind: .microsoftFY2027, accession: "0001193125-26-436133", filename: "msft-20260930.htm", filedAt: "2026-10-28",
                                 periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 1),
+            "0001321655": .init(kind: .palantirSegments, accession: "0001321655-26-000048", filename: "pltr-20260930.htm", filedAt: "2026-11-03",
+                                periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
         ]
 
         static func supports(cik: String) -> Bool { filings[cik] != nil || quarterlyFilings[cik] != nil }
@@ -588,16 +691,24 @@ struct OwnerFinancialHistory: Decodable {
     /// Align the numerator with the exact reported revenue interval, accession, and accounting basis.
     func operatingMargin(for revenue: Point, period: FinancialHistorySelection.Period,
                          currency: String, basis: String) -> Decimal? {
-        guard let amount = revenue.decimal, amount > 0,
-              let income = metrics.first(where: {
+        guard let income = metrics.first(where: {
                   $0.id == .operatingIncome && $0.status == .available && $0.unit == currency && $0.accountingBasis == basis
-              }),
-              let operatingIncome = (period == .quarterly ? income.quarterly : income.annual).first(where: {
-                  $0.periodStart == revenue.periodStart && $0.periodEnd == revenue.periodEnd && $0.accession == revenue.accession
-                      && $0.filedAt == revenue.filedAt && $0.form == revenue.form
-              })?.decimal else { return nil }
-        let rate = operatingIncome / amount
-        return rate.isNaN ? nil : rate
+              }) else { return nil }
+        return ReportedMarginSeries.match(revenue: revenue, amounts: period == .quarterly ? income.quarterly : income.annual)?.rate
+    }
+
+    func profitMargins(period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth) -> [ReportedMarginSeries] {
+        guard let reported = metrics.first(where: { $0.id == .revenue && $0.status == .available }),
+              let unit = reported.unit, let basis = reported.accountingBasis else { return [] }
+        let isQuarterly = period == .quarterly
+        let revenues = Array((isQuarterly ? reported.quarterly : reported.annual).prefix(depth.limit(quarterly: isQuarterly)))
+        return ReportedMarginSeries.Kind.allCases.compactMap { kind in
+            guard let income = allMetrics.first(where: {
+                $0.id == kind.metric && $0.status == .available && $0.unit == unit && $0.accountingBasis == basis
+            }) else { return nil }
+            return ReportedMarginSeries(kind: kind, unit: unit, basis: basis, revenues: revenues,
+                                        amounts: isQuarterly ? income.quarterly : income.annual)
+        }
     }
 
     /// The chart and statement share the original filing's annual series. Distinct IFRS concepts retain separate series.

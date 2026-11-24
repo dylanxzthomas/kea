@@ -70,6 +70,7 @@ import Foundation
         try verifyFiledQuarter()
         try verifyAnnualProspectus()
         try verifyIncludedFinancials()
+        try verifyProfitMarginMatch()
         try verifyStatementSelection()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
@@ -112,6 +113,23 @@ import Foundation
 
             if symbol == "NVDA" {
                 precondition(history?.earningsReleases?.first?.verifiedRevenue(now: now)?.current.periodEnd == "2026-10-25")
+                let annual = history?.profitMargins(period: .annual, depth: .extended)
+                let quarterly = history?.profitMargins(period: .quarterly, depth: .extended)
+                precondition(annual?.map(\.points.count) == [7, 7, 7])
+                precondition(quarterly?.map(\.points.count) == [40, 40, 40])
+                let operating = annual?.first { $0.kind == .operating }?.points.first
+                precondition(operating?.revenue.accession == "0001045810-26-000021")
+                precondition(operating.map { abs($0.rate - Decimal(string: "0.60382")!) < Decimal(string: "0.00001")! } == true)
+            }
+            if symbol == "MSFT", let annual = history?.metrics.first?.annual {
+                let growth = ReportedRevenueGrowth.windows(annual)
+                precondition(growth.map(\.years) == [3, 5])
+                precondition(growth.map(\.earlier.periodEnd) == ["2023-06-30", "2021-06-30"])
+                precondition(abs(growth[0].annualRate - 0.16123979) < 0.000001)
+                precondition(abs(growth[1].annualRate - 0.14571907) < 0.000001)
+                precondition(ReportedRevenueGrowth.windows(Array(annual.prefix(5))).map(\.years) == [3])
+                precondition(ReportedRevenueGrowth.windows(annual.filter { $0.periodEnd != "2023-06-30" }).map(\.years) == [5])
+                precondition(ReportedRevenueGrowth.windows(annual + [annual[3]]).map(\.years) == [5])
             }
             let incorrectIssuer = ResearchCompany(symbol: symbol, name: company.name, cik: "0000000001")
             precondition(IncludedFinancialHistory.validatedHistory(for: incorrectIssuer, data: bytes, now: now) == nil)
@@ -132,16 +150,50 @@ import Foundation
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
             precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)
             precondition(!receipt.validatedCashFlows(now: now).isEmpty, receipt.listing.id)
+            precondition(receipt.validatedProfile(now: now)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
         }
+        precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
+        precondition(listed["0001321655:PLTR:Nasdaq"]?.validatedPassages(now: now)?.cik == "0001321655")
         let micron = listed["0000723125:MU:Nasdaq"]!
+        precondition(micron.validatedProfile(now: now)?.businessReport?.documentUrl
+            == "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm")
+        let mixes = try Data(contentsOf: root.appendingPathComponent("Listed-revenue-mix.json"))
+        let micronMix = IncludedListedRevenueMix.verified(mixes, for: micron.listing, now: now)
+        precondition(micronMix?.annual?.periods.first?.value(.cloudMemory) == 43_085_000_000)
+        precondition(micronMix?.annual?.periods.count == 3 && micronMix?.quarterly == nil)
+        let palantir = listed["0001321655:PLTR:Nasdaq"]!.listing
+        let palantirMix = IncludedListedRevenueMix.verified(mixes, for: palantir, now: now)
+        precondition(palantirMix?.annual?.periods.first?.value(.government) == 2_402_287_000)
+        precondition(palantirMix?.quarterly?.periods.first?.value(.commercial) == 1_167_871_000)
+        precondition(palantirMix?.quarterly?.periods.first?.revenue == 2_313_411_000)
+        let damaged = Data(String(decoding: mixes, as: UTF8.self).replacingOccurrences(of: "2402287000", with: "2402287001").utf8)
+        precondition(IncludedListedRevenueMix.verified(damaged, for: palantir, now: now)?.annual == nil)
+        precondition(IncludedListedRevenueMix.verified(damaged, for: palantir, now: now)?.quarterly != nil)
         let wrongExchange = SECListing(symbol: "MU", name: micron.listing.name, cik: micron.listing.cik, exchange: "NYSE")
         precondition(!IncludedListedFinancialHistory.valid(micron, for: wrongExchange, now: now))
+        precondition(IncludedListedRevenueMix.verified(mixes, for: wrongExchange, now: now) == nil)
         precondition(micron.annualMetrics.first { $0.id == "revenue" }?.points.count == 10)
         precondition(micron.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }?.points.count == 27)
         let reference = micron.dcfReference(now: now)
         precondition(reference?.periodEnd == "2026-09-03" && reference?.unit == "USD" && reference?.freeCashFlow == 58_963_000_000)
         let interim = micron.validatedCashFlows(now: now).interim.first
         precondition(interim?.periodStart == "2025-08-29" && interim?.periodEnd == "2026-05-28")
+        let micronOperating = micron.profitMargins(quarterly: false, now: now).first { $0.kind == .operating }
+        precondition(micronOperating?.points.first?.revenue.periodEnd == "2026-09-03")
+    }
+
+    private static func verifyProfitMarginMatch() throws {
+        let revenue = point("100", start: "2025-01-01", end: "2025-12-31", filed: "2026-04-27", form: "20-F")
+        let loss = revenue.merging(["value": "-15"]) { _, new in new }
+        let first = try ResearchJSON.decoder.decode(OwnerFinancialHistory.Point.self, from: JSONSerialization.data(withJSONObject: revenue))
+        let valid = try ResearchJSON.decoder.decode(OwnerFinancialHistory.Point.self, from: JSONSerialization.data(withJSONObject: loss))
+        precondition(ReportedMarginSeries.match(revenue: first, amounts: [valid])?.rate == Decimal(string: "-0.15"))
+        precondition(ReportedMarginSeries.match(revenue: first, amounts: [valid, valid]) == nil)
+        for key in ["period_start", "period_end", "accession", "filed_at", "form", "filing_url"] {
+            let mismatched = loss.merging([key: "other"]) { _, new in new }
+            let invalid = try ResearchJSON.decoder.decode(OwnerFinancialHistory.Point.self, from: JSONSerialization.data(withJSONObject: mismatched))
+            precondition(ReportedMarginSeries.match(revenue: first, amounts: [invalid]) == nil, key)
+        }
     }
 
     private static func verifyTSMPlatformMix() throws {

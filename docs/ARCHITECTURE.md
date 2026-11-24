@@ -83,6 +83,9 @@ flowchart TD
     IncludedWatch --> Today
     IncludedStock --> AddPosition
     IncludedStock --> ListedHistory["24 included long-term histories · charts, statements and eligible DCF inputs"]
+    ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
+    IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
+    ListedSources --> Evidence
     ListedHistory --> FinancialChart
     IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
     ListedHistory --> IncludedPeer
@@ -211,6 +214,8 @@ flowchart TD
     Updates --> UpdatesNow["Now · what changed and alert tools"]
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
+    UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
+    IncludedRecentFilings --> Evidence
     UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
     ListedFollow --> ListedFilingFeed
     UpdatesUpcoming --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]

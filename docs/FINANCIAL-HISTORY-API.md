@@ -12,6 +12,12 @@ The included directory also offers long-term charts for 24 exact SEC listings be
 
 All 24 included listings also carry dated balance sheets and cash-flow statements. Annual cash-flow reports can open a DCF scenario when operating cash flow less capital expenditure is positive. The user chooses whether to apply that amount. Each statement retains its original period, currency, accounting basis and filing link. [Micron FY2026 original filing](https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm)
 
+Financials shows historical margins when gross profit, operating income or net income matches reported revenue in the same filing and interval. Both amounts must share currency and accounting basis. The chart has a value and source picker for each plotted date. Annualized revenue growth uses the nearest unique comparable fiscal year three or five years back. Each endpoint keeps the original filing that reports it. [NVIDIA FY2026 income statement](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm)
+
+Retained SEC submissions also provide the original business report, industry and former registered names where available. About and filings exposes up to 12 annual, interim and current reports per listing, along with the acquisition date. When a listing’s exact SEC issuer has no annual report in the retained submissions, Kea shows the available filings and industry.
+
+The included Micron and Palantir profiles open the same sourced revenue breakdown reader used by the curated company pages. Micron carries three fiscal years from its FY2026 Form 10-K. Palantir carries three fiscal years and two comparable September quarters. Every period reconciles its segment amounts to consolidated revenue in its exact original filing. [Micron FY2026 10-K](https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm) · [Palantir FY2025 10-K](https://www.sec.gov/Archives/edgar/data/1321655/000132165526000011/pltr-20251231.htm) · [Palantir Q3 2026 10-Q](https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm)
+
 ## Response
 
 | Field | Shape |

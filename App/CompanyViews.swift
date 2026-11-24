@@ -597,6 +597,7 @@ private struct IncludedSECListingReader: View {
                 }
                 if let latest { figure(latest) }
                 IncludedListingHistoryLink(listing: listing)
+                IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
                 NavigationLink {
                     PortfolioPositionsView(addingListing: listing, embedded: true)
@@ -739,6 +740,51 @@ private struct IncludedListingHistoryScreen: View {
     }
 }
 
+private struct IncludedListingSourcesLink: View {
+    let listing: SECListing
+
+    var body: some View {
+        if IncludedListedFinancialHistory.contains(listing) {
+            NavigationLink {
+                IncludedListingSourcesScreen(listing: listing)
+            } label: {
+                Label("About and filings", systemImage: "doc.text.magnifyingglass")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("company.included.sources")
+        }
+    }
+}
+
+private struct IncludedListingSourcesScreen: View {
+    let listing: SECListing
+    @State private var receipt: SECListingDetailReceipt?
+    @State private var checked = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let receipt, receipt.filingsRetrievedAt != nil {
+                    SECListingAboutContent(listing: listing, receipt: receipt, included: true)
+                    Hairline()
+                    SECListingFilingList(listing: listing, receipt: receipt, showsRetrievalTime: false)
+                } else if checked {
+                    SectionHeader(title: "Company sources unavailable", detail: "Kea has no verified included filings for this listing.")
+                } else {
+                    ProgressView("Checking included SEC filings")
+                }
+            }.padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("\(listing.symbol) sources").navigationBarTitleDisplayMode(.inline)
+        .task {
+            await Task.yield()
+            receipt = IncludedListedFinancialHistory.history(for: listing)
+            checked = true
+        }
+    }
+}
+
 /// A listed company's financials: Annual or Quarterly, one metric at a time (revenue first), on a chart
 /// with real period-end dates. The selected figure shows its exact interval, unit, basis and original filing.
 private struct SECListingFinancials: View {
@@ -805,6 +851,12 @@ private struct SECListingFinancials: View {
                 if resolved.period == .quarterly {
                     Text("Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                ReportedMarginTrend(series: receipt.profitMargins(quarterly: resolved.period == .quarterly, now: now),
+                                    quarterly: resolved.period == .quarterly)
+                if resolved.period == .annual, metric.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue {
+                    ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.points),
+                                              unit: metric.unit, basis: metric.accountingBasis)
                 }
                 DisclosureGroup("All \(points.count) \(resolved.period == .annual ? "fiscal years" : "quarters")") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -1681,12 +1733,16 @@ private struct SECListingReader: View {
                 case .loading:
                     ProgressView("Reading SEC records")
                     IncludedListingHistoryLink(listing: listing)
+                    IncludedListingSourcesLink(listing: listing)
                 case .missing:
-                    Text("This private desk couldn’t confirm the listing. Return to Companies to search again.")
+                    Text("The connected service couldn’t confirm this listing.")
+                    IncludedListingHistoryLink(listing: listing)
+                    IncludedListingSourcesLink(listing: listing)
                 case .failed:
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
                     IncludedListingHistoryLink(listing: listing)
+                    IncludedListingSourcesLink(listing: listing)
                     // Independent of the SEC read, so a failed read doesn't hide it.
                     analystEntry
                     insiderEntry
@@ -1699,7 +1755,7 @@ private struct SECListingReader: View {
                     }
                     .accessibilityIdentifier("sec.listing.addPosition")
                     SECReportedChangesSection(receipt: receipt)
-                    about(receipt)
+                    SECListingAboutContent(listing: listing, receipt: receipt)
                     SECListingOverviewActivityView(activity: activity, listing: listing, receipt: receipt,
                                                    openFilings: { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } },
                                                    openCompany: { router.push(.company($0)) })
@@ -1740,26 +1796,81 @@ private struct SECListingReader: View {
         }
     }
 
+    @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
+        if receipt.financialsRetrievedAt != nil {
+            SECListingFinancials(listing: listing, receipt: receipt)
+            CompanyTrailingFinancialsLink(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                          listing: listing)
+            SECListingStatements(listing: listing, receipt: receipt)
+            SECListingDCFLink(listing: listing, receipt: receipt)
+        } else {
+            SectionHeader(title: "Financials", detail: "From SEC Company Facts.")
+            Text("SEC financials are unavailable.")
+            IncludedListingHistoryLink(listing: listing)
+            Button("Retry financials") { pass += 1 }
+        }
+        Hairline()
+    }
+
+    @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {
+        SECListingFilingList(listing: listing, receipt: receipt)
+        if receipt.filingsRetrievedAt == nil {
+            IncludedListingSourcesLink(listing: listing)
+            Button("Retry filings") { pass += 1 }
+        }
+    }
+}
+
+private struct SECListingAboutContent: View {
+    let listing: SECListing
+    let receipt: SECListingDetailReceipt
+    var included = false
+    @State private var selectedSource: OriginalSource?
+
+    private struct OriginalSource: Identifiable { let url: URL; var id: URL { url } }
+
     /// Official SEC company record fields only: the SEC's industry classification, former registered names
     /// and a route to the latest original annual report. No written business summary is generated here.
-    @ViewBuilder private func about(_ receipt: SECListingDetailReceipt) -> some View {
+    var body: some View {
         let profile = receipt.validatedProfile(now: Date())
+        let business = CompanyAboutProfile.lookup(listedSymbol: listing.symbol, cik: listing.cik, exchange: listing.exchange)
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "About", detail: "From SEC EDGAR company records")
             if let profile, let checked = receipt.filingsRetrievedAt {
-                Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if included {
+                    Text("Included SEC record · checked \(ResearchDate.display(String(checked.prefix(10))))")
+                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                } else {
+                    Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                if let business {
+                    CompanyAboutSection(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                        listedProfile: business, listedRevenue: IncludedListedRevenueMix.reports(for: listing), showsHeading: false)
+                    Hairline()
+                }
                 aboutBlock("Business and revenue model") {
                     if let report = profile.businessReport, let url = listing.originalURL(report.documentUrl, accession: report.accession) {
                         if let passages = receipt.validatedPassages(now: Date()) {
-                            quote(passages.passages.business, label: "From the business section", report: report)
-                            if let revenue = passages.passages.revenue {
-                                quote(revenue, label: "On how it earns revenue", report: report)
+                            if business != nil {
+                                DisclosureGroup("Excerpts from the filing") {
+                                    quotes(passages, report: report)
+                                }.tint(Palette.focus)
+                            } else {
+                                quotes(passages, report: report)
                             }
-                        } else {
+                        } else if business == nil {
                             Text(SECListingAbout.businessGuide(form: report.form))
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
-                        CompactSECFilingLink(title: "Business and revenue model · \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
+                        Button { selectedSource = OriginalSource(url: url) } label: {
+                            Label("Business and revenue model · \(report.form) filed \(ResearchDate.display(report.filedAt))",
+                                  systemImage: "arrow.up.right")
+                                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("sec.listing.businessSource")
                     } else {
                         Text("No original 10-K, 20-F or 40-F was found in the checked SEC filings. Recent filings are listed below.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -1797,6 +1908,14 @@ private struct SECListingReader: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .fullScreenCover(item: $selectedSource) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    @ViewBuilder private func quotes(_ passages: SECListingDetailReceipt.BusinessPassages, report: SECListingDetailReceipt.Filing) -> some View {
+        quote(passages.passages.business, label: "From the business section", report: report)
+        if let revenue = passages.passages.revenue {
+            quote(revenue, label: "On how it earns revenue", report: report)
+        }
     }
 
     /// A short excerpt quoted from the issuer's own annual report, attributed and marked when clipped.
@@ -1820,25 +1939,19 @@ private struct SECListingReader: View {
         }
     }
 
-    @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
-        if receipt.financialsRetrievedAt != nil {
-            SECListingFinancials(listing: listing, receipt: receipt)
-            CompanyTrailingFinancialsLink(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
-                                          listing: listing)
-            SECListingStatements(listing: listing, receipt: receipt)
-            SECListingDCFLink(listing: listing, receipt: receipt)
-        } else {
-            SectionHeader(title: "Financials", detail: "From SEC Company Facts.")
-            Text("SEC financials are unavailable.")
-            Button("Retry financials") { pass += 1 }
-        }
-        Hairline()
-    }
+}
 
-    @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {
+private struct SECListingFilingList: View {
+    let listing: SECListing
+    let receipt: SECListingDetailReceipt
+    var showsRetrievalTime = true
+
+    var body: some View {
         SectionHeader(title: "Recent SEC filings", detail: "Up to 12 annual, interim and current reports, including amendments.")
         if let time = receipt.filingsRetrievedAt {
-            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if showsRetrievalTime {
+                Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
             if receipt.filings.isEmpty { Text("No filings of these forms were found in the checked submissions.") }
             ForEach(receipt.filings.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }) { filing in
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
@@ -1851,7 +1964,6 @@ private struct SECListingReader: View {
             }
         } else {
             Text("Recent SEC filings are unavailable.")
-            Button("Retry filings") { pass += 1 }
         }
     }
 }

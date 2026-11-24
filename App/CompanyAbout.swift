@@ -65,6 +65,10 @@ struct CompanyAboutProfile {
         return profile
     }
 
+    static func lookup(listedSymbol: String, cik: String, exchange: String) -> Self? {
+        listedProfiles["\(cik):\(listedSymbol):\(exchange)"]
+    }
+
     static var symbols: [String] { profiles.keys.sorted() }
 
     var background: Background? { Self.backgrounds[cik] }
@@ -94,6 +98,41 @@ struct CompanyAboutProfile {
                             sourceTitle: "Broadcom’s 2016 fiscal year release", sourceURL: "https://investors.broadcom.com/news-releases/news-release-details/broadcom-limited-announces-fourth-quarter-and-fiscal-year-2016"),
         "0000909832": .init(text: "Costco opened its first warehouse in Seattle in 1983 and merged with Price Club in 1993.",
                             sourceTitle: "Costco corporate history", sourceURL: "https://www.costco.com/about.html"),
+        "0000723125": .init(text: "Micron began in Boise in 1978 as a small chip design company. Construction of its first chip factory began in 1980.",
+                            sourceTitle: "Micron corporate timeline", sourceURL: "https://www.micron.com/about/company/company-timeline"),
+        "0001321655": .init(text: "Palantir started in 2003 and initially built software for the U.S. intelligence community.",
+                            sourceTitle: "Palantir’s company history", sourceURL: "https://www.palantir.com/offerings/intelligence"),
+    ]
+
+    private static let listedProfiles: [String: Self] = [
+        "0000723125:MU:Nasdaq": .init(
+            cik: "0000723125",
+            whatItDoes: "Micron designs and manufactures chips and drives that store data and feed it to processors.",
+            howItMakesMoney: ["Sells memory chips and modules, including high-bandwidth memory for AI servers and lower-power memory for phones.",
+                              "Sells NAND flash chips and solid-state drives for data centers, computers, cars and other devices."],
+            operations: [], listing: [],
+            report: "Micron FY2026 annual report", source: .annual(periodEnd: "2026-09-03"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm",
+            whoPays: ["Large cloud operators and server makers, along with phone, PC, automotive and industrial equipment makers."],
+            currentFocus: .init(text: "Micron began large-scale production of its HBM4 chips for AI servers in fiscal 2026. It was developing the next generation, HBM4E.",
+                                report: "Micron FY2026 annual report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm",
+                                dated: .periodEnded("2026-09-03"))
+        ),
+        "0001321655:PLTR:Nasdaq": .init(
+            cik: "0001321655",
+            whatItDoes: "Palantir makes software that helps organizations combine data, analyze it and act on it in their daily work.",
+            howItMakesMoney: ["Charges for cloud subscriptions and for software that customers run in their own environments.",
+                              "Also sells services such as training, support and help configuring deployments."],
+            operations: [.init(label: "Platforms", value: "Gotham, Foundry, Apollo and the Artificial Intelligence Platform (AIP)")],
+            listing: [], report: "Palantir FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000011/pltr-20251231.htm",
+            whoPays: ["Government agencies and commercial organizations. Palantir reports those two groups as separate segments."],
+            currentFocus: .init(text: "Palantir reported expanding sales to existing government and commercial customers. Third-party cloud hosting was its largest reported increase in cost of revenue.",
+                                report: "Palantir Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
     ]
 
     private static let profiles: [String: Self] = [
@@ -315,12 +354,15 @@ import SwiftUI
 struct CompanyAboutSection: View {
     let company: ResearchCompany
     var showsIntro = true
+    var listedProfile: CompanyAboutProfile? = nil
+    var listedRevenue: IncludedListedRevenueMix.Reports? = nil
+    var showsHeading = true
     @State private var showRevenueMix = false
 
     var body: some View {
-        if let profile = CompanyAboutProfile.lookup(company) {
+        if let profile = listedProfile ?? CompanyAboutProfile.lookup(company) {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeader(title: "About")
+                if showsHeading { SectionHeader(title: "About") }
                 if showsIntro {
                     block("What it does") {
                         Text(profile.whatItDoes).font(.kea(.body)).foregroundStyle(Palette.ink)
@@ -333,7 +375,7 @@ struct CompanyAboutSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     // Sourced quantitative figures stay in the existing reported breakdown.
-                    if OwnerFinancialHistory.RevenueMix.supports(cik: company.cik) {
+                    if listedRevenue != nil || (listedProfile == nil && OwnerFinancialHistory.RevenueMix.supports(cik: company.cik)) {
                         Button("Revenue breakdown") { showRevenueMix = true }
                             .buttonStyle(SecondaryButtonStyle())
                             .accessibilityIdentifier("company.about.revenueMix")
@@ -403,7 +445,7 @@ struct CompanyAboutSection: View {
                     }
                 }
             }
-            .sheet(isPresented: $showRevenueMix) { CompanyRevenueMixReader(company: company, profile: profile) }
+            .sheet(isPresented: $showRevenueMix) { CompanyRevenueMixReader(company: company, profile: profile, listedRevenue: listedRevenue) }
             .onChange(of: company.symbol) { _, _ in showRevenueMix = false }
         }
     }
@@ -428,41 +470,55 @@ struct CompanyAboutSection: View {
 private struct CompanyRevenueMixReader: View {
     let company: ResearchCompany
     let profile: CompanyAboutProfile
+    let listedRevenue: IncludedListedRevenueMix.Reports?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @State private var result: (session: UUID, annual: OwnerFinancialHistory.RevenueMix?, quarterly: OwnerFinancialHistory.RevenueMix?)?
     @State private var period: FinancialHistorySelection.Period = .quarterly
     @State private var retry = 0
 
+    private var included: IncludedListedRevenueMix.Reports {
+        if let listedRevenue { return listedRevenue }
+        let history = IncludedFinancialHistory.recent(for: company)
+        return .init(annual: history?.annualRevenueMix, quarterly: history?.quarterlyRevenueMix)
+    }
+
+    private var connected: (annual: OwnerFinancialHistory.RevenueMix?, quarterly: OwnerFinancialHistory.RevenueMix?)? {
+        guard owner.isConnected, let result, result.session == owner.sessionID else { return nil }
+        return (result.annual, result.quarterly)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                    if !owner.isConnected {
-                        Text("Connect to your private desk to see the revenue breakdown.")
-                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    } else if let result, result.session == owner.sessionID {
-                        if let report = period == .annual ? result.annual : result.quarterly {
-                            if result.annual != nil && result.quarterly != nil {
-                                Picker("Revenue breakdown period", selection: $period) {
-                                    ForEach(FinancialHistorySelection.Period.allCases) { period in
-                                        Text(period.rawValue).tag(period)
-                                    }
-                                }.pickerStyle(.segmented)
-                            }
-                            RevenueMixSection(report: report).id(report.accession)
-                        } else {
-                            Text("Kea couldn’t load the reported revenue breakdown.")
-                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                            Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                    let archive = included
+                    let annual = connected?.annual ?? archive.annual
+                    let quarterly = connected?.quarterly ?? archive.quarterly
+                    let report = period == .annual ? annual ?? quarterly : quarterly ?? annual
+                    if let report {
+                        if annual != nil && quarterly != nil {
+                            Picker("Revenue breakdown period", selection: $period) {
+                                ForEach(FinancialHistorySelection.Period.allCases) { period in
+                                    Text(period.rawValue).tag(period)
+                                }
+                            }.pickerStyle(.segmented)
                         }
-                    } else {
+                        if (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
+                            IncludedSECSourceLabel(retrievedAt: report.retrievedAt)
+                            if owner.isConnected && listedRevenue == nil && connected == nil {
+                                ProgressView("Checking SEC reports").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        RevenueMixSection(report: report).id(report.accession)
+                    } else if owner.isConnected && connected == nil {
                         ProgressView("Reading reported figures")
-                    }
-                    if (result?.annual == nil && result?.quarterly == nil) || result?.session != owner.sessionID || !owner.isConnected,
-                       let url = URL(string: profile.filingURL) {
-                        CompactSECFilingLink(title: profile.report, url: url)
+                    } else {
+                        Text(owner.isConnected ? "Kea couldn’t load the reported revenue breakdown." : "Connect to check for a revenue breakdown.")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        if owner.isConnected { Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle()) }
+                        if let url = URL(string: profile.filingURL) { CompactSECFilingLink(title: profile.report, url: url) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -475,10 +531,9 @@ private struct CompanyRevenueMixReader: View {
             .task(id: "\(owner.sessionID)|\(retry)") {
                 let session = owner.sessionID
                 result = nil
-                guard owner.isConnected else { return }
+                guard owner.isConnected, listedRevenue == nil else { return }
                 let history = try? await owner.readFinancialHistory(for: company)
                 guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
-                period = history?.quarterlyRevenueMix == nil ? .annual : .quarterly
                 result = (session, history?.annualRevenueMix, history?.quarterlyRevenueMix)
             }
         }

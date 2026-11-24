@@ -31,6 +31,7 @@ struct CalendarPortfolio: Equatable, Identifiable {
     let id: String
     let name: String
     let symbols: [String]
+    var exactListings: [SECListing] = []
 }
 
 /// Which covered companies a named portfolio puts in the calendar. Holdings bind to the validated
@@ -59,7 +60,7 @@ struct EarningsCalendarPortfolioScope: Equatable {
     let unknown: [String]
 
     static func resolve(id: String, portfolios: [CalendarPortfolio]?, loading: Bool = false, directory: [ResearchCompany],
-                        covered: [ResearchCompany], sample: Bool) -> Self {
+                        covered: [ResearchCompany], sample: Bool, exactCoverage: [SECListing] = []) -> Self {
         if sample { return .init(state: .sample, companies: [], uncovered: [], unknown: []) }
         if loading { return .init(state: .loading, companies: [], uncovered: [], unknown: []) }
         guard let portfolios else { return .init(state: .unreadable, companies: [], uncovered: [], unknown: []) }
@@ -68,14 +69,19 @@ struct EarningsCalendarPortfolioScope: Equatable {
         let held = book.symbols.filter { seen.insert($0).inserted }
         guard !held.isEmpty else { return .init(state: .empty(name: book.name), companies: [], uncovered: [], unknown: []) }
         var issuers = Set<String>(), uncovered: [String] = [], unknown: [String] = []
+        var heldListings: [ResearchCompany] = []
         let coveredIssuers = Set(covered.map(\.cik))
         for symbol in held {
+            if let exact = book.exactListings.first(where: { $0.symbol == symbol }), exactCoverage.contains(where: { $0.id == exact.id }) {
+                heldListings.append(ResearchCompany(symbol: exact.symbol, name: exact.name, cik: exact.cik))
+                continue
+            }
             let listings = directory.filter { $0.symbol == symbol }
             guard listings.count == 1, !listings[0].cik.isEmpty else { unknown.append(symbol); continue }
             let cik = listings[0].cik
             if coveredIssuers.contains(cik) { issuers.insert(cik) } else { uncovered.append(symbol) }
         }
-        return .init(state: .ready(name: book.name), companies: covered.filter { issuers.contains($0.cik) },
+        return .init(state: .ready(name: book.name), companies: covered.filter { issuers.contains($0.cik) } + heldListings,
                      uncovered: uncovered.sorted(), unknown: unknown.sorted())
     }
 
@@ -280,6 +286,7 @@ struct EarningsCalendarEvent: Identifiable {
     var scheduleIsCurrent = true
     var scheduleCheckedAt: Date? = nil
     var includedScheduleDay: String? = nil
+    var exactListing: SECListing? = nil
     /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
     var result: EarningsCalendarResult? = nil
     /// Two records of this filing carried different verified figures, so none are shown.
@@ -287,6 +294,26 @@ struct EarningsCalendarEvent: Identifiable {
     var includedReport = false
 
     private static let broadcomCIK = "0001730168"
+
+    static let micron = SECListing(symbol: "MU", name: "MICRON TECHNOLOGY INC", cik: "0000723125", exchange: "Nasdaq")
+
+    static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
+        if let listings, !listings.contains(where: { $0.id == micron.id }) { return [] }
+        let pressReleases = "https://investors.micron.com/news/press-release/2026/"
+        let rows: [(id: String, date: String, kind: Kind, period: String?, name: String?, path: String)] = [
+            ("mu-ubs-conference-2026", "2026-12-01T08:15:00-07:00", .investorEvent, nil, "UBS technology conference",
+             "Micron-Announces-Participation-in-Investor-Events"),
+            ("mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,
+             "Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026"),
+        ]
+        return rows.compactMap { row in
+            guard let date = ResearchDate.parse(row.date), date >= now,
+                  let source = URL(string: pressReleases + row.path + "/default.aspx") else { return nil }
+            return Self(id: row.id, symbol: micron.symbol, date: date, kind: row.kind,
+                        periodEnd: nil, source: source, fiscalPeriod: row.period, name: row.name,
+                        scheduleIsCurrent: false, includedScheduleDay: "2026-11-24", exactListing: micron)
+        }
+    }
 
     static func coveredCompanies(priority: [ResearchCompany], directory: [ResearchCompany]) -> [ResearchCompany] {
         let peers = [("AMD", "0000002488"), ("AVGO", broadcomCIK)]
@@ -579,6 +606,7 @@ struct EarningsCalendarView: View {
     @SceneStorage("kea.calendar.sample.page.v1") private var samplePage = Data()
     @State private var linkedPage = EarningsCalendarPage(month: .now, upcoming: true)
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
     @State private var preview = false
     @State private var attempt = 0
     @State private var report: Report?
@@ -657,7 +685,8 @@ struct EarningsCalendarView: View {
         return store.companies.filter { store.isFollowing($0.symbol) }
     }
     private var missingCompany: Bool {
-        linked == nil && page.filter != "all" && page.filter != "following" && page.portfolioID == nil && !companies.contains { $0.symbol == page.filter }
+        linked == nil && page.filter != "all" && page.filter != "following" && page.portfolioID == nil
+            && !companies.contains { $0.symbol == page.filter } && !widerCompanies.contains { $0.id == page.filter }
     }
     private var savedPortfolios: [CalendarPortfolio] {
         if case .loaded(let books) = portfolioRead { return books }
@@ -674,23 +703,44 @@ struct EarningsCalendarView: View {
         case .loading: books = []
         }
         let loading: Bool = { if case .loading = portfolioRead { return true } else { return false } }()
-        return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies, sample: sample)
+        return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies,
+                        sample: sample, exactCoverage: upcoming ? widerCompanies : [])
     }
     private var scopedCompanies: [ResearchCompany] {
         if let linked { return sample ? [] : linked.companies(covered: companies) }
         return portfolioScope?.companies ?? page.companies(covered: companies, following: followed)
     }
     private var scopedEvents: [EarningsCalendarEvent] {
-        if linked != nil || portfolioScope != nil { return EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies) }
-        let symbols = Set(scopedCompanies.map(\.symbol))
-        return events.filter { symbols.contains($0.symbol) }
+        let covered = EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies)
+        return covered + scopedWiderSchedule
+    }
+
+    private var scopedWiderSchedule: [EarningsCalendarEvent] {
+        widerSchedule.filter { event in
+            guard let listing = event.exactListing else { return false }
+            if let linked { return linked.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } }
+            if let id = page.portfolioID {
+                return savedPortfolios.first { $0.id == id }?.exactListings.contains { $0.id == listing.id } == true
+            }
+            if page.filter == "following" { return IncludedListingWatchlist.listings(from: includedWatchlist).contains { $0.id == listing.id } }
+            return page.filter == "all" || page.filter == listing.id
+        }
+    }
+
+    private var widerSchedule: [EarningsCalendarEvent] { sample ? [] : EarningsCalendarEvent.widerIncludedSchedule(now: today) }
+    private var widerCompanies: [SECListing] {
+        var seen = Set<String>()
+        return widerSchedule.compactMap(\.exactListing).filter { seen.insert($0.id).inserted }
     }
 
     /// Reads the locally saved portfolios once; held tickers only.
     private func readPortfolios() {
         let book = PositionBook()
         portfolioRead = book.loadError ? .unreadable
-            : .loaded(book.portfolios.map { CalendarPortfolio(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol)) })
+            : .loaded(book.portfolios.map {
+                CalendarPortfolio(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol),
+                                  exactListings: $0.positions.compactMap(\.listing))
+            })
     }
     private var request: Request? {
         guard owner.isConnected, !sample else { return nil }
@@ -712,16 +762,13 @@ struct EarningsCalendarView: View {
         return currentSchedule?.receipt?.sources.filter { wanted.contains($0.symbol) } ?? []
     }
     private var upcomingSchedule: [EarningsCalendarEvent] {
-        if !owner.isConnected { return EarningsCalendarEvent.includedSchedule(companies: companies, now: today) }
-        if let currentSchedule, let receipt = currentSchedule.receipt {
-            return EarningsCalendarEvent.refreshedSchedule(receipt, companies: companies, now: today,
-                                                            refreshFailed: currentSchedule.failed)
+        guard let currentSchedule, let receipt = currentSchedule.receipt else {
+            return EarningsCalendarEvent.includedSchedule(companies: companies, now: today)
         }
-        return EarningsCalendarEvent.issuerSchedule(companies: companies, now: today).map { item in
-            var snapshot = item
-            snapshot.scheduleIsCurrent = currentSchedule?.failed != true && currentSchedule?.request == request && request != nil
-            return snapshot
-        }
+        let readSymbols = Set(receipt.sources.filter { $0.status != .unavailable }.map(\.symbol))
+        let checked = EarningsCalendarEvent.refreshedSchedule(receipt, companies: companies, now: today,
+                                                              refreshFailed: currentSchedule.failed)
+        return checked + EarningsCalendarEvent.includedSchedule(companies: companies.filter { !readSymbols.contains($0.symbol) }, now: today)
     }
     private var events: [EarningsCalendarEvent] {
         if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
@@ -796,6 +843,7 @@ struct EarningsCalendarView: View {
                         Text("Unavailable portfolio").tag(page.filter)
                     }
                     ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
+                    ForEach(widerCompanies) { listing in Text(listing.symbol).tag(listing.id) }
                 }.pickerStyle(.menu)
                 }
                 if dividendsShown, let linked {
@@ -972,7 +1020,8 @@ struct EarningsCalendarView: View {
         } else if missingCompany {
             Text("This company is outside calendar coverage.").foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
-        } else if page.filter == "following" && page.companies(covered: companies, following: followed).isEmpty {
+        } else if page.filter == "following" && page.companies(covered: companies, following: followed).isEmpty
+                    && scopedWiderSchedule.isEmpty {
             Text(followed.isEmpty ? "Your following list is empty." : "No covered companies in your following list.")
                 .foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
@@ -1001,7 +1050,8 @@ struct EarningsCalendarView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !sample || store.mode == .demo {
                 Button {
-                    router.push(.companySection(symbol: event.symbol, section: .research), in: .updates)
+                    if let exact = event.exactListing { router.push(.secListing(exact), in: .updates) }
+                    else { router.push(.companySection(symbol: event.symbol, section: .research), in: .updates) }
                 } label: {
                     HStack {
                         eventLabel(event)
@@ -1020,7 +1070,9 @@ struct EarningsCalendarView: View {
                     Button { selectedSource = SourceLink(url: source) } label: {
                         let title = switch event.kind {
                         case .monthlySales: "TSMC investor calendar"
-                        case .earningsCall: event.symbol == "AMD" ? "AMD earnings event" : "Broadcom call announcement"
+                        case .earningsCall where event.symbol == "AMD": "AMD earnings event"
+                        case .earningsCall where event.symbol == "AVGO": "Broadcom call announcement"
+                        case .earningsCall: "\(event.symbol) call announcement"
                         default: "Original investor event"
                         }
                         Label(title, systemImage: "safari")

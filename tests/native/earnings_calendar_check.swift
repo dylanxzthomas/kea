@@ -45,6 +45,22 @@ import Foundation
         let next = calendar.date(byAdding: .month, value: 1, to: now)!
         precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
+        let wider = EarningsCalendarEvent.widerIncludedSchedule(now: now)
+        precondition(wider.map(\.date) == ["2026-12-01T15:15:00Z", "2026-12-17T21:30:00Z"].compactMap(ResearchDate.parse))
+        precondition(wider.map(\.kind) == [.investorEvent, .earningsCall])
+        precondition(wider.allSatisfy { $0.exactListing?.id == "0000723125:MU:Nasdaq" && $0.source?.host == "investors.micron.com" })
+        precondition(wider.allSatisfy { $0.includedScheduleDay == "2026-11-24" && !$0.scheduleIsCurrent })
+        precondition(EarningsCalendarEvent.widerIncludedSchedule(now: wider[1].date.addingTimeInterval(1)).isEmpty)
+        let exact = EarningsCalendarEvent.micron
+        let wrong = SECListing(symbol: exact.symbol, name: exact.name, cik: exact.cik, exchange: "NYSE")
+        let portfolios = [CalendarPortfolio(id: "correct", name: "Exact", symbols: ["MU"], exactListings: [exact]),
+                          CalendarPortfolio(id: "other", name: "Other venue", symbols: ["MU"], exactListings: [wrong])]
+        let exactScope = EarningsCalendarPortfolioScope.resolve(id: "correct", portfolios: portfolios, directory: records,
+                                                                covered: records, sample: false, exactCoverage: [exact])
+        let conflictingScope = EarningsCalendarPortfolioScope.resolve(id: "other", portfolios: portfolios, directory: records,
+                                                                      covered: records, sample: false, exactCoverage: [exact])
+        precondition(exactScope.companies.map(\.cik) == [exact.cik] && exactScope.coverageNote == nil)
+        precondition(conflictingScope.companies.isEmpty && conflictingScope.unknown == ["MU"])
         let published = EarningsCalendarEvent.includedSchedule(companies: records, now: now)
         precondition(published.map(\.id) == schedule.map(\.id))
         precondition(published.allSatisfy { !$0.scheduleIsCurrent && $0.includedScheduleDay == "2026-11-23" })

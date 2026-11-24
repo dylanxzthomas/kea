@@ -1,0 +1,126 @@
+{
+  "0000723125:MU:Nasdaq": {
+    "annual": {
+      "accession": "0000723125-26-000023",
+      "filed_at": "2026-10-09",
+      "kind": "micron_segments",
+      "periods": [
+        {
+          "components": {
+            "automotive_and_embedded": "15886000000",
+            "cloud_memory": "43085000000",
+            "core_data_center": "37592000000",
+            "mobile_and_client": "36601000000",
+            "other_sales": "24000000"
+          },
+          "fiscal_year": 2026,
+          "period_end": "2026-09-03",
+          "period_start": "2025-08-29",
+          "total": "133188000000"
+        },
+        {
+          "components": {
+            "automotive_and_embedded": "4753000000",
+            "cloud_memory": "13524000000",
+            "core_data_center": "7229000000",
+            "mobile_and_client": "11859000000",
+            "other_sales": "13000000"
+          },
+          "fiscal_year": 2025,
+          "period_end": "2025-08-28",
+          "period_start": "2024-08-30",
+          "total": "37378000000"
+        },
+        {
+          "components": {
+            "automotive_and_embedded": "4631000000",
+            "cloud_memory": "3792000000",
+            "core_data_center": "4984000000",
+            "mobile_and_client": "11667000000",
+            "other_sales": "37000000"
+          },
+          "fiscal_year": 2024,
+          "period_end": "2024-08-29",
+          "period_start": "2023-09-01",
+          "total": "25111000000"
+        }
+      ],
+      "retrieved_at": "2026-11-24T12:00:00Z",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm",
+      "unit": "USD"
+    }
+  },
+  "0001321655:PLTR:Nasdaq": {
+    "annual": {
+      "accession": "0001321655-26-000011",
+      "filed_at": "2026-02-17",
+      "kind": "palantir_segments",
+      "periods": [
+        {
+          "components": {
+            "commercial": "2073159000",
+            "government": "2402287000"
+          },
+          "fiscal_year": 2025,
+          "period_end": "2025-12-31",
+          "period_start": "2025-01-01",
+          "total": "4475446000"
+        },
+        {
+          "components": {
+            "commercial": "1295902000",
+            "government": "1569605000"
+          },
+          "fiscal_year": 2024,
+          "period_end": "2024-12-31",
+          "period_start": "2024-01-01",
+          "total": "2865507000"
+        },
+        {
+          "components": {
+            "commercial": "1002797000",
+            "government": "1222215000"
+          },
+          "fiscal_year": 2023,
+          "period_end": "2023-12-31",
+          "period_start": "2023-01-01",
+          "total": "2225012000"
+        }
+      ],
+      "retrieved_at": "2026-11-24T12:00:00Z",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000011/pltr-20251231.htm",
+      "unit": "USD"
+    },
+    "quarterly": {
+      "accession": "0001321655-26-000048",
+      "filed_at": "2026-11-03",
+      "fiscal_quarter": 3,
+      "kind": "palantir_segments",
+      "periods": [
+        {
+          "components": {
+            "commercial": "1167871000",
+            "government": "1145540000"
+          },
+          "fiscal_year": 2026,
+          "period_end": "2026-09-30",
+          "period_start": "2026-07-01",
+          "total": "2313411000"
+        },
+        {
+          "components": {
+            "commercial": "548416000",
+            "government": "632676000"
+          },
+          "fiscal_year": 2025,
+          "period_end": "2025-09-30",
+          "period_start": "2025-07-01",
+          "total": "1181092000"
+        }
+      ],
+      "retrieved_at": "2026-11-24T12:00:00Z",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm",
+      "unit": "USD"
+    }
+  }
+}

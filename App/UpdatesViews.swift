@@ -10,6 +10,7 @@ struct UpdatesView: View {
     @AppStorage(UpdatesSection.storageKey) private var sectionRaw = UpdatesSection.now.rawValue
     @SceneStorage("kea.updates.nowFilingScope.v1") private var filingScopeRaw = FilingScope.watchlist.rawValue
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
 
     private enum FilingScope: String, CaseIterable {
         case watchlist = "My watchlist", monitored = "All monitored"
@@ -22,9 +23,14 @@ struct UpdatesView: View {
 
     private var watchedIssuers: Set<String>? {
         guard (FilingScope(rawValue: filingScopeRaw) ?? .watchlist) == .watchlist else { return nil }
-        let followed = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
-        return Set(followed.map(\.cik).filter { !$0.isEmpty })
+        return Set((connectedWatchlist.map(\.cik) + exactWatchlist.map(\.cik)).filter { !$0.isEmpty })
     }
+
+    private var connectedWatchlist: [ResearchCompany] {
+        PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+    }
+
+    private var exactWatchlist: [SECListing] { IncludedListingWatchlist.listings(from: includedWatchlist) }
 
     private var section: Binding<UpdatesSection> {
         Binding(get: { UpdatesSection(rawValue: sectionRaw) ?? .now }, set: { sectionRaw = $0.rawValue })
@@ -165,11 +171,15 @@ struct UpdatesView: View {
                         Text("Follow a company to see its filings here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
                     } else {
-                        AutomatedFilingUpdates(issuerScope: issuers, open: { workspace = OwnerWorkspaceStart(route: $0) })
+                        AutomatedFilingUpdates(issuerScope: issuers,
+                                               archiveCompanies: issuers == nil ? owner.priorityCompanies : connectedWatchlist,
+                                               archiveListings: issuers == nil ? [] : exactWatchlist,
+                                               open: { workspace = OwnerWorkspaceStart(route: $0) })
                             .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
                     }
                 case .connecting, .disconnected, .failed:
                     SectionHeader(title: "What changed")
+                    IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist)
                     UpdatesConnectionPrompt()
                     if owner.connection != .connecting {
                         ViewThatFits(in: .horizontal) {
@@ -229,6 +239,71 @@ struct UpdatesView: View {
                 Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
             }
         }
+    }
+}
+
+struct IncludedFilingUpdates: View {
+    let companies: [ResearchCompany]
+    let listings: [SECListing]
+    @EnvironmentObject private var router: AppRouter
+    @State private var showing: Source?
+
+    private struct Source: Identifiable { let url: URL; var id: URL { url } }
+
+    var body: some View {
+        let entries = leadingReports()
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Included SEC filings · past 30 days")
+                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    row(entry, featured: index == 0)
+                    if index != entries.count - 1 { Hairline() }
+                }
+            }
+            .fullScreenCover(item: $showing) { SafariView(url: $0.url).ignoresSafeArea() }
+        }
+    }
+
+    private func leadingReports() -> [InvestorDigest.Entry] {
+        var seen = Set<String>()
+        return Array(InvestorDigest.recentIncluded(companies: companies, listings: listings, now: .now)
+            .filter { seen.insert($0.company.cik).inserted }.prefix(5))
+    }
+
+    private func row(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if let listing = listings.first(where: { $0.cik == entry.company.cik && $0.symbol == entry.company.symbol }) {
+                    router.push(.secListing(listing), in: .updates)
+                } else {
+                    router.push(.companySection(symbol: entry.company.symbol, section: .financials), in: .updates)
+                }
+            } label: {
+                HStack {
+                    Text("\(entry.company.symbol) · \(entry.title)")
+                        .font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(RowPressStyle())
+            Text("Filed \(ResearchDate.display(entry.day))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let figures = entry.figures, let line = figures.lines.first {
+                Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(line.current).font(featured ? .display(size: 38, weight: .light) : .kea(.headline)).monospacedDigit()
+                if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            if let url = entry.source {
+                Button { showing = Source(url: url) } label: {
+                    Label("Original SEC filing", systemImage: "arrow.up.right")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("updates.included.source.\(entry.id)")
+            }
+        }
+        .padding(featured ? 14 : 0)
+        .background { if featured { FilingPreviewSurface(featured: true, color: Palette.raised) } }
     }
 }
 
@@ -743,6 +818,7 @@ struct UpdatesUpcomingSection: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
     @State private var attempt = 0
     @State private var read: Read?
     @State private var source: SourceLink?
@@ -754,6 +830,7 @@ struct UpdatesUpcomingSection: View {
     private struct Request: Equatable {
         let session: UUID
         let followed: [ResearchCompany]
+        let exactListings: [SECListing]
         let attempt: Int
     }
 
@@ -770,9 +847,11 @@ struct UpdatesUpcomingSection: View {
         PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
     }
 
+    private var exactListings: [SECListing] { IncludedListingWatchlist.listings(from: includedWatchlist) }
+
     private var request: Request? {
         guard owner.isConnected, store.mode != .demo else { return nil }
-        return Request(session: owner.sessionID, followed: followed, attempt: attempt)
+        return Request(session: owner.sessionID, followed: followed, exactListings: exactListings, attempt: attempt)
     }
 
     private var current: Read? {
@@ -787,7 +866,7 @@ struct UpdatesUpcomingSection: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if !owner.isConnected {
                 includedUpcoming
-            } else if followed.isEmpty {
+            } else if followed.isEmpty && exactListings.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Upcoming reports")
                     Text("Follow companies on Today to see their confirmed reporting dates and latest results here.")
@@ -813,7 +892,8 @@ struct UpdatesUpcomingSection: View {
     @ViewBuilder private var includedUpcoming: some View {
         let now = Date()
         let followed = store.followedCompanies
-        let schedule = EarningsCalendarEvent.includedSchedule(companies: followed, now: now)
+        let schedule = (EarningsCalendarEvent.includedSchedule(companies: followed, now: now)
+                        + EarningsCalendarEvent.widerIncludedSchedule(now: now, for: exactListings)).sorted { $0.date < $1.date }
         if let next = schedule.first {
             featuredCard(next, now: now, inWeek: false)
             ForEach(schedule.dropFirst().prefix(3)) { event in
@@ -838,8 +918,9 @@ struct UpdatesUpcomingSection: View {
         let plan = UpdatesUpcoming.plan(
             entries: read.schedule.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: true) }
                 + read.reported.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: false) },
-            followed: read.request.followed.map(\.symbol),
-            confirmable: Set(IssuerCalendarReceipt.issuersBySymbol.keys), now: read.at, calendar: calendar)
+            followed: read.request.followed.map(\.symbol) + read.request.exactListings.map(\.symbol),
+            confirmable: Set(IssuerCalendarReceipt.issuersBySymbol.keys).union(read.schedule.compactMap { $0.exactListing?.symbol }),
+            now: read.at, calendar: calendar)
         let week = plan.days.flatMap(\.entries)
         let featured = (week.first ?? plan.next).flatMap { byID[$0.id] }
         VStack(alignment: .leading, spacing: 14) {
@@ -871,7 +952,7 @@ struct UpdatesUpcomingSection: View {
                     .padding(.top, 6).accessibilityAddTraits(.isHeader)
                 ForEach(rest, id: \.id) { event in tileRow(event, now: read.at); Hairline() }
             }
-            let coverage = [UpdatesUpcoming.scopeText(count: read.request.followed.count),
+            let coverage = [UpdatesUpcoming.scopeText(count: Set(read.request.followed.map(\.symbol) + read.request.exactListings.map(\.symbol)).count),
                             UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap { $0 }.joined(separator: " ")
             Text(coverage).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("updates.upcoming.coverage")
@@ -899,7 +980,7 @@ struct UpdatesUpcomingSection: View {
             Text(event.includedScheduleDay != nil ? "Published schedule" :
                  inWeek ? (event.kind == .investorEvent ? "Next investor event" : "Next report") : "Next confirmed · after this week")
                 .font(.mono(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Palette.muted).textCase(.uppercase)
-            companyButton(event.symbol) {
+            companyButton(event) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(countdown.value).font(.display(size: featuredSize, weight: .light)).monospacedDigit()
@@ -928,7 +1009,7 @@ struct UpdatesUpcomingSection: View {
     /// Another event this week: a date tile with the day's numeral, then the company and time.
     private func tileRow(_ event: EarningsCalendarEvent, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            companyButton(event.symbol) {
+            companyButton(event) {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 0) {
                         Text(event.date.formatted(.dateTime.weekday(.abbreviated))).font(.kea(.caption2, weight: .semibold))
@@ -988,8 +1069,11 @@ struct UpdatesUpcomingSection: View {
         }
     }
 
-    private func companyButton<Label: View>(_ symbol: String, @ViewBuilder label: () -> Label) -> some View {
-        Button { router.push(.companySection(symbol: symbol, section: .research), in: .updates) } label: {
+    private func companyButton<Label: View>(_ event: EarningsCalendarEvent, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            if let listing = event.exactListing { router.push(.secListing(listing), in: .updates) }
+            else { router.push(.companySection(symbol: event.symbol, section: .research), in: .updates) }
+        } label: {
             HStack(alignment: .firstTextBaseline) {
                 label()
                 Spacer(minLength: 8)
@@ -1005,7 +1089,7 @@ struct UpdatesUpcomingSection: View {
 
     private func reportedRow(_ event: EarningsCalendarEvent) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            companyButton(event.symbol) {
+            companyButton(event) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
@@ -1106,6 +1190,7 @@ struct UpdatesUpcomingSection: View {
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
         schedule += EarningsCalendarEvent.includedSchedule(companies: covered.filter { !readSources.contains($0.symbol) }, now: now)
+        schedule += EarningsCalendarEvent.widerIncludedSchedule(now: now, for: requested.exactListings)
         let includedReports = EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
         let releases = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
         let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
