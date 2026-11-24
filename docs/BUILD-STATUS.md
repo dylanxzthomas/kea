@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+SEC peer comparisons now chart reported revenue and growth from the first matched fiscal period. The signed-out iPhone simulator showed Super Micro’s 1,472.0% and Microsoft’s 243.6% change since their June 2017 fiscal year, selected the baseline where both read 0.0%, opened Microsoft’s original filing and returned to the same selection. The calculation tests reject mismatched periods, different revenue definitions, zero starting revenue and incomplete coverage.
+
 Company pages now open matching shares and average cost by account. The connected iPhone simulator opened Apple’s signed quantities and available cost from two authored accounts alongside its manual portfolio, then closed the position sheet back to the same company. A signed-out test opened only the matching Zscaler shares from a manual portfolio. The exact-identity case includes another Alphabet share class and securities with wrong or unavailable venue data. The consolidated unsigned iPhone Release also compiled at `70ea2b9`, before the positions change.
 
 The stock screener opens an exact two-company comparison in its selected period. The signed-out simulator chose Astera Labs and NVIDIA from a quarterly gross-margin screen, opened Quarterly, checked that their fiscal closes differed, then switched to Annual and returned to the same screen and selection. The separate included-company comparison also passed. Native checks require full comparable quarters and withhold a numerical difference for mismatched duration, period, currency or accounting basis.

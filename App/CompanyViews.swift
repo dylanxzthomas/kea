@@ -325,6 +325,33 @@ enum SECPeerComparison {
         var id: String { (first?.periodEnd ?? "-") + "|" + (second?.periodEnd ?? "-") }
     }
 
+    struct RevenueGrowth: Identifiable {
+        let first: OwnerFinancialHistory.Point
+        let second: OwnerFinancialHistory.Point
+        let date: Date
+        let firstChange: Decimal
+        let secondChange: Decimal
+        var id: String { first.periodEnd + "|" + second.periodEnd }
+    }
+
+    /// Percentage change from the first comparable reported period for each issuer.
+    static func revenueGrowth(_ rows: [Row]) -> [RevenueGrowth] {
+        let matched = rows.reversed().compactMap { row -> (OwnerFinancialHistory.Point, OwnerFinancialHistory.Point)? in
+            guard case .comparable = row.status, let first = row.first, let second = row.second else { return nil }
+            return (first, second)
+        }
+        guard matched.count > 1, let firstPair = matched.first,
+              let firstBase = firstPair.0.decimal, firstBase > 0,
+              let secondBase = firstPair.1.decimal, secondBase > 0 else { return [] }
+        return matched.compactMap { first, second in
+            guard let date = day(first.periodEnd), let a = first.decimal, a >= 0, let b = second.decimal, b >= 0 else { return nil }
+            let aChange = (a - firstBase) / firstBase * 100
+            let bChange = (b - secondBase) / secondBase * 100
+            guard !aChange.isNaN, !bChange.isNaN else { return nil }
+            return .init(first: first, second: second, date: date, firstChange: aChange, secondChange: bChange)
+        }
+    }
+
     /// Order for shared metrics: revenue first, then the other reported lines.
     static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue)
 
@@ -1284,12 +1311,14 @@ private struct SECPeerComparisonSection: View {
     @State private var peerRead: PeerRead = .loading
     @State private var metricID: String?
     @State private var period: ReportedScreenPeriod
+    @State private var chartScale = ChartScale.reported
     @State private var selectedEnd: Date?
     @State private var attempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var updatedPeer = false
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
+    private enum ChartScale: String, CaseIterable { case reported = "Reported", growth = "Growth since start" }
     private enum PeerRead {
         case loading, missing, failed
         case loaded(listingID: String, figures: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])
@@ -1351,6 +1380,7 @@ private struct SECPeerComparisonSection: View {
         updatedPeer = true
         peerRead = .loading
         metricID = nil
+        chartScale = .reported
         selectedEnd = nil
         peerSearchFocused = false
     }
@@ -1480,7 +1510,7 @@ private struct SECPeerComparisonSection: View {
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
            let lhs = a.first(where: { $0.id == id }), let rhs = b.first(where: { $0.id == id }) {
             if shared.count > 1 {
-                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil })) {
+                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = .reported })) {
                     ForEach(shared, id: \.self) { key in Text(a.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent)
@@ -1488,7 +1518,19 @@ private struct SECPeerComparisonSection: View {
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
             if lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && lhs.isNetRevenue == rhs.isNetRevenue
                 && (!included || (lhs.points.count > 1 && rhs.points.count > 1)) {
-                chart(lhs, rhs, peer: peer)
+                let growth = id == "revenue" ? SECPeerComparison.revenueGrowth(rows) : []
+                if growth.count > 1 {
+                    Picker("Revenue chart", selection: $chartScale) {
+                        ForEach(ChartScale.allCases, id: \.self) { scale in Text(scale.rawValue).tag(scale) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("sec.peer.chartScale")
+                }
+                if chartScale == .growth, growth.count > 1 {
+                    growthChart(growth, lhs, rhs, peer: peer, period: period)
+                } else {
+                    chart(lhs, rhs, peer: peer)
+                }
             }
             ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
         }
@@ -1551,6 +1593,63 @@ private struct SECPeerComparisonSection: View {
         .frame(height: 170)
         // Every value, date and source is in the rows below; the chart is a visual summary.
         .accessibilityHidden(true)
+    }
+
+    private func growthChart(_ growth: [SECPeerComparison.RevenueGrowth], _ a: SECListingDetailReceipt.Metric,
+                             _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
+        let selection = selectedEnd.flatMap { target in
+            growth.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
+        } ?? growth.last
+        return VStack(alignment: .leading, spacing: 10) {
+            if let baseline = growth.first {
+                Text("Change from the first matched \(period == .annual ? "year" : "quarter") ending \(ResearchDate.display(baseline.first.periodEnd)).")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.growthBaseline")
+            }
+            Chart {
+                ForEach(growth) { point in
+                    ForEach([(first.symbol, point.firstChange), (peer.symbol, point.secondChange)], id: \.0) { ticker, change in
+                        LineMark(x: .value("Fiscal period", point.date), y: .value("Revenue change", NSDecimalNumber(decimal: change).doubleValue),
+                                 series: .value("Company", ticker))
+                            .foregroundStyle(by: .value("Company", ticker))
+                    }
+                }
+                if let selection { RuleMark(x: .value("Selected period", selection.date)).foregroundStyle(Palette.faint) }
+            }
+            .chartForegroundStyleScale(domain: [first.symbol, peer.symbol], range: [Palette.focus, Palette.caution])
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel {
+                        if let amount = value.as(Double.self) { Text(amount.formatted(.number.notation(.compactName)) + "%") }
+                    }.foregroundStyle(Palette.muted)
+                }
+            }
+            .chartLegend(position: .top, alignment: .leading)
+            .chartXSelection(value: $selectedEnd)
+            .frame(height: 180)
+            .accessibilityHidden(true)
+
+            if let selection {
+                Picker("Fiscal period shown", selection: Binding(get: { selection.date }, set: { selectedEnd = $0 })) {
+                    ForEach(growth.reversed()) { point in Text(ResearchDate.display(point.first.periodEnd)).tag(point.date) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("sec.peer.chartPeriod")
+                growthFigure(first, point: selection.first, change: selection.firstChange, metric: a, period: period)
+                growthFigure(peer, point: selection.second, change: selection.secondChange, metric: b, period: period)
+            }
+        }
+    }
+
+    private func growthFigure(_ listing: SECListing, point: OwnerFinancialHistory.Point, change: Decimal,
+                              metric: SECListingDetailReceipt.Metric, period: ReportedScreenPeriod) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(listing.symbol) · \(EarningsCalendarResult.percentText(change, locale: locale)) since start")
+                .font(.mono(.subheadline, weight: .semibold))
+                .accessibilityIdentifier("sec.peer.growth." + listing.symbol)
+            side(listing, point, metric, period: period)
+        }
     }
 
     @ViewBuilder private func pair(_ row: SECPeerComparison.Row, _ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric,

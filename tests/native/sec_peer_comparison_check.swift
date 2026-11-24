@@ -43,11 +43,18 @@
         let rows = SECPeerComparison.rows(first: calendarA, second: calendarB, firstListing: nvda, secondListing: amd)
         precondition(rows.map { $0.first?.periodEnd } == ["2025-12-31", "2024-12-31"], "most recent first")
         precondition(rows[0].status == .comparable(difference: 300, higher: nvda) && rows[1].status == .comparable(difference: 0, higher: nil))
+        let growth = SECPeerComparison.revenueGrowth(rows)
+        precondition(growth.map(\.firstChange) == [0, 40] && growth.map(\.secondChange) == [0, -20])
+        precondition(growth.last?.first.filingUrl == calendarA.points[0].filingUrl
+                     && growth.last?.second.filingUrl == calendarB.points[0].filingUrl, "exact sources carried to selection")
         let sofi = SECListing(symbol: "SOFI", name: "SoFi Technologies, Inc.", cik: "0001818874", exchange: "Nasdaq")
         var net = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "1818874")])
         net.revenueConcept = .netOfInterest
         let differentRevenue = SECPeerComparison.rows(first: calendarA, second: net, firstListing: nvda, secondListing: sofi)
         precondition(differentRevenue.first?.status == .differentRevenue && net.displayLabel == "Net revenue")
+        precondition(SECPeerComparison.revenueGrowth(differentRevenue + rows).map(\.id) == growth.map(\.id))
+        let zero = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("0", "2024-01-01", "2024-12-31", issuer: "2488")])
+        precondition(SECPeerComparison.revenueGrowth(SECPeerComparison.rows(first: calendarA, second: zero, firstListing: nvda, secondListing: amd)).isEmpty)
         // A 52/53-week year closing within a week counts as the same year.
         let weekly = metric("revenue", [point("410", "2024-12-29", "2025-12-27", issuer: "2488")])
         precondition(SECPeerComparison.rows(first: calendarA, second: weekly, firstListing: nvda, secondListing: amd)[0].status
@@ -77,6 +84,7 @@
         let gap = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("300", "2022-01-01", "2022-12-31", issuer: "2488")])
         let partial = SECPeerComparison.rows(first: calendarA, second: gap, firstListing: nvda, secondListing: amd)
         precondition(partial.map(\.status) == [.comparable(difference: 300, higher: nvda), .onlyFirst, .onlySecond])
+        precondition(SECPeerComparison.revenueGrowth(partial).isEmpty)
         precondition(SECPeerComparison.explanation(partial[1], first: calendarA, second: gap, firstListing: nvda, secondListing: amd)
                      == "AMD has no fiscal year near this one in the checked SEC facts.")
 

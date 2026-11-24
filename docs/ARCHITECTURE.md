@@ -101,6 +101,8 @@ flowchart TD
     ListedHistory --> IncludedPeer
     IncludedPeer --> ScreenIndustry
     IncludedPeer --> Evidence
+    IncludedPeer --> RevenueGrowth["Matched-period revenue growth · original amounts and filings"]
+    RevenueGrowth --> Evidence
     ReportedScreen --> ComparisonPicker["Select two issuers with figures in the screened period"]
     ComparisonPicker --> IncludedPeer
     ReportedScreen --> SECCompany
