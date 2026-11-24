@@ -917,6 +917,132 @@ enum PortfolioChanges {
 }
 // END FOUNDATION PORTFOLIO CHANGES
 
+// BEGIN FOUNDATION PORTFOLIO FILING FOLLOW
+/// Follow portfolio filings: the exact SEC listings behind the holdings in one `PortfolioChangesScope`, reviewed
+/// before an explicit follow. Only public listing identities are involved: never an account ID, balance, cost or quantity.
+enum PortfolioFilingFollow {
+    /// How one held row resolved to an SEC listing.
+    enum Lookup: Equatable {
+        case identified(SECListing)
+        /// No exact listing, more than one, or a different issuer than the holding carried.
+        case unidentified
+        /// This private desk has no route to identify it.
+        case unsupported
+        /// The check couldn't be read right now.
+        case unchecked
+    }
+
+    struct Row: Identifiable, Equatable {
+        let listing: SECListing
+        let followed: Bool
+        var id: String { listing.id }
+    }
+
+    struct Plan: Equatable {
+        let rows: [Row]
+        /// Distinct held rows in view, including any outside the scope.
+        let holdings: Int
+        let identified: Int
+        let unidentified: Int
+        let unsupported: Int
+        let unchecked: Int
+        /// Companies the whole watch already follows, and how many more fit.
+        let watched: Int
+        var room: Int { max(0, SECListingWatchReceipt.listingLimit - watched) }
+        var followable: [Row] { rows.filter { !$0.followed } }
+    }
+
+    enum Failure: Equatable {
+        case olderService, capacity, retry, mismatch
+
+        var message: String {
+            switch self {
+            case .olderService: "This private desk can’t follow several companies at once yet. Follow each from its company page."
+            case .capacity: "The desk’s follow limit (\(SECListingWatchReceipt.listingLimit)) has been reached. Unfollow a company in Updates, then try again."
+            case .retry: "Kea couldn’t confirm the follow right now. Try again; companies already followed will be marked."
+            case .mismatch: SECListingWatchError.mismatch.message
+            }
+        }
+    }
+
+    /// A curated company: exactly one listing with its exact symbol and known CIK.
+    static func curated(_ company: ResearchCompany, search: SECListingSearchReceipt?) -> Lookup {
+        guard let search else { return .unsupported }
+        guard search.status == .available else { return .unchecked }
+        let exact = Set(search.listings.filter { $0.valid && $0.symbol == company.symbol && $0.cik == company.cik })
+        guard exact.count == 1, let listing = exact.first else { return .unidentified }
+        return .identified(listing)
+    }
+
+    /// A wider holding: its own available listing, matching the issuer the holding carried when known.
+    static func listed(_ held: HeldSECListing, receipt: HeldSECFilingReceipt?, expectedIssuer: String?) -> Lookup {
+        guard let receipt else { return .unsupported }
+        let entries = receipt.results.filter { $0.requested == held }
+        guard entries.count == 1, let entry = entries.first else { return .unchecked }
+        switch entry.status {
+        case .unavailable: return .unchecked
+        case .unconfirmed: return .unidentified
+        case .available:
+            guard let listing = entry.listing, listing.valid, listing.exchange == held.exchange,
+                  expectedIssuer.map({ $0 == listing.cik }) ?? true else { return .unidentified }
+            return .identified(listing)
+        }
+    }
+
+    /// One row per exact ticker, CIK and venue, marked when the whole watch already follows it.
+    static func plan(_ lookups: [Lookup], holdings: Int, watch: SECListingWatchReceipt) -> Plan {
+        var seen = Set<String>()
+        let listings = lookups.compactMap { lookup -> SECListing? in
+            guard case .identified(let listing) = lookup else { return nil }
+            return listing
+        }
+        let rows = listings.filter { seen.insert($0.id).inserted }
+            .sorted { ($0.symbol, $0.id) < ($1.symbol, $1.id) }
+            .map { Row(listing: $0, followed: watch.isFollowing($0)) }
+        func count(_ kind: Lookup) -> Int { lookups.filter { $0 == kind }.count }
+        return Plan(rows: rows, holdings: max(holdings, lookups.count), identified: listings.count,
+                    unidentified: count(.unidentified), unsupported: count(.unsupported), unchecked: count(.unchecked),
+                    watched: watch.results.count)
+    }
+
+    /// The explicit selection still to follow, in row order; nil when empty or beyond the remaining room.
+    static func submission(_ selected: Set<String>, plan: Plan) -> [SECListing]? {
+        let picks = plan.followable.filter { selected.contains($0.id) }.map(\.listing)
+        guard !picks.isEmpty, picks.count <= plan.room else { return nil }
+        return picks
+    }
+
+    /// How much of the book could be identified, and why the rest isn't included.
+    static func coverage(_ plan: Plan) -> [String] {
+        func holdings(_ n: Int) -> String { n == 1 ? "1 holding" : "\(n) holdings" }
+        var lines = ["Identified \(plan.identified) of \(holdings(plan.holdings)) as exact SEC listings."]
+        let unmatched = plan.holdings - plan.identified - plan.unsupported - plan.unchecked
+        if unmatched > 0 { lines.append("\(holdings(unmatched).capitalizedFirst) couldn’t be matched to one exact listing, so \(unmatched == 1 ? "it isn’t" : "they aren’t") included.") }
+        if plan.unsupported > 0 { lines.append("\(holdings(plan.unsupported).capitalizedFirst) can’t be identified on this private desk yet.") }
+        if plan.unchecked > 0 { lines.append("\(holdings(plan.unchecked).capitalizedFirst) couldn’t be checked right now. Try again to include \(plan.unchecked == 1 ? "it" : "them").") }
+        return lines
+    }
+
+    static func room(_ plan: Plan) -> String {
+        plan.room == 0 ? "The desk already follows the most companies it allows (\(SECListingWatchReceipt.listingLimit))."
+                       : "Room for \(plan.room) more · \(plan.watched) of \(SECListingWatchReceipt.listingLimit) followed"
+    }
+
+    static func failure(_ error: Error) -> Failure {
+        switch error as? SECListingWatchError {
+        case .unsupported?: .olderService
+        case .limitReached?: .capacity
+        case .mismatch?: .mismatch
+        default: .retry
+        }
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+// END FOUNDATION PORTFOLIO FILING FOLLOW
+
 // BEGIN FOUNDATION LINKED CALENDAR SCOPE
 extension EarningsCalendarLinkedScope {
     /// The selected linked accounts' holdings for the reporting calendar, bound with the same exact identity
@@ -1111,6 +1237,223 @@ struct PortfolioChangesSection: View {
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, session: requested.session, readAt: Date())
         result = (requested, changes, partial)
+    }
+}
+
+/// Follow portfolio filings, beside Portfolio updates: the exact listed stocks in this scope, reviewed in a picker
+/// and followed only on an explicit choice. A private session switch closes the picker and drops its selection.
+struct PortfolioFilingFollowEntry: View {
+    let scope: PortfolioChangesScope
+    /// Distinct held rows in view, so coverage can say how many were identified.
+    let holdings: Int
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var presented = false
+
+    var body: some View {
+        if owner.isConnected, !scope.isEmpty {
+            Button { presented = true } label: {
+                Label("Follow portfolio filings", systemImage: "bell").frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("portfolio.followFilings")
+            .sheet(isPresented: $presented) {
+                PortfolioFilingFollowSheet(scope: scope, holdings: holdings).id(owner.sessionID)
+            }
+            .onChange(of: owner.sessionID) { presented = false }
+        }
+    }
+}
+
+private struct PortfolioFilingFollowSheet: View {
+    let scope: PortfolioChangesScope
+    let holdings: Int
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.dismiss) private var dismiss
+
+    private enum Phase: Equatable { case reading, unsupported, readFailed, ready }
+    @State private var phase: Phase = .reading
+    @State private var session: UUID?
+    @State private var lookups: [PortfolioFilingFollow.Lookup] = []
+    @State private var plan: PortfolioFilingFollow.Plan?
+    @State private var selected: Set<String> = []
+    @State private var submitting = false
+    @State private var failure: PortfolioFilingFollow.Failure?
+    @State private var added: Int?
+
+    var body: some View {
+        NavigationStack {
+            List { content }
+                .navigationTitle("Follow portfolio filings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+        }
+        .task(id: owner.sessionID) { await load() }
+        .onChange(of: owner.sessionID) { reset(nil) }
+    }
+
+    @ViewBuilder private var content: some View {
+        Section {
+            Text("Choose which listed holdings Updates should watch for SEC filings. Only each stock’s ticker, issuer and exchange are sent, never an account, balance, cost or quantity.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        switch phase {
+        case .reading:
+            ProgressView("Identifying listed holdings").accessibilityIdentifier("portfolio.followFilings.reading")
+        case .unsupported:
+            Text("Following filings isn’t available on this private desk yet.").foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("portfolio.followFilings.unsupported")
+        case .readFailed:
+            Section {
+                Text("Kea couldn’t read which companies you already follow.").foregroundStyle(Palette.muted)
+                Button("Try again") { Task { await load() } }.accessibilityIdentifier("portfolio.followFilings.retry")
+            }
+        case .ready:
+            if let plan, session == owner.sessionID { ready(plan) }
+        }
+    }
+
+    @ViewBuilder private func ready(_ plan: PortfolioFilingFollow.Plan) -> some View {
+        Section {
+            ForEach(PortfolioFilingFollow.coverage(plan), id: \.self) { line in
+                Text(line).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            }
+            if plan.unchecked > 0 {
+                Button("Check again") { Task { await load() } }.accessibilityIdentifier("portfolio.followFilings.recheck")
+            }
+        }
+        .accessibilityIdentifier("portfolio.followFilings.coverage")
+        if !plan.rows.isEmpty {
+            Section {
+                ForEach(plan.rows) { row in rowView(row, plan: plan) }
+            } header: {
+                Text(PortfolioFilingFollow.room(plan))
+            }
+        }
+        Section {
+            if let added {
+                Text(added == 1 ? "Now following 1 more company. Its SEC filings appear in Updates under Followed stock filings."
+                                : "Now following \(added) more companies. Their SEC filings appear in Updates under Followed stock filings.")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("portfolio.followFilings.done")
+                NavigationLink("See followed filings") { FollowedListingFilingsView() }
+                    .accessibilityIdentifier("portfolio.followFilings.seeFollowed")
+                Button("Open Updates") {
+                    dismiss()
+                    router.tab = .updates
+                }
+            }
+            if let failure {
+                Text(failure.message).font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("portfolio.followFilings.failure")
+            }
+            if plan.followable.isEmpty {
+                if !plan.rows.isEmpty && added == nil {
+                    Text("Every identified holding is already followed.").font(.footnote).foregroundStyle(Palette.muted)
+                }
+            } else {
+                let picks = PortfolioFilingFollow.submission(selected, plan: plan)
+                Button {
+                    Task { await submit() }
+                } label: {
+                    if submitting { ProgressView() } else { Text(selected.isEmpty ? "Follow selected" : "Follow \(selected.count) selected").bold() }
+                }
+                .disabled(picks == nil || submitting)
+                .accessibilityIdentifier("portfolio.followFilings.submit")
+            }
+        }
+    }
+
+    private func rowView(_ row: PortfolioFilingFollow.Row, plan: PortfolioFilingFollow.Plan) -> some View {
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(row.listing.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Text("\(row.listing.symbol) · \(row.listing.exchange) · CIK \(row.listing.cik)").font(.caption).foregroundStyle(Palette.muted)
+        }
+        return Group {
+            if row.followed {
+                HStack {
+                    label
+                    Spacer()
+                    Label("Following", systemImage: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Toggle(isOn: Binding(get: { selected.contains(row.id) },
+                                     set: { on in if on { selected.insert(row.id) } else { selected.remove(row.id) } })) { label }
+                    .disabled(submitting || (!selected.contains(row.id) && selected.count >= plan.room))
+            }
+        }
+        .accessibilityIdentifier("portfolio.followFilings.row.\(row.id)")
+    }
+
+    private func reset(_ next: UUID?) {
+        session = next
+        phase = .reading
+        lookups = []
+        plan = nil
+        selected = []
+        failure = nil
+        added = nil
+        submitting = false
+    }
+
+    /// The whole watch first, then each curated company by exact symbol and CIK, then wider holdings in batches.
+    @MainActor private func load() async {
+        let requested = owner.sessionID
+        reset(requested)
+        let watch: SECListingWatchReceipt?
+        do { watch = try await owner.readListingWatch() }
+        catch is CancellationError { return }
+        catch {
+            if requested == owner.sessionID { phase = .readFailed }
+            return
+        }
+        guard requested == owner.sessionID else { return }
+        guard let watch else { phase = .unsupported; return }
+        var found: [PortfolioFilingFollow.Lookup] = []
+        for company in scope.companies {
+            do { found.append(PortfolioFilingFollow.curated(company, search: try await owner.searchSECListings(company.symbol))) }
+            catch is CancellationError { return }
+            catch { found.append(.unchecked) }
+        }
+        for batch in LinkedAccountPricing.batches(scope.listings) {
+            do {
+                let receipt = try await owner.readHeldSECFilings(batch)
+                found += batch.map { PortfolioFilingFollow.listed($0, receipt: receipt, expectedIssuer: scope.expectedIssuers[$0.id]) }
+            }
+            catch is CancellationError { return }
+            catch { found += batch.map { _ in .unchecked } }
+        }
+        guard !Task.isCancelled, requested == owner.sessionID else { return }
+        lookups = found
+        plan = PortfolioFilingFollow.plan(found, holdings: holdings, watch: watch)
+        phase = .ready
+    }
+
+    /// One atomic follow of the explicit selection; the returned watch marks what is now followed.
+    @MainActor private func submit() async {
+        guard let plan, let picks = PortfolioFilingFollow.submission(selected, plan: plan), !submitting else { return }
+        let requested = owner.sessionID
+        submitting = true
+        failure = nil
+        added = nil
+        do {
+            let receipt = try await owner.followSECListings(picks)
+            guard requested == owner.sessionID else { return }
+            self.plan = PortfolioFilingFollow.plan(lookups, holdings: holdings, watch: receipt)
+            selected = []
+            added = picks.count
+        } catch is CancellationError {
+        } catch {
+            guard requested == owner.sessionID else { return }
+            let kind = PortfolioFilingFollow.failure(error)
+            failure = kind
+            // Refresh the room after a capacity answer, so the count shown is the desk's.
+            if kind == .capacity, let latest = try? await owner.readListingWatch(), requested == owner.sessionID {
+                self.plan = PortfolioFilingFollow.plan(lookups, holdings: holdings, watch: latest)
+                selected = selected.filter { id in self.plan?.followable.contains { $0.id == id } == true }
+            }
+        }
+        if requested == owner.sessionID { submitting = false }
     }
 }
 
@@ -1311,6 +1654,12 @@ struct PortfolioPositionsView: View {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
                         PortfolioChangesSection(scope: .init(companies: owner.companies.filter { quoteSymbols.contains($0.symbol) },
                                                              listings: listed.holdings, expectedIssuers: listed.issuers))
+                    }
+                    if !isSample && owner.isConnected && store.mode != .demo {
+                        let listed = listedPortfolioScope(positions.compactMap(\.listing))
+                        PortfolioFilingFollowEntry(scope: .init(companies: owner.companies.filter { quoteSymbols.contains($0.symbol) },
+                                                                listings: listed.holdings, expectedIssuers: listed.issuers),
+                                                   holdings: Set(positions.map(\.quoteID)).count)
                     }
                     NavigationLink {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
@@ -2358,8 +2707,10 @@ private struct LinkedBrokerageAccounts: View {
             }
             // Only the selected accounts' issuers, read on its own schedule apart from prices. Never for the sample.
             if sample == nil {
-                PortfolioChangesSection(scope: .linked(selected, directory: owner.companies),
-                                        unreadableAccounts: selected.filter { $0.positions == nil }.count)
+                let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
+                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
+                PortfolioFilingFollowEntry(scope: changesScope,
+                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
             // Confirmed accounts only; one series per reported currency, never a conversion.
             if scope == "all" && receipt.accounts.count > 1 {
