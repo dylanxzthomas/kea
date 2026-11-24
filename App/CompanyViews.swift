@@ -2758,7 +2758,7 @@ private struct ComparisonFigures: ScreenableFigures {
         basis = report.basis
         revenue = report.current.amount
         growth = report.change
-        operatingMargin = nil
+        operatingMargin = report.operatingMargin?.current
         filing = report.current.filingURL
         cash = .unavailable(.notInReport)
         eps = ComparisonEPS.from(report).map(Result.success) ?? .failure(.notInReport)
@@ -3374,6 +3374,12 @@ private struct CompanyComparisonDesk: View {
     private var demo: Bool { store.mode == .demo || samplePreview }
     private var companies: [ResearchCompany] {
         if demo { return store.companies }
+        if !owner.isConnected {
+            let covered = ResearchCompany.initial.filter {
+                IncludedFinancialHistory.recent(for: $0) != nil || CompanyLatestReport.includedSupplemental(for: $0) != nil
+            }
+            return covered.filter { store.isFollowing($0.symbol) } + covered.filter { !store.isFollowing($0.symbol) }
+        }
         let favorites = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
         var seen = Set<String>()
         return (favorites + owner.companies).filter { seen.insert($0.symbol).inserted }
@@ -3383,7 +3389,7 @@ private struct CompanyComparisonDesk: View {
             let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
             return ComparisonFigures(sample: metrics, symbol: ticker, period: period)
         }
-        guard owner.isConnected, reportSession == owner.sessionID else { return nil }
+        guard reportSession == loadKey.session else { return nil }
         return reports[ticker]?[period]
     }
 
@@ -3397,7 +3403,9 @@ private struct CompanyComparisonDesk: View {
     /// Scope over the covered companies already being loaded. Private following and holdings never
     /// apply to fictional figures, and an unavailable portfolio lists nothing rather than everything.
     private var scopeResolution: ScreenerScopeResolution {
-        let following = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).companies.map { (symbol: $0.symbol, cik: $0.cik) }
+        let connected = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).companies
+        let following = owner.isConnected ? connected.map { (symbol: $0.symbol, cik: $0.cik) }
+            : store.companies.filter { store.isFollowing($0.symbol) }.map { (symbol: $0.symbol, cik: $0.cik) }
         let portfolios: [ScreenerPortfolio]?
         switch portfolioRead {
         case .loaded(let saved): portfolios = saved
@@ -3427,11 +3435,16 @@ private struct CompanyComparisonDesk: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if demo { SampleBanner(text: "Fictional company figures. Annual examples vary by ticker; fictional free cash flow exists only for annual NVDA, TSM, GOOG, ANT, COST and MSFT.") }
-                    if !demo && !owner.isConnected {
+                    if !demo && !owner.isConnected && companies.isEmpty {
                         Text("Connect your private desk in Settings to compare SEC financials for your watched companies.").foregroundStyle(Palette.muted)
                         Button("Explore a sample comparison") { samplePreview = true }
                             .buttonStyle(SecondaryButtonStyle())
                     } else {
+                        if !demo && !owner.isConnected {
+                            IncludedSECSourceLabel()
+                            Text("\(companies.count) listed stocks are available to compare without connecting.")
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
                         Picker("Reporting period", selection: Binding(get: { period }, set: { next in
                             if let screen = selectedScreen, screen.criteria.period != next { select(.preset(.all)) }
                             period = next
@@ -3440,7 +3453,7 @@ private struct CompanyComparisonDesk: View {
                         }.pickerStyle(.segmented)
                         if !demo { savedComparisons }
                         if !selections.isEmpty { comparisonTable }
-                        if !demo, let symbol = selections.first,
+                        if !demo, owner.isConnected, let symbol = selections.first,
                            let company = companies.first(where: { $0.symbol == symbol }) {
                             NavigationLink {
                                 ListedPeerComparison(company: company)
@@ -3489,7 +3502,7 @@ private struct CompanyComparisonDesk: View {
                             screenRow(company)
                             Hairline()
                         }
-                        if !demo && currentReportsFinished { Button("Refresh financials") { attempt += 1 } }
+                        if !demo && owner.isConnected && currentReportsFinished { Button("Refresh financials") { attempt += 1 } }
                     }
                 }.padding(20).readableWidth()
             }.canvasBackground()
@@ -3865,8 +3878,11 @@ private struct CompanyComparisonDesk: View {
                         GridRow {
                             Text("Source").font(.caption)
                             ForEach(selections, id: \.self) { ticker in
-                                if let url = figures(ticker)?.filing { CompactSECFilingLink(title: "Filing", url: url) }
-                                else { Text("—") }
+                                if let url = figures(ticker)?.filing {
+                                    CompactSECFilingLink(title: "Filing", url: url)
+                                        .accessibilityLabel("\(ticker) original SEC filing")
+                                        .accessibilityIdentifier("comparison.source.\(ticker)")
+                                } else { Text("—") }
                             }
                         }
                         GridRow {
@@ -3941,7 +3957,23 @@ private struct CompanyComparisonDesk: View {
     }
 
     @MainActor private func load(_ request: LoadKey) async {
-        guard let session = request.session, request == loadKey else { return }
+        guard request == loadKey else { return }
+        guard let session = request.session else {
+            reportSession = nil
+            if demo {
+                reports = [:]
+            } else {
+                let available = Set(request.companies.map(\.symbol))
+                privateSelections.removeAll { !available.contains($0) }
+                reports = Dictionary(uniqueKeysWithValues: request.companies.map { company in
+                    let history = IncludedFinancialHistory.recent(for: company)
+                    let supplemental = CompanyLatestReport.includedSupplemental(for: company)
+                    return (company.symbol, comparisonSeries(for: company, history: history, supplemental: supplemental))
+                })
+            }
+            finished = true
+            return
+        }
         if reportSession != session {
             reports = [:]
             reportSession = session
@@ -3974,11 +4006,17 @@ private struct CompanyComparisonDesk: View {
 
     @MainActor private func comparisonReports(for company: ResearchCompany) async -> [Period: ComparisonFigures] {
         let history = try? await owner.readFinancialHistory(for: company)
+        let supplemental = await owner.supplementalReport(for: company)
+        return comparisonSeries(for: company, history: history, supplemental: supplemental)
+    }
+
+    private func comparisonSeries(for company: ResearchCompany, history: OwnerFinancialHistory?,
+                                  supplemental: CompanyLatestReport?) -> [Period: ComparisonFigures] {
         var result: [Period: ComparisonFigures] = [:]
         for period in Period.allCases {
             result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly, company: company) }
         }
-        if let supplemental = await owner.supplementalReport(for: company) {
+        if let supplemental {
             let period: Period = supplemental.quarterly ? .quarterly : .annual
             if supplemental.current.end > (result[period]?.period ?? "") {
                 var replacement = ComparisonFigures(report: supplemental)

@@ -113,6 +113,17 @@ struct CompanyLatestReport: Equatable {
         }.max { ($0.report.current.periodEnd, $0.published) < ($1.report.current.periodEnd, $1.published) }?.report
     }
 
+    static func includedSupplemental(for company: ResearchCompany) -> Self? {
+        switch (company.symbol, company.cik) {
+        case ("ANT", "0002130357"):
+            return IncludedFinancialHistory.antQuarter.flatMap { from($0, for: company) }
+        case ("TSM", "0001046179"):
+            return IncludedFinancialHistory.tsmQuarter.flatMap { from($0, for: company) }
+        default:
+            return nil
+        }
+    }
+
     private static func period(_ point: OwnerFinancialHistory.Point) -> Period? {
         guard let amount = point.decimal, let filingURL = secURL(point.filingUrl) else { return nil }
         return .init(start: point.periodStart, end: point.periodEnd, amount: amount, filingURL: filingURL)

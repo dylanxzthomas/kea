@@ -49,16 +49,8 @@ struct CompanyLatestReportSection: View {
     }
 
     private var includedReport: CompanyLatestReport? {
-        switch (company.symbol, company.cik) {
-        case ("ANT", "0002130357"):
-            return IncludedFinancialHistory.antQuarter.flatMap { CompanyLatestReport.from($0, for: company) }
-        case ("TSM", "0001046179"):
-            if let report = IncludedFinancialHistory.tsmQuarter.flatMap({ CompanyLatestReport.from($0, for: company) }) {
-                return report
-            }
-        default: break
-        }
-        return IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
+        CompanyLatestReport.includedSupplemental(for: company)
+            ?? IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
     }
 
     private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue, included: Bool = false) -> some View {
