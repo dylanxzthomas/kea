@@ -306,11 +306,14 @@ import Foundation
         await watch.setEnabled(true)
 
         func listing(_ ticker: String, _ cik: String, reports: [Int], checked: String = "2026-11-23T10:00:00Z",
-                     followedAt: String = "2026-11-22T09:00:00Z", status: String = "watching", form: String = "10-Q") -> [String: Any] {
+                     followedAt: String = "2026-11-22T09:00:00Z", status: String = "watching", form: String = "10-Q",
+                     notice: String? = nil) -> [String: Any] {
             let holdings = reports.map { sequence -> [String: String] in
                 let accession = "\(cik)-26-\(String(format: "%06d", sequence))"
-                return ["accession": accession, "form": form, "filed_at": "2026-11-23",
-                        "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/filing.htm"]
+                var entry = ["accession": accession, "form": form, "filed_at": "2026-11-23",
+                             "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/filing.htm"]
+                entry["notice_kind"] = notice
+                return entry
             }
             return ["listing": ["symbol": ticker, "cik": cik, "name": ticker, "exchange": "Nasdaq"],
                     "followed_at": followedAt, "filings_retrieved_at": checked, "status": status, "filings": holdings]
@@ -357,13 +360,27 @@ import Foundation
         let refollowed = listed([listing("PLTR", pltr, reports: [3], checked: "2026-11-23T11:45:00Z", followedAt: "2026-11-23T11:30:00Z")])
         await restored.observeListed(refollowed, scope: followed)
         check(center.added.count == 2 && restored.baseline?.listedChecks?.count == 1, "re-followed listing starts quietly with a new subscription")
+        let agreementBeforeOptIn = listed([listing("PLTR", pltr, reports: [4], checked: "2026-11-23T11:50:00Z",
+                                                     followedAt: "2026-11-23T11:30:00Z", form: "8-K", notice: "material_agreement")])
+        await restored.observeListed(agreementBeforeOptIn, scope: followed)
+        check(center.added.count == 2, "material agreements are opt-in")
+        restored.setTopic(.materialAgreement, on: true)
+        await restored.observeListed(agreementBeforeOptIn, scope: followed)
+        check(center.added.count == 2, "enabling material agreements does not replay an earlier filing")
+        let agreement = listed([listing("PLTR", pltr, reports: [5], checked: "2026-11-23T11:55:00Z",
+                                         followedAt: "2026-11-23T11:30:00Z", form: "8-K", notice: "material_agreement")])
+        await restored.observeListed(agreement, scope: followed)
+        check(center.added.count == 3 && center.added.last?.title == "PLTR · Material agreement (8-K)", "opted-in new agreements notify once")
+        check(center.added.last.flatMap { FilingAlert.listedReport(from: $0.userInfo) }?.accession == "0001321655-26-000005",
+              "the agreement alert preserves the original report")
     }
 
     /// CLAUDE-70: which filing types may notify.
     @MainActor static func topicChecks() async {
-        let all = Set(FilingAlert.Kind.allCases)
+        let defaultsTopics: Set<FilingAlert.Kind> = [.annualReport, .monthlyRevenue, .quarterlyReport, .earningsRelease]
         // Prior settings: no saved topics means all four; unreadable data never silences alerts; unknown names are ignored.
-        check(FilingAlert.Topics.decode(nil) == all && FilingAlert.Topics.decode(Data("not json".utf8)) == all, "absent or unreadable topics keep all four")
+        check(FilingAlert.Topics.decode(nil) == defaultsTopics && FilingAlert.Topics.decode(Data("not json".utf8)) == defaultsTopics,
+              "absent or unreadable topics keep the earlier four types")
         check(FilingAlert.Topics.decode(Data(#"["earningsRelease","pressRelease"]"#.utf8)) == [.earningsRelease], "unknown topic names ignored")
         check(FilingAlert.Topics.decode(Data("[]".utf8)).isEmpty, "an explicit all-off choice is kept")
         check(FilingAlert.Topics.decode(FilingAlert.Topics.encode([.annualReport, .monthlyRevenue])) == [.annualReport, .monthlyRevenue], "topics round-trip")
@@ -382,7 +399,8 @@ import Foundation
         let followed = scope(["AAPL", "GOOGL"])
         let base = [item("AAPL", apple, 1, form: "8-K", published: "2026-11-20", notice: "earnings_release"), item("GOOG", alphabet, 1, published: "2026-11-19")]
         var store = FilingAlertStore(center: center, files: files, defaults: defaults, now: { now })
-        check(store.enabled && store.topics == all && defaults.data(forKey: FilingAlert.Topics.key) == nil, "existing readers keep all four without a write")
+        check(store.enabled && store.topics == defaultsTopics && defaults.data(forKey: FilingAlert.Topics.key) == nil,
+              "existing readers keep the earlier four without a write")
         await store.observe(receipt(base), scope: followed)
         check(center.added.isEmpty && store.baseline?.entries.count == 2, "quiet baseline as before")
 
@@ -446,7 +464,7 @@ import Foundation
         check(open.deliver.contains { $0.eventID.hasSuffix("-26-000042") }, "a new filing of an enabled topic is planned for delivery")
         // Ineligible forms never notify whatever the topics.
         let amended = FilingAlert.plan(receipt([item("AAPL", apple, 41, form: "10-Q/A", published: "2026-11-23")]), scope: followed,
-                                       baseline: queued, now: now, topics: all)
+                                       baseline: queued, now: now, topics: Set(FilingAlert.Kind.allCases))
         check(!amended.deliver.contains { $0.eventID.hasSuffix("-26-000041") }, "amendments still never notify")
 
         let tsm = company("TSM").cik

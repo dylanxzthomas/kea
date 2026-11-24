@@ -13,7 +13,7 @@ enum FilingAlert {
     static let capacity = 400
 
     enum Kind: String, Codable, Equatable, CaseIterable, Identifiable {
-        case earningsRelease, quarterlyReport, annualReport, monthlyRevenue
+        case earningsRelease, quarterlyReport, annualReport, monthlyRevenue, materialAgreement
         var id: Self { self }
         /// The topic as the reader chooses it.
         var topic: String {
@@ -22,6 +22,7 @@ enum FilingAlert {
             case .quarterlyReport: "Quarterly reports"
             case .annualReport: "Annual reports"
             case .monthlyRevenue: "Monthly revenue reports"
+            case .materialAgreement: "Material agreements"
             }
         }
         var forms: String {
@@ -30,6 +31,7 @@ enum FilingAlert {
             case .quarterlyReport: "10-Q"
             case .annualReport: "10-K, 20-F, 40-F"
             case .monthlyRevenue: "TSMC 6-K"
+            case .materialAgreement: "8-K Item 1.01"
             }
         }
         var label: String {
@@ -38,16 +40,23 @@ enum FilingAlert {
             case .quarterlyReport: "Quarterly report"
             case .annualReport: "Annual report"
             case .monthlyRevenue: "Monthly revenue report"
+            case .materialAgreement: "Material agreement"
             }
         }
     }
 
-    /// Designated filing types only: an 8-K the monitor labels an earnings release, original 10-Q,
-    /// 10-K and 20-F periodic reports, and TSMC's verified monthly revenue 6-K. Amendments,
-    /// other current reports and offering documents never notify.
+    private static func currentReportKind(_ notice: OwnerFilingWatch.Item.NoticeKind?) -> Kind? {
+        switch notice {
+        case .earningsRelease: .earningsRelease
+        case .materialAgreement: .materialAgreement
+        default: nil
+        }
+    }
+
+    /// Original periodic reports, designated 8-K notices and verified TSMC monthly revenue.
     static func kind(of item: OwnerFilingWatch.Item, now: Date) -> Kind? {
         switch item.form {
-        case "8-K": item.noticeKind == .earningsRelease ? .earningsRelease : nil
+        case "8-K": currentReportKind(item.noticeKind)
         case "10-Q": .quarterlyReport
         case "10-K", "20-F": .annualReport
         case "6-K": item.verifiedMonthlyRevenue(now: now) != nil ? .monthlyRevenue : nil
@@ -56,14 +65,14 @@ enum FilingAlert {
     }
 
     /// Which filing types may notify. Stored apart from the on/off setting and the filing record.
-    /// No saved value means every type, so readers from before topics keep all four.
+    /// Readers from before topics keep the original four. Material agreements are opt-in.
     enum Topics {
         static let key = "kea.filingAlerts.topics.v1"
-        static let all = Set(Kind.allCases)
+        static let defaults: Set<Kind> = [.earningsRelease, .quarterlyReport, .annualReport, .monthlyRevenue]
 
-        /// Unknown names are ignored; unreadable data keeps every type rather than silencing alerts.
+        /// Unknown names are ignored. An unreadable choice keeps the original types.
         static func decode(_ data: Data?) -> Set<Kind> {
-            guard let data, let names = try? JSONDecoder().decode([String].self, from: data) else { return all }
+            guard let data, let names = try? JSONDecoder().decode([String].self, from: data) else { return defaults }
             return Set(names.compactMap(Kind.init(rawValue:)))
         }
 
@@ -217,7 +226,7 @@ enum FilingAlert {
     /// A filing whose type is off is still recorded as seen, so turning the type back on never
     /// announces it later; only filings first seen while their type is on can notify.
     static func plan(_ receipt: OwnerFilingWatch, scope: Scope, baseline previous: Baseline?, now: Date,
-                     deliver: Bool = true, topics: Set<Kind> = Topics.all) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+                     deliver: Bool = true, topics: Set<Kind> = Topics.defaults) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
         func wanted(_ kind: Kind?) -> Bool { kind.map(topics.contains) ?? false }
         var next = previous?.origin == scope.origin && previous?.version == 1 ? previous! : Baseline(origin: scope.origin)
         next.issuers = next.issuers.filter(scope.issuers.contains)
@@ -264,7 +273,7 @@ enum FilingAlert {
     }
 
     static func planListed(_ receipt: SECListingWatchReceipt, origin: String, baseline previous: Baseline?, now: Date,
-                           deliver: Bool = true, topics: Set<Kind> = Topics.all) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+                           deliver: Bool = true, topics: Set<Kind> = Topics.defaults) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
         var next = previous?.origin == origin && previous?.version == 1 ? previous! : Baseline(origin: origin)
         func key(_ entry: SECListingWatchReceipt.Entry) -> String { "\(entry.id)|\(entry.followedAt)" }
         let tracked = Set(receipt.results.map(key))
@@ -288,7 +297,7 @@ enum FilingAlert {
                 visible.insert(report.eventID)
                 guard earlier.map({ $0 < checked }) ?? true, seen.insert(report.eventID).inserted else { continue }
                 let kind: Kind? = switch filing.form {
-                    case "8-K": filing.noticeKind == .earningsRelease ? .earningsRelease : nil
+                    case "8-K": currentReportKind(filing.noticeKind)
                     case "10-Q": .quarterlyReport
                     case "10-K", "20-F", "40-F": .annualReport
                     default: nil
