@@ -1550,6 +1550,7 @@ struct PortfolioHomeView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @SceneStorage("portfolio.homeSource") private var savedSource: String?
+    @State private var importRequested = false
 
     private enum Source: String { case linked, manual }
 
@@ -1562,10 +1563,14 @@ struct PortfolioHomeView: View {
         Group {
             switch source {
             case .linked:
-                LinkedBrokerageAccounts(embedded: true, openCompany: openCompany, openManual: { savedSource = Source.manual.rawValue })
+                LinkedBrokerageAccounts(embedded: true, openCompany: openCompany,
+                                        openManual: { savedSource = Source.manual.rawValue }, openManualImport: {
+                                            importRequested = true
+                                            savedSource = Source.manual.rawValue
+                                        })
                     .id(owner.sessionID)
             case .manual:
-                PortfolioPositionsView(embedded: true, openCompany: openCompany)
+                PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1593,6 +1598,7 @@ struct PortfolioPositionsView: View {
     let addingListing: SECListing?
     var openCompany: ((String) -> Void)? = nil
     let embedded: Bool
+    private let importRequested: Binding<Bool>?
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
@@ -1645,11 +1651,13 @@ struct PortfolioPositionsView: View {
         return showsAll ? "All portfolios" : portfolioName
     }
 
-    init(addingCompany: ResearchCompany? = nil, addingListing: SECListing? = nil, embedded: Bool = false, openCompany: ((String) -> Void)? = nil) {
+    init(addingCompany: ResearchCompany? = nil, addingListing: SECListing? = nil, embedded: Bool = false,
+         importRequested: Binding<Bool>? = nil, openCompany: ((String) -> Void)? = nil) {
         self.addingCompany = addingCompany
         self.addingListing = addingListing
         self.openCompany = openCompany
         self.embedded = embedded
+        self.importRequested = importRequested
     }
 
     private var connection: String {
@@ -1768,6 +1776,11 @@ struct PortfolioPositionsView: View {
                         Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
                             .accessibilityIdentifier("portfolio.add")
                     }
+                    if positions.isEmpty && !showsAll && !isSample {
+                        Button("Import positions from CSV", action: openCSVImport)
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("portfolio.importEmpty")
+                    }
                     if embedded && !isSample {
                         Button("Try sample portfolio") { isSample = true }
                             .font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
@@ -1803,6 +1816,11 @@ struct PortfolioPositionsView: View {
             }
         }
         .onAppear(perform: openQuickAdd)
+        .onChange(of: importRequested?.wrappedValue, initial: true) { _, requested in
+            guard requested == true else { return }
+            importRequested?.wrappedValue = false
+            openCSVImport()
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { response in
             defer { csvTarget = nil }
             guard !isSample, let csvTarget else { return }
@@ -1970,7 +1988,7 @@ struct PortfolioPositionsView: View {
             }
             Spacer()
             Menu("Manage portfolios") {
-                Button("Import positions from CSV") { csvTarget = book; transferMessage = nil; importing = true }
+                Button("Import positions from CSV", action: openCSVImport)
                     .disabled(showsAll)
                 Button("Export positions to CSV") {
                     do {
@@ -1989,6 +2007,13 @@ struct PortfolioPositionsView: View {
                 .disabled(showsAll)
             }.font(.footnote)
         }
+    }
+
+    private func openCSVImport() {
+        guard !isSample, !showsAll else { return }
+        csvTarget = book
+        transferMessage = nil
+        importing = true
     }
 
     private var availableCompanies: [ResearchCompany] {
@@ -2511,6 +2536,7 @@ private struct LinkedBrokerageAccounts: View {
     var embedded = false
     let openCompany: ((String) -> Void)?
     var openManual: (() -> Void)? = nil
+    var openManualImport: (() -> Void)? = nil
     /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
     var sample: BrokerageSample? = nil
     @Environment(\.dismiss) private var dismiss
@@ -2908,6 +2934,13 @@ private struct LinkedBrokerageAccounts: View {
             Button("Track holdings manually", action: openManual)
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("portfolio.openManual")
+        }
+        if let openManualImport {
+            Button(action: openManualImport) {
+                Label("Import positions from CSV", systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("portfolio.openManualImport")
         }
     }
 
