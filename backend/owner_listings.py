@@ -27,6 +27,7 @@ from .research_api import (
     MAX_COMPANY_FACTS_BYTES, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECNotFound,
     filing_url, sec_current_report_notice, utc_now, validate_user_agent, valid_filing_date,
 )
+from .source_documents import FilingIdentity
 
 
 SEARCH_ROUTE = "/owner/v1/listings"
@@ -432,7 +433,8 @@ class OwnerSECListings:
     def trailing_financials(self, company):
         return trailing_financials(self._history_archive, company, now=self._now())
 
-    def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False):
+    def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False,
+                                   refresh_missing_comparison=False):
         cik = listing["cik"]
         now = self._now()
         url = f"{SEC_FACTS_BASE}{cik}.json"
@@ -445,7 +447,8 @@ class OwnerSECListings:
                     captured_at = header["retrieved_at"]
                     previous = _issuer_financials(listing, json.loads(raw, parse_float=Decimal), captured_at,
                                                   compared_accession=compared_accession, extended=extended, as_reported=as_reported)
-                    if _clock(now) - _clock(captured_at) <= _FACTS_TTL:
+                    has_comparison = bool(previous.get("reported_changes"))
+                    if _clock(now) - _clock(captured_at) <= _FACTS_TTL and (has_comparison or not refresh_missing_comparison):
                         return previous
                 except (ValueError, AttributeError, DecimalException, RecursionError):
                     pass
@@ -509,18 +512,40 @@ class OwnerSECListings:
         filing = next((entry for entry in _filed_records(listing, snapshot) if entry["accession"] == accession), None)
         if filing is None or filing["form"] not in _REPORT_FORMS:
             raise ListingNotFound("The SEC did not confirm a statement report with this identity.")
-        facts = self._reported_financial_fields(listing, deadline, compared_accession=accession, as_reported=as_reported)
-        kind = "quarterly" if filing["form"] in {"10-Q", "10-Q/A"} else "annual"
-        report = facts.get("reported_changes", {}).get(kind)
-        if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filing["filed_at"], filing["form"]):
-            report = None
-        checked = facts["financials_retrieved_at"]
+        checked, report = self._exact_report_comparison(listing, filing, deadline, as_reported=as_reported)
         result = {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
                   "financials_retrieved_at": checked, "comparison": report,
                   "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
         if (management := self._management.read(cik, filing, now=self._now())) is not None:
             result["management_context"] = management
         return result
+
+    def _exact_report_comparison(self, listing, filing, deadline, *, as_reported, refresh_missing_comparison=False):
+        accession, filed, form = (filing[key] for key in ("accession", "filed_at", "form"))
+        facts = self._reported_financial_fields(listing, deadline, compared_accession=accession, as_reported=as_reported,
+                                                refresh_missing_comparison=refresh_missing_comparison)
+        kind = "quarterly" if form in {"10-Q", "10-Q/A"} else "annual"
+        report = facts.get("reported_changes", {}).get(kind)
+        if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filed, form):
+            report = None
+        return facts["financials_retrieved_at"], report
+
+    def financial_preview(self, symbol, cik, exchange, filing):
+        """Use the watch's already verified filing identity to return same-filing comparative figures."""
+        deadline = self._sec.monotonic() + _DETAIL_SECONDS
+        listing = self._confirmed(symbol, cik, exchange, deadline)
+        accession, filed, form, url = (filing[key] for key in ("accession", "filed_at", "form", "document_url"))
+        if form not in _REPORT_FORMS or not _ACCESSION.fullmatch(accession):
+            return None
+        identity = FilingIdentity(cik, accession, form, url.rsplit("/", 1)[-1], filed)
+        if identity.document_url(identity.primary_filename) != url:
+            return None
+        recently_filed = (_clock(self._now()).date() - date.fromisoformat(filed)).days <= 7
+        checked, report = self._exact_report_comparison(listing, filing, deadline, as_reported=True,
+                                                        refresh_missing_comparison=recently_filed)
+        if report is None or checked is None:
+            return None
+        return {"financials_retrieved_at": checked, "comparison": report}
 
     def detail(self, symbol, cik, exchange, *, extended=False, as_reported=False):
         deadline = self._sec.monotonic() + _DETAIL_SECONDS

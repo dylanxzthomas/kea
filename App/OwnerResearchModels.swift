@@ -1814,7 +1814,22 @@ struct SECListingWatchReceipt: Decodable {
         let filingsRetrievedAt: String?
         let status: Status
         let filings: [SECListingDetailReceipt.Filing]
+        var statementPreview: SECListingDetailReceipt.LossyStatements<StatementPreview>? = nil
         var id: String { listing.id }
+
+        func verifiedStatementPreview(for filing: SECListingDetailReceipt.Filing, now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
+            guard status != .unconfirmed, let preview = statementPreview?.value, let period = SECListingStatementReceipt.comparisonPeriod(filing.form),
+                  let retrieved = OwnerFilingCheckValidator.timestamp(preview.financialsRetrievedAt), retrieved <= now.addingTimeInterval(60),
+                  preview.comparison.accession == filing.accession, preview.comparison.filedAt == filing.filedAt,
+                  preview.comparison.form == filing.form, listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,
+                  SECListingDetailReceipt.validReportedChange(preview.comparison, period: period, listing: listing, checked: retrieved) else { return nil }
+            return preview.comparison
+        }
+    }
+
+    struct StatementPreview: Decodable {
+        let financialsRetrievedAt: String
+        let comparison: SECListingDetailReceipt.ReportedChanges.Report
     }
 
     let schemaVersion: String

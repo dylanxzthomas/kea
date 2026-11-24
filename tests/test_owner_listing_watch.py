@@ -71,6 +71,29 @@ class ListingWatchTests(unittest.TestCase):
         self.watch.tick()
         self.assertEqual(self.watch.snapshot()["results"][0]["status"], "unconfirmed")
 
+    def test_statement_preview_enriches_one_exact_report_and_preserves_source_receipt(self):
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [BASELINE])
+        original = {"financials_retrieved_at": self.now, "comparison": {"accession": BASELINE["accession"]}}
+        self.watch.financial_preview = Mock(return_value=original)
+        self.watch.tick()
+        state = self.watch.snapshot()["results"][0]
+        self.assertEqual(state["statement_preview"], original)
+        self.assertEqual(state["filings"], [BASELINE])
+        self.now = "2026-11-23T20:30:00Z"
+        self.watch.tick()
+        self.watch.financial_preview.assert_called_once()
+        current = {**BASELINE, "accession": "0001321655-26-000061", "filed_at": "2026-11-18"}
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [current, BASELINE])
+        self.watch.financial_preview.return_value = None
+        self.now = "2026-11-23T21:00:00Z"
+        self.watch.tick()
+        self.assertEqual(self.watch.financial_preview.call_count, 2)
+        self.assertNotIn("statement_preview", self.watch.snapshot()["results"][0])
+        self.now = "2026-11-23T21:30:00Z"
+        self.watch.tick()
+        self.assertEqual(self.watch.financial_preview.call_count, 2)
+
     def test_concurrent_unfollow_and_refollow_cannot_restore_old_observation(self):
         self.watch.set_followed({**LISTING, "followed": True})
 

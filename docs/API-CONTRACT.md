@@ -110,6 +110,8 @@ A watched original `8-K` with `notice_kind: earnings_release` can also contain `
 
 `POST /owner/v1/listing-watch/batch` accepts `listings` with one to twenty distinct selected records. Each record takes exactly `symbol`, `cik` and `exchange`. The server confirms each exact SEC identity before writing and adds the selection atomically within the existing watch's overall limit. Existing follows retain their previous enrollment date and checked filings. The response is the same updated snapshot. The operation is idempotent. A conflict, unknown listing or invalid request leaves the current watch unchanged. The only data sent from a portfolio selection is the requested public listing identity. Enrollment creates no model job.
 
+A watch result can include `statement_preview` for its newest statement filing. It carries `financials_retrieved_at` and a `comparison` in the exact paired-period format used by `listing-report`. The watch acquires a single optional source per scheduled listing check and stores the verified preview alongside its accession. Updates can show supported revenue and operating income before the reader opens the full report. A missing or unconfirmed comparison leaves the original filing available.
+
 ## Private batched market prices
 
 `GET /owner/v1/market-benchmark?range=1M` returns the same single-ticker price shape with fixed `ticker: "SPY"`. It accepts exactly one standard chart range and uses the existing private bearer and market cache, with no additional input. An unconfigured provider returns `not_configured` with no data. The app uses the historical bars for a price comparison and independently checks for the exact fund, currency, range and feed.

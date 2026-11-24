@@ -623,6 +623,18 @@ struct FollowedListingFilingsView: View {
                 let relation = SECListingWatchText.relation(filedAt: filing.filedAt, followedAt: entry.followedAt)
                 Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
                     .font(.caption).foregroundStyle(Palette.muted)
+                if let report = entry.verifiedStatementPreview(for: filing, now: .now) {
+                    let operating = report.metrics.filter { ["revenue", "operating_income"].contains($0.id) }
+                    let figures = operating.isEmpty ? Array(report.metrics.filter { $0.id == "net_income" }.prefix(1)) : operating
+                    ForEach(figures) { metric in
+                        if let amounts = metric.amounts {
+                            let value = amounts.current.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
+                            let prior = amounts.prior.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
+                            Text("\(metric.label) · \(metric.unit) \(value) vs \(prior) a year earlier")
+                                .font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                        }
+                    }
+                }
                 if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
                     NavigationLink {
                         SECListingStatementView(listing: entry.listing, filing: filing)
