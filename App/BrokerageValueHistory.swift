@@ -303,6 +303,13 @@ struct ValueHistoryChart: View {
                 .foregroundStyle(MarketTint.dot)
         }
         .chartXSelection(value: $picked)
+        .chartGesture { proxy in
+            DragGesture(minimumDistance: 0)
+                .onChanged { gesture in
+                    guard abs(gesture.translation.width) >= abs(gesture.translation.height) else { return }
+                    proxy.selectXValue(at: gesture.location.x)
+                }
+        }
         .chartXScale(range: .plotDimension(padding: 14))
         .chartXAxis {
             AxisMarks(values: axisDates) { mark in
@@ -318,6 +325,7 @@ struct ValueHistoryChart: View {
         }
         .chartYScale(domain: .automatic(includesZero: false))
         .frame(height: 190)
+        .accessibilityIdentifier("portfolio.history.chart")
         .accessibilityLabel(accessibilityText)
         .accessibilityValue("\(ResearchDate.display(selected.date)), \(selected.amount.formatted())")
         .accessibilityAdjustableAction { direction in
