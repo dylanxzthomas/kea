@@ -487,6 +487,7 @@ class AssistantRuntime:
                         owner.quarter_report_reader.prewarm(document_client=self._background_documents)
                     except (QuarterReportUnavailable, QuarterReportBusy):
                         pass
+                    owner.financial_history.prewarm_tsm_earnings(self._background_documents)
             if self._background_documents is not None and not self._financial_stop.is_set():
                 try:
                     owner.quarter_report_reader.prewarm_history(document_client=self._background_documents)

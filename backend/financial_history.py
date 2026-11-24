@@ -26,6 +26,7 @@ from .documents import FetchResponse
 from .nvda_annual_cash_flow import NVDA_FY2026, NVDA_FY2026_URL, extract_nvda_annual_cash_generation
 from .owner_earnings_archive import OwnerEarningsArchive
 from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow
+from .tsm_earnings_outlook import TSM_EARNINGS_RELEASES, acquire_tsm_earnings, extract_tsm_earnings
 
 
 SCHEMA = "financial-history-v1"
@@ -61,6 +62,8 @@ _FILED_FINANCIALS = {
        for slot, symbol in _REVENUE_MIX_SYMBOLS.items()},
     **{slot: (filing.cik, url, "sec-quarterly-revenue-mix-receipt-v1")
        for slot, symbol in _QUARTERLY_MIX_SLOTS.items() for filing, url in (QUARTERLY_REVENUE_FILES[symbol],)},
+    **{slot: (release.filing.cik, release.source_url, "sec-tsm-quarterly-earnings-receipt-v1")
+       for slot, release in TSM_EARNINGS_RELEASES.items()},
 }
 _FILED_FIELDS = {
     TSM_FY2025.cik: (_TSM_CASH_FLOW_SLOT, {"filed_cash_flow_statements": "reports"}),
@@ -479,6 +482,8 @@ def _verified_bytes(cik, raw, header):
                     pass  # The two parts of the original filing have independent coverage.
             elif cik in _QUARTERLY_MIX_SLOTS:
                 record["revenue_mix"] = extract_quarterly_revenue_mix(_QUARTERLY_MIX_SLOTS[cik], response, retrieved_at=when)
+            elif cik in TSM_EARNINGS_RELEASES:
+                record["earnings"] = extract_tsm_earnings(cik, response, retrieved_at=when)
             else:
                 record["revenue_mix"] = extract_annual_revenue_mix(_REVENUE_MIX_SYMBOLS[cik], response, retrieved_at=when)
         except (ResearchError, ValueError, RecursionError) as exc:
@@ -679,6 +684,12 @@ class OwnerFinancialHistory:
             slot = _QUARTERLY_MIX_ISSUERS.get(record["cik"])
             if slot is not None and (receipt := self._receipts.read(slot, self.now())) is not None:
                 result["quarterly_revenue_mix"] = deepcopy(receipt["revenue_mix"])
+            if symbol == "TSM":
+                now = self.now()
+                reports = [deepcopy(receipt["earnings"]) for slot in reversed(TSM_EARNINGS_RELEASES)
+                           if (receipt := self._receipts.read(slot, now)) is not None]
+                if reports:
+                    result["tsm_earnings_releases"] = reports
         if self.earnings_archive is not None:
             releases = self.earnings_archive.releases(record["cik"])
             if releases:
@@ -771,6 +782,26 @@ class OwnerFinancialHistory:
         slot = _QUARTERLY_MIX_ISSUERS[QUARTERLY_REVENUE_FILES[symbol][0].cik]
         record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
         return record["revenue_mix"]
+
+    def import_tsm_earnings_release(self, slot, raw, *, source_url, retrieved_at, raw_sha256):
+        """Retain the original US-dollar earnings release with its period-specific guidance."""
+        if slot not in TSM_EARNINGS_RELEASES:
+            raise FinancialHistoryUnavailable()
+        return self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="earnings")["earnings"]
+
+    def prewarm_tsm_earnings(self, documents):
+        """Fill missing exact historical releases using the existing public SEC refresh."""
+        if self._receipts is None or documents.throttle is not self.client.throttle:
+            return
+        for slot in reversed(TSM_EARNINGS_RELEASES):
+            if self._receipts.read(slot, self.now()) is not None:
+                continue
+            try:
+                response, retrieved_at = acquire_tsm_earnings(slot, documents)
+                self.import_tsm_earnings_release(slot, response.body, source_url=response.final_url,
+                                                 retrieved_at=retrieved_at, raw_sha256=sha256(response.body).hexdigest())
+            except (ResearchError, ValueError, OSError, RecursionError):
+                continue
 
     def _import_filed_statement(self, slot, raw, source_url, retrieved_at, raw_sha256, *, required="reports"):
         if self._receipts is None:

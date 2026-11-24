@@ -52,6 +52,8 @@ The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year.
 
 An eligible NVIDIA row can also include the next-quarter `reported_outlook` described in the [private read contract](PRIVATE-OWNER-API.md#automatic-filing-watch). The optional fields retain the original exhibit link and the verified outlook's separate capture time and hash.
 
+TSMC can return a separate `tsm_earnings_releases` array from its original quarterly EX-99.1 exhibits, newest first. The first two supported releases are Q2 and Q3 2026. Each `sec-tsm-quarterly-earnings-v1` entry retains the filing date, performance period, original SEC exhibit, acquisition time and byte hash. It carries the issuer's consolidated TIFRS revenue in USD billions and both reported margins in percent, followed by its next-quarter management ranges and TWD per USD assumption. Those values stay separate from the TWD figures in the interim financial statements. The reader compares the reported quarter to the preceding release's guidance when their target periods match. [Q2 original exhibit](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000451/a2q26e_withguidancexfinal.htm) · [Q3 original exhibit](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000726/a3q26e_withguidancexfinal.htm)
+
 The background financial refresh can inspect one newly published item 2.02 filing per supported issuer. It uses the existing SEC throttle, binds the exhibit through the original index and retains only verified numerical fields and their provenance. The archive remains after filings leave Updates. Reading or refreshing these figures spends no inference budget.
 
 ## Revenue breakdowns

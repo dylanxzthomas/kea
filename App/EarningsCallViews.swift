@@ -188,7 +188,7 @@ private struct EarningsDocumentReader: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
-    @State private var releases: (session: UUID, reports: [IssuerEarningsRelease])?
+    @State private var releases: (session: UUID, reports: [IssuerEarningsRelease], tsm: [TSMEarningsArchive.Report])?
     @State private var loading = false
     @State private var selection: String?
     @State private var selectedRelease: String?
@@ -227,6 +227,10 @@ private struct EarningsDocumentReader: View {
                         }
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.subheadline).foregroundStyle(Palette.muted)
+                        if owner.isConnected, let releases, releases.session == owner.sessionID,
+                           let report = releases.tsm.first(where: { $0.filedAt == period.eventDate }) {
+                            TSMEarningsSummary(report: report, earlier: report.earlierGuidance(in: releases.tsm))
+                        }
                         ForEach(period.documents) { document in
                             SafariLinkButton(title: document.title, url: document.url, prominent: false)
                         }
@@ -246,13 +250,17 @@ private struct EarningsDocumentReader: View {
                 let session = owner.sessionID
                 releases = nil
                 loading = false
-                guard owner.isConnected, IssuerEarningsRelease.supports(company) else { return }
+                let supportsReleases = IssuerEarningsRelease.supports(company)
+                let isTSM = company.symbol == "TSM" && company.cik == "0001046179"
+                guard owner.isConnected, supportsReleases || isTSM else { return }
                 loading = true
                 async let history = try? owner.readFinancialHistory(for: company)
-                async let watch = try? owner.readFilingWatch()
-                let reports = await IssuerEarningsRelease.recent(for: company, history: history, watch: watch, now: .now)
+                async let watch = supportsReleases ? try? owner.readFilingWatch() : nil
+                let (financials, filings) = await (history, watch)
+                let now = Date.now
                 guard !Task.isCancelled, session == owner.sessionID else { return }
-                releases = (session, reports)
+                releases = (session, IssuerEarningsRelease.recent(for: company, history: financials, watch: filings, now: now),
+                            TSMEarningsArchive.reports(in: financials, now: now))
                 loading = false
             }
         }
@@ -297,6 +305,67 @@ private struct EarningsDocumentReader: View {
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TSMEarningsSummary: View {
+    let report: TSMEarningsArchive.Report
+    let earlier: TSMEarningsArchive.Report?
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: earlier == nil ? "Reported results" : "Results vs. earlier guidance",
+                          detail: "\(report.quarter.label) · Consolidated TIFRS")
+            ForEach(TSMEarningsArchive.Measure.allCases, id: \.self) { measure in
+                if let value = report.actual[measure] {
+                    LabeledContent(measure.rawValue, value: formatted(value, measure: measure))
+                        .monospacedDigit()
+                    if let range = earlier?.outlook[measure] {
+                        Text("Earlier range \(formatted(range, measure: measure)) · \(placement(value, in: range, measure: measure))")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+            }
+            if let earlier {
+                CompactSECFilingLink(title: "Earlier outlook · \(ResearchDate.display(earlier.filedAt))", url: earlier.source)
+            }
+            Hairline()
+            SectionHeader(title: "Management outlook",
+                          detail: "\(report.quarter.following.label) · Issued \(ResearchDate.display(report.filedAt))")
+            ForEach(TSMEarningsArchive.Measure.allCases, id: \.self) { measure in
+                if let range = report.outlook[measure] {
+                    LabeledContent(measure.rawValue, value: formatted(range, measure: measure)).monospacedDigit()
+                }
+            }
+            Text("Margin assumptions use \(number(report.twdPerUSD)) TWD per USD.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            CompactSECFilingLink(title: "Open the original TSMC earnings release", url: report.source)
+        }
+        .font(.subheadline)
+    }
+
+    private func number(_ value: Decimal) -> String {
+        value.formatted(.number.locale(locale).precision(.fractionLength(0...2)))
+    }
+
+    private func formatted(_ value: Decimal, measure: TSMEarningsArchive.Measure) -> String {
+        measure == .revenue ? "USD \(number(value)) billion" : "\(number(value))%"
+    }
+
+    private func formatted(_ range: ClosedRange<Decimal>, measure: TSMEarningsArchive.Measure) -> String {
+        let interval = "\(number(range.lowerBound))–\(number(range.upperBound))"
+        return measure == .revenue ? "USD \(interval) billion" : "\(interval)%"
+    }
+
+    private func placement(_ amount: Decimal, in range: ClosedRange<Decimal>, measure: TSMEarningsArchive.Measure) -> String {
+        let difference: Decimal
+        let direction: String
+        if amount > range.upperBound { difference = amount - range.upperBound; direction = "above" }
+        else if amount < range.lowerBound { difference = range.lowerBound - amount; direction = "below" }
+        else { return "Within range" }
+        let magnitude = measure == .revenue ? formatted(difference, measure: measure) : "\(number(difference)) percentage points"
+        return "\(magnitude) \(direction) range"
     }
 }
 

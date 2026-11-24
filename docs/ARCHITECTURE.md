@@ -124,6 +124,8 @@ flowchart TD
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
     ReleaseArchive --> ManagementOutlook["Management outlook · dated target quarter, revenue, margin and assumptions"]
     ManagementOutlook --> Evidence
+    ReleaseArchive --> EarlierGuidance["TSMC reported quarter vs. earlier management guidance · separate exhibits"]
+    EarlierGuidance --> Evidence
     Calls --> ReportingReminder
     Research --> Estimates["Earnings and estimates · reported EPS and optional attributed analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]

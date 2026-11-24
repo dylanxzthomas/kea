@@ -114,6 +114,7 @@ struct OwnerFinancialHistory: Decodable {
     var filedCashFlowStatements: [CashFlowStatements.Report]? = nil
     var issuerFreeCashFlow: [IssuerCashFlow]? = nil
     var earningsReleases: [OwnerFilingWatch.Item]? = nil
+    var tsmEarningsReleases: TSMEarningsArchive? = nil
     var annualRevenueMix: RevenueMix? = nil
     var quarterlyRevenueMix: RevenueMix? = nil
 
@@ -804,6 +805,121 @@ struct OwnerFinancialHistory: Decodable {
     fileprivate static func calendarDay(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
+    }
+}
+
+struct TSMEarningsArchive: Decodable {
+    private let releases: [Wire]
+
+    init(from decoder: Decoder) throws {
+        let entries = (try? decoder.singleValueContainer().decode([Wire].self)) ?? []
+        releases = entries.count <= 2 ? entries : []
+    }
+
+    static func reports(in history: OwnerFinancialHistory?, now: Date) -> [Report] {
+        guard let history, history.symbol == "TSM", history.cik == "0001046179" else { return [] }
+        let entries = (history.tsmEarningsReleases?.releases ?? []).compactMap { $0.report(now: now) }
+        guard Set(entries.map(\.id)).count == entries.count else { return [] }
+        return entries.sorted { $0.periodEnd > $1.periodEnd }
+    }
+
+    struct Quarter: Equatable, Hashable {
+        let year: Int
+        let quarter: Int
+        var label: String { "Q\(quarter) \(year)" }
+        var following: Self { quarter == 4 ? .init(year: year + 1, quarter: 1) : .init(year: year, quarter: quarter + 1) }
+    }
+
+    enum Measure: String, CaseIterable {
+        case revenue = "Revenue"
+        case grossMargin = "Gross margin"
+        case operatingMargin = "Operating margin"
+    }
+
+    struct Report: Identifiable {
+        let quarter: Quarter
+        let periodEnd: String
+        let filedAt: String
+        let source: URL
+        let actual: [Measure: Decimal]
+        let outlook: [Measure: ClosedRange<Decimal>]
+        let twdPerUSD: Decimal
+        var id: Quarter { quarter }
+
+        func earlierGuidance(in reports: [Self]) -> Self? {
+            reports.first { $0.quarter.following == quarter && $0.filedAt < periodEnd }
+        }
+    }
+
+    private struct Wire: Decodable {
+        struct Outlook: Decodable {
+            let fiscalYear: Int
+            let fiscalQuarter: Int
+            let revenueLowBillions: String
+            let revenueHighBillions: String
+            let grossMarginLow: String
+            let grossMarginHigh: String
+            let operatingMarginLow: String
+            let operatingMarginHigh: String
+            let twdPerUsd: String
+        }
+
+        let schemaVersion: String
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let periodEnd: String
+        let filedAt: String
+        let sourceUrl: String
+        let retrievedAt: String
+        let sourceSha256: String
+        let currency: String
+        let accountingBasis: String
+        let revenueBillions: String
+        let grossMarginPercent: String
+        let operatingMarginPercent: String
+        let outlook: Outlook
+
+        func report(now: Date) -> Report? {
+            let quarter = Quarter(year: fiscalYear, quarter: fiscalQuarter)
+            let release: (end: String, filed: String, accession: String)
+            switch (fiscalYear, fiscalQuarter) {
+            case (2026, 2): release = ("2026-06-30", "2026-07-16", "000104617926000451")
+            case (2026, 3): release = ("2026-09-30", "2026-10-15", "000104617926000726")
+            default: return nil
+            }
+            let expectedURL = "https://www.sec.gov/Archives/edgar/data/1046179/\(release.accession)/a\(fiscalQuarter)q26e_withguidancexfinal.htm"
+            guard schemaVersion == "sec-tsm-quarterly-earnings-v1", currency == "USD", accountingBasis == "TIFRS",
+                  periodEnd == release.end, filedAt == release.filed, sourceUrl == expectedURL,
+                  let source = URL(string: expectedURL),
+                  sourceSha256.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+                  let issued = OwnerFinancialHistory.calendarDay(filedAt),
+                  let checked = OwnerFilingCheckValidator.timestamp(retrievedAt), issued <= checked, checked <= now,
+                  quarter.following == Quarter(year: outlook.fiscalYear, quarter: outlook.fiscalQuarter),
+                  let revenue = Self.amount(revenueBillions, maximum: 999),
+                  let gross = Self.amount(grossMarginPercent),
+                  let operating = Self.amount(operatingMarginPercent),
+                  let futureRevenue = Self.range(outlook.revenueLowBillions, outlook.revenueHighBillions, maximum: 999),
+                  let futureGross = Self.range(outlook.grossMarginLow, outlook.grossMarginHigh),
+                  let futureOperating = Self.range(outlook.operatingMarginLow, outlook.operatingMarginHigh),
+                  let fx = Self.amount(outlook.twdPerUsd) else { return nil }
+            return .init(quarter: quarter, periodEnd: periodEnd, filedAt: filedAt, source: source,
+                         actual: [.revenue: revenue, .grossMargin: gross, .operatingMargin: operating],
+                         outlook: [.revenue: futureRevenue, .grossMargin: futureGross, .operatingMargin: futureOperating],
+                         twdPerUSD: fx)
+        }
+
+        private static func amount(_ value: String, maximum: Decimal = 100) -> Decimal? {
+            guard value.range(of: #"\A[0-9]{1,3}(\.[0-9]{1,2})?\z"#, options: .regularExpression) != nil,
+                  let number = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+                  number > 0, number <= maximum else { return nil }
+            return number
+        }
+
+        private static func range(_ low: String, _ high: String, maximum: Decimal = 100) -> ClosedRange<Decimal>? {
+            guard let lower = amount(low, maximum: maximum), let upper = amount(high, maximum: maximum),
+                  lower <= upper else { return nil }
+            return lower...upper
+        }
     }
 }
 
