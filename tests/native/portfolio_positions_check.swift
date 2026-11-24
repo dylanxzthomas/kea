@@ -164,7 +164,46 @@ import Foundation
         catch is PositionsCSV.Issue { }
         let duplicate = try HoldingsCSVMapping.parse(Data((authored + "\"Family, long-term\",3,4,AAPL,USD,210\r\n").utf8))
         try refuses(mapping, table: duplicate, "repeats AAPL")
-        print("Mapped CSV verified multiple accounts, exact total basis, import preview and malformed or ambiguous inputs.")
+
+        let venues = try HoldingsCSVMapping.parse(Data("""
+        Account,Ticker,Quantity,Average Cost,Currency,Exchange
+        Brokerage A,PLTR,4,120,USD,XNAS
+        Brokerage A,CRWD,2,100,USD,
+        Brokerage A,AAPL,1,200,USD,NYSE
+        Brokerage A,MSFT,2,20,USD,XNAS
+        Brokerage B,BKSY,4,4,USD,XNYS
+        """.utf8))
+        var venueMapping = HoldingsCSVMapping.suggest(venues.header)
+        precondition(venueMapping.exchange == 5)
+        venueMapping.accountFilter = "Brokerage A"
+        let palantir = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
+        let crowdStrike = SECListing(symbol: "CRWD", name: "CrowdStrike Holdings, Inc.", cik: "0001535527", exchange: "Nasdaq")
+        let apple = SECListing(symbol: "AAPL", name: "Apple Inc.", cik: "0000320193", exchange: "Nasdaq")
+        let incorrectMicrosoft = SECListing(symbol: "MSFT", name: "Different company", cik: "0001321655", exchange: "Nasdaq")
+        let beforeLookup = try book.review(mapped: venues, mapping: venueMapping, directory: registry)
+        let requests = Dictionary(uniqueKeysWithValues: beforeLookup.listingCandidates.map { ($0.symbol, $0) })
+        precondition(Set(requests.keys) == ["PLTR", "CRWD", "AAPL", "MSFT"])
+        precondition(requests["PLTR"]?.exchange == "Nasdaq" && requests["CRWD"]?.exchange == nil)
+        precondition(beforeLookup.rows.isEmpty && beforeLookup.otherAccounts == 1)
+        let resolved = try book.review(mapped: venues, mapping: venueMapping, directory: registry, verified: [
+            "PLTR": palantir, "CRWD": crowdStrike, "AAPL": apple, "MSFT": incorrectMicrosoft
+        ])
+        precondition(resolved.rows.map(\.listing) == [palantir, crowdStrike])
+        precondition(resolved.unknown == ["AAPL", "MSFT"])
+        precondition(book.positions == review.rows)
+        let destination = book.activeID
+        try book.create("Another portfolio")
+        do { try book.confirm(resolved); preconditionFailure("Imported into a different portfolio") }
+        catch PositionBook.Failure.changed { }
+        precondition(book.positions.isEmpty)
+        try book.select(destination)
+        let refreshed = try book.review(mapped: venues, mapping: venueMapping, directory: registry, verified: ["PLTR": palantir, "CRWD": crowdStrike])
+        try book.confirm(refreshed)
+        precondition(PositionBook(files: files).positions.compactMap(\.listing) == [crowdStrike, palantir])
+        let conflictingPalantir = SECListing(symbol: "PLTR", name: "Different company", cik: "0001535527", exchange: "Nasdaq")
+        let retained = try book.review(mapped: venues, mapping: venueMapping, directory: registry, verified: ["PLTR": conflictingPalantir])
+        precondition(retained.rows.first(where: { $0.symbol == "PLTR" })?.listing == palantir)
+        print("Mapped CSV verified account isolation, cost basis, exact listings and confirmation guards.")
     }
     private static func verifyCSV(at directory: URL) throws {
         let registry = ResearchCompany.initial

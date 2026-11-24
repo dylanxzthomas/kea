@@ -186,14 +186,22 @@ enum HoldingsCSVMapping {
         /// Required when there's no currency column; applied to every row of this file.
         var defaultCurrency: String?
         var account: Int?
+        var exchange: Int?
         /// The one source account to import when the file has several.
         var accountFilter: String?
+    }
+
+    struct ListingCandidate: Equatable, Identifiable {
+        let symbol: String
+        let exchange: String?
+        var id: String { symbol }
     }
 
     struct Result: Equatable {
         let positions: [PortfolioPosition]
         /// Recognized ticker shapes that aren't in Kea's company list (or the portfolio's saved SEC listings).
         let unknown: [String]
+        let listingCandidates: [ListingCandidate]
         /// Blank, total, cash and other non-holding rows that were left out.
         let skipped: Int
         /// Rows from other accounts in the file, left out by the account choice.
@@ -286,6 +294,7 @@ enum HoldingsCSVMapping {
         }
         mapping.currency = column(["Currency", "Currency Code"])
         mapping.account = column(["Account", "Account Name", "Account Number", "Account Name/Number"])
+        mapping.exchange = column(["Exchange", "Listing Exchange", "MIC", "Exchange MIC"])
         return mapping
     }
 
@@ -328,7 +337,8 @@ enum HoldingsCSVMapping {
 
     // MARK: Decode
 
-    static func decode(_ table: Table, mapping: Mapping, directory: [ResearchCompany]) throws -> Result {
+    static func decode(_ table: Table, mapping: Mapping, directory: [ResearchCompany],
+                       verified: [String: SECListing] = [:]) throws -> Result {
         let names = table.header.map(normalized)
         if names.contains(where: transactionHeaders.contains) {
             throw Issue(message: "This looks like a transaction history, not a holdings list. Export your current positions instead.")
@@ -336,7 +346,7 @@ enum HoldingsCSVMapping {
         guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity, let costColumn = mapping.cost else {
             throw Issue(message: "Choose the ticker, quantity and cost columns.")
         }
-        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account].compactMap { $0 }
+        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account, mapping.exchange].compactMap { $0 }
         guard used.allSatisfy({ $0 >= 0 && $0 < table.header.count }), Set(used).count == used.count else {
             throw Issue(message: "Each Kea field needs a different column.")
         }
@@ -353,12 +363,18 @@ enum HoldingsCSVMapping {
            mapping.account != originalAccount {
             throw Issue(message: "Keep \(table.header[originalAccount]) as the account column so you can import one account at a time.")
         }
+        if let originalExchange = suggestedMapping.exchange, mapping.exchange == nil,
+           table.rows.contains(where: { $0.indices.contains(originalExchange) && !$0[originalExchange].isEmpty }) {
+            throw Issue(message: "Map \(table.header[originalExchange]) so Kea can check the listings in this file.")
+        }
         let accounts = accounts(table, mapping: mapping)
         if accounts.count > 1 && !(mapping.accountFilter.map(accounts.contains) ?? false) {
             throw Issue(message: "This file has \(accounts.count) accounts. Choose one account to import.")
         }
         let valid = Set(directory.map(\.symbol))
         var positions: [PortfolioPosition] = [], unknown: [String] = [], seen = Set<String>(), skipped = 0, otherAccounts = 0
+        var candidates: [ListingCandidate] = []
+        var conflictingMarkets = Set<String>()
         for (offset, row) in table.rows.enumerated() {
             let line = table.lines[offset]
             if row.allSatisfy(\.isEmpty) { skipped += 1; continue }
@@ -366,9 +382,30 @@ enum HoldingsCSVMapping {
                 guard column < row.count, row[column] == filter else { otherAccounts += 1; continue }
             }
             let symbol = symbolColumn < row.count ? row[symbolColumn].uppercased() : ""
-            if !PositionsCSV.safeSymbol(symbol) || (!valid.contains(symbol) && nonHolding(symbol)) { skipped += 1; continue }
+            let providedExchange = mapping.exchange.flatMap { row.indices.contains($0) ? row[$0].trimmingCharacters(in: .whitespacesAndNewlines) : nil }
+            let requestedExchange = providedExchange.flatMap(exchange)
+            let requiresExchange = providedExchange.map { !$0.isEmpty } ?? false
+            let listing = verified[symbol].flatMap { $0.valid && $0.symbol == symbol ? $0 : nil }
+            if !PositionsCSV.safeSymbol(symbol) || (!valid.contains(symbol) && listing == nil && !requiresExchange && nonHolding(symbol)) {
+                skipped += 1
+                continue
+            }
             guard row.count == table.header.count else { throw Issue(message: "Line \(line) has \(row.count) columns; the header has \(table.header.count).") }
-            guard valid.contains(symbol) else { unknown.append(symbol); continue }
+            if requiresExchange && requestedExchange == nil {
+                unknown.append(symbol)
+                conflictingMarkets.insert(symbol)
+                continue
+            }
+            if let requestedExchange, let listing, requestedExchange != listing.exchange {
+                unknown.append(symbol)
+                conflictingMarkets.insert(symbol)
+                continue
+            }
+            guard listing != nil || (valid.contains(symbol) && !requiresExchange) else {
+                unknown.append(symbol)
+                candidates.append(.init(symbol: symbol, exchange: requestedExchange))
+                continue
+            }
             guard seen.insert(symbol).inserted else {
                 throw Issue(message: "Line \(line) repeats \(symbol). Choose one account, or keep one row per ticker.")
             }
@@ -392,10 +429,23 @@ enum HoldingsCSVMapping {
             guard cost <= 1_000_000_000 else { throw Issue(message: "Line \(line) needs an average cost from zero to one billion.") }
             let currency = mapping.currency.map { row[$0].uppercased() } ?? mapping.defaultCurrency ?? ""
             guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
-            positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency))
+            positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing))
         }
         guard !positions.isEmpty || !unknown.isEmpty else { throw Issue(message: "No holdings were found in the chosen columns.") }
-        return Result(positions: positions, unknown: Array(Set(unknown)).sorted(), skipped: skipped, otherAccounts: otherAccounts)
+        let unique = Dictionary(grouping: candidates, by: \.symbol).values.compactMap { rows in
+            rows.count == 1 && !conflictingMarkets.contains(rows[0].symbol) ? rows[0] : nil
+        }
+        return Result(positions: positions, unknown: Array(Set(unknown)).sorted(),
+                      listingCandidates: unique.sorted { $0.symbol < $1.symbol }, skipped: skipped, otherAccounts: otherAccounts)
+    }
+
+    private static func exchange(_ value: String) -> String? {
+        switch value.uppercased() {
+        case "NASDAQ": return "Nasdaq"
+        case "NYSE": return "NYSE"
+        case "NYSE AMERICAN": return "NYSE American"
+        default: return HeldSECListing.secExchange(mic: value.uppercased())
+        }
     }
 
     /// True when the file uses Kea's own header, which keeps the strict `PositionsCSV` round trip.
@@ -507,6 +557,7 @@ struct PositionBook {
         let previous: [String: PortfolioPosition]
         /// Mapped files only: unsupported tickers, left-out non-holding rows, other accounts, the chosen account.
         var unknown: [String] = []
+        var listingCandidates: [HoldingsCSVMapping.ListingCandidate] = []
         var skipped = 0
         var otherAccounts = 0
         var account: String? = nil
@@ -524,21 +575,20 @@ struct PositionBook {
         return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
                             previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }))
     }
-    /// The same review for a holdings export mapped to Kea's columns. Supported tickers and saved SEC listings only;
-    /// unknown holdings are counted, never invented. Opening or rejecting a file changes nothing.
-    func review(mapped table: HoldingsCSVMapping.Table, mapping: HoldingsCSVMapping.Mapping, directory: [ResearchCompany]) throws -> ImportReview {
+    /// Opening or rejecting a file changes nothing. A newly verified listing cannot replace a different saved security.
+    func review(mapped table: HoldingsCSVMapping.Table, mapping: HoldingsCSVMapping.Mapping, directory: [ResearchCompany],
+                verified: [String: SECListing] = [:]) throws -> ImportReview {
         guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
-        let retained = Dictionary(uniqueKeysWithValues: portfolio.positions.compactMap { row in row.listing.map { (row.symbol, $0) } })
-        let known = directory + retained.values.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
-        let result = try HoldingsCSVMapping.decode(table, mapping: mapping, directory: known)
-        let rows = result.positions.map { row -> PortfolioPosition in
-            var value = row
-            value.listing = retained[row.symbol]
-            return value
+        var exact = Dictionary(uniqueKeysWithValues: portfolio.positions.compactMap { row in row.listing.map { (row.symbol, $0) } })
+        for (ticker, listing) in verified where exact[ticker] == nil && listing.valid && ticker == listing.symbol {
+            if let company = directory.first(where: { $0.symbol == ticker }), company.cik != listing.cik { continue }
+            exact[ticker] = listing
         }
-        return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
+        let result = try HoldingsCSVMapping.decode(table, mapping: mapping, directory: directory, verified: exact)
+        return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: result.positions,
                             previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }),
-                            unknown: result.unknown, skipped: result.skipped, otherAccounts: result.otherAccounts,
+                            unknown: result.unknown, listingCandidates: result.listingCandidates,
+                            skipped: result.skipped, otherAccounts: result.otherAccounts,
                             account: HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 ? mapping.accountFilter : nil)
     }
 
@@ -1864,7 +1914,7 @@ struct PortfolioPositionsView: View {
                             Text("From account \(account) only.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         if !review.unknown.isEmpty {
-                            Text("\(review.unknown.count == 1 ? "1 holding isn’t" : "\(review.unknown.count) holdings aren’t") in Kea’s company list and won’t be imported: \(review.unknown.joined(separator: ", ")). Add each from Companies → SEC search, then import again.")
+                            Text("Left out until the listing is verified: \(review.unknown.joined(separator: ", ")).")
                                 .font(.kea(.footnote)).foregroundStyle(Palette.caution)
                         }
                         if review.skipped > 0 {
@@ -1879,6 +1929,9 @@ struct PortfolioPositionsView: View {
                     ForEach(review.rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
                             Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.kea(.headline))
+                            if let listing = row.listing {
+                                Text("\(listing.name) · \(listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
                             if let old = review.previous[row.symbol] {
                                 Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.kea(.footnote))
                             }
@@ -2278,8 +2331,12 @@ private struct HoldingsMappingSheet: View {
     let directory: [ResearchCompany]
     let onReview: (PositionBook.ImportReview) -> Void
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var owner: OwnerResearchStore
     @State private var mapping: HoldingsCSVMapping.Mapping
     @State private var issue: String?
+    @State private var choices: [String: [SECListing]]? = nil
+    @State private var verified: [String: SECListing] = [:]
+    @State private var lookup: Task<Void, Never>?
 
     init(table: HoldingsCSVMapping.Table, book: PositionBook, directory: [ResearchCompany], onReview: @escaping (PositionBook.ImportReview) -> Void) {
         self.table = table
@@ -2302,8 +2359,9 @@ private struct HoldingsMappingSheet: View {
                     }
                     column("Currency", selection: $mapping.currency, optional: true)
                     column("Account", selection: $mapping.account, optional: true)
+                    column("Exchange", selection: $mapping.exchange, optional: true)
                 } header: { Text("Columns in this file") } footer: {
-                    Text("Kea reads the ticker, quantity and what you paid. Prices and market values in the file are ignored. Holdings must already be in Kea’s company list.")
+                    Text("Kea uses ticker, quantity and cost. Its private service can look up tickers to verify listings. Account names and financial values stay on this device.")
                 }
                 if mapping.currency == nil {
                     Section("Currency for this file") {
@@ -2322,6 +2380,24 @@ private struct HoldingsMappingSheet: View {
                         Text("One account per import, so the same stock in two accounts isn’t combined.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
+                if lookup != nil { ProgressView("Checking stock listings") }
+                if let choices, !choices.isEmpty {
+                    Section {
+                        ForEach(choices.keys.sorted(), id: \.self) { ticker in
+                            Picker(ticker, selection: Binding(get: { verified[ticker] }, set: { verified[ticker] = $0 })) {
+                                Text("Leave out").tag(SECListing?.none)
+                                ForEach(choices[ticker] ?? []) { listing in
+                                    Text("\(listing.name) · \(listing.exchange)").tag(SECListing?.some(listing))
+                                }
+                            }
+                            .accessibilityIdentifier("portfolio.csv.listing.\(ticker)")
+                        }
+                    } header: {
+                        Text("Match listings")
+                    } footer: {
+                        Text("Choose the exact listing for each stock you want to include.")
+                    }
+                }
                 if let issue {
                     Section { Text(issue).foregroundStyle(Palette.caution) }
                 }
@@ -2330,15 +2406,65 @@ private struct HoldingsMappingSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Review") {
-                        do { onReview(try book.review(mapped: table, mapping: mapping, directory: directory)) }
-                        catch let failure as PositionsCSV.Issue { issue = failure.message }
-                        catch { issue = "The portfolio couldn’t be read. Reopen Portfolio and try again." }
-                    }
+                    Button("Review") { review() }
+                    .disabled(lookup != nil)
                     .accessibilityIdentifier("portfolio.csv.mapping.review")
                 }
             }
-            .onChange(of: mapping) { _, _ in issue = nil }
+            .onChange(of: mapping) { _, _ in resetLookup() }
+            .onChange(of: owner.sessionID) { _, _ in resetLookup() }
+            .onDisappear { lookup?.cancel() }
+        }
+    }
+
+    private func resetLookup() {
+        lookup?.cancel()
+        lookup = nil
+        choices = nil
+        verified = [:]
+        issue = nil
+    }
+
+    private func review() {
+        do {
+            let draft = try book.review(mapped: table, mapping: mapping, directory: directory, verified: verified)
+            if choices == nil, owner.isConnected, !draft.listingCandidates.isEmpty {
+                startLookup(draft.listingCandidates)
+            } else {
+                onReview(draft)
+            }
+        } catch let failure as PositionsCSV.Issue {
+            issue = failure.message
+        } catch {
+            issue = "The portfolio couldn’t be read. Reopen Portfolio and try again."
+        }
+    }
+
+    private func startLookup(_ candidates: [HoldingsCSVMapping.ListingCandidate]) {
+        let session = owner.sessionID
+        let requestMapping = mapping
+        lookup = Task { @MainActor in
+            var needsChoice: [String: [SECListing]] = [:]
+            var automatic: [String: SECListing] = [:]
+            for candidate in candidates.prefix(30) {
+                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, mapping == requestMapping else { return }
+                guard let receipt = try? await owner.searchSECListings(candidate.symbol) else { continue }
+                let knownIssuer = directory.first(where: { $0.symbol == candidate.symbol })?.cik
+                let matches = receipt.listings.filter {
+                    $0.symbol == candidate.symbol && (candidate.exchange == nil || $0.exchange == candidate.exchange)
+                        && (knownIssuer == nil || $0.cik == knownIssuer)
+                }
+                if candidate.exchange != nil, matches.count == 1, let listing = matches.first {
+                    automatic[candidate.symbol] = listing
+                } else if !matches.isEmpty {
+                    needsChoice[candidate.symbol] = matches
+                }
+            }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, mapping == requestMapping else { return }
+            choices = needsChoice
+            verified = automatic
+            lookup = nil
+            if needsChoice.isEmpty { review() }
         }
     }
 
