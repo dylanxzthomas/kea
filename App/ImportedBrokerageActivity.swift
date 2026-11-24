@@ -1,0 +1,406 @@
+import Foundation
+
+struct ImportedBrokerageActivity: Codable, Hashable {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", trades = "Trades", dividends = "Dividends", cash = "Cash"
+        var id: Self { self }
+    }
+
+    let date: String
+    let code: String
+    let symbol: String?
+    let amount: Decimal?
+    let currency: String
+    let units: Decimal?
+    let detail: String?
+
+    var title: String {
+        switch code {
+        case "BUY": "Buy"
+        case "SELL": "Sell"
+        case "CDIV", "DIVIDEND": "Dividend"
+        case "ACH": "Cash transfer"
+        case "DEPOSIT": "Deposit"
+        case "WITHDRAWAL": "Withdrawal"
+        case "INT", "INTEREST": "Interest"
+        default: code
+        }
+    }
+
+    func matches(_ filter: Filter) -> Bool {
+        switch filter {
+        case .all: true
+        case .trades: ["BUY", "SELL"].contains(code)
+        case .dividends: ["CDIV", "DIVIDEND"].contains(code)
+        case .cash: ["ACH", "DEPOSIT", "WITHDRAWAL", "INT", "INTEREST"].contains(code)
+        }
+    }
+
+    var valid: Bool {
+        date.count == 10 && OwnerFilingCheckValidator.timestamp(date, dateAllowed: true) != nil
+            && code.range(of: #"\A[A-Z0-9][A-Z0-9 -]{0,39}\z"#, options: .regularExpression) != nil
+            && (symbol.map(ResearchCompanyValidator.validSymbol) ?? true)
+            && PortfolioPosition.currencies.contains(currency)
+            && (amount.map(Self.validNumber) ?? true) && (units.map(Self.validNumber) ?? true)
+            && (detail.map { value in
+                !value.isEmpty && value.count <= 600
+                    && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t" }
+            } ?? true)
+    }
+
+    private static func validNumber(_ value: Decimal) -> Bool {
+        !value.isNaN && abs(value) <= 999_999_999_999_999
+    }
+}
+
+enum BrokerageActivityCSV {
+    private struct Columns {
+        let date: Int
+        let code: Int
+        let amount: Int
+        let symbol: Int?
+        let units: Int?
+        let detail: Int?
+        let currency: Int?
+        let account: Int?
+
+        init?(_ header: [String]) {
+            let names = header.map { $0.lowercased().filter(\.isLetter) }
+            func column(_ aliases: String...) -> Int? {
+                for name in aliases {
+                    if let index = names.firstIndex(of: name) { return index }
+                }
+                return nil
+            }
+            guard let date = column("activitydate", "transactiondate", "date"),
+                  let code = column("transcode", "transactiontype", "activitytype"),
+                  let amount = column("amount", "netamount") else { return nil }
+            self.date = date
+            self.code = code
+            self.amount = amount
+            symbol = column("instrument", "symbol", "ticker")
+            units = column("quantity", "shares")
+            detail = column("description", "details")
+            currency = column("currency", "currencycode")
+            account = column("account", "accountname", "accountnumber")
+        }
+    }
+
+    static func decode(_ data: Data) throws -> [ImportedBrokerageActivity] {
+        let table = try HoldingsCSVMapping.parse(data, matchingHeader: { Columns($0) != nil })
+        guard let columns = Columns(table.header) else { throw PositionsCSV.Issue(message: "The report is missing required columns.") }
+        var transactions: [ImportedBrokerageActivity] = []
+        var sourceAccount: String?
+        for (row, line) in zip(table.rows, table.lines) {
+            if row.allSatisfy(\.isEmpty) { continue }
+            func cell(_ index: Int?) -> String {
+                guard let index, row.indices.contains(index) else { return "" }
+                return row[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            func invalid(_ field: String) -> PositionsCSV.Issue {
+                .init(message: "Line \(line) has an unreadable \(field). Check the original report.")
+            }
+
+            guard row.count == table.header.count else { throw invalid("column count") }
+            guard let day = date(cell(columns.date)) else { throw invalid("activity date") }
+            let account = cell(columns.account)
+            if !account.isEmpty {
+                guard sourceAccount == nil || sourceAccount == account else {
+                    throw PositionsCSV.Issue(message: "Choose a report for one brokerage account at a time.")
+                }
+                sourceAccount = account
+            }
+            let amount = cell(columns.amount), quantity = cell(columns.units)
+            let currency = columns.currency == nil ? "USD" : cell(columns.currency).uppercased()
+            let amountValue = decimal(amount, allowsDollar: currency == "USD")
+            let units = decimal(quantity)
+            guard amount.isEmpty || amountValue != nil else { throw invalid("amount") }
+            guard quantity.isEmpty || units != nil else { throw invalid("quantity") }
+            let instrument = cell(columns.symbol).uppercased()
+            let detail = cell(columns.detail)
+            let normalizedDetail = detail.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            let transaction = ImportedBrokerageActivity(date: day, code: cell(columns.code).uppercased(),
+                symbol: ResearchCompanyValidator.validSymbol(instrument) ? instrument : nil, amount: amountValue,
+                currency: currency, units: units, detail: normalizedDetail.isEmpty ? nil : normalizedDetail)
+            guard transaction.valid else { throw invalid("transaction type, currency or description") }
+            transactions.append(transaction)
+        }
+        guard !transactions.isEmpty else { throw PositionsCSV.Issue(message: "The report has no activity rows.") }
+        return transactions
+    }
+
+    private static func date(_ raw: String) -> String? {
+        var iso = raw
+        if raw.contains("/") {
+            let parts = raw.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 3, (1...2).contains(parts[0].count), (1...2).contains(parts[1].count), parts[2].count == 4,
+                  let month = Int(parts[0]), let day = Int(parts[1]), let year = Int(parts[2]) else { return nil }
+            iso = String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        guard iso.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil,
+              OwnerFilingCheckValidator.timestamp(iso, dateAllowed: true) != nil else { return nil }
+        return iso
+    }
+
+    private static func decimal(_ raw: String, allowsDollar: Bool = false) -> Decimal? {
+        var text = raw
+        let negative = text.hasPrefix("-") || (text.hasPrefix("(") && text.hasSuffix(")"))
+        if text.hasPrefix("-") || text.hasPrefix("+") { text.removeFirst() }
+        else if negative { text = String(text.dropFirst().dropLast()) }
+        if allowsDollar && text.hasPrefix("$") { text.removeFirst() }
+        guard text.range(of: #"\A(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})(?:\.[0-9]{1,12})?\z"#, options: .regularExpression) != nil,
+              let value = Decimal(string: text.replacingOccurrences(of: ",", with: ""), locale: .init(identifier: "en_US_POSIX")) else { return nil }
+        return negative ? -value : value
+    }
+}
+
+struct BrokerageActivityBook {
+    private struct Contents: Codable {
+        let version: Int
+        var portfolios: [String: [ImportedBrokerageActivity]]
+    }
+
+    enum Failure: LocalizedError {
+        case unreadable, changed, capacity
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: "Kea couldn’t read the saved activity."
+            case .changed: "The saved activity changed. Reopen Activity and import the file again."
+            case .capacity: "This portfolio has reached the local activity limit of 4,000 transactions."
+            }
+        }
+    }
+
+    private static let filename = "portfolio-activity.json"
+    private static let maximumBytes = 6_000_000
+    private static let limit = 4_000
+    private static let lock = NSLock()
+    private let files: ResearchFileStore
+    private var contents = Contents(version: 1, portfolios: [:])
+    private var revision: Data?
+    private(set) var canRead = true
+
+    init(files: ResearchFileStore = .standard) {
+        self.files = files
+        do {
+            guard let bytes = try Self.read(files) else { return }
+            let decoded = try ResearchFileStore.decoder.decode(Contents.self, from: bytes)
+            guard decoded.version == 1, decoded.portfolios.allSatisfy({ id, rows in
+                Self.valid(id) && rows.count <= Self.limit && rows.allSatisfy(\.valid)
+            }) else { throw Failure.unreadable }
+            contents = decoded
+            revision = bytes
+        } catch { canRead = false }
+    }
+
+    func rows(in portfolio: String) -> [ImportedBrokerageActivity] { contents.portfolios[portfolio, default: []] }
+
+    /// Compare occurrence counts so two identical fills in one report are preserved and reimporting that report does not duplicate them.
+    func newRows(_ report: [ImportedBrokerageActivity], in portfolio: String) -> [ImportedBrokerageActivity] {
+        var available = Dictionary(grouping: rows(in: portfolio), by: { $0 }).mapValues(\.count)
+        return report.filter { row in
+            guard let count = available[row], count > 0 else { return true }
+            available[row] = count - 1
+            return false
+        }
+    }
+
+    mutating func merge(_ report: [ImportedBrokerageActivity], in portfolio: String) throws -> Int {
+        guard canRead, Self.valid(portfolio), report.allSatisfy(\.valid) else { throw Failure.unreadable }
+        let additions = newRows(report, in: portfolio)
+        guard !additions.isEmpty else { return 0 }
+        let combined = rows(in: portfolio) + additions
+        guard combined.count <= Self.limit else { throw Failure.capacity }
+        var next = contents
+        next.portfolios[portfolio] = combined
+        try write(next)
+        return additions.count
+    }
+
+    mutating func clear(_ portfolio: String) throws {
+        guard canRead else { throw Failure.unreadable }
+        var next = contents
+        next.portfolios[portfolio] = nil
+        try write(next)
+    }
+
+    private static func valid(_ portfolio: String) -> Bool {
+        portfolio.range(of: #"\A[A-Za-z0-9-]{1,60}\z"#, options: .regularExpression) != nil
+    }
+
+    private static func read(_ files: ResearchFileStore) throws -> Data? {
+        let url = files.url(filename)
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size, size <= maximumBytes else { throw Failure.unreadable }
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+    }
+
+    private mutating func write(_ next: Contents) throws {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard try Self.read(files) == revision else { throw Failure.changed }
+        let bytes = try ResearchFileStore.encoder.encode(next)
+        guard bytes.count <= Self.maximumBytes else { throw Failure.capacity }
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
+        #if os(iOS)
+        try bytes.write(to: files.url(Self.filename), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try bytes.write(to: files.url(Self.filename), options: .atomic)
+        #endif
+        contents = next
+        revision = bytes
+    }
+}
+
+#if os(iOS)
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ImportedBrokerageActivityView: View {
+    let portfolioID: String
+    let portfolioName: String
+    @State private var book = BrokerageActivityBook()
+    @State private var filter: ImportedBrokerageActivity.Filter = .all
+    @State private var limit = 50
+    @State private var importing = false
+    @State private var review: Review?
+    @State private var clearing = false
+    @State private var status: String?
+
+    private struct Review: Identifiable {
+        let id = UUID()
+        let transactions: [ImportedBrokerageActivity]
+        let additions: Int
+    }
+
+    private var transactions: [ImportedBrokerageActivity] { book.rows(in: portfolioID) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(portfolioName).font(.display(.largeTitle, weight: .light))
+                if !book.canRead {
+                    Text("Kea couldn’t read the saved activity on this device.").foregroundStyle(Palette.muted)
+                } else {
+                    Text("Import your Robinhood account activity report to see trades, dividends and cash movements. Kea stores this history locally.")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    Button("Import activity CSV") { importing = true }
+                        .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("activity.import")
+                    if let status { Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                    if !transactions.isEmpty {
+                        Text(period(transactions)).font(.mono(.caption)).foregroundStyle(Palette.muted)
+                        Picker("Activity type", selection: $filter) {
+                            ForEach(ImportedBrokerageActivity.Filter.allCases) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
+                        activityRows
+                    }
+                }
+            }
+            .padding(20).readableWidth()
+        }
+        .overviewBackground()
+        .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !transactions.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Manage activity", systemImage: "ellipsis.circle") {
+                        Button("Clear imported activity", role: .destructive) { clearing = true }
+                    }.tint(Palette.focus)
+                }
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { result in
+            do {
+                let report = try BrokerageActivityCSV.decode(PortfolioPositionsView.readCSV(result.get()))
+                status = nil
+                review = .init(transactions: report, additions: book.newRows(report, in: portfolioID).count)
+            } catch { status = error.localizedDescription }
+        }
+        .sheet(item: $review) { snapshot in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(portfolioName).font(.display(.title, weight: .light))
+                        Text(period(snapshot.transactions)).font(.kea(.subheadline))
+                        Text("\(snapshot.additions) new · \(snapshot.transactions.count - snapshot.additions) already imported")
+                            .font(.kea(.headline))
+                        Text("Activity is saved separately from your current holdings.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        ForEach(Array(snapshot.transactions.prefix(5).enumerated()), id: \.offset) { _, row in
+                            transactionRow(row)
+                        }
+                    }.padding(20).readableWidth()
+                }
+                .overviewBackground()
+                .navigationTitle("Review activity import").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { review = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(snapshot.additions == 0 ? "Done" : "Import") {
+                            do {
+                                let inserted = try book.merge(snapshot.transactions, in: portfolioID)
+                                status = inserted == 0 ? "This report was already imported." : "Imported \(inserted) \(inserted == 1 ? "transaction" : "transactions")."
+                            } catch { status = error.localizedDescription }
+                            review = nil
+                        }.accessibilityIdentifier("activity.confirmImport")
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Clear activity for \(portfolioName)?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Clear this portfolio’s activity", role: .destructive) {
+                do { try book.clear(portfolioID); status = "Cleared this portfolio’s imported activity." }
+                catch { status = error.localizedDescription }
+            }
+        }
+        .onChange(of: filter) { _, _ in limit = 50 }
+    }
+
+    @ViewBuilder private var activityRows: some View {
+        let shown = transactions.filter { $0.matches(filter) }.sorted { $0.date > $1.date }
+        if shown.isEmpty {
+            Text("No imported \(filter.rawValue.lowercased()) activity.").foregroundStyle(Palette.muted)
+        }
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.prefix(limit).enumerated()), id: \.offset) { _, row in
+                transactionRow(row)
+                Hairline()
+            }
+        }
+        if shown.count > limit {
+            Button("Show more activity") { limit += 50 }.frame(minHeight: 44)
+        }
+    }
+
+    private func transactionRow(_ row: ImportedBrokerageActivity) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text([row.symbol, row.title].compactMap { $0 }.joined(separator: " · "))
+                    .font(.kea(.subheadline, weight: .semibold))
+                Spacer(minLength: 6)
+                if let amount = row.amount {
+                    Text(amount.formatted(.currency(code: row.currency)))
+                        .monospacedDigit().font(.kea(.subheadline))
+                }
+            }
+            HStack {
+                Text(ResearchDate.display(row.date))
+                if let units = row.units { Text("· \(units.formatted()) units") }
+            }.font(.mono(.caption2)).foregroundStyle(Palette.muted)
+            if let detail = row.detail {
+                Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
+            }
+        }.padding(.vertical, 11)
+    }
+
+    private func period(_ rows: [ImportedBrokerageActivity]) -> String {
+        let dates = rows.map(\.date)
+        guard let first = dates.min(), let last = dates.max() else { return "" }
+        return first == last ? ResearchDate.display(first) : "\(ResearchDate.display(first)) – \(ResearchDate.display(last))"
+    }
+}
+#endif

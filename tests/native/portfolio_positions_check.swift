@@ -5,6 +5,7 @@ import Foundation
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let files = ResearchFileStore(directory: dir)
+        try verifyActivity(files: ResearchFileStore(directory: dir.appendingPathComponent("activity")))
         var book = PositionBook(files: files)
         precondition(book.positions.isEmpty && !book.loadError)
         let fractional = PortfolioPosition(symbol: "AAPL", shares: 2.5, averageCost: 100, currency: "USD")
@@ -399,4 +400,64 @@ import Foundation
         print("Quick-add verified exact ticker and issuer checks, connection changes, chosen-portfolio writes, separate same-symbol positions, explicit edits, stale and unreadable saves, and no write on cancel.")
     }
 
+}
+
+private extension PortfolioPositionsCheck {
+    static func verifyActivity(files: ResearchFileStore) throws {
+        let header = "Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount,Account"
+        let fill = #"11/24/2026,11/24/2026,11/25/2026,AAPL,"Fractional, fill",Buy,0.25,$200.00,($50.00),1"#
+        let dividend = #"2026-11-20,,,NVDA,"Dividend ""Q3""",CDIV,,,$1.25,1"#
+        let transfer = #"2026-11-19,,,,"Deposit",ACH,,,"$1,200.00",1"#
+        let decoded = try BrokerageActivityCSV.decode(Data("\u{FEFF}Account activity report\r\n\(header)\r\n\(fill)\r\n\(fill)\r\n\(dividend)\r\n\(transfer)\r\n".utf8))
+        precondition(decoded.count == 4 && decoded[0] == decoded[1])
+        precondition(decoded[0].date == "2026-11-24" && decoded[0].amount == -50 && decoded[0].units == 0.25)
+        precondition(decoded[0].symbol == "AAPL" && decoded[0].detail == "Fractional, fill")
+        precondition(decoded[2].title == "Dividend" && decoded[2].amount == 1.25)
+        precondition(decoded[3].symbol == nil && decoded[3].amount == 1200)
+        precondition(decoded.filter { $0.matches(.trades) }.count == 2)
+        precondition(decoded.filter { $0.matches(.dividends) }.count == 1)
+
+        for invalid in [
+            [header, fill, String(dividend.dropLast()) + "2"].joined(separator: "\n"),
+            [header, dividend.replacingOccurrences(of: "2026-11-20", with: "2026-02-30")].joined(separator: "\n"),
+            [header, fill.replacingOccurrences(of: "($50.00)", with: "($5x.00)")].joined(separator: "\n"),
+            "symbol,shares,average_cost,currency\nAAPL,3,100,USD"
+        ] {
+            do {
+                _ = try BrokerageActivityCSV.decode(Data(invalid.utf8))
+                fatalError("Imported a malformed or wrong-account activity file")
+            } catch is PositionsCSV.Issue {}
+        }
+
+        var ledger = BrokerageActivityBook(files: files)
+        let stale = ledger
+        precondition(ledger.canRead && ledger.rows(in: "primary").isEmpty)
+        precondition(ledger.newRows(decoded, in: "primary").count == 4)
+        precondition(!FileManager.default.fileExists(atPath: files.url("portfolio-activity.json").path))
+        let inserted = try ledger.merge(decoded, in: "primary")
+        precondition(inserted == 4 && ledger.rows(in: "primary") == decoded)
+        let repeatCount = try ledger.merge(decoded, in: "primary")
+        precondition(repeatCount == 0 && ledger.rows(in: "primary").count == 4)
+        let overlapping = try ledger.merge([decoded[0], decoded[2]], in: "primary")
+        precondition(overlapping == 0)
+        let newAccount = try ledger.merge([decoded[2]], in: "second")
+        precondition(newAccount == 1)
+        var outdated = stale
+        do { _ = try outdated.merge([decoded[2]], in: "primary"); fatalError("Overwrote a newer activity file") }
+        catch BrokerageActivityBook.Failure.changed {}
+        var reopened = BrokerageActivityBook(files: files)
+        precondition(reopened.rows(in: "primary") == decoded && reopened.rows(in: "second") == [decoded[2]])
+        try reopened.clear("primary")
+        let recovered = BrokerageActivityBook(files: files)
+        precondition(recovered.rows(in: "primary").isEmpty && recovered.rows(in: "second").count == 1)
+        let corruption = Data("bad file".utf8)
+        let path = files.url("portfolio-activity.json")
+        try corruption.write(to: path, options: .atomic)
+        var unreadable = BrokerageActivityBook(files: files)
+        precondition(!unreadable.canRead)
+        do { _ = try unreadable.merge(decoded, in: "primary"); fatalError("Replaced unreadable data") }
+        catch BrokerageActivityBook.Failure.unreadable {}
+        let intact = try Data(contentsOf: path)
+        precondition(intact == corruption)
+    }
 }

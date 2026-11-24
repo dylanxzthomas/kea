@@ -12,7 +12,8 @@ from check_owner_native import SOURCES  # noqa: E402
 def main():
     with tempfile.TemporaryDirectory(prefix="kea-position-check-") as folder:
         executable = Path(folder) / "check"
-        subprocess.run(["xcrun", "swiftc", "-parse-as-library", *SOURCES, "App/PortfolioPositions.swift", "tests/native/portfolio_positions_check.swift",
+        subprocess.run(["xcrun", "swiftc", "-parse-as-library", *SOURCES, "App/PortfolioPositions.swift", "App/ImportedBrokerageActivity.swift",
+                        "tests/native/portfolio_positions_check.swift",
                         "-o", str(executable)], cwd=ROOT, timeout=120, check=True)
         subprocess.run([str(executable)], check=True, timeout=30)
 

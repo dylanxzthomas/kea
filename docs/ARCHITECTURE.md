@@ -90,6 +90,9 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
+    ImportedActivity --> ActivityReview["Files CSV · explicit portfolio, date range and duplicate review"]
+    ActivityReview --> ActivityStore["On-device history · exact signed amounts and transaction filters"]
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> Hub

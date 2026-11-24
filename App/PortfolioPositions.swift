@@ -225,7 +225,7 @@ enum HoldingsCSVMapping {
 
     /// Standard CSV: UTF-8 with an optional BOM, CRLF or LF, quoted fields with commas and doubled quotes.
     /// Statement preamble lines before the header row are skipped.
-    static func parse(_ data: Data) throws -> Table {
+    static func parse(_ data: Data, matchingHeader: (([String]) -> Bool)? = nil) throws -> Table {
         guard data.count <= PositionsCSV.limit else { throw Issue(message: "Choose a CSV file no larger than 128 KB.") }
         guard var text = String(data: data, encoding: .utf8) else { throw Issue(message: "Save the CSV as UTF-8 text.") }
         if text.first == "\u{FEFF}" { text.removeFirst() }
@@ -268,11 +268,15 @@ enum HoldingsCSVMapping {
         }
         guard !quoted else { throw Issue(message: "A quoted field isn’t closed. Export the file again as CSV.") }
         let trimmed = records.map { $0.map { $0.trimmingCharacters(in: .whitespaces) } }
-        // The header is the first row naming both a ticker and a quantity column; earlier rows are preamble.
-        guard let headerIndex = trimmed.firstIndex(where: { row in
+        // Earlier rows are the broker's preamble.
+        let holdingsHeader: ([String]) -> Bool = { row in
             let mapping = suggest(row)
             return mapping.symbol != nil && mapping.quantity != nil
-        }) ?? trimmed.firstIndex(where: { $0.contains { !$0.isEmpty } }) else {
+        }
+        let detected = trimmed.firstIndex(where: matchingHeader ?? holdingsHeader)
+        let headerIndex = detected ?? (matchingHeader == nil ? trimmed.firstIndex { $0.contains { !$0.isEmpty } } : nil)
+        guard let headerIndex else {
+            if matchingHeader != nil { throw Issue(message: "Choose a brokerage activity report with activity date, transaction type and amount columns.") }
             throw Issue(message: "The file has no rows.")
         }
         let header = trimmed[headerIndex]
@@ -281,7 +285,7 @@ enum HoldingsCSVMapping {
             throw Issue(message: "The header row repeats a column name.")
         }
         let body = Array(trimmed[(headerIndex + 1)...]), bodyLines = Array(lines[(headerIndex + 1)...])
-        guard !body.isEmpty else { throw Issue(message: "Add at least one holding below the header.") }
+        guard !body.isEmpty else { throw Issue(message: matchingHeader == nil ? "Add at least one holding below the header." : "The report has no activity rows.") }
         return Table(header: header, rows: body, lines: bodyLines)
     }
 
@@ -1847,6 +1851,14 @@ struct PortfolioPositionsView: View {
                     } label: {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                     }.accessibilityIdentifier("portfolio.updates")
+                    if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
+                        NavigationLink {
+                            ImportedBrokerageActivityView(portfolioID: book.activeID, portfolioName: portfolioName)
+                                .id(book.activeID)
+                        } label: {
+                            Label("Imported activity", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
+                        }.accessibilityIdentifier("portfolio.importedActivity")
+                    }
                     priceChanges
                     if showsAll {
                         combinedPositions
@@ -1915,7 +1927,7 @@ struct PortfolioPositionsView: View {
             guard !isSample, let csvTarget else { return }
             do {
                 let url = try response.get()
-                let bytes = try readCSV(url)
+                let bytes = try Self.readCSV(url)
                 if HoldingsCSVMapping.isKeaFormat(bytes) {
                     importReview = try csvTarget.review(bytes, directory: store.companies)
                 } else {
@@ -2046,7 +2058,7 @@ struct PortfolioPositionsView: View {
         .refreshable { refresh += 1 }
     }
 
-    private func readCSV(_ url: URL) throws -> Data {
+    static func readCSV(_ url: URL) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
