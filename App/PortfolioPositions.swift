@@ -2467,6 +2467,7 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     if !positions.isEmpty { portfolioHeadline }
+                    importedHistoryEntry
                     if showsAll {
                         combinedPositions
                     } else if !positions.isEmpty {
@@ -2513,13 +2514,6 @@ struct PortfolioPositionsView: View {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                     }.accessibilityIdentifier("portfolio.updates")
                     if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
-                        if let history = book.portfolios.first(where: { $0.id == book.activeID })?.importedSnapshots, !history.isEmpty {
-                            NavigationLink {
-                                ImportedPortfolioHistory(portfolioID: book.activeID, name: portfolioName, history: history).id(book.activeID)
-                            } label: {
-                                Label("Imported value history", systemImage: "chart.xyaxis.line").frame(minHeight: 44)
-                            }.accessibilityIdentifier("portfolio.importedHistory")
-                        }
                         NavigationLink {
                             ImportedBrokerageActivityView(portfolioID: book.activeID, portfolioName: portfolioName)
                                 .id(book.activeID)
@@ -2948,6 +2942,48 @@ struct PortfolioPositionsView: View {
             }
         }
         .accessibilityIdentifier("portfolio.headline")
+    }
+
+    @ViewBuilder private var importedHistoryEntry: some View {
+        if !isSample && !showsAll && addingCompany == nil && addingListing == nil,
+           let history = book.portfolios.first(where: { $0.id == book.activeID })?.importedSnapshots,
+           let latest = history.max(by: { $0.day < $1.day }) {
+            let currencies = Set(history.map(\.currency))
+            let earlier = currencies.count == 1 ? history.filter { $0.day < latest.day }.max(by: { $0.day < $1.day }) : nil
+            NavigationLink {
+                ImportedPortfolioHistory(portfolioID: book.activeID, name: portfolioName, history: history).id(book.activeID)
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Imported value history", systemImage: "chart.xyaxis.line")
+                            .font(.kea(.subheadline, weight: .semibold))
+                        if let earlier {
+                            let difference = latest.amount - earlier.amount
+                            let format = Decimal.FormatStyle.number.precision(.fractionLength(2...4))
+                                .sign(strategy: .always(includingZero: false))
+                            let text = "\(latest.currency) \(difference.formatted(format))"
+                            FinancialNumberText(text: text, value: difference,
+                                                contextID: "\(book.activeID)|\(latest.currency)|\(earlier.day)|\(latest.day)")
+                                .font(.kea(.headline))
+                            Text("Change in reported value · \(ResearchDate.display(earlier.day)) to \(ResearchDate.display(latest.day))")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        } else {
+                            Text(currencies.count > 1 ? "Separate histories for \(currencies.count) currencies"
+                                 : "Latest report · \(ResearchDate.display(latest.day))")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.kea(.caption2)).foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("portfolio.importedHistory")
+        }
     }
 
     private var allocationLinks: some View {
