@@ -145,25 +145,28 @@ struct IssuerEarningsRelease: Identifiable {
         guard release.item.symbol == "AVGO", release.revenue.currency == "USD",
               let published = OwnerFilingCheckValidator.timestamp(release.item.publishedAt, dateAllowed: true),
               let quarterEnd = OwnerFinancialHistory.calendarDay(release.revenue.current.periodEnd) else { return nil }
-        let candidates = releases.compactMap { other -> (Self, OwnerFilingWatch.VerifiedBroadcomGuidance)? in
+        let candidates = releases.compactMap { other -> (Self, OwnerFilingWatch.VerifiedBroadcomGuidance, Date)? in
             guard other.item.eventId != release.item.eventId, let point = other.guidance,
                   point.targetPeriodEnd == release.revenue.current.periodEnd,
                   let issued = OwnerFilingCheckValidator.timestamp(other.item.publishedAt, dateAllowed: true),
                   issued < published, issued < quarterEnd else { return nil }
-            return (other, point)
+            return (other, point, issued)
         }
-        guard let first = candidates.first,
-              Set(candidates.map(\.1.approximateRevenueMillions)).count == 1 else { return nil }
-        return GuidanceComparison(actualMillions: release.revenue.current.amountMillions, guidedMillions: first.1.approximateRevenueMillions,
-                                  periodEnd: release.revenue.current.periodEnd, guidancePublishedAt: first.0.item.publishedAt,
-                                  guidanceExhibit: first.1.exhibit)
+        guard Set(candidates.map(\.1.approximateRevenueMillions)).count == 1,
+              let recent = candidates.max(by: { ($0.2, $0.0.id) < ($1.2, $1.0.id) }) else { return nil }
+        return GuidanceComparison(actualMillions: release.revenue.current.amountMillions, guidedMillions: recent.1.approximateRevenueMillions,
+                                  periodEnd: release.revenue.current.periodEnd, guidancePublishedAt: recent.0.item.publishedAt,
+                                  guidanceExhibit: recent.1.exhibit)
     }
 
     /// Two copies of one release disagree when any guidance field differs; retrieval metadata may differ.
     static func guidanceConflicts(_ first: OwnerFilingWatch.BroadcomGuidanceWire?, _ second: OwnerFilingWatch.BroadcomGuidanceWire?) -> Bool {
         guard let first, let second else { return false }
-        func number(_ value: String?) -> Decimal? { value.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) } }
-        return first.exhibitUrl != second.exhibitUrl || first.currency != second.currency
+        func number(_ value: String?) -> Decimal? {
+            guard let value, value.range(of: #"\A[0-9]{1,7}(?:\.[0-9]{1,3})?\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        return first.schemaVersion != second.schemaVersion || first.exhibitUrl != second.exhibitUrl || first.currency != second.currency
             || first.reportedPeriodEnd != second.reportedPeriodEnd || first.targetPeriodEnd != second.targetPeriodEnd
             || first.fiscalYear != second.fiscalYear || first.fiscalQuarter != second.fiscalQuarter
             || number(first.approximateRevenueMillions) != number(second.approximateRevenueMillions)
@@ -181,6 +184,7 @@ struct IssuerEarningsRelease: Identifiable {
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
         var conflicted = Set<String>()
+        var guidanceWires: [String: OwnerFilingWatch.BroadcomGuidanceWire] = [:]
         for item in filed + (watch?.items ?? []) {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
                   let revenue = item.verifiedRevenue(now: now) else { continue }
@@ -195,10 +199,11 @@ struct IssuerEarningsRelease: Identifiable {
                     && revenue.exhibit == previous.revenue.exhibit && revenue.currency == previous.revenue.currency
                     && revenue.current == previous.revenue.current && revenue.prior == previous.revenue.prior {
                     // Archive and monitor copies of one release: a guidance conflict drops only the guidance.
-                    if guidanceConflicts(previous.item.reportedGuidance, item.reportedGuidance)
+                    if guidanceConflicts(guidanceWires[item.eventId], item.reportedGuidance)
                         || (previous.guidance != nil && guidance != nil && previous.guidance != guidance) {
                         conflicted.insert(item.eventId)
                     }
+                    if guidanceWires[item.eventId] == nil { guidanceWires[item.eventId] = item.reportedGuidance }
                     let merged = conflicted.contains(item.eventId) ? nil : previous.guidance ?? guidance
                     byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
                                          eps: previous.eps ?? eps, outlook: previous.outlook ?? outlook, guidance: merged)
@@ -206,6 +211,7 @@ struct IssuerEarningsRelease: Identifiable {
                 }
                 guard later > earlier else { continue }
             }
+            if guidanceWires[item.eventId] == nil { guidanceWires[item.eventId] = item.reportedGuidance }
             byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook, guidance: guidance)
         }
         let all = Array(byQuarter.values)
@@ -519,7 +525,6 @@ private struct BroadcomOutlookSection: View {
             Text("For the quarter ending \(ResearchDate.display(guidance.targetPeriodEnd)).").font(.caption).foregroundStyle(Palette.muted)
             if let margin = guidance.nonGAAPOperatingMargin {
                 LabeledContent("Non-GAAP operating margin", value: "about \(margin.formatted(.number.precision(.fractionLength(0...3)).locale(locale)))%")
-                Text("A non-GAAP forecast, not compared with reported GAAP results.").font(.caption).foregroundStyle(Palette.muted)
             }
             if IssuerEarningsRelease.expired(guidance, now: .now) {
                 Text("This forecast’s quarter has ended. It’s kept, with its date, for research.").font(.caption).foregroundStyle(Palette.muted)

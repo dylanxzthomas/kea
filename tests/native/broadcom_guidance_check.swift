@@ -119,6 +119,9 @@ import Foundation
         var bare = q2Raw
         bare.removeValue(forKey: "reported_guidance")
         precondition(pick([bare, q2Raw, q3Raw], "2026-08-02")!.priorGuidance == comparison)
+        precondition(pick([bare, q2Raw, unverified, q3Raw], "2026-05-03")!.guidance == nil)
+        precondition(pick([q2Raw, guidance(q2Raw, "approximate_revenue_millions", "29400invalid"), q3Raw], "2026-05-03")!.guidance == nil)
+        precondition(pick([q2Raw, guidance(q2Raw, "schema_version", "different-guidance"), q3Raw], "2026-05-03")!.guidance == nil)
 
         // Non-USD guidance never verifies, so there's nothing to compare.
         let euro = try releases([q3Raw, guidance(q2Raw, "currency", "EUR")])
