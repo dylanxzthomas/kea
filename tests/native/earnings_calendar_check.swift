@@ -401,6 +401,21 @@ import Foundation
         precondition(nextDell.target.dilutedEPS == (Decimal(610) / 100)...(Decimal(610) / 100))
         precondition(IssuerEarningsPeriod.forCompany(dellCompany).first?.documents.first?.url.lastPathComponent == "Q2_FY27_Transcript.pdf")
 
+        let lam = histories["0000707549:LRCX:Nasdaq"]!.listing
+        let lamCompany = ResearchCompany(symbol: lam.symbol, name: lam.name, cik: lam.cik)
+        let lamItems = IncludedListedEarnings.verified(earnings[lam.id]!, for: lam, now: now)
+        let lamReports = IssuerEarningsRelease.recent(for: lamCompany, history: nil, watch: nil, now: now, listedArchive: lamItems)
+        precondition(lamReports.map(\.revenue.current.periodEnd) == ["2026-09-27", "2026-06-28", "2026-03-29", "2025-12-28"])
+        let september = lamReports[0]
+        precondition(september.revenue.current.amountMillions == Decimal(string: "8219.418"))
+        precondition(september.revenue.prior.amountMillions == Decimal(string: "5324.173"))
+        precondition(september.eps?.current.amount == Decimal(string: "2.19"))
+        let previousLamOutlook = LamResearchPublishedOutlook.comparison(for: september)!
+        precondition(previousLamOutlook.forecastMillions == 7_700...8_500 && previousLamOutlook.eps?.position == "Within")
+        precondition(previousLamOutlook.exhibit.lastPathComponent == "lrcx_exhibitx991xq4x2026.htm")
+        precondition(LamResearchPublishedOutlook.next(for: september)?.target.revenueMillions == 8_200...9_000)
+        precondition(IssuerEarningsPeriod.forCompany(lamCompany).first?.documents.first?.url.lastPathComponent == "event105")
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)

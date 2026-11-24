@@ -165,6 +165,41 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_lam_earnings_uses_year_ago_quarter_and_gaap_diluted_eps(self):
+        source = _source("0000707549", published_at="2026-07-29")
+
+        def row(*cells):
+            return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+
+        def values(label, *amounts, dollars=False):
+            cells = tuple(cell for value in amounts for cell in (("$", value) if dollars else (value,)))
+            return row(label, *cells)
+
+        table = "".join((
+            row("Three Months Ended", "Twelve Months Ended"),
+            row("June 28,<br>2026", "March 29,<br>2026", "June 29,<br>2025", "June 28,<br>2026", "June 29,<br>2025"),
+            values("Revenue", "6,722,238", "5,841,488", "5,171,393", "23,232,690", "18,435,591", dollars=True),
+            values("Cost of goods sold", "3,243,498", "2,930,961", "2,581,684", "11,507,382", "9,456,532"),
+            values("Gross margin", "3,478,740", "2,910,527", "2,589,709", "11,725,308", "8,979,059"),
+            values("Net income", "2,277,282", "1,825,460", "1,720,088", "7,265,396", "5,358,217", dollars=True),
+            row("Net income per share:"), values("Diluted", "1.81", "1.45", "1.35", "5.76", "4.15", dollars=True),
+            row("Number of shares used in per share calculations:"),
+            values("Diluted", "1,256,032", "1,257,325", "1,276,933", "1,261,102", "1,290,142"),
+        ))
+        original = ("<p>LAM RESEARCH CORPORATION</p><p>CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS</p>"
+                    "<p>(in thousands, except per share data and percentages)</p>"
+                    f"<table>{table}</table><p>LAM RESEARCH CORPORATION</p>")
+
+        def read(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        report = read(original)
+        self.assertEqual((report.current.amount, report.prior.amount), (Decimal("6722.238"), Decimal("5171.393")))
+        self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount), (Decimal("1.81"), Decimal("1.35")))
+        self.assertIsNone(read(original.replace("June 29,<br>2025", "June 28,<br>2025", 1)))
+        self.assertIsNone(read(original.replace("6,722,238", "6,722,239")))
+        self.assertIsNone(read(original.replace(">1.81<", ">1.98<")).diluted_eps)
+
     def test_hpe_edgar_release_uses_gaap_diluted_numerator_and_year_ago_column(self):
         source = _source("0001645590", published_at="2026-11-20")
         issuer = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"

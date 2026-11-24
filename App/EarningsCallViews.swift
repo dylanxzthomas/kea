@@ -91,6 +91,15 @@ struct IssuerEarningsPeriod: Identifiable {
                 ], filedDocuments: [.init(title: "Issuer webcast replay",
                     url: URL(string: "https://event.webcasts.com/starthere.jsp?ei=1747660&tp_key=82c5169428")!)]),
             ]
+        case ("LRCX", "0000707549"):
+            return [
+                .init("Fiscal 2027 Q1", date: "2026-10-21", origin: "investor.lamresearch.com", reportedEnd: "2026-09-27", paths: [
+                    ("Call replay and transcript", "events/event105/"),
+                ]),
+                .init("Fiscal 2026 Q4", date: "2026-07-29", origin: "investor.lamresearch.com", reportedEnd: "2026-06-28", paths: [
+                    ("Call replay and presentation", "events?item=95"),
+                ]),
+            ]
         case ("HPE", "0001645590"):
             return [
                 .init("Fiscal 2026 Q4", date: "2026-11-23", origin: "www.hpe.com", reportedEnd: "2026-10-31", paths: [
@@ -546,6 +555,35 @@ enum DellPublishedOutlook {
     }
 }
 
+enum LamResearchPublishedOutlook {
+    private static let sources = [
+        PublishedManagementOutlookSource(symbol: "LRCX", cik: "0000707549", "0000707549-26-000006", filename: "lrcx_exhibitx991xq2x2026.htm",
+            issued: "2026-01-28", reportedEnd: "2025-12-28", targetEnd: "2026-03-29",
+            sha256: "7fd5d8dfb855437a78085527a914f55e8d41092f8ca8f881b55932a9dea9ffe9",
+            target: .init("Fiscal 2026 Q3", revenue: 5_400...6_000, epsCents: 125...145)),
+        PublishedManagementOutlookSource(symbol: "LRCX", cik: "0000707549", "0000707549-26-000020", filename: "lrcx_exhibitx991xq3x2026.htm",
+            issued: "2026-04-22", reportedEnd: "2026-03-29", targetEnd: "2026-06-28",
+            sha256: "4d55eb12ffe677c3a71a2a92ec1facb2452eebdcbaa48667cadf56ccd1fb637d",
+            target: .init("Fiscal 2026 Q4", revenue: 6_200...7_000, epsCents: 150...180)),
+        PublishedManagementOutlookSource(symbol: "LRCX", cik: "0000707549", "0000707549-26-000033", filename: "lrcx_exhibitx991xq4x2026.htm",
+            issued: "2026-07-29", reportedEnd: "2026-06-28", targetEnd: "2026-09-27",
+            sha256: "fe93792b205444e4b03995e557cc7d69ae83060baf2e68e21c1233cd1dd5cee9",
+            target: .init("Fiscal 2027 Q1", revenue: 7_700...8_500, epsCents: 200...230)),
+        PublishedManagementOutlookSource(symbol: "LRCX", cik: "0000707549", "0000707549-26-000052", filename: "lrcx_exhibitx991xq1x2027.htm",
+            issued: "2026-10-21", reportedEnd: "2026-09-27", targetEnd: "2026-12-27",
+            sha256: "3dce9787cf791341512f599c7296f58fc00f9646015e1a8162343811ad9c1eb3",
+            target: .init("Fiscal 2027 Q2", revenue: 8_200...9_000, epsCents: 218...248)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -883,7 +921,8 @@ private struct EarningsDocumentReader: View {
                     actualRevenueUSD: revenue.current.amountMillions * 1_000_000) : nil
             }
             if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
-                ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected) ?? listedComparison {
+                ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
+                ?? LamResearchPublishedOutlook.comparison(for: selected) ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
@@ -896,6 +935,8 @@ private struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "HPE", accessibilityID: "company.earnings.hpeOutlook")
             } else if let outlook = DellPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Dell", accessibilityID: "company.earnings.dellOutlook")
+            } else if let outlook = LamResearchPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: "Lam Research", accessibilityID: "company.earnings.lamOutlook")
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }

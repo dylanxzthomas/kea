@@ -19,11 +19,12 @@ _ZSCALER = "0001713683"
 _ANALOG_DEVICES = "0000006281"
 _HPE = "0001645590"
 _DELL = "0001571996"
+_LAM_RESEARCH = "0000707549"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
     "ADI": (_ANALOG_DEVICES, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
-    "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "ZS": (_ZSCALER, "Nasdaq"),
+    "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
 _HPE_HEADING = "Condensed Consolidated Statements of Earnings"
@@ -33,6 +34,10 @@ _DELL_COMPANY = "DELL TECHNOLOGIES INC."
 _DELL_HEADING = "Condensed Consolidated Statements of Income and Related Financial Highlights"
 _DELL_UNITS = "(in millions, except per share amounts and percentages; unaudited)"
 _DELL_PERIOD = "Three Months Ended"
+_LAM_COMPANY = "LAM RESEARCH CORPORATION"
+_LAM_HEADING = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
+_LAM_UNITS = "(in thousands, except per share data and percentages)"
+_LAM_PERIOD = "Three Months Ended"
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -44,6 +49,7 @@ _STATEMENTS = {
     _ANALOG_DEVICES: ("ANALOG DEVICES, INC.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
     _HPE: (_HPE_COMPANY, _HPE_HEADING, "Net revenue"),
     _DELL: (_DELL_COMPANY, _DELL_HEADING, "Total net revenue"),
+    _LAM_RESEARCH: (_LAM_COMPANY, _LAM_HEADING, "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1247,6 +1253,68 @@ def _dell_headline(visible):
     return _DELL_PERIOD, current, prior, "USD", _confirmed_eps(ends, diluted, net, counts, "USD", current_index=0)
 
 
+def _lam_research_headline(visible):
+    rows = [tuple(field.strip() for field in line.split("\t") if field.strip()) for line in visible.splitlines()]
+    rows = [row for row in rows if row]
+    starts = [index for index in range(len(rows) - 4)
+              if rows[index:index + 3] == [(_LAM_COMPANY,), (_LAM_HEADING,), (_LAM_UNITS,)]]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("The original Lam Research income statement and its units are required.")
+    start = starts[0] + 3
+    try:
+        original = rows[start:rows.index((_LAM_COMPANY,), start)]
+        group = original.index(next(row for row in original if row[0] == _LAM_PERIOD))
+        sections = {title: original.index((title,)) for title in ("Net income per share:", "Number of shares used in per share calculations:")}
+    except (StopIteration, ValueError):
+        raise _UnprovedHeadline("The original Lam Research quarter and share figures are required.") from None
+    heading = original[group]
+    if heading not in {(_LAM_PERIOD,), (_LAM_PERIOD, "Six Months Ended"),
+                       (_LAM_PERIOD, "Nine Months Ended"), (_LAM_PERIOD, "Twelve Months Ended")}:
+        raise _UnprovedHeadline("Lam Research must name the original quarterly columns.")
+    count = 3 if len(heading) == 1 else 5
+    first_revenue = next((i for i, row in enumerate(original) if row[0] == "Revenue"), -1)
+    eps_start, shares_start = sections["Net income per share:"], sections["Number of shares used in per share calculations:"]
+    if not group < first_revenue < eps_start < shares_start:
+        raise _UnprovedHeadline("The original Lam Research statements have shifted.")
+    printed = " ".join(cell for row in original[group + 1:first_revenue] for cell in row)
+    printed = re.sub(r"\s*\((?:unaudited|1)\)", "", printed)
+    date_pattern = _MONTH + r" ([1-9][0-9]?), ([0-9]{4})"
+    if not re.fullmatch(rf"{date_pattern}(?: {date_pattern}){{{count - 1}}}", printed):
+        raise _UnprovedHeadline("Each Lam Research statement column must have a complete original date.")
+    dates = tuple(date(int(year), _MONTHS.index(month) + 1, int(day))
+                  for month, day, year in re.findall(date_pattern, printed))
+    if not 75 <= (dates[0] - dates[1]).days <= 105 or (count == 5 and dates[3:] != (dates[0], dates[2])):
+        raise _UnprovedHeadline("The Lam Research statement must separate quarter and cumulative dates.")
+    indices = (0, 2)
+    ends = tuple(dates[index] for index in indices)
+
+    def amounts(rows, label, *, dollars=False, pattern=_AMOUNT):
+        matches = [row[1:] for row in rows if row[0] == label]
+        if len(matches) != 1:
+            raise _UnprovedHeadline("The reported Lam Research line is ambiguous.")
+        cells = matches[0]
+        if dollars and (len(cells) != 2 * count or cells[::2] != ("$",) * count):
+            raise _UnprovedHeadline("The reported Lam Research line must use printed US dollars.")
+        values = cells[1::2] if dollars else cells
+        if len(values) != count or not all(pattern.fullmatch(value) for value in values):
+            raise _UnprovedHeadline("The reported Lam Research values must match the original columns.")
+        return tuple(Decimal(value.replace(",", "")) for value in values)
+
+    operations = original[first_revenue:eps_start]
+    revenue = amounts(operations, "Revenue", dollars=True)
+    cost = amounts(operations, "Cost of goods sold")
+    gross = amounts(operations, "Gross margin")
+    if any(total <= 0 or total - expense != profit for total, expense, profit in zip(revenue, cost, gross, strict=True)):
+        raise _UnprovedHeadline("Lam Research's original consolidated gross margin does not reconcile.")
+    current, prior = _quarter_pair(ends, tuple(revenue[index] / 1_000 for index in indices), current_index=0)
+    net = amounts(operations, "Net income", dollars=True)
+    eps = amounts(original[eps_start:shares_start], "Diluted", dollars=True, pattern=_PER_SHARE_AMOUNT)
+    diluted = amounts(original[shares_start:], "Diluted")
+    verified_eps = _confirmed_eps(ends, tuple(eps[i] for i in indices), tuple(net[i] for i in indices),
+                                  tuple(diluted[i] for i in indices), "USD", current_index=0)
+    return _LAM_PERIOD, current, prior, "USD", verified_eps
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1255,7 +1323,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1266,6 +1334,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _hpe_headline(visible)
         elif cik == _DELL:
             label, current, prior, currency, eps = _dell_headline(visible)
+        elif cik == _LAM_RESEARCH:
+            label, current, prior, currency, eps = _lam_research_headline(visible)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1289,7 +1359,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         income = _alphabet_operating_income(parser) if cik == _ALPHABET else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
                                 label, current, prior, 1_000_000, currency,
-                                {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS}.get(cik) or parser.unit_label,
+                                {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:
         return None
