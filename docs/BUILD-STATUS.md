@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+HPE’s earnings reader compares reported revenue and GAAP diluted EPS with the earlier management ranges for the same quarter. The signed-out simulator confirmed October revenue landed within the range while EPS exceeded it, switched to the July quarter and confirmed revenue exceeded its range by USD 113 million. It opened both earlier SEC exhibits and the issuer’s webcast. October’s release also provides separate fiscal 2027 first-quarter and full-year forecasts. The comparison is available for the reviewed releases. [October quarter](https://www.sec.gov/Archives/edgar/data/1645590/000164559026000097/ex-991x11232026x8k.htm) · [July quarter](https://www.sec.gov/Archives/edgar/data/1645590/000164559026000078/ex-991x922026x8k.htm) · [April quarter](https://www.sec.gov/Archives/edgar/data/1645590/000164559026000052/ex-991x612026x8k.htm)
+
 The sourced audio briefing adds chapter skipping and Play from here in the transcript. The iPhone simulator skipped while paused, restarted at the selected chapter and kept the original filing links available. The simulator logged an audio-session main-thread warning. Locked-phone playback and car controls still need physical verification.
 
 Spotify’s included history adds six standalone IFRS quarters in EUR, with links to the original Form 6-Ks. The signed-out simulator opened the September 2026 quarter at EUR 4.97 billion with EUR 2.48 diluted EPS, opened its original report, then switched to the annual series and its Form 20-F. The importer verifies which columns report a standalone quarter and reconciles gross profit, operating income and net income. [Spotify September interim report](https://www.sec.gov/Archives/edgar/data/1639920/000162828026066889/spot-20260930x6xk.htm)

@@ -349,6 +349,34 @@ import Foundation
         precondition(EarningsCalendarEvent.latestFiledResult(crowdStrike, now: earlier) { growth(crowdStrike, $0) }?.periodEnd != "2026-10-31")
 
         let earnings = IncludedListedEarnings.decode(try Data(contentsOf: root.appendingPathComponent("Listed-earnings.json")))
+        let hpe = histories["0001645590:HPE:NYSE"]!.listing
+        let hpeItems = IncludedListedEarnings.verified(earnings[hpe.id]!, for: hpe, now: now)
+        let hpeReports = IssuerEarningsRelease.recent(for: .init(symbol: hpe.symbol, name: hpe.name, cik: hpe.cik),
+                                                       history: nil, watch: nil, now: now, listedArchive: hpeItems)
+        let itsQ4 = hpeReports[0]
+        let q4Outlook = HPEPublishedOutlook.comparison(for: itsQ4)!
+        precondition(q4Outlook.actualMillions == 14_547 && q4Outlook.forecastMillions == 13_900...14_800)
+        precondition(q4Outlook.differenceFromRange == 0 && q4Outlook.eps?.actual == Decimal(126) / 100)
+        precondition(q4Outlook.eps?.position == "Above" && q4Outlook.exhibit.lastPathComponent == "ex-991x922026x8k.htm")
+        let nextHPE = HPEPublishedOutlook.next(for: itsQ4)!
+        precondition(nextHPE.target.label == "Fiscal 2027 Q1" && nextHPE.target.revenueMillions == 14_000...14_600)
+        precondition(nextHPE.target.dilutedEPS == (Decimal(88) / 100)...(Decimal(98) / 100))
+        precondition(nextHPE.annual?.revenueMillions == 59_400...63_100)
+        precondition(nextHPE.annual?.dilutedEPS == (Decimal(368) / 100)...(Decimal(398) / 100))
+        let q3Outlook = HPEPublishedOutlook.comparison(for: hpeReports[1])!
+        precondition(q3Outlook.differenceFromRange == 113 && q3Outlook.eps?.actual == Decimal(106) / 100)
+        precondition(q3Outlook.issuedAt == "2026-06-01" && q3Outlook.exhibit.lastPathComponent == "ex-991x612026x8k.htm")
+        precondition(HPEPublishedOutlook.comparison(for: hpeReports[2]) == nil)
+        let q4Revenue = itsQ4.revenue
+        let changedRevenue = OwnerFilingWatch.VerifiedRevenue(current: q4Revenue.current, prior: q4Revenue.prior,
+            changePercent: q4Revenue.changePercent, currency: q4Revenue.currency, exhibit: q4Revenue.exhibit,
+            sourceSHA256: String(repeating: "a", count: 64))
+        let changedRelease = IssuerEarningsRelease(item: itsQ4.item, revenue: changedRevenue, eps: itsQ4.eps, outlook: nil)
+        precondition(HPEPublishedOutlook.comparison(for: changedRelease) == nil && HPEPublishedOutlook.next(for: changedRelease) == nil)
+        let revenueOnly = IssuerEarningsRelease(item: itsQ4.item, revenue: q4Revenue, eps: nil, outlook: nil)
+        precondition(HPEPublishedOutlook.comparison(for: revenueOnly)?.eps == nil)
+        precondition(HPEPublishedOutlook.comparison(for: revenueOnly)?.actualMillions == 14_547)
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)
