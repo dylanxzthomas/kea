@@ -613,6 +613,8 @@ private struct IncludedSECListingReader: View {
                 } else if let latest {
                     figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
                 }
+                CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
+                    .id(listing.id)
                 IncludedListingHistoryLink(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing)
                 IncludedListingSourcesLink(listing: listing)
@@ -1868,6 +1870,8 @@ private struct SECListingReader: View {
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 listedEarningsSummary
+                CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
+                    .id(listing.id)
                 SECListingFollowControl(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing)
                 switch state {
@@ -2538,6 +2542,10 @@ struct CompanyHub: View {
         if !priceLeads { latestReport(lead: true) }
         market
         if priceLeads { latestReport(lead: false) }
+        if !isDemo {
+            CompanyPositionsEntry(context: .init(company: company))
+                .id("\(company.symbol)|\(company.cik)|\(portfolioShown)")
+        }
         overviewActions
         if isDemo {
             business

@@ -887,6 +887,57 @@ struct PositionsByStock {
     }
 }
 
+struct CompanyPositionContext {
+    let company: ResearchCompany
+    var listing: SECListing? = nil
+
+    struct Manual: Identifiable {
+        let portfolioID: String
+        let name: String
+        let position: PortfolioPosition
+        var id: String { portfolioID }
+    }
+
+    func manual(_ portfolios: [NamedPortfolio], directory: [ResearchCompany]) -> [Manual] {
+        let confirmed = directory.contains { $0.symbol == company.symbol && $0.cik == company.cik }
+        let included = IncludedReportedScreens.exactListings(symbol: company.symbol).filter { $0.cik == company.cik }
+        let venueIsKnown = listing.map { exact in included.count == 1 && included.first?.id == exact.id } ?? true
+        return portfolios.compactMap { portfolio in
+            let position = portfolio.positions.first { row in
+                guard row.valid, row.symbol == company.symbol else { return false }
+                if let recorded = row.listing {
+                    guard recorded.cik == company.cik else { return false }
+                    if let listing { return listing.id == recorded.id }
+                    return included.isEmpty || included.contains { $0.id == recorded.id }
+                }
+                return confirmed && venueIsKnown
+            }
+            return position.map { .init(portfolioID: portfolio.id, name: portfolio.name, position: $0) }
+        }
+    }
+
+    func linked(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> [PositionsByStock.Lot] {
+        accounts.flatMap { account in
+            (account.positions ?? []).compactMap { position in
+                guard matches(position, directory: directory),
+                      let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
+                      !shares.isNaN else { return nil }
+                return .init(accountID: account.id, accountName: account.name, position: position, shares: shares, mark: nil)
+            }
+        }
+    }
+
+    private func matches(_ position: BrokeragePortfolioReceipt.Position, directory: [ResearchCompany]) -> Bool {
+        if let known = position.researchCompany(in: directory) {
+            return known.symbol == company.symbol && known.cik == company.cik
+                && (listing.map { $0.exchange == position.secExchange } ?? true)
+        }
+        guard let listing, listing.cik == company.cik,
+              let held = position.heldSECListing(outside: directory) else { return false }
+        return HeldSECListing(symbol: listing.symbol, exchange: listing.exchange).id == held.id
+    }
+}
+
 /// USD stock exposure from fully priced, exact listings, netted within each ticker.
 struct LinkedStockExposure {
     struct Holding: Identifiable {
@@ -921,6 +972,185 @@ struct LinkedStockExposure {
 }
 
 #if os(iOS)
+struct CompanyPositionsEntry: View {
+    let context: CompanyPositionContext
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var showPositions = false
+    @State private var book = PositionBook()
+
+    private var directory: [ResearchCompany] {
+        owner.isConnected && !owner.companies.isEmpty ? owner.companies : store.companies
+    }
+
+    var body: some View {
+        Group {
+            if store.mode != .demo && (owner.isConnected || !context.manual(book.portfolios, directory: directory).isEmpty) {
+                Button {
+                    showPositions = true
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Your positions").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                            Text("Shares and cost by account").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("company.yourPositions")
+                .sheet(isPresented: $showPositions, onDismiss: refreshBook) {
+                    NavigationStack {
+                        CompanyPositionsSheet(context: context)
+                    }
+                }
+            }
+        }
+        .onAppear(perform: refreshBook)
+    }
+
+    private func refreshBook() {
+        book = PositionBook()
+    }
+}
+
+private struct CompanyPositionsSheet: View {
+    let context: CompanyPositionContext
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var book = PositionBook()
+    @State private var receipt: BrokeragePortfolioReceipt?
+    @State private var receiptSession: UUID?
+    @State private var phase = Phase.idle
+    @State private var retry = 0
+
+    private enum Phase { case idle, loading, loaded, failed }
+    private struct ReadKey: Equatable {
+        let session: UUID
+        let connected: Bool
+        let attempt: Int
+    }
+
+    private var directory: [ResearchCompany] {
+        owner.isConnected && !owner.companies.isEmpty ? owner.companies : store.companies
+    }
+
+    var body: some View {
+        let manual = context.manual(book.portfolios, directory: directory)
+        let currentReceipt = owner.isConnected && receiptSession == owner.sessionID ? receipt : nil
+        let accounts = currentReceipt?.accounts ?? []
+        let linked = context.linked(accounts, directory: directory)
+        let dates = Dictionary(uniqueKeysWithValues: accounts.compactMap { account in
+            account.positionsAsOf.map { (account.id, $0) }
+        })
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(context.company.name).font(.display(.title2))
+                if !linked.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeader(title: "Brokerage accounts", detail: currentReceipt?.source)
+                        ForEach(linked) { lot in
+                            let cost = lot.position.averageCost.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+                            position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
+                                     date: dates[lot.accountID])
+                                .accessibilityIdentifier("company.position.linked")
+                        }
+                    }
+                }
+                if !manual.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeader(title: "Manual portfolios", detail: nil)
+                        ForEach(manual) { item in
+                            position(item.name, shares: item.position.shares, cost: item.position.averageCost,
+                                     currency: item.position.currency, date: nil)
+                                .accessibilityIdentifier("company.position.manual")
+                        }
+                    }
+                }
+                if book.loadError {
+                    Text("Kea couldn’t read your manual portfolios.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                if owner.isConnected {
+                    switch phase {
+                    case .idle, .loading:
+                        ProgressView("Checking brokerage accounts")
+                    case .failed:
+                        Text("Kea couldn’t check brokerage accounts.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                    case .loaded:
+                        if currentReceipt?.status == .unavailable {
+                            Text("Brokerage positions are currently unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                        } else if currentReceipt?.status == .available, !accounts.isEmpty, linked.isEmpty {
+                            Text("No linked position matched this stock.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        } else if manual.isEmpty && !book.loadError {
+                            Text("Add shares in Portfolio or link a brokerage to see them here.")
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                }
+                Button("Open Portfolio") {
+                    dismiss()
+                    router.portfolio.removeAll()
+                    router.show(.portfolio)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(20)
+            .readableWidth()
+        }
+        .navigationTitle("\(context.company.symbol) positions")
+        .navigationBarTitleDisplayMode(.inline)
+        .canvasBackground()
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .task(id: ReadKey(session: owner.sessionID, connected: owner.isConnected, attempt: retry)) {
+            await refreshLinked()
+        }
+    }
+
+    private func position(_ name: String, shares: Decimal, cost: Decimal?, currency: String?, date: String?) -> some View {
+        let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(name).font(.kea(.headline))
+            LabeledContent("Shares", value: shares.formatted(digits)).monospacedDigit()
+            if let cost, let currency {
+                LabeledContent("Average cost per share", value: "\(currency) \(cost.formatted(digits))").monospacedDigit()
+            }
+            if let date {
+                Text("As of \(ResearchDate.displayWithTimeZone(date))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            Hairline()
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func refreshLinked() async {
+        guard !Task.isCancelled else { return }
+        receipt = nil
+        receiptSession = nil
+        guard owner.isConnected else { phase = .idle; return }
+        let session = owner.sessionID
+        phase = .loading
+        do {
+            let loaded = try await owner.readBrokeragePortfolio()
+            guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
+            receipt = loaded
+            receiptSession = session
+            phase = .loaded
+        } catch {
+            guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
+            phase = .failed
+        }
+    }
+}
+
 // BEGIN FOUNDATION PORTFOLIO CHANGES
 /// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
 /// selected accounts or the open manual portfolio only. Only tickers, exchanges and issuer CIKs: never an

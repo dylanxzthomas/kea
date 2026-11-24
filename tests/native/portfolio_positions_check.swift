@@ -99,7 +99,49 @@ import Foundation
         try verifyCompleteReplacement(at: dir)
         try verifyQuickAdd(at: dir)
         try verifyListedPosition(at: dir)
-        print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+        verifyCompanyPositions()
+        print("Portfolio migrations, separate positions, exact company matching, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyCompanyPositions() {
+        let directory = ResearchCompany.initial
+        let alphabet = directory.first { $0.symbol == "GOOG" }!
+        let google = CompanyPositionContext(company: alphabet)
+        let manualA = PortfolioPosition(symbol: "GOOG", shares: 2.75, averageCost: 200, currency: "USD")
+        let manualB = PortfolioPosition(symbol: "GOOG", shares: 0.25, averageCost: 212, currency: "USD")
+        let otherClass = PortfolioPosition(symbol: "GOOGL", shares: 12, averageCost: 198, currency: "USD")
+        let conflictingIssuer = SECListing(symbol: "GOOG", name: "Example issuer", cik: "0000000001", exchange: "Nasdaq")
+        let otherIssuer = PortfolioPosition(symbol: "GOOG", shares: 42, averageCost: nil, currency: "USD", listing: conflictingIssuer)
+        let portfolios = [NamedPortfolio(id: "a", name: "Manual A", positions: [manualA, otherClass]),
+                          NamedPortfolio(id: "b", name: "Manual B", positions: [manualB]),
+                          NamedPortfolio(id: "c", name: "Unrelated", positions: [otherIssuer])]
+        precondition(google.manual(portfolios, directory: directory).map(\.position) == [manualA, manualB])
+        precondition(google.manual(portfolios, directory: []).isEmpty)
+        let crowd = SECListing(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527", exchange: "Nasdaq")
+        let exact = CompanyPositionContext(company: .init(symbol: crowd.symbol, name: crowd.name, cik: crowd.cik), listing: crowd)
+        let recorded = PortfolioPosition(symbol: crowd.symbol, shares: 3, averageCost: nil, currency: "USD", listing: crowd)
+        let bare = PortfolioPosition(symbol: crowd.symbol, shares: 4, averageCost: nil, currency: "USD")
+        let exactBooks = [NamedPortfolio(id: "a", name: "Exact", positions: [recorded]),
+                          NamedPortfolio(id: "b", name: "Bare", positions: [bare])]
+        precondition(exact.manual(exactBooks, directory: directory).map(\.position) == [recorded])
+
+        func lot(_ id: String, _ symbol: String, _ exchange: String?, _ quantity: String) -> BrokeragePortfolioReceipt.Position {
+            .init(id: id, kind: .stock, ticker: symbol, name: symbol, exchange: exchange, quantity: quantity,
+                  averageCost: "12.50", currency: "USD")
+        }
+        func account(_ id: String, _ positions: [BrokeragePortfolioReceipt.Position]) -> BrokeragePortfolioReceipt.Account {
+            .init(id: id, name: "Brokerage \(id)", positionsAsOf: nil, cashAsOf: nil, positions: positions, cash: nil,
+                  unsupportedPositions: 0)
+        }
+        let first = account("a", [lot("ga", "GOOG", "XNAS", "-2.5"), lot("gc", "GOOGL", "XNAS", "7"),
+                                  lot("cr", "CRWD", "XNAS", "4.125")])
+        let second = account("b", [lot("gb", "GOOG", "XNGS", "3"), lot("gd", "GOOG", nil, "1000")])
+        let lots = google.linked([first, second], directory: directory)
+        precondition(lots.map(\.accountID) == ["a", "b"] && lots.map(\.shares) == [-2.5, 3])
+        precondition(exact.linked([first, second], directory: directory).map(\.shares) == [4.125])
+        let otherVenue = SECListing(symbol: crowd.symbol, name: crowd.name, cik: crowd.cik, exchange: "NYSE")
+        let other = CompanyPositionContext(company: exact.company, listing: otherVenue)
+        precondition(other.linked([first, second], directory: directory).isEmpty)
     }
 
     private static func verifyCompleteReplacement(at directory: URL) throws {

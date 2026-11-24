@@ -84,6 +84,7 @@ flowchart TD
     IncludedStock --> IncludedWatch["Follow on this iPhone · exact ticker, issuer and venue"]
     IncludedWatch --> Today
     IncludedStock --> AddPosition
+    IncludedStock --> StockPositions
     IncludedStock --> ListedHistory["40 included long-term histories · charts, statements and eligible DCF inputs"]
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
@@ -140,6 +141,7 @@ flowchart TD
     SearchSEC --> SECCompany["Verified SEC listing · original company profile and filings"]
     SECCompany --> ReportedChanges["What changed · matched periods and figures within one filing"]
     SECCompany --> ListedFollow["Follow filings · exact listing"]
+    SECCompany --> StockPositions
     SECCompany --> ListingFinancials["Listed financials · annual, quarterly and as-filed statements"]
     ListingFinancials --> DCF
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
@@ -149,6 +151,8 @@ flowchart TD
     Compare --> ComparisonSEC
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
+    Hub --> StockPositions["Your positions · shares and average cost by account"]
+    StockPositions --> Portfolio
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]

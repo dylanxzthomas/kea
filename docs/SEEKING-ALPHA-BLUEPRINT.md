@@ -47,6 +47,8 @@ On November 24, REA opened Seeking Alpha’s public Key Stats Comparison guide. 
 
 REA receipts `ev_51dc240a568f288c2463751d6cb8b20d0fa24e96d1896df99adcdb8336bfd530` for the guide and `ev_1b5dca3e02b8a8c71dcc15ee74c85ee6f66ca4192f2db74f8af46caed31032a9` for the public page.
 
+The supplied Robinhood screenshots show shares directly under each symbol in the positions list and a separate account area. Seeking Alpha’s public guides document consolidated linked portfolios and manual shares and purchase price. The Robinhood stock-page observation was signed out. Kea makes the exact holding available from the company itself. It shows an account’s share count and available average cost alongside the account name. A brokerage read starts when the reader opens Your positions. [Seeking Alpha brokerage linking](https://help.seekingalpha.com/premium/how-can-i-link-my-seeking-alpha-portfolio-with-my-broker) · [Seeking Alpha manual holdings](https://help.seekingalpha.com/how-can-i-input-the-amount-of-shares-i-have-bought-and-the-share-price-into-my-portfolio)
+
 The three public page receipts were `ev_b27b2521464e6df90ff898c3c3fcc292aa19cb19b025aa835c4a4602e400639c`, `ev_a0bbbcc6c7f705139f9397f9c3e5a518c59f509aaa91760328d3355f0b7a0b6a` and `ev_24c43ab53536a7cb5b00f2b807fefda48ebb2a0c3b0a60acc48b629df0606c02`.
 
 ## 1. The useful starting architecture
