@@ -122,6 +122,8 @@ flowchart TD
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
+    ReleaseArchive --> ManagementOutlook["Management outlook · dated target quarter, revenue, margin and assumptions"]
+    ManagementOutlook --> Evidence
     Calls --> ReportingReminder
     Research --> Estimates["Earnings and estimates · reported EPS and optional attributed analyst coverage"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]

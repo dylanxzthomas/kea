@@ -14,7 +14,9 @@ import stat
 
 from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
-from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline
+from .earnings_headline import (
+    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline, verified_outlook,
+)
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
 from .owner_filing_watch import _sec_notice_kinds, _verified_eps
 from .planned_source_acquisition import _unique_exhibit
@@ -34,6 +36,7 @@ def _item(symbol, filing, report):
     return {"symbol": symbol, "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
             "source_url": filing.document_url(filing.primary_filename), "status": "filing_available", "version_id": None,
             "notice_kind": "earnings_release", "reported_revenue": figures["revenue"],
+            **({"reported_outlook": figures["outlook"]} if "outlook" in figures else {}),
             **({"reported_eps": figures["eps"]} if "eps" in figures else {})}
 
 
@@ -68,7 +71,9 @@ def _valid_item(item, cik, now):
     if not 0 <= (published.date() - ends[0]).days <= 90 or not 357 <= (ends[0] - ends[1]).days <= 372:
         return False
     eps = item.get("reported_eps")
-    return eps is None or _verified_eps(item, revenue, eps, now) is not None
+    outlook = item.get("reported_outlook")
+    return ((eps is None or _verified_eps(item, revenue, eps, now) is not None)
+            and (outlook is None or verified_outlook(item["symbol"], item["published_at"], revenue, outlook, now) is not None))
 
 
 def _read(directory, name, cik, now):
@@ -175,11 +180,21 @@ class OwnerEarningsArchive:
                 earlier = _stamp(existing["published_at"], allow_date=True)
                 later = _stamp(item["published_at"], allow_date=True)
                 if earlier >= later:
-                    if (existing["event_id"] == item["event_id"] and existing["reported_revenue"] == item["reported_revenue"]
-                            and "reported_eps" not in existing and "reported_eps" in item):
-                        pass  # A re-parse can add proved EPS while preserving the same capture clock.
-                    else:
+                    if existing["event_id"] != item["event_id"]:
                         return current
+                    additions = {}
+                    if (existing["reported_revenue"] == item["reported_revenue"]
+                            and "reported_eps" not in existing and "reported_eps" in item):
+                        additions["reported_eps"] = item["reported_eps"]
+                    old_revenue, new_revenue = existing["reported_revenue"], item["reported_revenue"]
+                    same_amounts = all(old_revenue[key] == new_revenue[key] for key in ("current", "prior"))
+                    if same_amounts and "reported_outlook" not in existing and (outlook := verified_outlook(
+                            item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)):
+                        # Independently acquired bytes can differ while the reported amounts and the exhibit are unchanged.
+                        additions["reported_outlook"] = outlook
+                    if not additions:
+                        return current
+                    item = {**existing, **additions}
             by_period[_period(item)] = item
             updated = [by_period[key] for key in sorted(by_period, reverse=True)[:_MAX_REPORTS]]
             if updated != current:

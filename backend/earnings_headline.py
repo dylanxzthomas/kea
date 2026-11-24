@@ -83,6 +83,18 @@ class ReportedDilutedEPS:
 
 
 @dataclass(frozen=True)
+class NVIDIAOutlook:
+    fiscal_year: int
+    fiscal_quarter: int
+    revenue_midpoint_millions: Decimal
+    revenue_tolerance_percent: Decimal
+    gross_margin_low: Decimal | None
+    gross_margin_high: Decimal | None
+    additional_week: bool
+    excludes_china_data_center_compute: bool
+
+
+@dataclass(frozen=True)
 class EarningsHeadline:
     source: IndexedDocument
     retrieved_at: str
@@ -95,6 +107,97 @@ class EarningsHeadline:
     currency: str | None
     unit_label: str
     diluted_eps: ReportedDilutedEPS | None = None
+    outlook: NVIDIAOutlook | None = None
+
+
+_QUARTER_ORDER = ("first", "second", "third", "fourth")
+_NVIDIA_OUTLOOK = re.compile(
+    r"NVIDIA['’]s outlook for the (first|second|third|fourth) quarter of fiscal ([0-9]{4})"
+    r"(, which includes an additional week,)? is as follows:"
+)
+_CHINA_EXCLUSION = "NVIDIA is not assuming any Data Center compute revenue from China in its outlook."
+_NVIDIA_REVENUE_GUIDANCE = re.compile(
+    r"Revenue is expected to be \$([0-9]{1,4}(?:\.[0-9]{1,3})?) billion, plus or minus ([0-9]{1,2}(?:\.[0-9]{1,3})?)%\."
+    r"( " + re.escape(_CHINA_EXCLUSION) + r")?"
+)
+_NVIDIA_MARGIN_GUIDANCE = re.compile(
+    r"GAAP and non-GAAP gross margins are expected to be between ([0-9]{1,2}(?:\.[0-9]{1,3})?)%"
+    r" and ([0-9]{1,2}(?:\.[0-9]{1,3})?)%\."
+)
+
+
+def _nvidia_outlook(visible, filed_year):
+    lines = visible.splitlines()
+    anchors = [index for index, line in enumerate(lines) if line == "Outlook"]
+    if len(anchors) != 1:
+        return None
+    start = anchors[0] + 1
+    limit = min(len(lines), start + 14)
+    end = next((index for index in range(start, limit) if lines[index] == "Highlights"), limit)
+    if start >= end or end == limit:
+        return None
+    heading = _NVIDIA_OUTLOOK.fullmatch(lines[start])
+    if heading is None:
+        return None
+    revenue_rows, margin_rows = [], []
+    for line in lines[start + 1:end]:
+        item = line.removeprefix("•").strip()
+        if item.startswith("Revenue is expected"):
+            revenue_rows.append(_NVIDIA_REVENUE_GUIDANCE.fullmatch(item))
+        if item.startswith("GAAP and non-GAAP gross margins"):
+            margin_rows.append(_NVIDIA_MARGIN_GUIDANCE.fullmatch(item))
+    if len(revenue_rows) != 1 or revenue_rows[0] is None:
+        return None
+    revenue = revenue_rows[0]
+    fiscal_year = int(heading[2])
+    midpoint = Decimal(revenue[1]) * 1000
+    tolerance = Decimal(revenue[2])
+    if not (filed_year <= fiscal_year <= filed_year + 1 and midpoint > 0 and 0 < tolerance <= 25):
+        return None
+    low, high = None, None
+    if len(margin_rows) == 1 and margin_rows[0] is not None:
+        lower, upper = (Decimal(field) for field in margin_rows[0].groups())
+        if 0 < lower <= upper <= 100:
+            low, high = lower, upper
+    return NVIDIAOutlook(fiscal_year, _QUARTER_ORDER.index(heading[1]) + 1, midpoint, tolerance,
+                         low, high, heading[3] is not None, revenue[3] is not None)
+
+
+def verified_outlook(symbol, published, revenue, outlook, now):
+    """An optional outlook must match the same original earnings document as the reported period."""
+    required = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "fiscal_year", "fiscal_quarter",
+                "reported_period_end", "revenue_midpoint_millions", "revenue_tolerance_percent", "gross_margin_low", "gross_margin_high",
+                "additional_week", "excludes_china_data_center_compute"}
+    if (symbol != "NVDA" or not isinstance(outlook, dict) or set(outlook) != required or not isinstance(revenue, dict)
+            or outlook["schema_version"] != "sec-nvidia-quarterly-outlook-v1" or outlook["currency"] not in (None, "USD")
+            or outlook["currency"] != revenue.get("currency")
+            or outlook["exhibit_url"] != revenue.get("exhibit_url")
+            or not isinstance(outlook["source_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", outlook["source_sha256"])
+            or not all(type(outlook[key]) is bool for key in ("additional_week", "excludes_china_data_center_compute"))
+            or not all(type(outlook[key]) is int for key in ("fiscal_year", "fiscal_quarter"))):
+        return None
+
+    def number(value):
+        if isinstance(value, str) and re.fullmatch(r"(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,4})?", value, re.ASCII):
+            return Decimal(value)
+        raise ValueError("The outlook amount must be an unambiguous decimal.")
+
+    try:
+        issued = _stamp(published, allow_date=True)
+        checked = _stamp(outlook["retrieved_at"])
+        reported_end = revenue["current"]["period_end"]
+        midpoint = number(outlook["revenue_midpoint_millions"])
+        tolerance = number(outlook["revenue_tolerance_percent"])
+        margins = (outlook["gross_margin_low"], outlook["gross_margin_high"])
+        if (outlook["reported_period_end"] != reported_end or not issued <= checked <= now
+                or not issued.year <= outlook["fiscal_year"] <= issued.year + 1
+                or not 1 <= outlook["fiscal_quarter"] <= 4 or not midpoint > 0 or not 0 < tolerance <= 25):
+            return None
+        if margins != (None, None) and not 0 < number(margins[0]) <= number(margins[1]) <= 100:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return outlook
 
 
 @dataclass(frozen=True)
@@ -615,8 +718,9 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
+        outlook = _nvidia_outlook(parser.visible_text(), filed.year) if cik == _NVIDIA else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label, eps)
+                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook)
     except ValueError:
         return None
 
@@ -636,4 +740,15 @@ def earnings_figures(report: EarningsHeadline) -> dict:
         for label, point in (("current", eps.current), ("prior", eps.prior)):
             encoded[label] = {"period_end": point.period_end.isoformat(), "amount_per_share": format(point.amount, "f")}
         figures["eps"] = encoded
+    if report.outlook is not None:
+        outlook = report.outlook
+        figures["outlook"] = {"schema_version": "sec-nvidia-quarterly-outlook-v1", **identity,
+                              "fiscal_year": outlook.fiscal_year, "fiscal_quarter": outlook.fiscal_quarter,
+                              "reported_period_end": report.current.period_end.isoformat(),
+                              "revenue_midpoint_millions": format(outlook.revenue_midpoint_millions, "f"),
+                              "revenue_tolerance_percent": format(outlook.revenue_tolerance_percent, "f"),
+                              "gross_margin_low": format(outlook.gross_margin_low, "f") if outlook.gross_margin_low is not None else None,
+                              "gross_margin_high": format(outlook.gross_margin_high, "f") if outlook.gross_margin_high is not None else None,
+                              "additional_week": outlook.additional_week,
+                              "excludes_china_data_center_compute": outlook.excludes_china_data_center_compute}
     return figures

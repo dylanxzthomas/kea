@@ -192,7 +192,11 @@ struct AutomatedFilingUpdates: View {
                 if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
                     releaseEPS(eps, item: item, sourceHash: release.sourceSHA256, showPeriods: true)
                 }
-                CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: release.exhibit)
+                if focus != nil, let outlook = item.verifiedOutlook(now: receiptReadAt) {
+                    IssuerOutlookSection(outlook: outlook, published: item.publishedAt)
+                } else {
+                    CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: release.exhibit)
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {

@@ -10,7 +10,10 @@ from backend.financial_history import OwnerFinancialHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_earnings_archive import OwnerEarningsArchive
 from backend.research_api import SECClient
-from tests.test_earnings_headline import _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _NVIDIA, _alphabet_statement, _nvidia_statement, _peer_statement, _response, _source
+from tests.test_earnings_headline import (
+    _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _NVIDIA, _OUTLOOK,
+    _alphabet_statement, _nvidia_statement, _peer_statement, _response, _source,
+)
 from tests.test_financial_history import REVENUE, fact, payload
 from tests.test_filing_watch import fixture
 from tests.test_owner_api import TOKEN, request
@@ -84,6 +87,23 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         damaged.write_bytes(damaged.read_bytes().replace(b'"reported_revenue"', b'"bad"'))
         damaged.chmod(0o400)
         self.assertEqual(restored.releases(_NVIDIA), [])
+
+    def test_outlook_can_enrich_the_same_capture_without_replacing_earnings_figures(self):
+        archive = OwnerEarningsArchive(self.directory(), now=lambda: NOW)
+        source = _source(_NVIDIA)
+        body = _response(source, _nvidia_statement() + _OUTLOOK)
+        original = extract_earnings_headline(source, body, retrieved_at=_ACQUIRED)
+        old, = archive.retain_verified(replace(original, outlook=None))
+        different = extract_earnings_headline(source, _response(source, _nvidia_statement() + _OUTLOOK.replace("120.0", "121.0")),
+                                             retrieved_at=NOW)
+        changed_result = replace(different, current=replace(different.current, amount=different.current.amount + 1))
+        self.assertEqual(archive.retain_verified(changed_result), [old])
+        row, = archive.retain_verified(different)
+        self.assertEqual(row["reported_revenue"], old["reported_revenue"])
+        self.assertEqual(row["reported_outlook"]["retrieved_at"], NOW)
+        self.assertEqual(row["reported_outlook"]["source_sha256"], different.raw_sha256)
+        self.assertNotEqual(different.raw_sha256, old["reported_revenue"]["source_sha256"])
+        self.assertEqual(archive.releases(_NVIDIA), [row])
 
     def test_financial_history_scope_includes_the_same_issuer_only_and_does_not_change_facts(self):
         root = self.directory()

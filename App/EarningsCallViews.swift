@@ -104,6 +104,7 @@ struct IssuerEarningsRelease: Identifiable {
     let item: OwnerFilingWatch.Item
     let revenue: OwnerFilingWatch.VerifiedRevenue
     let eps: OwnerFilingWatch.VerifiedEPS?
+    let outlook: OwnerFilingWatch.VerifiedOutlook?
 
     var id: String { item.eventId }
 
@@ -120,13 +121,21 @@ struct IssuerEarningsRelease: Identifiable {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
                   let revenue = item.verifiedRevenue(now: now) else { continue }
             let key = revenue.current.periodEnd
-            let value = Self(item: item, revenue: revenue, eps: item.verifiedDilutedEPS(now: now))
+            let eps = item.verifiedDilutedEPS(now: now)
+            let outlook = item.verifiedOutlook(now: now)
             if let previous = byQuarter[key] {
                 guard let earlier = OwnerFilingCheckValidator.timestamp(previous.item.publishedAt, dateAllowed: true),
-                      let later = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true),
-                      later > earlier || (item.eventId == previous.item.eventId && previous.eps == nil && value.eps != nil) else { continue }
+                      let later = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { continue }
+                if item.eventId == previous.item.eventId && item.publishedAt == previous.item.publishedAt
+                    && revenue.exhibit == previous.revenue.exhibit && revenue.currency == previous.revenue.currency
+                    && revenue.current == previous.revenue.current && revenue.prior == previous.revenue.prior {
+                    byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
+                                         eps: previous.eps ?? eps, outlook: previous.outlook ?? outlook)
+                    continue
+                }
+                guard later > earlier else { continue }
             }
-            byQuarter[key] = value
+            byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook)
         }
         return byQuarter.keys.sorted(by: >).prefix(4).compactMap { byQuarter[$0] }
     }
@@ -270,7 +279,11 @@ private struct EarningsDocumentReader: View {
                     reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
                                  prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
                 }
-                CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
+                if let outlook = selected.outlook {
+                    IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
+                } else {
+                    CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
+                }
             }
         }
     }
@@ -284,6 +297,39 @@ private struct EarningsDocumentReader: View {
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct IssuerOutlookSection: View {
+    let outlook: OwnerFilingWatch.VerifiedOutlook
+    let published: String
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Hairline()
+            SectionHeader(title: "Management outlook", detail: "Q\(outlook.fiscalQuarter) FY\(outlook.fiscalYear) · Issued \(ResearchDate.display(published))")
+            let revenue = range(outlook.revenueMillions.lowerBound / 1_000, outlook.revenueMillions.upperBound / 1_000)
+            LabeledContent("Revenue", value: "\(revenue) billion \(outlook.currency ?? "reported dollars")")
+            if let margin = outlook.grossMargin {
+                LabeledContent("Gross margin", value: range(margin.lowerBound, margin.upperBound) + "%")
+                Text("The issuer gave this range for both GAAP and non-GAAP.").font(.caption).foregroundStyle(Palette.muted)
+            }
+            if outlook.additionalWeek {
+                Text("Management included an extra reporting week.").font(.caption).foregroundStyle(Palette.muted)
+            }
+            if outlook.excludesChinaDataCenterCompute {
+                Text("Management assumed zero Data Center compute revenue from China.").font(.caption).foregroundStyle(Palette.muted)
+            }
+            CompactSECFilingLink(title: "Open the original earnings release", url: outlook.exhibit)
+        }
+        .font(.subheadline)
+        .accessibilityIdentifier("company.earnings.outlook")
+    }
+
+    private func range(_ low: Decimal, _ high: Decimal) -> String {
+        let format = Decimal.FormatStyle.number.precision(.fractionLength(0...3)).locale(locale)
+        return "\(low.formatted(format))–\(high.formatted(format))"
     }
 }
 

@@ -34,6 +34,8 @@ Projection checks the issuer, accession-bound exhibit, hash, retrieval time, uni
 
 The independent [earnings archive](FINANCIAL-HISTORY-API.md#recent-sec-earnings-releases) also supplies figures for an exact retained Updates event when its automation has no usable figure. The original 8-K, event identity, publication time and issuer must match. A spent AI balance can still leave the release's reported numbers visible when the SEC capture succeeds.
 
+NVIDIA releases can include management's outlook for the next fiscal quarter. Kea reads the explicit Outlook section in the original earnings exhibit, checks the period and computes the bounds from the stated midpoint and tolerance. Updates and Earnings label the forecast with its issue date and target fiscal quarter. An independent capture can enrich the existing event when the exhibit, periods and reported revenue match. Each capture keeps its original hash and clock. [Original NVIDIA release](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
 ## Candidate selection
 
 `backend.filing_watch.plan_filing_watch` takes a bounded receipt from the server's `check_disclosures`, a CIK-keyed map of configured `AutoIssuerPolicy` values, and an explicit publication window. It returns a frozen result per checked issuer. This step uses the existing SEC metadata, filing identity and curated rule types.

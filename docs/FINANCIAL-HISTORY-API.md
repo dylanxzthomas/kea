@@ -50,6 +50,8 @@ The reader applies NVIDIA’s FY2026 non-GAAP definition to each displayed year.
 
 `earnings_releases` is optional and contains up to four distinct standalone quarters for each supported issuer. Apple, Alphabet and NVIDIA are supported on all app versions that read the archive. Financials requests with `Kea-Earnings-Archive: 2` also receive AMD and Broadcom releases when available. GOOG and GOOGL read the same issuer releases. Each entry uses the filing item shape from the [private read contract](PRIVATE-OWNER-API.md), with `form: 8-K`, `notice_kind: earnings_release`, `status: filing_available` and a null `version_id`. The row binds the issuer, original 8-K and acceptance time to `reported_revenue` and, where verified, `reported_eps` from one exact exhibit. Values stay in the originally reported units. The array is newest quarter first and has the same window in both Financials modes.
 
+An eligible NVIDIA row can also include the next-quarter `reported_outlook` described in the [private read contract](PRIVATE-OWNER-API.md#automatic-filing-watch). The optional fields retain the original exhibit link and the verified outlook's separate capture time and hash.
+
 The background financial refresh can inspect one newly published item 2.02 filing per supported issuer. It uses the existing SEC throttle, binds the exhibit through the original index and retains only verified numerical fields and their provenance. The archive remains after filings leave Updates. Reading or refreshing these figures spends no inference budget.
 
 ## Revenue breakdowns

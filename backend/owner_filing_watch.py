@@ -8,7 +8,7 @@ import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
-from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures
+from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_outlook
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, sec_current_report_notice, utc_now, valid_iso_timestamp
@@ -519,6 +519,9 @@ class OwnerFilingWatch:
         receipt = {"expires_at": expires_at, **earnings_figures(report)}
         if "eps" in receipt and _verified_eps(item, receipt["revenue"], receipt["eps"], _instant(self.now())) is None:
             del receipt["eps"]
+        if "outlook" in receipt and verified_outlook(item["symbol"], item["published_at"], receipt["revenue"],
+                                                    receipt["outlook"], _instant(self.now())) is None:
+            del receipt["outlook"]
         if item.get("earnings") != receipt:
             item["earnings"] = receipt
             self._save(state)
@@ -560,7 +563,7 @@ class OwnerFilingWatch:
         if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
         earnings = item.get("earnings")
-        if isinstance(earnings, dict) and set(earnings) in ({"expires_at", "revenue"}, {"expires_at", "revenue", "eps"}):
+        if isinstance(earnings, dict) and {"expires_at", "revenue"} <= earnings.keys() <= {"expires_at", "revenue", "eps", "outlook"}:
             policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
             if policy is not None:
                 expiries = (earnings["expires_at"], policy.template.source_permissions.expires_at)
@@ -571,14 +574,22 @@ class OwnerFilingWatch:
                             eps = _verified_eps(item, earnings["revenue"], earnings["eps"], read_at)
                             if eps is not None:
                                 figures["reported_eps"] = eps
+                        if outlook := verified_outlook(item["symbol"], item["published_at"], earnings["revenue"],
+                                                       earnings.get("outlook"), read_at):
+                            figures["reported_outlook"] = outlook
                 except (TypeError, ValueError):
                     pass
-        if "reported_revenue" not in figures and archived is not None and all(
-                item[key] == archived[key] for key in ("symbol", "form", "published_at", "source_url")):
-            figures["reported_revenue"] = archived["reported_revenue"]
-            eps = _verified_eps(item, figures["reported_revenue"], archived.get("reported_eps"), read_at)
-            if eps is not None:
-                figures["reported_eps"] = eps
+        if archived is not None and all(item[key] == archived[key] for key in ("symbol", "form", "published_at", "source_url")):
+            if "reported_revenue" not in figures:
+                figures["reported_revenue"] = archived["reported_revenue"]
+                eps = _verified_eps(item, figures["reported_revenue"], archived.get("reported_eps"), read_at)
+                if eps is not None:
+                    figures["reported_eps"] = eps
+            has_same_periods = all(figures["reported_revenue"].get(period) == archived["reported_revenue"].get(period)
+                                   for period in ("current", "prior"))
+            if has_same_periods and "reported_outlook" not in figures and (outlook := verified_outlook(
+                    item["symbol"], item["published_at"], figures["reported_revenue"], archived.get("reported_outlook"), read_at)):
+                figures["reported_outlook"] = outlook
         return figures
 
     def _visible_items(self, assistant, state, monthly, read_at):
@@ -604,7 +615,7 @@ class OwnerFilingWatch:
             version = self._existing(assistant, item, version_ids=versions.get(event, ()))
             is_ready = version is not None and not found_ready
             if index < VISIBLE_ITEMS or is_ready or has_figure:
-                projected = {key: value for key, value in item.items() if key not in {"earnings", "reported_eps"}}
+                projected = {key: value for key, value in item.items() if key not in {"earnings", "reported_eps", "reported_outlook"}}
                 projected.update(figures, version_id=version)
                 if index < VISIBLE_ITEMS:
                     recent.append(projected)

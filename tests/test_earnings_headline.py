@@ -8,9 +8,9 @@ from pathlib import Path
 import unittest
 
 from backend.documents import FetchResponse
-from backend.earnings_headline import extract_earnings_headline
+from backend.earnings_headline import earnings_figures, extract_earnings_headline, verified_outlook
 from backend.planned_source_acquisition import _unique_exhibit
-from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, bind_exhibit
+from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp, bind_exhibit
 
 
 _APPLE = "0000320193"
@@ -24,6 +24,11 @@ _APPLE_UNIT = "(In millions, except number of shares, which are reflected in tho
 _ALPHABET_UNIT = "(In millions, except per share amounts, unaudited)"
 _PUBLIC_CAPTURES = os.environ.get("KEA_EARNINGS_PUBLIC_CAPTURE_DIR")
 _NVIDIA_CAPTURES = os.environ.get("KEA_NVIDIA_PUBLIC_CAPTURE_DIR")
+_OUTLOOK = ("<p>Outlook</p><p>NVIDIA’s outlook for the fourth quarter of fiscal 2027, "
+            "which includes an additional week, is as follows:</p>"
+            "<p>•Revenue is expected to be $120.0 billion, plus or minus 2%.</p>"
+            "<p>•GAAP and non-GAAP gross margins are expected to be between 70.0% and 72.0%.</p>"
+            "<p>Highlights</p>")
 
 
 def _source(cik=_APPLE, *, form="8-K", published_at="2026-10-29T20:30:00Z"):
@@ -339,6 +344,30 @@ class EarningsHeadlineTests(unittest.TestCase):
         result = extract_earnings_headline(source, _response(source, whole_exhibit), retrieved_at=_ACQUIRED)
         self.assertEqual((result.current.amount, result.prior.amount), (Decimal("12000"), Decimal("10000")))
         self.assertIsNone(extract_earnings_headline(source, _response(source, statement + statement), retrieved_at=_ACQUIRED))
+
+    def test_nvidia_outlook_is_optional_and_bound_to_its_own_original_release(self):
+        source = _source(_NVIDIA)
+        body = _nvidia_statement() + _OUTLOOK
+        parsed = extract_earnings_headline(source, _response(source, body), retrieved_at=_ACQUIRED)
+        figures = earnings_figures(parsed)
+        outlook = figures["outlook"]
+        self.assertEqual((outlook["fiscal_year"], outlook["fiscal_quarter"], outlook["revenue_midpoint_millions"],
+                          outlook["revenue_tolerance_percent"], outlook["additional_week"]),
+                         (2027, 4, "120000.0", "2", True))
+        self.assertEqual((outlook["gross_margin_low"], outlook["gross_margin_high"]), ("70.0", "72.0"))
+        self.assertEqual(outlook["source_sha256"], figures["revenue"]["source_sha256"])
+        def verify(value):
+            return verified_outlook("NVDA", source.filing.published_at, figures["revenue"], value, _stamp(_ACQUIRED))
+        self.assertEqual(verify(outlook), outlook)
+        for bad in ({"source_sha256": "invalid"}, {"reported_period_end": "2026-10-24"},
+                    {"revenue_tolerance_percent": "900"}, {"fiscal_quarter": 5},
+                    {"gross_margin_high": None}, {"currency": "CAD"}):
+            self.assertIsNone(verify(outlook | bad))
+        for raw in (body + _OUTLOOK, body.replace("Highlights", "No boundary"),
+                    body.replace("2%", "50%"), body.replace("2027, which", "2030, which")):
+            item = extract_earnings_headline(source, _response(source, raw), retrieved_at=_ACQUIRED)
+            self.assertIsNotNone(item)
+            self.assertIsNone(item.outlook)
 
     def test_nvidia_requires_printed_comparable_periods_and_exact_revenue_columns(self):
         source = _source(_NVIDIA)

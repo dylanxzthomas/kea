@@ -44,21 +44,24 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let reportedRevenue: ReportedRevenueWire?
         let reportedEps: ReportedEPSWire?
         let reportedMonthlyRevenue: MonthlyRevenueWire?
+        let reportedOutlook: OutlookWire?
 
         var id: String { eventId }
 
         private enum CodingKeys: String, CodingKey {
-            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind, reportedRevenue, reportedEps, reportedMonthlyRevenue
+            case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind
+            case reportedRevenue, reportedEps, reportedMonthlyRevenue, reportedOutlook
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
              status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil,
-             noticeKind: NoticeKind? = nil, reportedEps: ReportedEPSWire? = nil) {
+             noticeKind: NoticeKind? = nil, reportedEps: ReportedEPSWire? = nil, reportedOutlook: OutlookWire? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
             self.reportedMonthlyRevenue = reportedMonthlyRevenue
             self.noticeKind = noticeKind
             self.reportedEps = reportedEps
+            self.reportedOutlook = reportedOutlook
         }
 
         init(from decoder: Decoder) throws {
@@ -74,12 +77,41 @@ struct OwnerFilingWatch: Decodable, Equatable {
             reportedRevenue = (try? values.decodeIfPresent(ReportedRevenueWire.self, forKey: .reportedRevenue)) ?? nil
             reportedEps = (try? values.decodeIfPresent(ReportedEPSWire.self, forKey: .reportedEps)) ?? nil
             reportedMonthlyRevenue = (try? values.decodeIfPresent(MonthlyRevenueWire.self, forKey: .reportedMonthlyRevenue)) ?? nil
+            reportedOutlook = (try? values.decodeIfPresent(OutlookWire.self, forKey: .reportedOutlook)) ?? nil
         }
 
         func matches(_ draft: OwnerDraft, issuer: ResearchCompany?) -> Bool {
             draft.versionId == versionId && draft.eventId == eventId && draft.company.symbol == symbol &&
                 draft.company.cik == issuer?.cik
         }
+    }
+
+    struct OutlookWire: Decodable, Equatable {
+        let schemaVersion: String
+        let exhibitUrl: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String?
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let reportedPeriodEnd: String
+        let revenueMidpointMillions: String
+        let revenueTolerancePercent: String
+        let grossMarginLow: String?
+        let grossMarginHigh: String?
+        let additionalWeek: Bool
+        let excludesChinaDataCenterCompute: Bool
+    }
+
+    struct VerifiedOutlook: Equatable {
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let currency: String?
+        let revenueMillions: ClosedRange<Decimal>
+        let grossMargin: ClosedRange<Decimal>?
+        let additionalWeek: Bool
+        let excludesChinaDataCenterCompute: Bool
+        let exhibit: URL
     }
 
     struct ReportedEPSWire: Decodable, Equatable {
@@ -391,6 +423,36 @@ extension OwnerFilingWatch.Item {
         }
         guard let current = period(wire.current), let prior = period(wire.prior) else { return nil }
         return .init(current: current, prior: prior, currency: wire.currency, exhibit: revenue.exhibit)
+    }
+
+    func verifiedOutlook(now: Date) -> OwnerFilingWatch.VerifiedOutlook? {
+        func amount(_ raw: String) -> Decimal? {
+            guard Self.matches(raw, #"\A(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,4})?\z"#) else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        guard symbol == "NVDA", let wire = reportedOutlook, wire.schemaVersion == "sec-nvidia-quarterly-outlook-v1",
+              let revenue = verifiedRevenue(now: now), wire.currency == revenue.currency,
+              wire.exhibitUrl == revenue.exhibit.absoluteString,
+              wire.reportedPeriodEnd == revenue.current.periodEnd, Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
+              let issued = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
+              let observed = OwnerFilingCheckValidator.timestamp(wire.retrievedAt), issued <= observed,
+              observed <= now.addingTimeInterval(60), let year = Int(publishedAt.prefix(4)),
+              (year...(year + 1)).contains(wire.fiscalYear), (1...4).contains(wire.fiscalQuarter),
+              let midpoint = amount(wire.revenueMidpointMillions), midpoint > 0,
+              let tolerance = amount(wire.revenueTolerancePercent), tolerance > 0, tolerance <= 25 else { return nil }
+        let margin: ClosedRange<Decimal>?
+        if wire.grossMarginLow == nil, wire.grossMarginHigh == nil {
+            margin = nil
+        } else {
+            guard let low = wire.grossMarginLow.flatMap(amount), let high = wire.grossMarginHigh.flatMap(amount),
+                  low > 0, high >= low, high <= 100 else { return nil }
+            margin = low...high
+        }
+        let delta = midpoint * tolerance / 100
+        return .init(fiscalYear: wire.fiscalYear, fiscalQuarter: wire.fiscalQuarter, currency: wire.currency,
+                     revenueMillions: (midpoint - delta)...(midpoint + delta), grossMargin: margin,
+                     additionalWeek: wire.additionalWeek, excludesChinaDataCenterCompute: wire.excludesChinaDataCenterCompute,
+                     exhibit: revenue.exhibit)
     }
 
     /// An ISO calendar date and a positive decimal: 1–14 digits, no leading zero, up to 4 decimals.
