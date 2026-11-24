@@ -1231,15 +1231,18 @@ struct PortfolioChangesSection: View {
     }
 
     @ViewBuilder private func row(_ change: PortfolioChange, compact: Bool) -> some View {
+        let featured = !compact && change.isVerified
         switch change.source {
         case .watch(let filing):
-            TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact, eyebrow: "Holding filing") {
+            TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
+                            eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
+                            featured: featured) {
                 router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: .portfolio)
             }
         case .listing(let listing, let filing):
             VStack(alignment: .leading, spacing: 3) {
                 if !compact {
-                    Text("Holding filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(featured ? "Reported change" : "Holding filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                 }
                 Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())").font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1247,8 +1250,10 @@ struct PortfolioChangesSection: View {
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 ForEach(change.amounts) { amount in
                     let style = Decimal.FormatStyle.number.notation(.compactName).precision(.significantDigits(1...4))
+                    let primary = featured && amount.id == change.amounts.first?.id
                     Text("\(amount.label) · \(amount.currency) \(amount.current.formatted(style)) vs \(amount.prior.formatted(style)) a year earlier")
-                        .font(.footnote.weight(.semibold)).monospacedDigit()
+                        .font(primary ? .display(.title3, weight: .regular) : .footnote.weight(.semibold))
+                        .monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 }
                 if !change.amounts.isEmpty {
                     NavigationLink {
@@ -1262,7 +1267,7 @@ struct PortfolioChangesSection: View {
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
+            .background { FilingPreviewSurface(featured: featured, color: Palette.raised) }
             .accessibilityElement(children: .contain)
         }
     }

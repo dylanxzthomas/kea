@@ -662,6 +662,7 @@ struct TodayFilingCard: View {
     let notRefreshed: Bool
     var compact = false
     var eyebrow = "Watchlist filing"
+    var featured = false
     let open: () -> Void
 
     private struct Reported {
@@ -730,7 +731,8 @@ struct TodayFilingCard: View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
                 // Decorative mark at a fixed size, so it never outgrows its circle at accessibility sizes.
-                Image(systemName: "bell").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
+                Image(systemName: featured && reported != nil ? "chart.line.uptrend.xyaxis" : "bell")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     if !compact {
@@ -741,9 +743,14 @@ struct TodayFilingCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let reported {
                         // Side by side when it fits; stacked, never clipped, at large text sizes.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) { figure(reported) }
-                            VStack(alignment: .leading, spacing: 1) { figure(reported) }
+                        if featured {
+                            VStack(alignment: .leading, spacing: 2) { figure(reported) }
+                                .padding(.vertical, 3)
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) { figure(reported) }
+                                VStack(alignment: .leading, spacing: 1) { figure(reported) }
+                            }
                         }
                     }
                     Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
@@ -769,7 +776,7 @@ struct TodayFilingCard: View {
         .buttonStyle(.plain)
         // One element on the button itself: the whole card reads and activates as a single control.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(["Watchlist filing", title, reported?.spoken, detail,
+        .accessibilityLabel([eyebrow, title, reported?.spoken, detail,
                              showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
             .compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint("Opens this filing in Updates")
@@ -777,15 +784,33 @@ struct TodayFilingCard: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(compact ? "today.watchlistFiling.\(item.symbol)" : "today.latestFiling")
         .padding(.horizontal, 12)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background { FilingPreviewSurface(featured: featured) }
     }
 
     @ViewBuilder private func figure(_ reported: Reported) -> some View {
         // First display is the final exact string; only a same-filing, same-period change animates.
         FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            .font(featured ? .display(.title2, weight: .regular) : .subheadline.weight(.semibold))
+            .foregroundStyle(Palette.ink)
         Text(reported.caption).font(.caption).foregroundStyle(Palette.muted)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct FilingPreviewSurface: View {
+    let featured: Bool
+    var color = Palette.surface
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack {
+            shape.fill(color)
+            if featured {
+                shape.fill(LinearGradient(colors: [Palette.focus.opacity(0.13), Palette.focus.opacity(0.02)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.strokeBorder(Palette.focus.opacity(0.24), lineWidth: 1)
+            }
+        }
     }
 }
 
