@@ -166,20 +166,12 @@ extension View {
 /// An ambient blue field for the first screen of an overview. It recedes into the reading canvas.
 private struct KeaOverviewBackdrop: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = false
-
-    private var moving: Bool { visible && scenePhase == .active && !reduceMotion }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Palette.canvas
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !moving)) { tick in
-                    let phase = moving ? tick.date.timeIntervalSinceReferenceDate * (2 * Double.pi / 38) : 0
-                    let drift = sin(phase)
-                    let lift = cos(phase)
+                KeaGradientMotion(period: 38) { drift, lift in
                     let dark = scheme == .dark
                     ZStack {
                         RadialGradient(colors: [Color(hex: dark ? 0x2F45C9 : 0x536DE7).opacity(dark ? 0.50 : 0.24), .clear],
@@ -195,8 +187,69 @@ private struct KeaOverviewBackdrop: View {
                 }
             }
         }
+    }
+}
+
+private struct KeaGradientMotion<Content: View>: View {
+    let period: TimeInterval
+    @ViewBuilder let content: (_ drift: Double, _ lift: Double) -> Content
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+
+    var body: some View {
+        let moving = visible && scenePhase == .active && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !moving)) { tick in
+            let phase = moving ? tick.date.timeIntervalSinceReferenceDate * (2 * Double.pi / period) : 0
+            content(sin(phase), cos(phase))
+        }
         .onAppear { visible = true }
         .onDisappear { visible = false }
+    }
+}
+
+/// The concentrated brand field used for the lead filing and the next confirmed report.
+private struct KeaFluidField: ViewModifier {
+    let cornerRadius: CGFloat
+    private static let shadow = Color(hex: 0x040525)
+    private static let ultramarine = Color(hex: 0x121F9B)
+    private static let ice = Color(hex: 0x24C5FA)
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .environment(\.colorScheme, .dark)
+            .background {
+                ZStack {
+                    shape.fill(Self.shadow)
+                    KeaGradientMotion(period: 18) { _, lift in
+                        GeometryReader { geo in
+                            let size = geo.size
+                            let progress = (1 - lift) / 2
+                            Ellipse().fill(Self.ultramarine)
+                                .frame(width: size.width * 1.2, height: size.height * 1.3)
+                                .blur(radius: 55)
+                                .offset(x: size.width * (-0.12 + progress * 0.10), y: size.height * (-0.08 - progress * 0.10))
+                            Ellipse().fill(Self.ice.opacity(0.75))
+                                .frame(width: size.width * 0.55, height: size.height * 0.95)
+                                .blur(radius: 50)
+                                .offset(x: size.width * (-0.38 + progress * 0.08), y: size.height * (-0.22 - progress * 0.10))
+                        }
+                    }
+                    shape.fill(LinearGradient(colors: [.clear, .clear, Self.shadow.opacity(0.85)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                    shape.strokeBorder(Self.ice.opacity(0.22), lineWidth: 1)
+                }
+                .clipShape(shape)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+extension View {
+    func keaFluidField(cornerRadius: CGFloat = 22) -> some View {
+        modifier(KeaFluidField(cornerRadius: cornerRadius))
     }
 }
 

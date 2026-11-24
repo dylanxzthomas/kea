@@ -240,7 +240,7 @@ struct AutomatedFilingUpdates: View {
     /// The one focal number: large, light and exact, with what it measures directly under it.
     private func heroNumber(_ text: String, value: Decimal?, contextID: String, accessibility: String) -> some View {
         FinancialNumberText(text: text, value: value, contextID: contextID)
-            .font(.system(size: heroSize, weight: .thin))
+            .font(.display(size: heroSize, weight: .light))
             .foregroundStyle(Palette.ink)
             .lineLimit(1).minimumScaleFactor(0.5)
             .accessibilityLabel(Text(accessibility))
@@ -550,61 +550,6 @@ struct AutomatedFilingUpdates: View {
               !Task.isCancelled, owner.sessionID == session, item.matches(draft, issuer: issuer) else { return }
         lead = draft
     }
-}
-
-/// Kea's brand field as a living surface: the blue-shadow center, ultramarine light and ice-cyan edge light
-/// from the brand kit, drifting slowly. Content inside always reads in the dark palette, so text and source
-/// links keep their contrast in Light mode. Reduce Motion holds the field still. Decoration only: it never
-/// encodes data or implies market activity.
-struct KeaFluidField: ViewModifier {
-    var cornerRadius: CGFloat = 22
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift = false
-
-    static let shadow = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
-    static let ultramarine = Color(red: 0x12 / 255, green: 0x1F / 255, blue: 0x9B / 255)
-    static let ice = Color(red: 0x24 / 255, green: 0xC5 / 255, blue: 0xFA / 255)
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .environment(\.colorScheme, .dark)
-            .background {
-                ZStack {
-                    shape.fill(Self.shadow)
-                    // As on the board: ice-cyan light along the leading edge, ultramarine through the
-                    // middle, falling to the blue shadow in the far corner.
-                    GeometryReader { geo in
-                        let size = geo.size
-                        let moving = drift && !reduceMotion
-                        Ellipse().fill(Self.ultramarine)
-                            .frame(width: size.width * 1.2, height: size.height * 1.3)
-                            .blur(radius: 55)
-                            .offset(x: size.width * (moving ? -0.02 : -0.12), y: size.height * (moving ? -0.18 : -0.08))
-                        Ellipse().fill(Self.ice.opacity(0.75))
-                            .frame(width: size.width * 0.55, height: size.height * 0.95)
-                            .blur(radius: 50)
-                            .offset(x: size.width * (moving ? -0.30 : -0.38), y: size.height * (moving ? -0.32 : -0.22))
-                    }
-                    shape.fill(LinearGradient(colors: [.clear, .clear, Self.shadow.opacity(0.85)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing))
-                    shape.strokeBorder(Self.ice.opacity(0.22), lineWidth: 1)
-                }
-                .clipShape(shape)
-                .accessibilityHidden(true)
-            }
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { drift = true }
-            }
-            .onChange(of: reduceMotion) { _, reduced in
-                if reduced { drift = false }
-            }
-    }
-}
-
-extension View {
-    func keaFluidField(cornerRadius: CGFloat = 22) -> some View { modifier(KeaFluidField(cornerRadius: cornerRadius)) }
 }
 
 // BEGIN FOUNDATION FILING HERO
