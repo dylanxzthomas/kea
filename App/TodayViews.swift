@@ -78,6 +78,7 @@ struct TodayView: View {
                         WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
                     }
                     if showsWatchedCompanies { watchedCompanies }
+                    else if store.mode != .demo { includedWatchlist }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
@@ -265,6 +266,25 @@ struct TodayView: View {
             }
         }
         .padding(.top, 12)
+    }
+
+    @ViewBuilder private var includedWatchlist: some View {
+        let now = Date()
+        let reported = store.companies.filter { store.isFollowing($0.symbol) }.compactMap { company in
+            WatchlistRevenue.included(for: company, now: now).map { (company, $0) }
+        }
+        if !reported.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                SectionHeader(title: "Followed companies")
+                IncludedSECSourceLabel()
+                ForEach(reported, id: \.0.symbol) { company, revenue in
+                    WatchlistRevenueRow(company: company, revenue: revenue, finished: true)
+                    if company.symbol != reported.last?.0.symbol { Hairline() }
+                }
+            }
+            .padding(.top, 12)
+            .accessibilityIdentifier("today.includedWatchlist")
+        }
     }
 
     private var notesExplainEmptyFeed: Bool {
@@ -455,9 +475,6 @@ private struct WatchlistGroupHeading: View {
 
 private struct TodayRevenueRow: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    @EnvironmentObject private var router: AppRouter
-    @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
     let watch: OwnerFilingWatch?
     let refresh: Int
@@ -466,6 +483,35 @@ private struct TodayRevenueRow: View {
 
     var body: some View {
         let revenue = WatchlistRevenue.latest(for: company, filed: filed, watch: watch, now: Date())
+        WatchlistRevenueRow(company: company, revenue: revenue, finished: attempted)
+            .task(id: refresh) {
+                let session = owner.sessionID
+                async let history = try? owner.readFinancialHistory(for: company)
+                let supplemental = await owner.latestSupplementalReport(for: company)
+                let reported = await history.flatMap { CompanyLatestReport.from($0, for: company) }
+                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+                if let supplemental, reported.map({ supplemental.supersedes($0) }) ?? true {
+                    filed = supplemental
+                } else if reported != nil || filed == nil {
+                    filed = reported
+                }
+                // Keep the last verified figure after a transient failure. Each row is tied to its session.
+                attempted = true
+            }
+            .preference(key: WatchlistRankPreference.self,
+                        value: [.init(session: owner.sessionID, company: .init(company)): .init(revenue: revenue, loaded: attempted)])
+    }
+}
+
+private struct WatchlistRevenueRow: View {
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let company: ResearchCompany
+    let revenue: WatchlistRevenue?
+    let finished: Bool
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { router.push(.company(company.symbol)) } label: {
                 // Name and what the figure covers on the left; the filed figure and its labeled change on the right.
@@ -479,7 +525,7 @@ private struct TodayRevenueRow: View {
                         if let revenue {
                             Text("Revenue · \(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
                                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        } else if attempted {
+                        } else if finished {
                             Text("Revenue unavailable").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                     }
@@ -513,24 +559,6 @@ private struct TodayRevenueRow: View {
             }
         }
         .padding(.top, 8)
-        .task(id: refresh) {
-            let session = owner.sessionID
-            async let history = try? owner.readFinancialHistory(for: company)
-            let supplemental = await owner.latestSupplementalReport(for: company)
-            let reported = await history.flatMap { CompanyLatestReport.from($0, for: company) }
-            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
-            if let supplemental, reported.map({ supplemental.supersedes($0) }) ?? true {
-                filed = supplemental
-            } else if reported != nil || filed == nil {
-                filed = reported
-            }
-            // A refresh that returns nothing keeps this session's last verified figure (the row's
-            // identity includes the session), so a transient read failure doesn't reorder the list.
-            attempted = true
-        }
-        // Report the figure this row already shows; the watchlist ranks with it and reads nothing.
-        .preference(key: WatchlistRankPreference.self,
-                    value: [.init(session: owner.sessionID, company: .init(company)): .init(revenue: revenue, loaded: attempted)])
     }
 }
 

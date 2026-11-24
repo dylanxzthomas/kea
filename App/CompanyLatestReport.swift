@@ -161,14 +161,10 @@ struct WatchlistRevenue: Equatable {
 
     static func latest(for company: ResearchCompany, filed: CompanyLatestReport?,
                        watch: OwnerFilingWatch?, now: Date) -> Self? {
-        var latest = filed.map {
-            Self(period: $0.quarterly ? .quarter : .year, end: $0.current.end, amount: $0.current.amount,
-                 currency: $0.currency, change: $0.change, source: $0.current.filingURL, isUnaudited: $0.isUnaudited)
-        }
+        var latest = statement(filed)
         if let watch, let earnings = CompanyLatestReport.latestEarningsRevenue(in: watch, for: company, now: now),
            earnings.current.periodEnd > (latest?.end ?? "") {
-            latest = Self(period: .quarter, end: earnings.current.periodEnd, amount: earnings.current.amountMillions * 1_000_000,
-                          currency: earnings.currency, change: earnings.changePercent / 100, source: earnings.exhibit)
+            latest = release(earnings)
         }
         if company.symbol == "TSM", company.cik == "0001046179", let month = watch?.latestTSMMonthlyRevenue(now: now),
            month.currentEnd > (latest?.end ?? "") {
@@ -176,6 +172,31 @@ struct WatchlistRevenue: Equatable {
                           currency: "TWD", change: month.change, source: month.filing)
         }
         return latest
+    }
+
+    static func included(for company: ResearchCompany, now: Date) -> Self? {
+        let history = IncludedFinancialHistory.recent(for: company)
+        let report = CompanyLatestReport.includedSupplemental(for: company)
+            ?? history.flatMap { CompanyLatestReport.from($0, for: company) }
+        let latest = statement(report)
+        if let releases = history?.earningsReleases,
+           let earnings = CompanyLatestReport.latestEarningsRevenue(in: releases, for: company, now: now),
+           earnings.current.periodEnd > (latest?.end ?? "") {
+            return release(earnings)
+        }
+        return latest
+    }
+
+    private static func statement(_ filed: CompanyLatestReport?) -> Self? {
+        filed.map {
+            Self(period: $0.quarterly ? .quarter : .year, end: $0.current.end, amount: $0.current.amount,
+                 currency: $0.currency, change: $0.change, source: $0.current.filingURL, isUnaudited: $0.isUnaudited)
+        }
+    }
+
+    private static func release(_ earnings: OwnerFilingWatch.VerifiedRevenue) -> Self {
+        Self(period: .quarter, end: earnings.current.periodEnd, amount: earnings.current.amountMillions * 1_000_000,
+             currency: earnings.currency, change: earnings.changePercent / 100, source: earnings.exhibit)
     }
 
     func displayAmount(locale: Locale) -> String {
