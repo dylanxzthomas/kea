@@ -119,6 +119,8 @@ flowchart TD
     DCF --> DCFScenarios["On-device Base, Downside and Upside cases by ticker and issuer"]
     DCF --> ADSBasis["TSMC · original TWD filing and per-ADS share basis"]
     ADSBasis --> Evidence
+    Valuation --> DividendSchedule["Declared dividends · ADS and common-share amounts and dates"]
+    DividendSchedule --> Evidence
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]

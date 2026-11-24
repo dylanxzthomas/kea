@@ -935,6 +935,82 @@ struct OwnerReportedRevenuePeriod: Decodable {
     }
 }
 
+/// A source-checked distribution schedule for TSMC’s separate securities.
+struct IssuerDividendSchedule: Decodable {
+    enum Status: String, Decodable { case checked, stale, unavailable }
+
+    struct Payment: Decodable, Identifiable {
+        struct Security: Decodable {
+            let currency: String
+            let amount: String
+            let estimated: Bool
+            let recordDate: String
+            let paymentDate: String
+            var cash: Decimal? {
+                guard amount.range(of: #"\A[0-9]{1,3}(\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
+                return Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX"))
+            }
+        }
+
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let exDividendDate: String
+        let announcementUrl: String
+        let ads: Security
+        let common: Security
+        var id: TSMEarningsArchive.Quarter { .init(year: fiscalYear, quarter: fiscalQuarter) }
+        var original: URL? {
+            guard announcementUrl.range(of: #"\Ahttps://pr\.tsmc\.com/english/news/[0-9]{1,8}\z"#,
+                                        options: .regularExpression) != nil else { return nil }
+            return URL(string: announcementUrl)
+        }
+
+        func valid(checked: Date) -> Bool {
+            guard (2000...2099).contains(fiscalYear), (1...4).contains(fiscalQuarter), original != nil,
+                  ads.currency == "USD", common.currency == "TWD", !common.estimated,
+                  let ex = OwnerFinancialHistory.calendarDay(exDividendDate),
+                  let adsCash = ads.cash, adsCash > 0, adsCash <= 100,
+                  let ordinaryCash = common.cash, ordinaryCash > 0, ordinaryCash <= 100 else { return false }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+            guard let start = calendar.date(from: .init(year: fiscalYear, month: fiscalQuarter * 3 - 2, day: 1)),
+                  let next = calendar.date(byAdding: .month, value: 3, to: start),
+                  let end = calendar.date(byAdding: .day, value: -1, to: next), end < ex, end <= checked else { return false }
+            return [ads, common].allSatisfy { security in
+                guard let record = OwnerFinancialHistory.calendarDay(security.recordDate),
+                      let payout = OwnerFinancialHistory.calendarDay(security.paymentDate) else { return false }
+                return ex <= record && record <= payout && payout.timeIntervalSince(end) <= 365 * 86_400
+            }
+        }
+    }
+
+    static let source = URL(string: "https://investor.tsmc.com/english/latest-dividend")!
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let sourceUrl: String
+    let status: Status
+    let checkedAt: String?
+    let sourceSha256: String?
+    let payments: [Payment]
+
+    func validate(company: ResearchCompany, now: Date) throws {
+        guard schemaVersion == "issuer-dividend-schedule-v1", symbol == "TSM", cik == "0001046179",
+              symbol == company.symbol, cik == company.cik, sourceUrl == Self.source.absoluteString else {
+            throw OwnerResearchError.invalidResponse
+        }
+        if status == .unavailable {
+            guard payments.isEmpty, checkedAt == nil, sourceSha256 == nil else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard let checkedAt, let checked = OwnerFilingCheckValidator.timestamp(checkedAt),
+              checked <= now.addingTimeInterval(300), now.timeIntervalSince(checked) <= 24 * 3600 + 300,
+              sourceSha256?.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+              (1...4).contains(payments.count), Set(payments.map(\.id)).count == payments.count,
+              payments.allSatisfy({ $0.valid(checked: checked) }) else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 /// Supplemental filed TSM interim statements. This receipt stays separate from Company Facts.
 struct OwnerTSMQuarterReport: Decodable {
     typealias Period = OwnerReportedRevenuePeriod

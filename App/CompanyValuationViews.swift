@@ -526,6 +526,10 @@ private struct CompanyValuationReader: View {
 
     @ViewBuilder private var liveSection: some View {
         if quote != nil { quoteLine }
+        if company.symbol == "TSM" && company.cik == "0001046179" {
+            TSMDividendScheduleSection(company: company)
+            Hairline()
+        }
         let earnings = history?.supplementalMetrics?.first { $0.id == .dilutedEPS }
         let dividends = history?.supplementalMetrics?.first { $0.id == .dividendPerShare }
         let annual = DividendDeclarationHistory(dividends: dividends, earnings: earnings)
@@ -836,6 +840,72 @@ private struct CompanyValuationReader: View {
 
     private func money(_ amount: Decimal, currency: String) -> String {
         amount.formatted(.currency(code: currency).precision(.fractionLength(2)).locale(locale))
+    }
+}
+
+private struct TSMDividendScheduleSection: View {
+    let company: ResearchCompany
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var received: (session: UUID, schedule: IssuerDividendSchedule?)?
+    @State private var retry = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Declared dividends", detail: "TSMC’s NYSE-listed ADSs")
+            if owner.isConnected {
+                if let received, received.session == owner.sessionID {
+                    if let schedule = received.schedule, schedule.status != .unavailable {
+                        if let checked = schedule.checkedAt {
+                            Text("\(schedule.status == .stale ? "Last confirmed" : "Checked") \(ResearchDate.display(checked))")
+                                .font(.caption).foregroundStyle(schedule.status == .stale ? Palette.caution : Palette.muted)
+                        }
+                        ForEach(schedule.payments.sorted { $0.ads.paymentDate < $1.ads.paymentDate }) { payment in
+                            distribution(payment)
+                        }
+                    } else {
+                        Text("Current dividend dates couldn’t be read. The issuer keeps the original schedule below.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                        Button("Check again") { retry += 1 }
+                    }
+                } else {
+                    ProgressView("Checking TSMC’s dividend schedule")
+                }
+            }
+            SafariLinkButton(title: "TSMC’s original dividend schedule", url: IssuerDividendSchedule.source, prominent: false)
+        }
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(retry)") {
+            guard owner.isConnected else { received = nil; return }
+            let session = owner.sessionID
+            let schedule = try? await owner.readIssuerDividends(for: company)
+            guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
+            received = (session, schedule)
+        }
+    }
+
+    private func distribution(_ payment: IssuerDividendSchedule.Payment) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(payment.id.label).font(.subheadline.weight(.semibold))
+            LabeledContent(payment.ads.estimated ? "Estimated cash per ADS" : "Cash per ADS", value: display(payment.ads))
+            LabeledContent("Ex-dividend", value: ResearchDate.display(payment.exDividendDate))
+            LabeledContent("ADS record date", value: ResearchDate.display(payment.ads.recordDate))
+            LabeledContent("Scheduled payment", value: ResearchDate.display(payment.ads.paymentDate))
+            DisclosureGroup("Taiwan common shares") {
+                LabeledContent("Cash per common share", value: display(payment.common))
+                LabeledContent("Common-share record date", value: ResearchDate.display(payment.common.recordDate))
+                LabeledContent("Scheduled payment", value: ResearchDate.display(payment.common.paymentDate))
+            }
+            if let original = payment.original {
+                SafariLinkButton(title: "\(payment.id.label) issuer announcement", url: original, prominent: false)
+            }
+        }
+        .font(.subheadline)
+        .accessibilityIdentifier("company.tsm.dividend.\(payment.id.label)")
+    }
+
+    private func display(_ security: IssuerDividendSchedule.Payment.Security) -> String {
+        guard let cash = security.cash else { return "Unavailable" }
+        return "\(security.currency) " + cash.formatted(.number.precision(.fractionLength(2...8)).locale(locale))
     }
 }
 

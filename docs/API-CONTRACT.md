@@ -78,6 +78,10 @@ Alphabet reports term debt at face value in its debt note. The required `term_de
 
 For TSM, `Kea-Valuation-Reference: 2` reads the original FY2025 Form 20-F retained by Financials. This uses its TWD IFRS operands, the fiscal year-end common shares, and `ordinary_shares_per_ads: 5` established by the same report. The four `borrowings` fields give current and noncurrent bonds and bank loans. They reconcile to the two debt subtotals. The proxy subtracts cash and equivalents from those borrowings. The modeled share denominator divides the whole issuer’s common shares by the ADS ratio. The estimate uses TWD per NYSE ADS and has no implicit currency conversion. The earlier unversioned TSM route retains its previous availability. [TSMC Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
 
+## Private dividend schedule
+
+`GET /owner/v1/dividend-schedule?symbol=TSM&cik=0001046179` reads TSMC's official dividend schedule. The response uses `issuer-dividend-schedule-v1` and retains the exact issuer, source URL, first retrieval time and hash. A checked or stale receipt has one to four fiscal-quarter rows with a date-only `ex_dividend_date`, direct issuer announcement and separate `ads` and `common` amounts, currency, record and scheduled payment dates. Only the USD amount for the ADS can carry the issuer's estimate marker. The reader checks publication dates as declared calendar days. An unavailable receipt contains no figures. A failed refresh retains the prior issuer check for up to one day. [TSMC dividend schedule](https://investor.tsmc.com/english/latest-dividend)
+
 ## Private trailing financials
 
 `GET /owner/v1/trailing-financials?symbol=GOOG&cik=0001652044` reads `sec-trailing-financials-v1` from retained Company Facts only. A wider listing also supplies its exact `exchange` for SEC identity confirmation. The response binds `symbol`, `cik`, `status`, and an optional `report`. Unavailable coverage has `report: null`. The operation makes no model request.

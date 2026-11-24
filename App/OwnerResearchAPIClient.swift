@@ -206,6 +206,15 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func issuerDividends(for company: ResearchCompany) async throws -> IssuerDividendSchedule? {
+        guard company.symbol == "TSM", company.cik == "0001046179" else { return nil }
+        let receipt: IssuerDividendSchedule? = try await optionalOwnerRead(path: "owner/v1/dividend-schedule", query: [
+            .init(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik),
+        ])
+        try receipt?.validate(company: company, now: Date())
+        return receipt
+    }
+
     func trailingFinancials(for company: ResearchCompany, listing: SECListing?) async throws -> SECTrailingFinancials? {
         var query = [URLQueryItem(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik)]
         if let listing {
