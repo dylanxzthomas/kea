@@ -123,6 +123,7 @@ flowchart TD
     Financials --> IncludedSEC["Included SEC history · dated filing figures available without a connection"]
     IncludedSEC --> Evidence
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
+    Statements --> StatementSearch["Exact ticker and statement search · opens the same focused reader"]
     Financials --> Trailing["Trailing 12 months · full-year and like interim amounts"]
     Trailing --> FilingBrowser
     Trailing --> TrailingCompare["Two-company trailing comparison · common figures and original filings"]

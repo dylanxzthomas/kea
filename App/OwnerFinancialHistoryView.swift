@@ -89,13 +89,32 @@ struct OwnerFinancialHistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            if let statement = selection.statement {
+                HStack {
+                    SectionHeader(title: statement.rawValue)
+                    Spacer(minLength: 8)
+                    Menu("Statement") {
+                        Button("All financials") { selection.statement = nil }
+                        ForEach(FinancialHistorySelection.Statement.allCases) { option in
+                            Button(option.rawValue) { selection.statement = option }
+                        }
+                    }
+                    .font(.kea(.footnote, weight: .semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("financials.statement.selector")
+                }
+            }
             if !owner.isConnected {
                 if let included {
                     includedContent(included)
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else if let includedAnthropic {
                     IncludedSECSourceLabel(retrievedAt: includedAnthropic.report?.retrievedAt)
-                    OwnerANTQuarterlyView(included: includedAnthropic)
+                    if selection.statement == nil || selection.statement == .income {
+                        OwnerANTQuarterlyView(included: includedAnthropic)
+                    } else {
+                        unavailableStatement()
+                    }
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else {
                     SectionStatusView(status: .unavailable, title: "Connect for reported financials",
@@ -104,7 +123,7 @@ struct OwnerFinancialHistorySection: View {
                     originalLink
                 }
             } else {
-                if company.symbol == "ANT" {
+                if company.symbol == "ANT", selection.statement == nil || selection.statement == .income {
                     // The latest unaudited quarters lead; the audited annual path stays for older or failed servers.
                     OwnerANTQuarterlyView().id(owner.sessionID)
                     OwnerANTFiledAnnualView().id(owner.sessionID)
@@ -113,7 +132,7 @@ struct OwnerFinancialHistorySection: View {
                     ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
                 }
                 .pickerStyle(.segmented)
-                CompanyTrailingFinancialsLink(company: company)
+                if selection.statement == nil { CompanyTrailingFinancialsLink(company: company) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
@@ -157,7 +176,14 @@ struct OwnerFinancialHistorySection: View {
     @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth, isIncluded: Bool = false) -> some View {
         let metrics = history.allMetrics.map { history.chartMetric($0, depth: depth, period: period) }
         let currentID = selection.metric ?? metrics.first(where: { $0.status == .available })?.id ?? .revenue
-        if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
+        if let statement = selection.statement {
+            periodPicker
+            switch statement {
+            case .income: statementSummary(history, inline: true)
+            case .balance: balanceSheet(history, inline: true)
+            case .cashFlow: cashFlowSections(history, depth: depth, inline: true)
+            }
+        } else if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
            metrics.contains(where: { $0.status == .available }) {
             metricPicker(metrics, selected: metric.id)
             periodPicker
@@ -209,10 +235,23 @@ struct OwnerFinancialHistorySection: View {
 
     @State private var balanceEnd: String?
 
-    @ViewBuilder private func balanceSheet(_ history: OwnerFinancialHistory) -> some View {
+    @ViewBuilder private func statementPanel<Content: View>(_ title: String, inline: Bool,
+                                                            @ViewBuilder content: @escaping () -> Content) -> some View {
+        if inline { content() }
+        else { DisclosureGroup(title, content: content).tint(Palette.focus) }
+    }
+
+    private func unavailableStatement() -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("No compatible statement for this period.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            originalLink
+        }
+    }
+
+    @ViewBuilder private func balanceSheet(_ history: OwnerFinancialHistory, inline: Bool = false) -> some View {
         let reports = (period == .annual ? history.balanceSheets?.annual : history.balanceSheets?.quarterly) ?? []
         if let report = reports.first(where: { $0.asOf == balanceEnd }) ?? reports.first {
-            DisclosureGroup("Balance sheet") {
+            statementPanel("Balance sheet", inline: inline) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("As of", selection: Binding(
                         get: { report.asOf }, set: { balanceEnd = $0 }
@@ -233,16 +272,18 @@ struct OwnerFinancialHistorySection: View {
                         CompactSECFilingLink(title: "Form \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
                     }
                 }.padding(.vertical, 8)
-            }.tint(Palette.focus)
+            }
+        } else if inline {
+            unavailableStatement()
         }
     }
 
     @State private var statementEnd: String?
 
-    @ViewBuilder private func statementSummary(_ history: OwnerFinancialHistory) -> some View {
+    @ViewBuilder private func statementSummary(_ history: OwnerFinancialHistory, inline: Bool = false) -> some View {
         let reports = history.statements(for: period)
         if let report = reports.first(where: { $0.revenue.periodEnd == statementEnd }) ?? reports.first {
-            DisclosureGroup("Financial statement summary") {
+            statementPanel("Financial statement summary", inline: inline) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Reporting period", selection: Binding(
                         get: { report.revenue.periodEnd }, set: { statementEnd = $0 }
@@ -253,7 +294,8 @@ struct OwnerFinancialHistorySection: View {
                     }.pickerStyle(.menu)
                     Text("\(ResearchDate.display(report.revenue.periodStart)) – \(ResearchDate.display(report.revenue.periodEnd)) · \(report.currency) · \(report.basis)")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    ForEach(report.rows, id: \.metric) { row in
+                    let incomeMetrics: Set<OwnerFinancialHistory.Metric.ID> = [.revenue, .grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
+                    ForEach(report.rows.filter { !inline || incomeMetrics.contains($0.metric) }, id: \.metric) { row in
                         LabeledContent(row.metric.label, value: row.amount.formatted(.number))
                             .font(.kea(.subheadline)).monospacedDigit()
                     }
@@ -261,7 +303,9 @@ struct OwnerFinancialHistorySection: View {
                         CompactSECFilingLink(title: "Original financial statements", url: url)
                     }
                 }.padding(.vertical, 8)
-            }.tint(Palette.focus)
+            }
+        } else if inline {
+            unavailableStatement()
         }
     }
 
@@ -310,10 +354,10 @@ struct OwnerFinancialHistorySection: View {
     }
 
 
-    @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
+    @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth, inline: Bool = false) -> some View {
         let reports = history.cashFlows(for: period, depth: depth)
         if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
-            DisclosureGroup("Cash flow statement") {
+            statementPanel("Cash flow statement", inline: inline) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Cash flow period", selection: Binding(
                         get: { report.periodEnd }, set: { cashFlowEnd = $0 }
@@ -348,8 +392,10 @@ struct OwnerFinancialHistorySection: View {
                         CompactSECFilingLink(title: "Original cash flow statement filing", url: url)
                     }
                 }.padding(.vertical, 8)
-            }.tint(Palette.focus)
+            }
             CashFlowComparisonSection(reports: reports, period: period).id(owner.sessionID)
+        } else if inline {
+            unavailableStatement()
         }
     }
 

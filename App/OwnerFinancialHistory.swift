@@ -22,9 +22,25 @@ struct FinancialHistorySelection: Codable, Hashable {
         var label: String { self == .annual ? "Fiscal year" : "Fiscal quarter" }
     }
 
+    enum Statement: String, Codable, CaseIterable, Identifiable {
+        case income = "Income statement", balance = "Balance sheet", cashFlow = "Cash flow"
+        var id: Self { self }
+
+        static func search(_ value: String) -> (ticker: String, statement: Self)? {
+            let words = value.split(whereSeparator: \.isWhitespace)
+            guard let first = words.first, words.count > 1 else { return nil }
+            let ticker = first.uppercased()
+            guard ResearchCompanyValidator.validSymbol(ticker) else { return nil }
+            let subject = words.dropFirst().joined(separator: " ").lowercased()
+            if subject == "cash flow statement" { return (ticker, .cashFlow) }
+            return allCases.first { $0.rawValue.lowercased() == subject }.map { (ticker, $0) }
+        }
+    }
+
     var period: Period = .annual
     /// With no explicit metric, prefer reported revenue and then the first available series.
     var metric: OwnerFinancialHistory.Metric.ID? = nil
+    var statement: Statement? = nil
 }
 
 struct OwnerFinancialHistory: Decodable {

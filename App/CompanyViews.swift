@@ -18,9 +18,14 @@ struct CompaniesView: View {
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searchesSEC = !query.isEmpty && watchlist.usesPrivateDesk
+        let statement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query)
+        let exactStatement = statement.flatMap { request in
+            watchlist.directory.first { $0.symbol == request.ticker && !$0.cik.isEmpty }
+                .map { (company: $0, statement: request.statement) }
+        }
+        let searchesSEC = !query.isEmpty && watchlist.usesPrivateDesk && exactStatement == nil
         let selected = watchlist.followedSymbols
-        let matches = watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
+        let matches = exactStatement.map { [$0.company] } ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
         let exactMatch = matches.first { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
         let following = matches.filter { selected.contains($0.symbol) }
         let others = matches.filter { !selected.contains($0.symbol) }
@@ -44,7 +49,12 @@ struct CompaniesView: View {
                                     message: "Search Kea's covered companies by ticker or name.",
                                     primary: ("Clear search", { search = "" }))
                 }
-                if let exactMatch {
+                if let exactStatement {
+                    shortcutButton("\(exactStatement.company.symbol) \(exactStatement.statement.rawValue)",
+                                   identifier: "companies.search.statement") {
+                        openStatement(exactStatement.statement, for: exactStatement.company)
+                    }
+                } else if let exactMatch {
                     sectionShortcuts(for: exactMatch)
                 }
                 // Keep one row identity while a company moves across the two headings.
@@ -109,6 +119,20 @@ struct CompaniesView: View {
         shortcutButton("\(company.symbol) Research", identifier: "companies.search.research") {
             router.push(.companySection(symbol: company.symbol, section: .research), in: .companies)
         }
+        if store.mode != .demo && !company.cik.isEmpty {
+            Menu("Statements") {
+                ForEach(FinancialHistorySelection.Statement.allCases) { statement in
+                    Button(statement.rawValue) { openStatement(statement, for: company) }
+                }
+            }
+            .font(.kea(.footnote, weight: .semibold))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("companies.search.statements")
+        }
+    }
+
+    private func openStatement(_ statement: FinancialHistorySelection.Statement, for company: ResearchCompany) {
+        router.push(.companyFinancials(symbol: company.symbol, selection: .init(statement: statement)), in: .companies)
     }
 
     private func shortcutButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
@@ -2257,14 +2281,16 @@ struct CompanyHub: View {
     }
 
     @ViewBuilder private var financials: some View {
-        CompanyValuationEntry(company: company, isSample: isDemo)
-        Hairline()
-        companyResearchLink("Fundamentals", detail: "Growth, operating margin and cash generation") {
-            CompanyScorecardView(company: company)
+        if financialSelection.statement == nil {
+            CompanyValuationEntry(company: company, isSample: isDemo)
+            Hairline()
+            companyResearchLink("Fundamentals", detail: "Growth, operating margin and cash generation") {
+                CompanyScorecardView(company: company)
+            }
+            Hairline()
+            Button("Compare \(company.symbol) with peers") { comparisonShown = true }
+                .buttonStyle(SecondaryButtonStyle())
         }
-        Hairline()
-        Button("Compare \(company.symbol) with peers") { comparisonShown = true }
-            .buttonStyle(SecondaryButtonStyle())
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
             VStack(alignment: .leading, spacing: 16) {

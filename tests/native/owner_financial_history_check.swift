@@ -70,8 +70,25 @@ import Foundation
         try verifyFiledQuarter()
         try verifyAnnualProspectus()
         try verifyIncludedFinancials()
+        try verifyStatementSelection()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyStatementSelection() throws {
+        let allowed = FinancialHistorySelection.Statement.self
+        precondition(allowed.search("  aapl   CASH FLOW statement  ")?.ticker == "AAPL")
+        precondition(allowed.search("  aapl   CASH FLOW statement  ")?.statement == .cashFlow)
+        precondition(allowed.search("GOOGL balance sheet")?.statement == .balance)
+        precondition(allowed.search("NVDA income statement")?.statement == .income)
+        precondition(allowed.search("invalid/ticker income statement") == nil)
+        precondition(allowed.search("Apple Inc") == nil)
+        let selection = FinancialHistorySelection(period: .quarterly, statement: .balance)
+        let saved = try JSONEncoder().encode(selection)
+        let reopened = try JSONDecoder().decode(FinancialHistorySelection.self, from: saved)
+        precondition(reopened == selection)
+        let older = try JSONDecoder().decode(FinancialHistorySelection.self, from: Data(#"{"period":"Annual","metric":"revenue"}"#.utf8))
+        precondition(older.period == .annual && older.metric == .revenue && older.statement == nil)
     }
 
     private static func verifyIncludedFinancials() throws {
