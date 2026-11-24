@@ -1,0 +1,7 @@
+# Updates · the first useful change
+
+Continue the previous Updates work in `/Users/dylanszeto/Projects/kea-claude-updates-now-feature-107`, branch `claude/kea-updates-now-feature-107`. Use actual Claude Opus and the included allowance. No paid calls or live private writes. The root lane is developing Company Overview and auditing the integrated Upcoming route.
+
+Own `App/AutomatedFilingUpdates.swift` and the Now presentation in `App/UpdatesViews.swift`. Make the first useful reported change easy to see on the first screen. Reuse the approved [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app), `docs/BRAND-AND-UX.md`, and the existing `FilingPreviewSurface` and `FinancialNumberText` patterns. Give a verified figure one clear focal point. Keep source date and review state explicit. Preserve the exact original and brief routes, reminder/deep-link behavior, update selection and uncovered, quiet, stale and failed states. Avoid opening or waiting for a model to produce a result. If the design identifies distinct additional information of value to readers, it must already exist in the validated receipt.
+
+Exercise the first screen and source route on your own simulator with authored receipts, including a verified figure and a successful check with no new filings. Keep the working source navigation and existing Upcoming scenarios. Write a short result with evidence and commit on your branch for integration. Use your own scratch copy for temporary UI harness files.

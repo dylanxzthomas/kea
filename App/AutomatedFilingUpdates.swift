@@ -41,6 +41,8 @@ struct AutomatedFilingUpdates: View {
     @State private var lead: OwnerDraft?
     @State private var reportedFigure: (request: AutomatedFilingFigure.Request, value: AutomatedFilingFigure)?
     @State private var showAllFilings = false
+    /// The featured change's one focal figure: large and light, after the Cosmos board.
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 56
 
     var focus: Focus? = nil
     let open: (OwnerRoute) -> Void
@@ -68,7 +70,7 @@ struct AutomatedFilingUpdates: View {
                     NoticeView(text: "Couldn’t refresh automatic updates. Showing the previous result.",
                                symbol: "exclamationmark.triangle", tone: .caution)
                 }
-                if focus == nil { monitorStatus(receipt) }
+                if focus == nil { monitorWarnings(receipt) }
                 if let selected {
                     featuredBrief(selected, figureRequest: request)
                 } else if focus != nil {
@@ -77,6 +79,7 @@ struct AutomatedFilingUpdates: View {
                         .buttonStyle(SecondaryButtonStyle())
                 }
                 if focus == nil {
+                    monitorStatus(receipt)
                     recentFilings(receipt, excluding: selected?.id)
                     coverage(receipt)
                 }
@@ -112,7 +115,8 @@ struct AutomatedFilingUpdates: View {
         return receipt.lead(now: receiptReadAt)
     }
 
-    @ViewBuilder private func monitorStatus(_ receipt: OwnerFilingWatch) -> some View {
+    /// Problems with the check come before the featured change, so a stale figure is never read as current.
+    @ViewBuilder private func monitorWarnings(_ receipt: OwnerFilingWatch) -> some View {
         let unchecked = receipt.issuers.filter { $0.checkedAt == nil }.flatMap(\.symbols)
         if receipt.status == .checkFailed {
             NoticeView(text: "The last automatic SEC check could not finish.", symbol: "exclamationmark.triangle", tone: .caution)
@@ -124,23 +128,31 @@ struct AutomatedFilingUpdates: View {
         } else if !unchecked.isEmpty {
             NoticeView(text: "The latest SEC check couldn’t verify \(unchecked.joined(separator: ", ")).",
                        symbol: "exclamationmark.triangle", tone: .caution)
-        } else if phase == .loaded && receipt.latestCheckWasQuiet {
-            note("No new filings in the last SEC check.")
-        } else if receipt.items.isEmpty {
-            if receipt.issuers.isEmpty {
-                note("No companies are set up for automatic filing checks.")
-            } else if receipt.issuers.contains(where: { $0.state == "baseline" }) {
-                note("The filing monitor is building or refreshing company coverage.")
-            } else {
-                note("No filings are available in Updates yet.")
-            }
         }
         if receipt.budgetStatus == "exhausted" {
             NoticeView(text: "The remaining AI balance can’t fund a new brief. New filings will still appear.",
                        symbol: "exclamationmark.triangle", tone: .caution)
         }
-        if let last = receipt.lastCheckedAt {
-            note("SEC filings · Last checked \(ownerClock(last))")
+    }
+
+    /// The neutral state of the monitor, in one quiet line under the featured change.
+    @ViewBuilder private func monitorStatus(_ receipt: OwnerFilingWatch) -> some View {
+        let healthy = receipt.status != .checkFailed && receipt.status != .starting && !receipt.checkIsOverdue(at: receiptReadAt)
+            && !receipt.issuers.contains(where: { $0.checkedAt == nil })
+        let state: FilingHero.MonitorState = !healthy ? .other
+            : phase == .loaded && receipt.latestCheckWasQuiet ? .quiet
+            : !receipt.items.isEmpty ? .other
+            : receipt.issuers.isEmpty ? .noCompanies
+            : receipt.issuers.contains(where: { $0.state == "baseline" }) ? .building : .noFilings
+        if let line = FilingHero.statusLine(state, lastChecked: receipt.lastCheckedAt.map(ownerClock)) {
+            Label {
+                Text(line).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: state == .quiet ? "checkmark.circle" : "clock")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("updates.automatic.status")
         }
     }
 
@@ -150,63 +162,49 @@ struct AutomatedFilingUpdates: View {
         let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
         let release = item.verifiedRevenue(now: receiptReadAt)
         let description = monthly == nil ? item.filingTitle : "Form 6-K"
-        return VStack(alignment: .leading, spacing: 9) {
-            note("\(item.symbol) · \(description) · Filed \(ownerClock(item.publishedAt))")
-            if let monthly {
-                Text("TSMC monthly revenue")
-                    .font(.display(.title3)).foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                TSMMonthlyRevenueFigure(report: monthly)
-            } else if let readable {
-                Text(readable.draft.title)
-                    .font(.display(.title3)).foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                if let comparison = readable.comparisons.first {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
-                                            contextID: "\(readable.versionId)|\(comparison.id)")
-                            .font(.display(.title3)).foregroundStyle(Palette.ink)
-                        note("\(comparison.current.metricLabel) year over year")
-                    }
-                    .accessibilityElement(children: .combine)
-                    note("\(ResearchDate.display(comparison.current.periodEnd)) vs. \(ResearchDate.display(comparison.previous.periodEnd))")
+        let figure = reportedFigure.flatMap { figureRequest == $0.request ? $0.value : nil }
+        let comparison = readable?.comparisons.first
+        let hero = FilingHero.kind(monthly: monthly != nil, briefComparison: comparison != nil,
+                                   reportedFigure: readable != nil && figure != nil, releaseRevenue: release != nil)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("\(item.symbol) · \(description)")
+                .font(.mono(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Palette.muted)
+                .textCase(.uppercase).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if monthly != nil {
+                    Text("TSMC monthly revenue")
+                } else if let readable {
+                    Text(readable.draft.title)
+                } else if item.status == .ready {
+                    Text("\(company?.name ?? item.symbol) filing brief")
+                } else {
+                    let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
+                    Text("\(company?.displayName ?? item.symbol) \(kind)")
                 }
-                if let reportedFigure, figureRequest == reportedFigure.request {
-                    reportedRevenue(reportedFigure.value, version: readable.versionId)
-                } else if readable.comparisons.isEmpty, let release {
-                    releaseRevenue(release, item: item)
-                }
-            } else if item.status == .ready {
-                Text("\(company?.name ?? item.symbol) filing brief")
-                    .font(.display(.title3)).foregroundStyle(Palette.ink)
-                if let release { releaseRevenue(release, item: item) }
-            } else {
-                let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
-                Text("\(company?.displayName ?? item.symbol) \(kind)")
-                    .font(.display(.title3)).foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                note(label(for: item.status))
-                if let release { releaseRevenue(release, item: item) }
+            }
+            .font(.display(.title3)).foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            // The source date and the filing's own state, always beside the headline.
+            note("Filed \(ownerClock(item.publishedAt))" + (readable == nil && item.status != .ready && monthly == nil ? " · \(label(for: item.status))" : ""))
+            switch hero {
+            case .monthlyRevenue: if let monthly { monthlyHero(monthly) }
+            case .briefComparison: if let readable, let comparison { comparisonHero(comparison, version: readable.versionId) }
+            case .reportedFigure: if let readable, let figure { reportedRevenue(figure, version: readable.versionId) }
+            case .releaseRevenue: if let release { releaseRevenue(release, item: item) }
+            case .none: EmptyView()
             }
             if let release {
                 if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
-                    releaseEPS(eps, item: item, sourceHash: release.sourceSHA256, showPeriods: true)
+                    releaseEPS(eps, item: item, sourceHash: release.sourceSHA256, showPeriods: hero != .releaseRevenue)
                 }
                 if focus != nil, let outlook = item.verifiedOutlook(now: receiptReadAt) {
                     IssuerOutlookSection(outlook: outlook, published: item.publishedAt)
-                } else {
-                    CompactSECFilingLink(title: "Earnings release exhibit on SEC", url: release.exhibit)
                 }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    if item.status == .ready { briefButton(item) }
-                    originalLink(item)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    if item.status == .ready { briefButton(item) }
-                    originalLink(item)
-                }
+                HStack(spacing: 12) { actions(item, release: release) }
+                VStack(alignment: .leading, spacing: 2) { actions(item, release: release) }
             }
             if let readable {
                 if let finding = readable.draft.updateFinding {
@@ -214,21 +212,88 @@ struct AutomatedFilingUpdates: View {
                         .font(.subheadline).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                note("AI-generated Kea brief · review not verified")
+                Label("AI-generated Kea brief · review not verified", systemImage: "sparkles")
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("updates.automatic.reviewState")
+            } else if hero != .none {
+                Label("Reported figures from the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("updates.automatic.reviewState")
             }
         }
-        .surface()
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.automatic.featured")
+    }
+
+    @ViewBuilder private func actions(_ item: OwnerFilingWatch.Item, release: OwnerFilingWatch.VerifiedRevenue?) -> some View {
+        if item.status == .ready { briefButton(item) }
+        if let release, focus == nil || item.verifiedOutlook(now: receiptReadAt) == nil {
+            CompactSECFilingLink(title: "Release exhibit", url: release.exhibit)
+                .accessibilityIdentifier("updates.automatic.exhibit")
+        }
+        originalLink(item)
+    }
+
+    /// The one focal number: large, light and exact, with what it measures directly under it.
+    private func heroNumber(_ text: String, value: Decimal?, contextID: String, accessibility: String) -> some View {
+        FinancialNumberText(text: text, value: value, contextID: contextID)
+            .font(.system(size: heroSize, weight: .thin))
+            .foregroundStyle(Palette.ink)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .accessibilityLabel(Text(accessibility))
+            .accessibilityIdentifier("updates.automatic.heroFigure")
+    }
+
+    private func monthlyHero(_ report: OwnerFilingWatch.VerifiedMonthlyRevenue) -> some View {
+        let amount = report.currentTWD / 1_000_000_000
+        let text = amount.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        return VStack(alignment: .leading, spacing: 4) {
+            heroNumber("NT$\(text)B", value: report.currentTWD, contextID: "\(report.eventID)|month|TWD",
+                       accessibility: "\(text) billion New Taiwan dollars")
+            note("Revenue · month ended \(ResearchDate.display(report.currentEnd))")
+            if let change = report.change {
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                Text("\(percent) year over year").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            }
+            DisclosureGroup("Exact reported amounts") {
+                VStack(alignment: .leading, spacing: 6) {
+                    exactTWD(report.currentTWD, end: report.currentEnd)
+                    exactTWD(report.priorTWD, end: report.priorEnd)
+                }
+                .padding(.top, 6)
+            }
+            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+        }
+    }
+
+    private func exactTWD(_ value: Decimal, end: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            note("Month ended \(ResearchDate.display(end))")
+            Text("\(value.formatted(.number.precision(.fractionLength(0)).locale(locale))) TWD").monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func comparisonHero(_ comparison: ResearchComparison, version: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            heroNumber("\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                       contextID: "\(version)|\(comparison.id)",
+                       accessibility: "\(comparison.signedResult) percent, \(comparison.current.metricLabel) year over year")
+            note("\(comparison.current.metricLabel) · year over year")
+            note("\(ResearchDate.display(comparison.current.periodEnd)) vs. \(ResearchDate.display(comparison.previous.periodEnd))")
+        }
     }
 
     private func reportedRevenue(_ figure: AutomatedFilingFigure, version: String) -> some View {
         let percent = figure.change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
         return VStack(alignment: .leading, spacing: 5) {
-            Hairline()
+            heroNumber(percent, value: figure.change,
+                       contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)",
+                       accessibility: "\(percent) reported revenue year over year")
             note("Reported revenue · year over year")
-            FinancialNumberText(text: percent, value: figure.change,
-                                contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)")
-                .font(.display(.title3)).foregroundStyle(Palette.ink)
             note("\(ResearchDate.display(figure.current.end)) vs. \(ResearchDate.display(figure.prior.end))")
             note("\(figure.currency) · \(figure.basis)")
             DisclosureGroup("Periods and SEC sources") {
@@ -265,11 +330,9 @@ struct AutomatedFilingUpdates: View {
     private func releaseRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
         let percent = percentText(revenue.changePercent)
         return VStack(alignment: .leading, spacing: 5) {
-            Hairline()
+            heroNumber(percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item),
+                       accessibility: "\(percent) reported revenue year over year")
             note("Reported revenue · year over year")
-            FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
-                .font(.display(.title3)).foregroundStyle(Palette.ink)
-                .accessibilityLabel(Text("\(percent) year over year"))
             note("Quarter ended \(ResearchDate.display(revenue.current.periodEnd)) vs. quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
             VStack(alignment: .leading, spacing: 2) {
                 Text(millions(revenue.current.amountMillions, currency: revenue.currency))
@@ -488,6 +551,93 @@ struct AutomatedFilingUpdates: View {
         lead = draft
     }
 }
+
+/// Kea's brand field as a living surface: the blue-shadow center, ultramarine light and ice-cyan edge light
+/// from the brand kit, drifting slowly. Content inside always reads in the dark palette, so text and source
+/// links keep their contrast in Light mode. Reduce Motion holds the field still. Decoration only: it never
+/// encodes data or implies market activity.
+struct KeaFluidField: ViewModifier {
+    var cornerRadius: CGFloat = 22
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+
+    static let shadow = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
+    static let ultramarine = Color(red: 0x12 / 255, green: 0x1F / 255, blue: 0x9B / 255)
+    static let ice = Color(red: 0x24 / 255, green: 0xC5 / 255, blue: 0xFA / 255)
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .environment(\.colorScheme, .dark)
+            .background {
+                ZStack {
+                    shape.fill(Self.shadow)
+                    // As on the board: ice-cyan light along the leading edge, ultramarine through the
+                    // middle, falling to the blue shadow in the far corner.
+                    GeometryReader { geo in
+                        let size = geo.size
+                        let moving = drift && !reduceMotion
+                        Ellipse().fill(Self.ultramarine)
+                            .frame(width: size.width * 1.2, height: size.height * 1.3)
+                            .blur(radius: 55)
+                            .offset(x: size.width * (moving ? -0.02 : -0.12), y: size.height * (moving ? -0.18 : -0.08))
+                        Ellipse().fill(Self.ice.opacity(0.75))
+                            .frame(width: size.width * 0.55, height: size.height * 0.95)
+                            .blur(radius: 50)
+                            .offset(x: size.width * (moving ? -0.30 : -0.38), y: size.height * (moving ? -0.32 : -0.22))
+                    }
+                    shape.fill(LinearGradient(colors: [.clear, .clear, Self.shadow.opacity(0.85)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                    shape.strokeBorder(Self.ice.opacity(0.22), lineWidth: 1)
+                }
+                .clipShape(shape)
+                .accessibilityHidden(true)
+            }
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { drift = true }
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced { drift = false }
+            }
+    }
+}
+
+extension View {
+    func keaFluidField(cornerRadius: CGFloat = 22) -> some View { modifier(KeaFluidField(cornerRadius: cornerRadius)) }
+}
+
+// BEGIN FOUNDATION FILING HERO
+/// Which verified figure leads the featured change, and the monitor's one-line status. Pure, so it can be checked off-device.
+enum FilingHero {
+    enum Kind: Equatable { case monthlyRevenue, briefComparison, reportedFigure, releaseRevenue, none }
+
+    /// One focal figure. TSMC's monthly revenue is the filing's own number; a brief's checked comparison
+    /// comes next, then the reported-revenue figure read for a brief without one, then the release's revenue.
+    static func kind(monthly: Bool, briefComparison: Bool, reportedFigure: Bool, releaseRevenue: Bool) -> Kind {
+        if monthly { return .monthlyRevenue }
+        if briefComparison { return .briefComparison }
+        if reportedFigure { return .reportedFigure }
+        if releaseRevenue { return .releaseRevenue }
+        return .none
+    }
+
+    enum MonitorState: Equatable { case quiet, noCompanies, building, noFilings, other }
+
+    static func statusLine(_ state: MonitorState, lastChecked: String?) -> String? {
+        let message: String? = switch state {
+        case .quiet: "No new filings in the last SEC check"
+        case .noCompanies: "No companies are set up for automatic filing checks"
+        case .building: "The filing monitor is building or refreshing company coverage"
+        case .noFilings: "No filings are available in Updates yet"
+        case .other: nil
+        }
+        let checked = lastChecked.map { "SEC filings last checked \($0)" }
+        let parts = [message, checked].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+// END FOUNDATION FILING HERO
 
 extension OwnerFilingWatch.Item {
     /// Plain-language kind of this filing. Shared by Updates and Today so both name it the same way.

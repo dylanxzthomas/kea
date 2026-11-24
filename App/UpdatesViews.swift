@@ -85,6 +85,18 @@ struct UpdatesView: View {
                     Hairline()
                     researchSection
                 }
+                // The on-demand check stays available, below the automatic result it supplements.
+                if owner.connection == .connected {
+                    Hairline()
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeader(title: "Check SEC filings manually")
+                        UpdatesFilings(
+                            companies: owner.priorityCompanies,
+                            open: { workspace = OwnerWorkspaceStart(route: $0) }
+                        )
+                        .environmentObject(owner.filingChecks)
+                    }
+                }
             }
     }
 
@@ -112,13 +124,6 @@ struct UpdatesView: View {
             case .connected:
                 AutomatedFilingUpdates(open: { workspace = OwnerWorkspaceStart(route: $0) })
                     .id(owner.sessionID)
-                Hairline()
-                SectionHeader(title: "Check SEC filings manually")
-                UpdatesFilings(
-                    companies: owner.priorityCompanies,
-                    open: { workspace = OwnerWorkspaceStart(route: $0) }
-                )
-                .environmentObject(owner.filingChecks)
             case .connecting, .disconnected, .failed:
                 UpdatesConnectionPrompt()
                 if owner.connection != .connecting {
@@ -820,7 +825,7 @@ struct UpdatesUpcomingSection: View {
         let countdown = UpdatesUpcoming.countdown(to: event.date, now: now, calendar: calendar)
         return VStack(alignment: .leading, spacing: 14) {
             Text(inWeek ? "Next report" : "Next confirmed · after this week")
-                .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).textCase(.uppercase)
+                .font(.mono(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Palette.muted).textCase(.uppercase)
             companyButton(event.symbol) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -841,7 +846,9 @@ struct UpdatesUpcomingSection: View {
             .accessibilityIdentifier("updates.upcoming.event.\(event.id)")
             actions(event)
         }
-        .padding(18).background { FilingPreviewSurface(featured: event.scheduleIsCurrent) }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
         .accessibilityIdentifier("updates.upcoming.featured")
     }
 
