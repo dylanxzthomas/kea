@@ -427,5 +427,25 @@ import Foundation
         precondition(EarningsCalendarEvent.watchedListedReports(mismatched, now: now).isEmpty)
         let unconfirmed = try checkedWatch(filings: [watchedFiling], archived: received, state: "unconfirmed")
         precondition(EarningsCalendarEvent.watchedListedReports(unconfirmed, now: now).isEmpty)
+
+        let crwdListing = crowdStrike.listing
+        let reportAccession = "0001535527-26-000038"
+        let reportURL = "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm"
+        let filing = SECListingDetailReceipt.Filing(form: "10-Q", accession: reportAccession, filedAt: "2026-11-23", documentUrl: reportURL)
+        let statement = SECListingDetailReceipt.ReportedChanges.Report(periodStart: "2026-08-01", periodEnd: "2026-10-31",
+            previousStart: "2025-08-01", previousEnd: "2025-10-31", filedAt: filing.filedAt, accession: filing.accession,
+            form: filing.form, filingUrl: reportURL, metrics: [
+                .init(id: "revenue", label: "Revenue", unit: "USD", accountingBasis: "US GAAP",
+                      current: "1583419000", previous: "1234244000", revenueConcept: .includingAssessedTax),
+                .init(id: "diluted_eps", label: "Diluted EPS", unit: "USD/shares", accountingBasis: "US GAAP", current: "0.02", previous: "-0.03"),
+            ])
+        let preview = SECListingWatchReceipt.StatementPreview(financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement)
+        let adopted = SECListingWatchReceipt.Entry(listing: crwdListing, followedAt: "2026-11-24T13:00:00Z",
+            filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [filing], statementPreview: .init(preview))
+        let checkedStatement = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [adopted])
+        let watched = EarningsCalendarEvent.watchedListedReports(checkedStatement, now: now).first!
+        precondition(watched.kind == .filing && watched.source?.absoluteString == reportURL && !watched.includedReport)
+        precondition(watched.filedFigures?.dilutedEPS == Decimal(string: "0.02") && watched.filedFigures?.revenue == 1_583_419_000)
+        precondition(watched.filedFigures?.changePercent.map { 28.2 < $0 && $0 < 28.4 } == true)
     }
 }

@@ -1073,6 +1073,43 @@ struct SECListingDetailReceipt: Decodable {
         return reportYear == periodYear || reportYear == periodYear + 1
     }
 
+    /// A same-filing prior-year column in a validated standalone Form 6-K chart series.
+    func priorInterimColumn(for current: OwnerFinancialHistory.Point, in metric: Metric) -> OwnerFinancialHistory.Point? {
+        guard Self.reportedInterimListingIDs.contains(listing.id), current.form == "6-K", current.sourceSha256 != nil,
+              let year = Int(current.periodEnd.prefix(4)) else { return nil }
+        return metric.points.first { point in
+            guard point.form == current.form, point.accession == current.accession, point.filingUrl == current.filingUrl,
+                  point.sourceSha256 == current.sourceSha256, point.filedAt == current.filedAt else { return false }
+            if listing.id == Self.asmlListingID {
+                return point.periodEnd.prefix(7) == "\(year - 1)\(current.periodEnd.dropFirst(4).prefix(3))"
+            }
+            return point.periodEnd == "\(year - 1)\(current.periodEnd.dropFirst(4))"
+                && point.periodStart == "\(year - 1)\(current.periodStart.dropFirst(4))"
+        }
+    }
+
+    /// Project the newest original Form 6-K income statement and its comparable same-filing columns for Updates.
+    func latestFiledInterimComparison(now: Date) -> ReportedChanges.Report? {
+        guard Self.reportedInterimListingIDs.contains(listing.id) else { return nil }
+        let validated = validatedQuarterlyMetrics(now: now)
+        guard let revenue = validated.first(where: { $0.id == "revenue" }),
+              let current = revenue.points.filter({ $0.form == "6-K" }).max(by: { $0.periodEnd < $1.periodEnd }),
+              let prior = priorInterimColumn(for: current, in: revenue) else { return nil }
+        let metrics = validated.compactMap { metric -> ReportedChanges.Report.Metric? in
+            guard let point = metric.points.first(where: {
+                $0.periodStart == current.periodStart && $0.periodEnd == current.periodEnd && $0.form == current.form
+                    && $0.accession == current.accession && $0.filingUrl == current.filingUrl
+                    && $0.filedAt == current.filedAt && $0.sourceSha256 == current.sourceSha256
+            }), let previous = priorInterimColumn(for: point, in: metric), previous.periodEnd == prior.periodEnd,
+                  previous.periodStart == prior.periodStart else { return nil }
+            return .init(id: metric.id, label: metric.label, unit: metric.unit, accountingBasis: metric.accountingBasis,
+                         current: point.value, previous: previous.value, revenueConcept: metric.revenueConcept)
+        }
+        return .init(periodStart: current.periodStart, periodEnd: current.periodEnd, previousStart: prior.periodStart,
+                     previousEnd: prior.periodEnd, filedAt: current.filedAt, accession: current.accession,
+                     form: current.form, filingUrl: current.filingUrl, metrics: metrics)
+    }
+
     /// Official SEC EDGAR company record fields. It inherits `filingsRetrievedAt` as its retrieval time.
     struct CompanyProfile: Decodable, Equatable {
         struct Industry: Decodable, Equatable {
@@ -2024,6 +2061,7 @@ struct SECListingWatchReceipt: Decodable {
 
         func verifiedStatementPreview(for filing: SECListingDetailReceipt.Filing, now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
             guard status != .unconfirmed, let preview = statementPreview?.value, let period = SECListingStatementReceipt.comparisonPeriod(filing.form),
+                  filings.contains(where: { $0.namesSameDocument(as: filing) }),
                   let retrieved = OwnerFilingCheckValidator.timestamp(preview.financialsRetrievedAt), retrieved <= now.addingTimeInterval(60),
                   preview.comparison.accession == filing.accession, preview.comparison.filedAt == filing.filedAt,
                   preview.comparison.form == filing.form, listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,

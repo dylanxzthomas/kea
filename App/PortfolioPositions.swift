@@ -1270,7 +1270,7 @@ enum PortfolioChanges {
                     guard let report = watched.verifiedStatementPreview(for: filing, now: readAt) else { continue }
                     let amounts: [PortfolioChange.ReportedAmount] = report.headlineMetrics.compactMap { line in
                         guard let figures = line.amounts else { return nil }
-                        return .init(id: line.id, label: line.label, currency: line.unit, current: figures.current, prior: figures.prior)
+                        return .init(id: line.id, label: line.displayLabel, currency: line.unit, current: figures.current, prior: figures.prior)
                     }
                     if !amounts.isEmpty {
                         return PortfolioChange(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt, amounts: amounts)

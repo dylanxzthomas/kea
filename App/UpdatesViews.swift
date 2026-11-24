@@ -784,7 +784,7 @@ struct FollowedListingFilingsView: View {
                         if let amounts = metric.amounts {
                             let value = amounts.current.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
                             let prior = amounts.prior.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
-                            Text("\(metric.label) · \(metric.unit) \(value) vs \(prior) a year earlier")
+                            Text("\(metric.displayLabel) · \(metric.unit) \(value) vs \(prior) a year earlier")
                                 .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                         }
                     }
@@ -1146,6 +1146,7 @@ struct UpdatesUpcomingSection: View {
                     .accessibilityIdentifier("updates.reported.source.\(event.id)")
             } else if let url = event.source {
                 CompactSECFilingLink(title: event.monthlyReport == nil ? "Original SEC document" : "Original SEC monthly filing", url: url)
+                    .accessibilityIdentifier("updates.reported.source.\(event.id)")
             }
         }
     }

@@ -341,5 +341,41 @@ import Foundation
             .groups(on: release.day), day: release.day, scope: "watchlist", isSample: false, locale: locale)
         precondition(audio?.segments.contains(where: { $0.source == release.source && $0.text.contains("GAAP diluted EPS") }) == true)
         precondition(empty.addingListedFilings([], listingWatch: listingWatch, now: latest).entries.isEmpty)
+
+        let asml = SECListing(symbol: "ASML", name: "ASML", cik: "0000937966", exchange: "Nasdaq")
+        let histories = try ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self,
+            from: Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-histories.json")))
+        let asmlReport = histories[asml.id]!.latestFiledInterimComparison(now: latest)!
+        let asmlSource = URL(string: asmlReport.filingUrl)!
+        let asmlFigures = DigestReportedFigures.statement(asmlReport, source: asmlSource, locale: locale)!
+        precondition(asmlFigures.period.contains("Sep 27, 2026") && asmlFigures.period.contains("Sep 28, 2025"))
+        precondition(asmlFigures.lines[0].current == "EUR 11.66B" && asmlFigures.lines[0].prior == "EUR 7.52B")
+        precondition(asmlFigures.lines.last?.current == "EUR 12.93 per diluted share")
+        precondition(asmlFigures.source.lastPathComponent == "financial_statementsxusx.htm")
+
+        let crwd = SECListing(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527", exchange: "Nasdaq")
+        let reportAccession = "0001535527-26-000038"
+        let original = "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm"
+        let originalFiling = SECListingDetailReceipt.Filing(form: "10-Q", accession: reportAccession, filedAt: "2026-11-23", documentUrl: original)
+        let statement = SECListingDetailReceipt.ReportedChanges.Report(periodStart: "2026-08-01", periodEnd: "2026-10-31",
+            previousStart: "2025-08-01", previousEnd: "2025-10-31", filedAt: "2026-11-23", accession: reportAccession, form: "10-Q",
+            filingUrl: original, metrics: [.init(id: "revenue", label: "Revenue", unit: "USD", accountingBasis: "US GAAP",
+                current: "1583419000", previous: "1234244000", revenueConcept: .includingAssessedTax),
+                .init(id: "diluted_eps", label: "Diluted EPS", unit: "USD/shares", accountingBasis: "US GAAP", current: "0.02", previous: "-0.03")])
+        let compare = SECListingWatchReceipt.StatementPreview(financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement)
+        let crwdEntry = SECListingWatchReceipt.Entry(listing: crwd, followedAt: "2026-11-24T10:00:00Z",
+            filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [originalFiling], statementPreview: .init(compare))
+        let crwdWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [crwdEntry])
+        try crwdWatch.validate(now: latest)
+        let crwdDigest = empty.addingListedFilings(InvestorDigest.explicitlyFollowedFilings(crwdWatch), listingWatch: crwdWatch, now: latest)
+        precondition(crwdDigest.entries.count == 1 && crwdDigest.entries[0].priority == 0
+                     && crwdDigest.entries[0].figures?.source.absoluteString == original)
+        precondition(crwdDigest.entries[0].figures?.lines.map(\.label) == ["Revenue", "US GAAP diluted EPS"])
+        let briefing = DigestBriefingScript.make(groups: crwdDigest.groups(on: "2026-11-23"), day: "2026-11-23",
+                                                  scope: "watchlist", isSample: false, locale: locale)!
+        precondition(briefing.segments[1].text.contains("0.02 per diluted share") && briefing.segments[1].source?.absoluteString == original)
+        let wrongFile = SECListingDetailReceipt.Filing(form: originalFiling.form, accession: originalFiling.accession,
+            filedAt: originalFiling.filedAt, documentUrl: original.replacingOccurrences(of: "crwd-20261031.htm", with: "other-report.htm"))
+        precondition(crwdEntry.verifiedStatementPreview(for: wrongFile, now: latest) == nil)
     }
 }

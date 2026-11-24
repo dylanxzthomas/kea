@@ -524,13 +524,35 @@ struct EarningsCalendarEvent: Identifiable {
 
     static func watchedListedReports(_ watch: SECListingWatchReceipt?, now: Date) -> [Self] {
         (watch?.results ?? []).compactMap { entry in
-            guard let release = entry.verifiedEarningsRelease(now: now) else { return nil }
             let listing = entry.listing
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
-            guard var event = releases(nil, archived: [release], companies: [company], now: now).first else { return nil }
-            event.exactListing = listing
-            return event
+            var exhibit = entry.verifiedEarningsRelease(now: now).flatMap {
+                releases(nil, archived: [$0], companies: [company], now: now).first
+            }
+            exhibit?.exactListing = listing
+            let statement = entry.filings.lazy.compactMap { filing in
+                watchedStatement(for: entry, filing: filing, now: now)
+            }.first
+            guard let exhibit else { return statement }
+            if let statement, (statement.periodEnd ?? "") > (exhibit.periodEnd ?? "") { return statement }
+            return exhibit
         }
+    }
+
+    private static func watchedStatement(for entry: SECListingWatchReceipt.Entry,
+                                         filing: SECListingDetailReceipt.Filing, now: Date) -> Self? {
+        guard let report = entry.verifiedStatementPreview(for: filing, now: now),
+              let revenue = report.metrics.first(where: { $0.id == "revenue" }), let amounts = revenue.amounts,
+              let date = ResearchDate.parse(filing.filedAt), date <= now,
+              let source = entry.listing.originalURL(filing.documentUrl, accession: filing.accession) else { return nil }
+        let eps = report.metrics.first { $0.id == "diluted_eps" && $0.unit == "\(revenue.unit)/shares"
+            && $0.accountingBasis == revenue.accountingBasis }?.amounts?.current
+        return Self(id: "filed:\(entry.listing.id):\(filing.accession)", symbol: entry.listing.symbol, date: date, kind: .filing,
+                    periodEnd: report.periodEnd, source: source, fiscalPeriod: report.form.hasPrefix("10-Q") ? "Fiscal quarter" : "Fiscal year",
+                    exactListing: entry.listing,
+                    filedFigures: .init(filedAt: filing.filedAt, label: revenue.displayLabel, revenue: amounts.current, currency: revenue.unit,
+                                        changePercent: amounts.prior > 0 ? (amounts.current - amounts.prior) / amounts.prior * 100 : nil,
+                                        dilutedEPS: eps, basis: revenue.accountingBasis))
     }
 
     static func newerListedReports(checked: [Self], included: [Self]) -> [Self] {
@@ -585,7 +607,8 @@ struct EarningsCalendarEvent: Identifiable {
                 return candidate.signedRate
             }
             // The foreign interim receipt already bound each column to the same original 6-K.
-            let change = screenedChange ?? sameFilingInterimGrowth(for: point, in: revenue, amount: amount, listing: listing)
+            let interimPrior = receipt.priorInterimColumn(for: point, in: revenue)?.decimal
+            let change = screenedChange ?? interimPrior.flatMap { $0 > 0 ? (amount - $0) / $0 * 100 : nil }
             let eps = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue
                 && $0.unit == "\(revenue.unit)/shares" && $0.accountingBasis == revenue.accountingBasis })?
                 .points.first { $0.accession == point.accession && $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd }
@@ -597,21 +620,6 @@ struct EarningsCalendarEvent: Identifiable {
                                             changePercent: change, dilutedEPS: eps, basis: revenue.accountingBasis))
         }
         return events.max { ($0.periodEnd ?? "", $0.date) < ($1.periodEnd ?? "", $1.date) }
-    }
-
-    private static func sameFilingInterimGrowth(for current: OwnerFinancialHistory.Point,
-                                               in revenue: SECListingDetailReceipt.Metric, amount: Decimal, listing: SECListing) -> Decimal? {
-        guard current.form == "6-K", let year = Int(current.periodEnd.prefix(4)),
-              let prior = revenue.points.first(where: { point in
-                  guard point.form == current.form, point.accession == current.accession, point.filingUrl == current.filingUrl,
-                        point.sourceSha256 == current.sourceSha256, point.filedAt == current.filedAt else { return false }
-                  if listing.id == SECListingDetailReceipt.asmlListingID {
-                      return point.periodEnd.prefix(7) == "\(year - 1)\(current.periodEnd.dropFirst(4).prefix(3))"
-                  }
-                  return point.periodEnd == "\(year - 1)\(current.periodEnd.dropFirst(4))"
-                      && point.periodStart == "\(year - 1)\(current.periodStart.dropFirst(4))"
-              })?.decimal, prior > 0 else { return nil }
-        return (amount - prior) / prior * 100
     }
 
     struct FiledFigures {

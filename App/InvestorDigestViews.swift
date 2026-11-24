@@ -13,9 +13,7 @@ struct PortfolioDigestScope {
     }
 }
 
-/// Current vs prior-year reported figures for one filing, read only from that filing's own verified
-/// exhibit or monthly release (OwnerFilingWatch's verification). Native currency and per-share units;
-/// a figure the exhibit doesn't verify is left out, never estimated.
+/// Current and prior-year figures checked against the same filing, exhibit or monthly release.
 struct DigestReportedFigures: Equatable {
     struct Line: Equatable {
         let label: String
@@ -81,6 +79,29 @@ struct DigestReportedFigures: Equatable {
         return Self(period: "\(period == .quarterly ? "Quarter" : "Fiscal year") ended \(end)", lines: [line], source: source)
     }
 
+    static func statement(_ report: SECListingDetailReceipt.ReportedChanges.Report, source: URL,
+                          locale: Locale = .current) -> Self? {
+        let metrics = report.headlineMetrics + report.metrics.filter { $0.id == "diluted_eps" }
+        let lines = metrics.compactMap { metric -> Line? in
+            guard let figures = metric.amounts else { return nil }
+            if metric.id == "diluted_eps" {
+                let currency = String(metric.unit.prefix(3))
+                return Line(label: "\(metric.accountingBasis) diluted EPS",
+                            current: perShare(figures.current, currency: currency, locale: locale),
+                            prior: perShare(figures.prior, currency: currency, locale: locale), change: nil)
+            }
+            let change = figures.prior > 0
+                ? percentText((figures.current - figures.prior) / figures.prior * 100, locale: locale) + " year over year" : nil
+            return Line(label: metric.displayLabel,
+                        current: amount(figures.current, currency: metric.unit, locale: locale),
+                        prior: amount(figures.prior, currency: metric.unit, locale: locale), change: change)
+        }
+        guard !lines.isEmpty else { return nil }
+        let period = report.form.hasPrefix("10-Q") || report.form == "6-K" ? "Quarter" : "Fiscal year"
+        return Self(period: "\(period) ended \(day(report.periodEnd, locale: locale)) · compared with \(day(report.previousEnd, locale: locale))",
+                    lines: lines, source: source)
+    }
+
     static func revenueText(_ millions: Decimal, currency: String?, locale: Locale) -> String {
         guard let currency else { return "\(millions.formatted(.number.precision(.fractionLength(0...1)).locale(locale))) million (reported)" }
         return amount(millions * 1_000_000, currency: currency, locale: locale)
@@ -131,7 +152,7 @@ struct InvestorDigest {
         let priority: Int
         let filing: OwnerFilingWatch.Item?
         let source: URL?
-        /// Verified current vs prior-year figures from this filing, when its exhibit supplies them.
+        /// Verified current and prior-year figures from the corresponding source.
         var figures: DigestReportedFigures? = nil
     }
     struct Group: Identifiable {
@@ -198,11 +219,22 @@ struct InvestorDigest {
                 ($0.1.result.periodEnd, $0.0 == .annual ? 1 : 0) < ($1.1.result.periodEnd, $1.0 == .annual ? 1 : 0)
             })
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let interim = SECListingDetailReceipt.reportedInterimListingIDs.contains(listing.id)
+                ? IncludedListedFinancialHistory.history(for: listing)?.latestFiledInterimComparison(now: now) : nil
             let releases = IncludedListedEarnings.forListing(listing, now: now)
-            if let release = includedRelease(releases, company: company, periodFrom: newest?.1.result.periodEnd,
+            let latestEnd = max(newest?.1.result.periodEnd ?? "", interim?.periodEnd ?? "")
+            if let release = includedRelease(releases, company: company, periodFrom: latestEnd,
                                              now: now, dilutedEPSLabel: "GAAP diluted EPS") {
                 seenIssuers.insert(listing.cik)
                 entries.append(release)
+                continue
+            }
+            if let interim, interim.periodEnd == latestEnd, interim.filedAt <= Self.day(now),
+               let source = listing.originalURL(interim.filingUrl, accession: interim.accession),
+               let figures = DigestReportedFigures.statement(interim, source: source) {
+                seenIssuers.insert(listing.cik)
+                entries.append(.init(id: "sec:\(listing.cik):\(interim.accession)", day: interim.filedAt, company: company,
+                                     title: "Quarterly report", detail: nil, priority: 0, filing: nil, source: source, figures: figures))
                 continue
             }
             guard let (period, fact) = newest, let figures = DigestReportedFigures.includedListing(fact, period: period),
@@ -269,6 +301,11 @@ struct InvestorDigest {
                    let reported = Self.includedRelease([release], company: company, periodFrom: nil, now: now,
                                                        dilutedEPSLabel: "GAAP diluted EPS") { return reported }
                 let classification = Self.noticeTitle(filing.noticeKind) ?? Self.filingTitle(filing.form)
+                if let report = watched?.verifiedStatementPreview(for: filing, now: now),
+                   let figures = DigestReportedFigures.statement(report, source: url) {
+                    return Entry(id: id, day: day, company: company, title: classification.0,
+                                 detail: nil, priority: 0, filing: nil, source: url, figures: figures)
+                }
                 return Entry(id: id, day: day, company: company, title: classification.0,
                              detail: "Filed \(filing.form)", priority: classification.1, filing: nil, source: url)
             }
@@ -1672,8 +1709,12 @@ struct InvestorDigestView: View {
             if row.figures?.isEarningsExhibit == true {
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: url)
                     .accessibilityIdentifier("digest.earnings.exhibit.\(row.id)")
-            } else if row.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
-            else { Link("Read issuer update", destination: url) }
+            } else if row.id.hasPrefix("sec:") {
+                CompactSECFilingLink(title: "Original SEC filing", url: url)
+                    .accessibilityIdentifier("digest.original.\(row.id)")
+            } else {
+                Link("Read issuer update", destination: url)
+            }
         } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.kea(.footnote, weight: .semibold))
         } else if let item = row.filing {

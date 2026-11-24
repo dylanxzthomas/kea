@@ -86,6 +86,7 @@ flowchart TD
     IncludedStock --> AddPosition
     IncludedStock --> StockPositions
     IncludedStock --> ListedHistory["55 included long-term histories · charts, statements and eligible DCF inputs"]
+    ListedHistory --> OfflineDigest["ASML and Spotify quarterly figures · Updates and briefing transcript"]
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
