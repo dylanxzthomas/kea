@@ -325,12 +325,42 @@ enum HoldingsCSVMapping {
 
     /// Distinct source accounts in the mapped account column, in file order.
     static func accounts(_ table: Table, mapping: Mapping) -> [String] {
-        guard let column = mapping.account else { return [] }
+        guard let column = mapping.account, table.header.indices.contains(column) else { return [] }
         var seen = Set<String>()
         return table.rows.compactMap { row in
             guard column < row.count, !row[column].isEmpty, seen.insert(row[column]).inserted else { return nil }
             return row[column]
         }
+    }
+
+    /// Preserve each source row and its original line number while keeping accounts separate.
+    static func groupedAccounts(_ table: Table, mapping: Mapping) throws -> (groups: [(String, Table)], unassigned: Int) {
+        guard let column = mapping.account, table.header.indices.contains(column) else {
+            throw Issue(message: "Choose the account column to import multiple accounts.")
+        }
+        let suggested = suggest(table.header)
+        if let original = suggested.account, original != column, accounts(table, mapping: suggested).count > 1 {
+            throw Issue(message: "Use \(table.header[original]) to keep the file’s accounts separate.")
+        }
+        var ordered: [String] = []
+        var byAccount: [String: [Int]] = [:]
+        var unassigned = 0
+        for (index, row) in table.rows.enumerated() {
+            guard row.indices.contains(column), !row[column].isEmpty else {
+                if row.contains(where: { !$0.isEmpty }) { unassigned += 1 }
+                continue
+            }
+            let account = row[column]
+            if byAccount[account] == nil { ordered.append(account) }
+            byAccount[account, default: []].append(index)
+        }
+        guard ordered.count > 1 else { throw Issue(message: "Choose a file with multiple accounts.") }
+        let groups = ordered.compactMap { account -> (String, Table)? in
+            guard let indices = byAccount[account] else { return nil }
+            return (account, .init(header: table.header, rows: indices.map { table.rows[$0] },
+                                   lines: indices.map { table.lines[$0] }))
+        }
+        return (groups, unassigned)
     }
 
     // MARK: Values
@@ -356,7 +386,7 @@ enum HoldingsCSVMapping {
     // MARK: Decode
 
     static func decode(_ table: Table, mapping: Mapping, directory: [ResearchCompany],
-                       verified: [String: SECListing] = [:]) throws -> Result {
+                       verified: [String: SECListing] = [:], allowEmpty: Bool = false) throws -> Result {
         let names = table.header.map(normalized)
         let listingExport = table.header.joined(separator: ",") == PositionsCSV.listingHeader
         let numericField = listingExport ? PositionsCSV.number : amount
@@ -455,7 +485,9 @@ enum HoldingsCSVMapping {
             guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
             positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing))
         }
-        guard !positions.isEmpty || !unknown.isEmpty else { throw Issue(message: "No holdings were found in the chosen columns.") }
+        guard allowEmpty || !positions.isEmpty || !unknown.isEmpty else {
+            throw Issue(message: "No holdings were found in the chosen columns.")
+        }
         let unique = Dictionary(grouping: candidates, by: \.symbol).values.compactMap { rows in
             rows.count == 1 && !conflictingMarkets.contains(rows[0].symbol) ? rows[0] : nil
         }
@@ -591,6 +623,21 @@ struct PositionBook {
         }
         var canReplacePortfolio: Bool { !rows.isEmpty && unknown.isEmpty && !absentSymbols.isEmpty }
     }
+
+    struct AccountsImportReview: Identifiable {
+        struct Account: Identifiable {
+            /// The original CSV label stays in the preview. Only the chosen name is saved.
+            let id: String
+            let suggestedName: String
+            let result: HoldingsCSVMapping.Result
+        }
+
+        let id = UUID()
+        fileprivate let revision: Data?
+        let allAccounts: [Account]
+        let unassigned: Int
+        var importable: [Account] { allAccounts.filter { !$0.result.positions.isEmpty } }
+    }
     func review(_ bytes: Data, directory: [ResearchCompany]) throws -> ImportReview {
         guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
         let retained = Dictionary(uniqueKeysWithValues: portfolio.positions.compactMap { row in row.listing.map { (row.symbol, $0) } })
@@ -618,6 +665,50 @@ struct PositionBook {
                             unknown: result.unknown, listingCandidates: result.listingCandidates,
                             skipped: result.skipped, otherAccounts: result.otherAccounts,
                             account: HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 ? mapping.accountFilter : nil)
+    }
+
+    func reviewAccounts(mapped table: HoldingsCSVMapping.Table, mapping: HoldingsCSVMapping.Mapping,
+                        directory: [ResearchCompany], verified: [String: [String: SECListing]]) throws -> AccountsImportReview {
+        guard !loadError else { throw Failure.invalid }
+        let divided = try HoldingsCSVMapping.groupedAccounts(table, mapping: mapping)
+        var groupMapping = mapping
+        groupMapping.accountFilter = nil
+        var usedNames = Set(portfolios.map { Self.nameKey($0.name) })
+        var number = 1
+        let reviews = try divided.groups.map { account, rows in
+            let confirmed = (verified[account] ?? [:]).filter { ticker, listing in
+                listing.valid && ticker == listing.symbol
+                    && (directory.first(where: { $0.symbol == ticker }).map { $0.cik == listing.cik } ?? true)
+            }
+            let positions = try HoldingsCSVMapping.decode(rows, mapping: groupMapping, directory: directory,
+                                                          verified: confirmed, allowEmpty: true)
+            var name = "Imported portfolio \(number)"
+            while !usedNames.insert(Self.nameKey(name)).inserted {
+                number += 1
+                name = "Imported portfolio \(number)"
+            }
+            number += 1
+            return AccountsImportReview.Account(id: account, suggestedName: name, result: positions)
+        }
+        return .init(revision: revision, allAccounts: reviews, unassigned: divided.unassigned)
+    }
+
+    mutating func confirmAccounts(_ review: AccountsImportReview, names: [String: String]) throws {
+        guard revision == review.revision else { throw Failure.changed }
+        let accounts = review.importable
+        guard !accounts.isEmpty, Set(names.keys) == Set(accounts.map(\.id)) else { throw Failure.invalid }
+        var usedNames = Set(portfolios.map { Self.nameKey($0.name) })
+        let imported = try accounts.map { account -> NamedPortfolio in
+            guard let value = names[account.id], let name = Self.cleanName(value),
+                  usedNames.insert(Self.nameKey(name)).inserted else { throw Failure.invalid }
+            let sorted = account.result.positions.sorted { $0.symbol < $1.symbol }
+            return .init(id: UUID().uuidString, name: name, positions: sorted)
+        }
+        guard let first = imported.first else { throw Failure.invalid }
+        var next = data
+        next.portfolios += imported
+        next.active = first.id
+        try write(next)
     }
 
     mutating func confirm(_ review: ImportReview, replacingAbsent: Bool = false) throws {
@@ -2037,6 +2128,8 @@ struct PortfolioPositionsView: View {
     /// A holdings export in another layout, waiting for the reader's column choices. Nothing is saved meanwhile.
     @State private var mappingDraft: MappingDraft?
     @State private var reviewedMapping: PositionBook.ImportReview?
+    @State private var reviewedAccounts: PositionBook.AccountsImportReview?
+    @State private var accountsImportReview: PositionBook.AccountsImportReview?
 
     private struct MappingDraft: Identifiable {
         let id = UUID()
@@ -2283,11 +2376,25 @@ struct PortfolioPositionsView: View {
         }
         .sheet(item: $mappingDraft, onDismiss: {
             importReview = reviewedMapping
+            accountsImportReview = reviewedAccounts
             reviewedMapping = nil
+            reviewedAccounts = nil
         }) { draft in
-            HoldingsMappingSheet(table: draft.table, book: draft.book, directory: store.companies) { review in
+            HoldingsMappingSheet(table: draft.table, book: draft.book, directory: store.companies, onReview: { review in
                 reviewedMapping = review
                 mappingDraft = nil
+            }, onReviewAccounts: { review in
+                reviewedAccounts = review
+                mappingDraft = nil
+            })
+        }
+        .sheet(item: $accountsImportReview) { review in
+            HoldingsAccountsReview(review: review) { names in
+                try book.confirmAccounts(review, names: names)
+                showAll = false
+                accountsImportReview = nil
+                refresh += 1
+                transferMessage = "Imported \(names.count) portfolios."
             }
         }
         .sheet(item: $importReview) { review in
@@ -2763,19 +2870,34 @@ private struct HoldingsMappingSheet: View {
     let book: PositionBook
     let directory: [ResearchCompany]
     let onReview: (PositionBook.ImportReview) -> Void
+    let onReviewAccounts: (PositionBook.AccountsImportReview) -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var mapping: HoldingsCSVMapping.Mapping
+    @State private var allAccounts = false
     @State private var issue: String?
-    @State private var choices: [String: [SECListing]]? = nil
-    @State private var verified: [String: SECListing] = [:]
+    @State private var choices: [MatchID: [SECListing]]? = nil
+    @State private var verified: [MatchID: SECListing] = [:]
     @State private var lookup: Task<Void, Never>?
 
-    init(table: HoldingsCSVMapping.Table, book: PositionBook, directory: [ResearchCompany], onReview: @escaping (PositionBook.ImportReview) -> Void) {
+    private struct MatchID: Hashable {
+        let account: String?
+        let symbol: String
+    }
+
+    private struct MatchRequest {
+        let account: String?
+        let candidate: HoldingsCSVMapping.ListingCandidate
+        var id: MatchID { .init(account: account, symbol: candidate.symbol) }
+    }
+
+    init(table: HoldingsCSVMapping.Table, book: PositionBook, directory: [ResearchCompany],
+         onReview: @escaping (PositionBook.ImportReview) -> Void, onReviewAccounts: @escaping (PositionBook.AccountsImportReview) -> Void) {
         self.table = table
         self.book = book
         self.directory = directory
         self.onReview = onReview
+        self.onReviewAccounts = onReviewAccounts
         _mapping = State(initialValue: HoldingsCSVMapping.suggest(table.header))
     }
 
@@ -2784,14 +2906,15 @@ private struct HoldingsMappingSheet: View {
             Form {
                 if let choices, !choices.isEmpty {
                     Section {
-                        ForEach(choices.keys.sorted(), id: \.self) { ticker in
-                            Picker(ticker, selection: Binding(get: { verified[ticker] }, set: { verified[ticker] = $0 })) {
+                        ForEach(choices.keys.sorted(by: { ($0.account ?? "", $0.symbol) < ($1.account ?? "", $1.symbol) }), id: \.self) { id in
+                            Picker(id.account.map { "\(id.symbol) · \($0)" } ?? id.symbol,
+                                   selection: Binding(get: { verified[id] }, set: { verified[id] = $0 })) {
                                 Text("Leave out").tag(SECListing?.none)
-                                ForEach(choices[ticker] ?? []) { listing in
+                                ForEach(choices[id] ?? []) { listing in
                                     Text("\(listing.name) · \(listing.exchange)").tag(SECListing?.some(listing))
                                 }
                             }
-                            .accessibilityIdentifier("portfolio.csv.listing.\(ticker)")
+                            .accessibilityIdentifier("portfolio.csv.listing.\(id.symbol)")
                         }
                     } header: {
                         Text("Match listings")
@@ -2820,6 +2943,7 @@ private struct HoldingsMappingSheet: View {
                 }
             }
             .onChange(of: mapping) { _, _ in resetLookup() }
+            .onChange(of: allAccounts) { _, _ in resetLookup() }
             .onChange(of: owner.sessionID) { _, _ in resetLookup() }
             .onDisappear { lookup?.cancel() }
         }
@@ -2856,12 +2980,21 @@ private struct HoldingsMappingSheet: View {
             }
         }
         if accounts.count > 1 {
-            Section("Account to import") {
-                Picker("Account", selection: $mapping.accountFilter) {
-                    Text("Choose one").tag(String?.none)
-                    ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
+            Section("Accounts to import") {
+                Picker("Accounts to import", selection: $allAccounts) {
+                    Text("One account").tag(false)
+                    Text("All accounts").tag(true)
                 }
-                Text("One account per import, so the same stock in two accounts isn’t combined.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("portfolio.csv.accounts")
+                if allAccounts {
+                    Text("Review and name a separate portfolio for each account.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                } else {
+                    Picker("Account", selection: $mapping.accountFilter) {
+                        Text("Choose one").tag(String?.none)
+                        ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                }
             }
         }
     }
@@ -2876,11 +3009,31 @@ private struct HoldingsMappingSheet: View {
 
     private func review() {
         do {
-            let draft = try book.review(mapped: table, mapping: mapping, directory: directory, verified: verified)
-            if choices == nil, !draft.listingCandidates.isEmpty {
-                startLookup(draft.listingCandidates)
+            if allAccounts && HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 {
+                var byAccount: [String: [String: SECListing]] = [:]
+                for (id, listing) in verified {
+                    if let account = id.account { byAccount[account, default: [:]][id.symbol] = listing }
+                }
+                let draft = try book.reviewAccounts(mapped: table, mapping: mapping, directory: directory, verified: byAccount)
+                let requests = draft.allAccounts.flatMap { account in
+                    account.result.listingCandidates.map { MatchRequest(account: account.id, candidate: $0) }
+                }
+                if choices == nil, !requests.isEmpty {
+                    startLookup(requests)
+                } else {
+                    onReviewAccounts(draft)
+                }
             } else {
-                onReview(draft)
+                let single = verified.reduce(into: [String: SECListing]()) { listings, item in
+                    if item.key.account == nil { listings[item.key.symbol] = item.value }
+                }
+                let draft = try book.review(mapped: table, mapping: mapping, directory: directory, verified: single)
+                let requests = draft.listingCandidates.map { MatchRequest(account: nil, candidate: $0) }
+                if choices == nil, !requests.isEmpty {
+                    startLookup(requests)
+                } else {
+                    onReview(draft)
+                }
             }
         } catch let failure as PositionsCSV.Issue {
             issue = failure.message
@@ -2889,20 +3042,27 @@ private struct HoldingsMappingSheet: View {
         }
     }
 
-    private func startLookup(_ candidates: [HoldingsCSVMapping.ListingCandidate]) {
+    private func startLookup(_ requests: [MatchRequest]) {
         let session = owner.sessionID
         let connected = owner.isConnected
         let requestMapping = mapping
+        let requestAllAccounts = allAccounts
         lookup = Task { @MainActor in
-            var needsChoice: [String: [SECListing]] = [:]
-            var automatic: [String: SECListing] = [:]
-            for candidate in candidates.prefix(30) {
-                guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping else { return }
+            var needsChoice: [MatchID: [SECListing]] = [:]
+            var automatic: [MatchID: SECListing] = [:]
+            var received: [String: [SECListing]] = [:]
+            for request in requests {
+                guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping, allAccounts == requestAllAccounts else { return }
+                let candidate = request.candidate
                 let listings: [SECListing]
-                if connected {
-                    listings = (try? await owner.searchSECListings(candidate.symbol))?.listings ?? []
+                if let cached = received[candidate.symbol] {
+                    listings = cached
                 } else {
-                    listings = IncludedReportedScreens.exactListings(symbol: candidate.symbol)
+                    guard received.count < 30 else { continue }
+                    listings = connected
+                        ? (try? await owner.searchSECListings(candidate.symbol))?.listings ?? []
+                        : IncludedReportedScreens.exactListings(symbol: candidate.symbol)
+                    received[candidate.symbol] = listings
                 }
                 let knownIssuer = directory.first(where: { $0.symbol == candidate.symbol })?.cik
                 let matches = listings.filter {
@@ -2911,12 +3071,12 @@ private struct HoldingsMappingSheet: View {
                         && (knownIssuer == nil || $0.cik == knownIssuer)
                 }
                 if candidate.exchange != nil, matches.count == 1, let listing = matches.first {
-                    automatic[candidate.symbol] = listing
+                    automatic[request.id] = listing
                 } else if !matches.isEmpty {
-                    needsChoice[candidate.symbol] = matches
+                    needsChoice[request.id] = matches
                 }
             }
-            guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping else { return }
+            guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping, allAccounts == requestAllAccounts else { return }
             choices = needsChoice
             verified = automatic
             lookup = nil
@@ -2929,6 +3089,79 @@ private struct HoldingsMappingSheet: View {
             Text(optional ? "None" : "Choose").tag(Int?.none)
             ForEach(Array(table.header.enumerated()), id: \.offset) { index, name in
                 Text(name.isEmpty ? "Column \(index + 1)" : name).tag(Int?.some(index))
+            }
+        }
+    }
+}
+
+private struct HoldingsAccountsReview: View {
+    let review: PositionBook.AccountsImportReview
+    let confirm: ([String: String]) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var names: [String: String]
+    @State private var issue: String?
+
+    init(review: PositionBook.AccountsImportReview, confirm: @escaping ([String: String]) throws -> Void) {
+        self.review = review
+        self.confirm = confirm
+        _names = State(initialValue: Dictionary(uniqueKeysWithValues: review.importable.map { ($0.id, $0.suggestedName) }))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if review.unassigned > 0 {
+                        Text("\(review.unassigned) of the file’s rows have no account and were skipped.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    if let issue { Text(issue).foregroundStyle(Palette.caution) }
+                } header: {
+                    Text("\(review.importable.count) new portfolios")
+                }
+                ForEach(review.allAccounts) { account in
+                    Section {
+                        if !account.result.positions.isEmpty {
+                            TextField("Portfolio name", text: Binding(get: { names[account.id] ?? "" }, set: { names[account.id] = $0 }))
+                                .font(.kea(.headline))
+                            ForEach(account.result.positions) { position in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    LabeledContent(position.symbol, value: "\(PositionsCSV.canonical(position.shares)) shares")
+                                        .font(.kea(.subheadline)).monospacedDigit()
+                                    if let cost = position.averageCost {
+                                        Text("\(cost.formatted(.currency(code: position.currency))) average cost")
+                                            .font(.kea(.footnote)).monospacedDigit().foregroundStyle(Palette.muted)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text("No stock positions ready to import.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        }
+                        if !account.result.unknown.isEmpty {
+                            Text("\(account.result.unknown.joined(separator: ", ")) need listing verification and will be skipped.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                        }
+                    } header: {
+                        Text("From \(account.id)")
+                    }
+                }
+            }
+            .navigationTitle("Review accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import portfolios") {
+                        do { try confirm(names) }
+                        catch PositionBook.Failure.changed { issue = "Your portfolios changed during the review. Open the file again." }
+                        catch PositionBook.Failure.invalid { issue = "Choose a different name for each portfolio. Use up to 60 characters." }
+                        catch { issue = "Kea couldn’t save the portfolios. Try again." }
+                    }
+                    .disabled(names.isEmpty || names.values.contains { PositionBook.cleanName($0) == nil })
+                    .accessibilityIdentifier("portfolio.csv.confirmAll")
+                }
             }
         }
     }

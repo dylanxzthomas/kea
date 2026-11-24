@@ -6,6 +6,7 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: dir) }
         let files = ResearchFileStore(directory: dir)
         try verifyActivity(files: ResearchFileStore(directory: dir.appendingPathComponent("activity")))
+        try verifyAccountImport(files: ResearchFileStore(directory: dir.appendingPathComponent("multi-account")))
         var book = PositionBook(files: files)
         precondition(book.positions.isEmpty && !book.loadError)
         let fractional = PortfolioPosition(symbol: "AAPL", shares: 2.5, averageCost: 100, currency: "USD")
@@ -445,6 +446,53 @@ import Foundation
 }
 
 private extension PortfolioPositionsCheck {
+    static func verifyAccountImport(files: ResearchFileStore) throws {
+        let directory = ResearchCompany.initial
+        let csv = """
+        Account Number,Ticker,Quantity,Average Cost,Currency,Exchange
+        734011,AAPL,4,100,USD,
+        734011,MU,7,89,USD,XNAS
+        882090,AAPL,2,93,USD,
+        882090,MU,1,90,USD,XNAS
+        794009,Cash,,,,
+        ,AAPL,8,34,USD,
+        """
+        let source = try HoldingsCSVMapping.parse(Data(csv.utf8))
+        let mapping = HoldingsCSVMapping.suggest(source.header)
+        let micron = SECListing(symbol: "MU", name: "Micron Technology", cik: "0000723125", exchange: "Nasdaq")
+        var stored = PositionBook(files: files)
+        try stored.create("Imported portfolio 1")
+        let previous = stored.portfolios
+        let plan = try stored.reviewAccounts(mapped: source, mapping: mapping, directory: directory, verified: ["734011": ["MU": micron]])
+        precondition(plan.allAccounts.map(\.id) == ["734011", "882090", "794009"] && plan.unassigned == 1)
+        precondition(plan.importable.map(\.suggestedName) == ["Imported portfolio 2", "Imported portfolio 3"])
+        precondition(plan.importable.map { $0.result.positions.map(\.shares) } == [[4, 7], [2]])
+        precondition(plan.allAccounts[1].result.listingCandidates.first?.exchange == "Nasdaq")
+        precondition(PositionBook(files: files).portfolios == previous)
+        do {
+            try stored.confirmAccounts(plan, names: ["734011": "Growth", "882090": "grÓwth"])
+            fatalError("A conflicting account name committed the batch")
+        } catch PositionBook.Failure.invalid { }
+        precondition(PositionBook(files: files).portfolios == previous)
+        let verified = try stored.reviewAccounts(mapped: source, mapping: mapping, directory: directory,
+                                                verified: ["734011": ["MU": micron], "882090": ["MU": micron]])
+        let labels = ["734011": "Taxable stocks", "882090": "Retirement stocks"]
+        var stale = stored
+        try stored.confirmAccounts(verified, names: labels)
+        let persisted = PositionBook(files: files)
+        precondition(persisted.portfolios.count == previous.count + 2 && persisted.portfolios.prefix(previous.count).elementsEqual(previous))
+        precondition(persisted.portfolios.suffix(2).map(\.name) == ["Taxable stocks", "Retirement stocks"])
+        precondition(persisted.portfolios.suffix(2).map { $0.positions.first?.shares } == [4, 2])
+        precondition(persisted.portfolios.last?.positions.last?.listing == micron && persisted.positions.first?.shares == 4)
+        let payload = try String(contentsOf: files.url("portfolio-positions.json"), encoding: .utf8)
+        precondition(!payload.contains("734011") && !payload.contains("882090"))
+        do {
+            try stale.confirmAccounts(verified, names: ["734011": "Duplicate A", "882090": "Duplicate B"])
+            fatalError("A stale preview committed a duplicate import")
+        } catch PositionBook.Failure.changed { }
+        precondition(PositionBook(files: files).portfolios == persisted.portfolios)
+    }
+
     static func verifyActivity(files: ResearchFileStore) throws {
         let header = "Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount,Account"
         let fill = #"""
