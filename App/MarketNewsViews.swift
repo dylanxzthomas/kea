@@ -23,6 +23,7 @@ struct MarketStory: Identifiable, Hashable {
     var briefVersion: String?
     var timestampKind: IssuerHeadlineReceipt.Headline.TimestampKind? = nil
     var otherListings: Set<String> = []
+    var isIncluded = false
     var listedSymbols: Set<String> { otherListings.union([symbol]) }
     var publicationLabel: String {
         if let timestampKind {
@@ -74,6 +75,7 @@ struct MarketNewsSnapshot {
     let stories: [MarketStory]
     var coverage: [IssuerHeadlineReceipt.Source] = []
     var disclosuresUnavailable = false
+    var includedOnly = false
 }
 
 struct MarketNewsRule: Codable, Equatable, Identifiable {
@@ -92,6 +94,55 @@ protocol MarketNewsProvider {
     var isSample: Bool { get }
     var name: String { get }
     func snapshot() async throws -> MarketNewsSnapshot
+}
+
+enum IncludedIssuerNews {
+    private struct Release {
+        let symbol: String
+        let day: String
+        let publisher: String
+        let title: String
+        let summary: String
+        let original: String
+
+        func story(now: Date) -> MarketStory? {
+            guard let date = OwnerFilingCheckValidator.timestamp(day, dateAllowed: true), date <= now,
+                  let url = URL(string: original), url.scheme == "https" else { return nil }
+            return MarketStory(id: "news:\(url.absoluteString)", symbol: symbol, topic: .companyNews,
+                               headline: title, body: summary, date: date, publisher: publisher,
+                               original: url, publication: day, otherListings: symbol == "GOOG" ? ["GOOGL"] : [], isIncluded: true)
+        }
+    }
+
+    /// Dated public announcements checked November 24, 2026. Summaries describe the issuers’ own releases.
+    private static let releases: [Release] = [
+        .init(symbol: "ANT", day: "2026-11-20", publisher: "Anthropic",
+              title: "Anthropic closes its IPO",
+              summary: "Anthropic said its IPO closed at $83 per Class A share, including the underwriters’ full option. The shares began Nasdaq trading under ANT on November 19.",
+              original: "https://www.anthropic.com/news/ipo-close"),
+        .init(symbol: "MU", day: "2026-11-19", publisher: "Micron Investor Relations",
+              title: "Micron sets December 17 for its fiscal Q1 call",
+              summary: "Micron scheduled its fiscal first-quarter earnings call for December 17 at 2:30 p.m. Mountain Time and said a replay would be available through its investor site.",
+              original: "https://investors.micron.com/news/press-release/2026/Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"),
+        .init(symbol: "GOOG", day: "2026-11-18", publisher: "News from Google",
+              title: "Google starts rolling out Gemini 4 Neon",
+              summary: "Google said the model had begun rolling out through the Gemini API and in selected paid consumer and business products.",
+              original: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/"),
+        .init(symbol: "NVDA", day: "2026-11-17", publisher: "NVIDIA Newsroom",
+              title: "NVIDIA says its first Vera Rubin systems have shipped",
+              summary: "NVIDIA confirmed the shipment in its fiscal third-quarter release. The same release reports Data Center revenue of $107.6 billion, up 110% from a year earlier.",
+              original: "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027/"),
+        .init(symbol: "AAPL", day: "2026-11-13", publisher: "Apple Newsroom",
+              title: "Apple begins selling HomeView",
+              summary: "Apple said the Siri-enabled home display went on sale in select countries. The company listed its U.S. starting price at $299.",
+              original: "https://www.apple.com/newsroom/2026/11/apple-homeview-available-today/"),
+        .init(symbol: "TSM", day: "2026-11-10", publisher: "TSMC Newsroom",
+              title: "TSMC publishes October sales",
+              summary: "TSMC reported consolidated October revenue of approximately TWD 586.89 billion. The company reported 59.7% growth from October 2025.",
+              original: "https://pr.tsmc.com/english/news/3349"),
+    ]
+
+    static func stories(now: Date) -> [MarketStory] { releases.compactMap { $0.story(now: now) } }
 }
 
 struct SampleMarketNews: MarketNewsProvider {
@@ -265,19 +316,41 @@ struct MarketNewsEntry: View {
     @EnvironmentObject private var store: ResearchStore
     private var source: any MarketNewsProvider {
         if let provider { return provider }
-        guard owner.isConnected, store.mode != .demo else { return SampleMarketNews() }
+        if store.mode == .demo { return SampleMarketNews() }
+        if !owner.isConnected { return IssuerDisclosureNews { includedSnapshot() } }
         let session = owner.sessionID
         return IssuerDisclosureNews {
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
             async let watch = try? owner.readFilingWatch()
-            async let headlines = try? owner.readIssuerHeadlines()
-            let (monitor, newsroom) = await (watch, headlines)
+            async let newsroomRead = try? owner.readIssuerHeadlines()
+            let (monitor, newsroom) = await (watch, newsroomRead)
             guard session == owner.sessionID, owner.isConnected else { throw CancellationError() }
             let disclosures = monitor.flatMap { try? IssuerDisclosureNews.stories(from: $0, companies: owner.companies, now: Date()) }
-            guard disclosures != nil || newsroom != nil else { throw OwnerFilingCheckError.unavailable }
-            return MarketNewsSnapshot(stories: (disclosures ?? []) + IssuerDisclosureNews.headlines(from: newsroom, companies: owner.companies),
+            if disclosures == nil && newsroom == nil { return includedSnapshot() }
+            let headlines = IssuerDisclosureNews.headlines(from: newsroom, companies: owner.companies)
+            let checked = Set(newsroom?.sources.filter { $0.status == .available }.map(\.symbol) ?? [])
+            let reported = Set(headlines.map(\.id))
+            let archive = IncludedIssuerNews.stories(now: .now).filter { !checked.contains($0.symbol) && !reported.contains($0.id) }
+            return MarketNewsSnapshot(stories: (disclosures ?? []) + headlines + archive,
                                       coverage: newsroom?.sources ?? [], disclosuresUnavailable: disclosures == nil)
         }
+    }
+
+    private func includedSnapshot(now: Date = .now) -> MarketNewsSnapshot {
+        let reports = InvestorDigest.recentIncluded(companies: store.companies, listings: [], now: now)
+        let filings = reports.compactMap { report -> MarketStory? in
+            guard let url = report.source, let date = OwnerFilingCheckValidator.timestamp(report.day, dateAllowed: true) else { return nil }
+            let figures = report.figures.map { snapshot in
+                ([snapshot.period] + snapshot.lines.map { line in
+                    [line.label, line.current, line.change].compactMap { $0 }.joined(separator: " · ")
+                }).joined(separator: "\n")
+            }
+            let aliases = store.companies.filter { $0.cik == report.company.cik && $0.symbol != report.company.symbol }.map(\.symbol)
+            return MarketStory(id: report.id, symbol: report.company.symbol, topic: report.title == "Reported earnings" ? .earnings : .filings,
+                               headline: report.title, body: figures ?? "", date: date, publisher: "SEC EDGAR",
+                               original: url, publication: report.day, otherListings: Set(aliases), isIncluded: true)
+        }
+        return MarketNewsSnapshot(stories: IncludedIssuerNews.stories(now: now) + filings, includedOnly: true)
     }
     @State private var showing = false
     var body: some View {
@@ -321,11 +394,14 @@ private struct MarketNewsDesk: View {
     @AppStorage("kea.market-news.sample.rules") private var sampleRules = Data()
     @AppStorage("kea.market-news.live.rules") private var liveRules = Data()
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
 
     private var watched: Set<String> {
         if provider.isSample { return store.symbols }
+        let exact = IncludedListingWatchlist.listings(from: includedWatchlist).map(\.symbol)
+        guard owner.isConnected else { return store.symbols.union(exact) }
         let companies = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
-        return Set(companies.map(\.symbol))
+        return Set(companies.map(\.symbol)).union(exact)
     }
     private var articles: [MarketStory] { snapshot.stories }
     private var symbols: [String] { Set(articles.flatMap(\.listedSymbols)).union(watched).sorted() }
@@ -356,9 +432,10 @@ private struct MarketNewsDesk: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                    Text(provider.isSample ? "Sample news · Fictional articles" : snapshot.includedOnly ? "Included issuer releases and SEC filings" : provider.name)
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     Picker("News view", selection: $alertTab) {
-                        Text(provider.isSample || !snapshot.coverage.isEmpty ? "Articles" : "Disclosures").tag(false)
+                        Text(provider.isSample || snapshot.includedOnly || !snapshot.coverage.isEmpty ? "Articles" : "Disclosures").tag(false)
                         Text("In-app alerts").tag(true)
                     }.pickerStyle(.segmented)
                     if alertTab {
@@ -387,13 +464,14 @@ private struct MarketNewsDesk: View {
                     ForEach(visible) { story in
                         Button { openedStory = story } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(story.timestampKind == nil ? "\(story.symbol) · \(story.topic.rawValue)" : "\(story.symbol) · \(story.publisher)")
+                                Text(story.topic == .companyNews ? "\(story.symbol) · \(story.publisher)" : "\(story.symbol) · \(story.topic.rawValue)")
                                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                                 Text(story.headline).font(.kea(.headline)).foregroundStyle(Palette.ink)
                                 if alertTab && !state.isRead(story) {
                                     Text("Unread").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
                                 }
-                                Text(story.publicationLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                Text(story.isIncluded ? "Included · \(story.publicationLabel)" : story.publicationLabel)
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
                         Hairline()
@@ -481,11 +559,13 @@ private struct MarketArticleView: View {
     let story: MarketStory
     let isSample: Bool
     @State private var workspace: OwnerWorkspaceStart?
+    private var isSECDisclosure: Bool { story.id.hasPrefix("sec:") }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(isSample ? "Sample article · Fictional" : (story.publication != nil ? "Issuer disclosure · SEC" : story.publisher)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                Text(isSample ? "Sample article · Fictional" : (isSECDisclosure ? "Issuer disclosure · SEC" : story.publisher))
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 Text(story.headline).font(.display(.title2)).foregroundStyle(Palette.ink)
                 Text("\(story.publisher) · \(story.publicationLabel)")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -494,10 +574,10 @@ private struct MarketArticleView: View {
                     Button("Read Kea brief") { workspace = OwnerWorkspaceStart(route: .draft(symbol: story.symbol, versionID: version, preferSaved: false)) }.buttonStyle(SecondaryButtonStyle())
                 }
                 if let exhibit = story.exhibit, exhibit != story.original {
-                    Link("Read earnings exhibit", destination: exhibit)
+                    SafariLinkButton(title: "Read earnings exhibit", url: exhibit, prominent: false)
                 }
                 if let url = story.original, url.scheme == "https" {
-                    Link(story.publication != nil ? "Read original SEC filing" : "Read original article", destination: url)
+                    SafariLinkButton(title: isSECDisclosure ? "Read original SEC filing" : "Read original article", url: url, prominent: false)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }.canvasBackground().navigationTitle(story.symbol).navigationBarTitleDisplayMode(.inline)

@@ -277,6 +277,8 @@ flowchart TD
     Factors --> Evidence
     News --> Evidence
     News --> Desk
+    News --> IncludedIssuerNews["Included company announcements and SEC reports · dated sources"]
+    IncludedIssuerNews --> Evidence
 ```
 
 | Component | Reads or writes | Connection or storage |

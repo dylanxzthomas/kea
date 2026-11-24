@@ -25,7 +25,21 @@ import Foundation
         try verifySharedIssuerHeadline()
         try verifyMicrosoftAndMetaHeadlines()
         verifyOfficialNewsroomRoutes()
+        verifyIncludedReleases()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
+    }
+
+    private static func verifyIncludedReleases() {
+        let clock = ISO8601DateFormatter()
+        let reports = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-24T12:00:00Z")!)
+        precondition(reports.map(\.symbol) == ["ANT", "MU", "GOOG", "NVDA", "AAPL", "TSM"])
+        precondition(Set(reports.map(\.id)).count == 6 && reports.allSatisfy { $0.original?.scheme == "https" })
+        precondition(reports[0].original?.absoluteString == "https://www.anthropic.com/news/ipo-close")
+        precondition(reports[0].publicationLabel == "2026-11-20" && reports[0].topic == .companyNews)
+        let watch = MarketNewsRule(symbol: nil, topic: .companyNews)
+        precondition(reports.filter { watch.matches($0, watched: ["GOOGL"]) }.map(\.symbol) == ["GOOG"])
+        let beforeIPO = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-19T15:00:00Z")!)
+        precondition(beforeIPO.first?.symbol == "MU" && !beforeIPO.contains { $0.symbol == "ANT" })
     }
 
     private static func verifyOfficialNewsroomRoutes() {

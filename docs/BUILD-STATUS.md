@@ -2,6 +2,10 @@
 
 ## November 24 research workflows
 
+News & alerts now opens published issuer releases and included SEC filings before connecting. The iPhone simulator opened Anthropic’s IPO-close announcement, read the USD 83 issue price and opened the original publisher page inside Kea. The app still offers fictional articles in sample mode. [Anthropic IPO-close announcement](https://www.anthropic.com/news/ipo-close)
+
+The consolidated unsigned iPhone Release compiled at `02c25bf`, covering the company research, activity and Updates workflows below. The paired iPhone remains on build 19.
+
 Updates shows included SEC reports for followed stocks on the Now screen. The signed-out simulator read NVIDIA’s reported 115,844 million and opened its exact earnings exhibit, then opened Palantir’s Nasdaq listing from its filed quarterly report. The test verified that an unfollowed AMD report stayed out of the preview. [NVIDIA earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
 
 Palantir’s Revenue breakdown opens its original annual and quarterly segment reporting. The simulator checked USD 1.17 billion in September-quarter commercial revenue, switched to the annual government figure and opened the two distinct original reports. Native validation also matched Micron’s USD 43.085 billion in fiscal 2026 Cloud Memory revenue and checked that both issuers’ period totals reconcile. [Palantir Q3 report](https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm) · [Micron FY2026 report](https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm)
