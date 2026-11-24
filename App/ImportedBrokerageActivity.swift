@@ -62,6 +62,63 @@ struct ImportedBrokerageActivity: Codable, Hashable {
     }
 }
 
+enum ImportedCashActivity {
+    enum Period: String, CaseIterable, Identifiable {
+        case month = "30 days", year = "Year to date", all = "All imported"
+        var id: Self { self }
+    }
+
+    struct CurrencyTotals: Identifiable, Equatable {
+        let currency: String
+        var dividends: Decimal? = nil
+        var interest: Decimal? = nil
+        var transfers: Decimal? = nil
+        var id: String { currency }
+    }
+
+    struct Summary {
+        let firstRecord: String
+        let latestRecord: String
+        let currencies: [CurrencyTotals]
+    }
+
+    static func summary(_ transactions: [ImportedBrokerageActivity], period: Period, now: Date = .now) -> Summary? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        func day(_ date: Date) -> String {
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
+        let end = day(now)
+        let start: String
+        switch period {
+        case .all: start = ""
+        case .month: start = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        case .year: start = String(end.prefix(4)) + "-01-01"
+        }
+        let records = transactions.filter { $0.date >= start && $0.date <= end }
+        guard let first = records.map(\.date).min(), let last = records.map(\.date).max() else { return nil }
+        var totals: [String: CurrencyTotals] = [:]
+        for transaction in records {
+            guard let amount = transaction.amount else { continue }
+            let currency = transaction.currency
+            switch transaction.code {
+            case "CDIV", "DIVIDEND":
+                let existing = totals[currency]?.dividends ?? 0
+                totals[currency, default: .init(currency: currency)].dividends = existing + amount
+            case "INT", "INTEREST":
+                let existing = totals[currency]?.interest ?? 0
+                totals[currency, default: .init(currency: currency)].interest = existing + amount
+            case "ACH", "DEPOSIT", "WITHDRAWAL":
+                let existing = totals[currency]?.transfers ?? 0
+                totals[currency, default: .init(currency: currency)].transfers = existing + amount
+            default: continue
+            }
+        }
+        return Summary(firstRecord: first, latestRecord: last, currencies: totals.values.sorted { $0.currency < $1.currency })
+    }
+}
+
 enum BrokerageActivityCSV {
     static let limit = 1024 * 1024
 
@@ -292,6 +349,7 @@ struct ImportedBrokerageActivityView: View {
     let portfolioName: String
     @State private var book = BrokerageActivityBook()
     @State private var filter: ImportedBrokerageActivity.Filter = .all
+    @State private var summaryPeriod: ImportedCashActivity.Period = .year
     @State private var limit = 50
     @State private var importing = false
     @State private var review: Review?
@@ -326,6 +384,7 @@ struct ImportedBrokerageActivityView: View {
                     }
                     if let status { Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                     if !transactions.isEmpty {
+                        cashSummary
                         Text(period(transactions)).font(.mono(.caption)).foregroundStyle(Palette.muted)
                         Picker("Activity type", selection: $filter) {
                             ForEach(ImportedBrokerageActivity.Filter.allCases) { Text($0.rawValue).tag($0) }
@@ -392,6 +451,43 @@ struct ImportedBrokerageActivityView: View {
             }
         }
         .onChange(of: filter) { _, _ in limit = 50 }
+    }
+
+    @ViewBuilder private var cashSummary: some View {
+        if transactions.contains(where: { ($0.matches(.cash) || $0.matches(.dividends)) && $0.amount != nil }) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Cash activity", detail: "From your imported statements")
+                Picker("Cash activity period", selection: $summaryPeriod) {
+                    ForEach(ImportedCashActivity.Period.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+                let summary = ImportedCashActivity.summary(transactions, period: summaryPeriod)
+                if let summary, !summary.currencies.isEmpty {
+                    Text("Imported rows \(ResearchDate.display(summary.firstRecord)) – \(ResearchDate.display(summary.latestRecord))")
+                        .font(.mono(.caption2)).foregroundStyle(Palette.muted)
+                    ForEach(summary.currencies) { row in
+                        if summary.currencies.count > 1 {
+                            Text(row.currency).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        }
+                        cashLine("Net dividends", amount: row.dividends, currency: row.currency)
+                        cashLine("Interest", amount: row.interest, currency: row.currency)
+                        cashLine("Net transfers", amount: row.transfers, currency: row.currency)
+                    }
+                } else {
+                    Text("No imported dividends, interest or transfers in this period.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+            }
+            .padding(14)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 13))
+        }
+    }
+
+    @ViewBuilder private func cashLine(_ title: String, amount: Decimal?, currency: String) -> some View {
+        if let amount {
+            LabeledContent(title, value: amount.formatted(.currency(code: currency)))
+                .font(.kea(.subheadline)).monospacedDigit()
+                .accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder private var activityRows: some View {

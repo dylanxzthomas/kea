@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+Imported brokerage activity now totals net dividends, interest and transfers for 30 days, year to date or all imported records. Amounts stay grouped by currency and selected manual portfolio. The iPhone simulator imported authored Robinhood-shaped activity from Files, showed USD 1.25 in dividends, switched the period and verified the activity and Apple holding remained separate. [Robinhood activity reports](https://robinhood.com/us/en/support/articles/finding-your-reports-and-statements/)
+
 All 24 wider offline listings now include SEC balance sheets and cash-flow statements. The iPhone simulator read Micron’s fiscal 2026 assets of USD 195.89 billion and annual operating cash flow less capex of USD 58.96 billion, opened the exact original SEC filing and applied the reported cash-flow proxy in its DCF scenario. The Files import also verified the fill price and cash amount survive separately, and the existing manual holding stays in the portfolio. [Micron FY2026 original filing](https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm)
 
 The simulator switched between two authored manual portfolios and saw only the active holdings’ included reports. It opened the exact NVIDIA earnings exhibit and the original Palantir filing from Portfolio. A delayed private-service replay verified that the dated stock screen appears first and is replaced by the returned archive after refresh. The full backend suite passed 1,020 tests with four optional skips. [NVIDIA exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm) · [Palantir quarterly filing](https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm)

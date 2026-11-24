@@ -420,6 +420,21 @@ private extension PortfolioPositionsCheck {
         precondition(decoded[3].symbol == nil && decoded[3].amount == 1200)
         precondition(decoded.filter { $0.matches(.trades) }.count == 2)
         precondition(decoded.filter { $0.matches(.dividends) }.count == 1)
+        let now = ISO8601DateFormatter().date(from: "2026-11-24T01:15:00Z")!
+        let extra: [ImportedBrokerageActivity] = [
+            .init(date: "2026-11-21", code: "WITHDRAWAL", symbol: nil, amount: -200, currency: "USD", units: nil, detail: nil),
+            .init(date: "2026-11-22", code: "CDIV", symbol: "NVDA", amount: -0.25, currency: "USD", units: nil, detail: nil),
+            .init(date: "2026-09-01", code: "INT", symbol: nil, amount: 2, currency: "USD", units: nil, detail: nil),
+            .init(date: "2025-12-30", code: "DIVIDEND", symbol: nil, amount: 6, currency: "USD", units: nil, detail: nil),
+            .init(date: "2026-11-21", code: "DIVIDEND", symbol: nil, amount: 5, currency: "EUR", units: nil, detail: nil),
+            .init(date: "2026-11-24", code: "DEPOSIT", symbol: nil, amount: 99, currency: "USD", units: nil, detail: nil),
+        ]
+        let month = ImportedCashActivity.summary(decoded + extra, period: .month, now: now)
+        precondition(month?.firstRecord == "2026-11-19" && month?.latestRecord == "2026-11-22")
+        precondition(month?.currencies == [.init(currency: "EUR", dividends: 5), .init(currency: "USD", dividends: 1, transfers: 1_000)])
+        let annual = ImportedCashActivity.summary(decoded + extra, period: .year, now: now)
+        precondition(annual?.currencies.last?.interest == 2 && annual?.firstRecord == "2026-09-01")
+        precondition(ImportedCashActivity.summary(decoded + extra, period: .all, now: now)?.currencies.last?.dividends == 7)
         let fullReport = Data(([header] + Array(repeating: fill, count: 1600)).joined(separator: "\n").utf8)
         precondition(fullReport.count > PositionsCSV.limit && fullReport.count < BrokerageActivityCSV.limit)
         let fullRows = try BrokerageActivityCSV.decode(fullReport)
