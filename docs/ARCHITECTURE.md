@@ -89,6 +89,9 @@ flowchart TD
     HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC
+    Directory --> ExactTicker["Exact ticker search · direct section actions"]
+    ExactTicker --> Financials
+    ExactTicker --> Research
     SearchSEC --> SECCompany["Verified SEC listing · original company profile and filings"]
     SECCompany --> ReportedChanges["What changed · matched periods and figures within one filing"]
     SECCompany --> ListedFollow["Follow filings · exact listing"]
@@ -129,17 +132,20 @@ flowchart TD
     DividendSchedule --> Evidence
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
-    Hub --> Quotes["Market chart · range and trade time"]
+    Hub --> Quotes["Market chart · selected bars, their price change and latest trade time"]
     Quotes --> Benchmark["SPY price comparison · matched bar times and common start"]
     Portfolio --> HoldingChanges["Recent SEC developments scoped to the selected accounts"]
     HoldingChanges --> FilingUpdate
+    HoldingChanges --> ReportedChanges
+    Portfolio --> FollowHoldings["Follow filings · select verified holdings"]
+    FollowHoldings --> ListedFilingFeed
     Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
     ReleaseArchive --> ManagementOutlook["Management outlook · dated target quarter, revenue, margin and assumptions"]
     ManagementOutlook --> Evidence
-    ReleaseArchive --> EarlierGuidance["TSMC reported quarter vs. earlier management guidance · separate exhibits"]
+    ReleaseArchive --> EarlierGuidance["Reported quarter vs. earlier management guidance · verified NVIDIA, Broadcom and TSMC exhibits"]
     EarlierGuidance --> Evidence
     Calls --> ReportingReminder
     Research --> Estimates["Earnings and estimates · reported EPS and optional attributed analyst coverage"]
