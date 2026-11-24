@@ -14,6 +14,8 @@ Research date: November 18, 2026. The accompanying reports examine official prod
 
 ### Public workflow checks, November 23, 2026
 
+Claude’s desktop browser pass observed the public Microsoft and ONE Gas company pages at desktop and phone widths, including Microsoft’s income statement. The note records visible behavior and the scope of the signed-out session. [Stock-page observations](../research/reference-apps/seeking-alpha-stock-page-2026-11-23.md)
+
 | Question | Evidence | Kea decision |
 |---|---|---|
 | Can someone reach a company's data straight from ticker search? | REA opened Seeking Alpha's public search guide. The guide documents ticker results that open a specific symbol tab such as Income Statement, and an optional direct comparison. The separate Apple stock-page capture reached a human-verification prompt, so this session did not exercise the live dropdown. [Search guide](https://help.seekingalpha.com/basic/how-to-use-the-basic-search-bar-for-effortless-navigation) · [Public Apple page](https://seekingalpha.com/symbol/AAPL) | An exact covered ticker in Companies offers **Financials** and **Research** shortcuts using the existing native routes. Back returns to the search. |
