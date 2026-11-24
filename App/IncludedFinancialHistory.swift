@@ -2,18 +2,18 @@ import Foundation
 
 /// A dated collection of public SEC figures included with the app, available before connecting.
 enum IncludedFinancialHistory {
-    private static let symbols: Set<String> = ["AAPL", "GOOG", "GOOGL", "MSFT", "NVDA", "TSM"]
-
-    private static let histories: [String: OwnerFinancialHistory] = {
-        let entries = ResearchCompany.initial.filter { symbols.contains($0.symbol) }.compactMap { company in
-            validatedHistory(for: company, data: resource(company.symbol)).map { (company.symbol, $0) }
-        }
-        return Dictionary(uniqueKeysWithValues: entries)
-    }()
+    private static let lock = NSLock()
+    private static var histories: [String: OwnerFinancialHistory] = [:]
+    private static var checked = Set<String>()
 
     static func recent(for company: ResearchCompany) -> OwnerFinancialHistory? {
-        guard let history = histories[company.symbol], history.cik == company.cik else { return nil }
-        return history
+        guard ResearchCompany.initial.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if checked.insert(company.symbol).inserted {
+            histories[company.symbol] = validatedHistory(for: company, data: resource(company.symbol))
+        }
+        return histories[company.symbol]
     }
 
     static let tsmQuarter: OwnerTSMQuarterReport? = {
@@ -60,6 +60,45 @@ enum IncludedFinancialHistory {
     private static func decode<T: Decodable>(_ data: Data?) -> T? {
         guard let data, !data.isEmpty, data.count <= 256_000 else { return nil }
         return try? ResearchJSON.decoder.decode(T.self, from: data)
+    }
+}
+
+enum IncludedListedFinancialHistory {
+    private static let lock = NSLock()
+    private static var validatedListings: [String: Bool] = [:]
+    private static let available: [String: SECListingDetailReceipt] = {
+        guard let url = Bundle.main.url(forResource: "Listed-histories", withExtension: "json", subdirectory: "IncludedFinancials"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return decode(data)
+    }()
+
+    static func decode(_ data: Data) -> [String: SECListingDetailReceipt] {
+        guard data.count <= 2_000_000,
+              let entries = try? ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: data),
+              entries.count <= 40 else { return [:] }
+        return entries.filter { $0.key == $0.value.listing.id }
+    }
+
+    static func contains(_ listing: SECListing) -> Bool {
+        available[listing.id]?.listing == listing
+    }
+
+    static func history(for listing: SECListing) -> SECListingDetailReceipt? {
+        guard let receipt = available[listing.id], receipt.listing == listing else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if validatedListings[listing.id] == nil {
+            validatedListings[listing.id] = valid(receipt, for: listing, now: .now)
+        }
+        return validatedListings[listing.id] == true ? receipt : nil
+    }
+
+    static func valid(_ receipt: SECListingDetailReceipt, for listing: SECListing, now: Date) -> Bool {
+        guard receipt.financialsDepth == .extended, receipt.filings.isEmpty,
+              receipt.filingsRetrievedAt == nil, (try? receipt.validate(expected: listing, now: now)) != nil else { return false }
+        let checked = receipt.validatedQuarterlyMetrics(now: now)
+        return checked.count == receipt.quarterlyMetrics?.value?.count
+            && (!receipt.annualMetrics.isEmpty || !checked.isEmpty)
     }
 }
 

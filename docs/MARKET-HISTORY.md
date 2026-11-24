@@ -66,6 +66,16 @@ python3 -m backend.export_reported_screens \
   --output App/IncludedFinancials/Stock-screens.json
 ```
 
+Export the separate longer financial series from the same verified originals and included listing directory. Use one `--symbol` for each listing to include. The export verifies the exact public issuer and checksum for each archived original. Use an output file outside the SEC cache, then run the native Financials validation before packaging it.
+
+```sh
+python3 -m backend.export_listed_history \
+  --sec-cache /path/to/private/sec-cache \
+  --included-screens App/IncludedFinancials/Stock-screens.json \
+  --symbol MU --symbol ORCL \
+  --output /tmp/Kea-listed-history-review.json
+```
+
 For a targeted expansion or update, the exact listed-ticker importer resolves the issuer against the current SEC directory and checks up to 100 requested symbols. It shares the existing SEC request limits and skips an issuer verified within 20 hours. Two current classes of the same issuer share one acquisition. A successful check of identical bytes advances the independent recheck clock and preserves the original fact observation timestamps. Set the authorized `SEC_USER_AGENT` in the local environment before running it. [SEC EDGAR access and fair-use guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
 
 ```sh

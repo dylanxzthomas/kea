@@ -286,10 +286,17 @@ struct ImportedBrokerageActivityView: View {
                 if !book.canRead {
                     Text("Kea couldn’t read the saved activity on this device.").foregroundStyle(Palette.muted)
                 } else {
-                    Text("Import your Robinhood account activity report to see trades, dividends and cash movements. Kea stores this history locally.")
-                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    Button("Import activity CSV") { importing = true }
-                        .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("activity.import")
+                    if transactions.isEmpty {
+                        Text("Import your Robinhood account activity report to see trades, dividends and cash movements. Kea stores this history locally.")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        Button("Import activity CSV") { importing = true }
+                            .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("activity.import")
+                    } else {
+                        Button { importing = true } label: {
+                            Label("Import activity CSV", systemImage: "square.and.arrow.down")
+                                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                        }.accessibilityIdentifier("activity.import")
+                    }
                     if let status { Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                     if !transactions.isEmpty {
                         Text(period(transactions)).font(.mono(.caption)).foregroundStyle(Palette.muted)
@@ -336,7 +343,7 @@ struct ImportedBrokerageActivityView: View {
                     }.padding(20).readableWidth()
                 }
                 .overviewBackground()
-                .navigationTitle("Review activity import").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Review import").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { review = nil } }
                     ToolbarItem(placement: .confirmationAction) {

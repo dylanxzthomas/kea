@@ -168,7 +168,10 @@ struct ReportedStockScreenView: View {
                         if selectedIndustry == nil { includedResults() }
                     }
                 } else {
-                    ProgressView("Reading reported financials…")
+                    ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    if selectedIndustry == nil, let receipt = includedScreen {
+                        results(receipt, included: true)
+                    }
                 }
             }
             .padding(20)
@@ -217,8 +220,12 @@ struct ReportedStockScreenView: View {
         .pickerStyle(.menu)
     }
 
+    private var includedScreen: ReportedStockScreenReceipt? {
+        IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria)
+    }
+
     @ViewBuilder private func includedResults() -> some View {
-        if let receipt = IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria) {
+        if let receipt = includedScreen {
             results(receipt, included: true)
         } else {
             SectionHeader(title: "No included results for this screen", detail: "Connect to read the current SEC archive.")

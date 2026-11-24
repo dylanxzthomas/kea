@@ -82,7 +82,10 @@ flowchart TD
     IncludedStock --> IncludedWatch["Follow on this iPhone · exact ticker, issuer and venue"]
     IncludedWatch --> Today
     IncludedStock --> AddPosition
+    IncludedStock --> ListedHistory["24 included long-term listing histories · Company Facts"]
+    ListedHistory --> FinancialChart
     IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
+    ListedHistory --> IncludedPeer
     IncludedPeer --> Evidence
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]

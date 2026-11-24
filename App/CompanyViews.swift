@@ -596,6 +596,7 @@ private struct IncludedSECListingReader: View {
                     .accessibilityIdentifier("company.included.period")
                 }
                 if let latest { figure(latest) }
+                IncludedListingHistoryLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
                 NavigationLink {
                     PortfolioPositionsView(addingListing: listing, embedded: true)
@@ -675,11 +676,58 @@ private struct IncludedSECListingReader: View {
     }
 }
 
+private struct IncludedListingHistoryLink: View {
+    let listing: SECListing
+
+    var body: some View {
+        if IncludedListedFinancialHistory.contains(listing) {
+            NavigationLink {
+                IncludedListingHistoryScreen(listing: listing)
+            } label: {
+                Label("Financial history", systemImage: "chart.bar.xaxis")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("company.included.history")
+        }
+    }
+}
+
+private struct IncludedListingHistoryScreen: View {
+    let listing: SECListing
+    @State private var receipt: SECListingDetailReceipt?
+    @State private var checked = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let receipt {
+                    Text("Included SEC figures · \(listing.symbol) · \(listing.exchange)")
+                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    SECListingFinancials(listing: listing, receipt: receipt, included: true)
+                } else if checked {
+                    SectionHeader(title: "Financial history unavailable", detail: "The included figures couldn’t be verified for this listing.")
+                } else {
+                    ProgressView("Checking included SEC figures")
+                }
+            }
+            .padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("\(listing.symbol) Financials").navigationBarTitleDisplayMode(.inline)
+        .task {
+            await Task.yield()
+            receipt = IncludedListedFinancialHistory.history(for: listing)
+            checked = true
+        }
+    }
+}
+
 /// A listed company's financials: Annual or Quarterly, one metric at a time (revenue first), on a chart
 /// with real period-end dates. The selected figure shows its exact interval, unit, basis and original filing.
 private struct SECListingFinancials: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
+    var included = false
     @Environment(\.locale) private var locale
     /// Period and metric per listing, kept when sources open and close and when returning here.
     @SceneStorage("kea.secListingSeries.v1") private var stored = Data()
@@ -713,7 +761,7 @@ private struct SECListingFinancials: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("sec.listing.series.period")
             } else {
-                Text("Quarterly figures aren’t available for this company from this private desk; annual figures are shown.")
+                Text(included ? "This archive contains fiscal-year figures for this company." : "Quarterly figures aren’t available for this company from this private desk; annual figures are shown.")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             let available = SECListingSeries.metrics(receipt, period: resolved.period, now: now)
@@ -727,7 +775,16 @@ private struct SECListingFinancials: View {
                 let points = SECListingSeries.chronological(metric)
                 let selected = points.first { $0.periodEnd == selectedEnd } ?? points.last
                 chart(points, metric: metric, selected: selected)
-                if let selected { detail(selected, metric: metric, period: resolved.period) }
+                if let selected {
+                    Picker("Chart period", selection: Binding(get: { selected.periodEnd }, set: { selectedEnd = $0 })) {
+                        ForEach(points.reversed(), id: \.periodEnd) { point in
+                            Text(ResearchDate.display(point.periodEnd)).tag(point.periodEnd)
+                        }
+                    }
+                    .pickerStyle(.menu).tint(Palette.focus)
+                    .accessibilityIdentifier("sec.listing.series.chartPeriod")
+                    detail(selected, metric: metric, period: resolved.period)
+                }
                 if resolved.period == .quarterly {
                     Text("Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -755,8 +812,9 @@ private struct SECListingFinancials: View {
             let value = NSDecimalNumber(decimal: amount).doubleValue
             return value.isFinite ? Bar(end: end, value: value, key: point.periodEnd) : nil
         }
+        let width: CGFloat = bars.count > 24 ? 6 : bars.count > 8 ? 10 : 18
         return Chart(bars) { bar in
-            BarMark(x: .value("Period ended", bar.end), y: .value(metric.label, bar.value), width: .fixed(bars.count > 8 ? 10 : 18))
+            BarMark(x: .value("Period ended", bar.end), y: .value(metric.label, bar.value), width: .fixed(width))
                 .foregroundStyle(bar.key == selected?.periodEnd ? Palette.focus : Palette.faint)
         }
         .chartXAxis {
@@ -793,6 +851,7 @@ private struct SECListingFinancials: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                 CompactSECFilingLink(title: "Original \(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+                    .accessibilityIdentifier("sec.listing.series.source")
             }
         }
         .padding(12)
@@ -1044,8 +1103,15 @@ private struct SECPeerComparisonSection: View {
     private var peer: SECListing? { SECPeerSelection.decode(stored).peer(for: first) }
     private var included: Bool { firstReceipt == nil }
     private var firstMetrics: [SECListingDetailReceipt.Metric] {
-        guard let firstReceipt else { return IncludedReportedScreens.annualMetrics(for: first) }
+        guard let firstReceipt else { return includedMetrics(first) }
         return firstReceipt.financialsRetrievedAt == nil ? [] : firstReceipt.annualMetrics
+    }
+
+    private func includedMetrics(_ listing: SECListing) -> [SECListingDetailReceipt.Metric] {
+        if let receipt = IncludedListedFinancialHistory.history(for: listing), !receipt.annualMetrics.isEmpty {
+            return receipt.annualMetrics
+        }
+        return IncludedReportedScreens.annualMetrics(for: listing)
     }
 
     private func setPeer(_ listing: SECListing?) {
@@ -1168,7 +1234,7 @@ private struct SECPeerComparisonSection: View {
                         .pickerStyle(.menu).tint(Palette.accent)
                     }
                     let rows = SECPeerComparison.rows(first: a, second: b, firstListing: self.first, secondListing: peer)
-                    if !included && a.unit == b.unit && a.accountingBasis == b.accountingBasis {
+                    if a.unit == b.unit && a.accountingBasis == b.accountingBasis && (!included || (a.points.count > 1 && b.points.count > 1)) {
                         chart(a, b, peer: peer)
                     }
                     ForEach(rows) { row in pair(row, a, b, peer: peer) }
@@ -1292,7 +1358,7 @@ private struct SECPeerComparisonSection: View {
     private func readPeer() async {
         guard let peer else { return }
         if included {
-            peerRead = .loaded(IncludedReportedScreens.annualMetrics(for: peer))
+            peerRead = .loaded(includedMetrics(peer))
             return
         }
         peerRead = .loading
@@ -1548,12 +1614,15 @@ private struct SECListingReader: View {
                 CompanyMarketSection(listing: listing, source: marketSource)
                 SECListingFollowControl(listing: listing)
                 switch state {
-                case .loading: ProgressView("Reading SEC records")
+                case .loading:
+                    ProgressView("Reading SEC records")
+                    IncludedListingHistoryLink(listing: listing)
                 case .missing:
                     Text("This private desk couldn’t confirm the listing. Return to Companies to search again.")
                 case .failed:
                     Text("The SEC records couldn’t be read.")
                     Button("Retry") { pass += 1 }
+                    IncludedListingHistoryLink(listing: listing)
                     // Independent of the SEC read, so a failed read doesn't hide it.
                     analystEntry
                     insiderEntry

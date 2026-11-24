@@ -94,12 +94,14 @@ import Foundation
     private static func verifyIncludedFinancials() throws {
         let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
         let now = ISO8601DateFormatter().date(from: "2026-11-25T06:00:00Z")!
-        let coverage = ["AAPL": 27, "GOOG": 26, "GOOGL": 26, "MSFT": 28, "NVDA": 40, "TSM": 0]
-        for (symbol, quarters) in coverage {
+        let coverage = ["AAPL": (10, 27), "AMD": (10, 29), "AMZN": (10, 28), "AVGO": (9, 27),
+                        "COST": (10, 27), "GOOG": (10, 26), "GOOGL": (10, 26), "META": (10, 30),
+                        "MSFT": (10, 28), "NVDA": (10, 40), "TSLA": (6, 16), "TSM": (10, 0)]
+        for (symbol, (years, quarters)) in coverage {
             let company = ResearchCompany.initial.first { $0.symbol == symbol }!
             let bytes = try Data(contentsOf: root.appendingPathComponent("\(symbol).json"))
             let history = IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: now)
-            precondition(history?.metrics.first?.annual.count == 10, symbol)
+            precondition(history?.metrics.first?.annual.count == years, symbol)
             precondition(history?.metrics.first?.quarterly.count == quarters, symbol)
             if let history, let revenue = history.metrics.first {
                 let displayedYears = history.chartMetric(revenue, depth: .recent, period: .annual).annual.count
@@ -123,6 +125,17 @@ import Foundation
                                                   from: Data(contentsOf: root.appendingPathComponent("ANT-prospectus-financials.json")))
         try ant.validate(now: now)
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
+
+        let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
+        precondition(listed.count == 24)
+        for receipt in listed.values {
+            precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
+        }
+        let micron = listed["0000723125:MU:Nasdaq"]!
+        let wrongExchange = SECListing(symbol: "MU", name: micron.listing.name, cik: micron.listing.cik, exchange: "NYSE")
+        precondition(!IncludedListedFinancialHistory.valid(micron, for: wrongExchange, now: now))
+        precondition(micron.annualMetrics.first { $0.id == "revenue" }?.points.count == 10)
+        precondition(micron.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }?.points.count == 27)
     }
 
     private static func verifyTSMPlatformMix() throws {
