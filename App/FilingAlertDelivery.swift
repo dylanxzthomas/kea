@@ -6,9 +6,10 @@ import Foundation
 enum FilingAlert {
     static let prefix = "kea.filing.v1:"
     static let route = "filing-update.v1"
+    static let listedRoute = "listed-filing-update.v1"
     /// Newly seen filings published earlier than this are recorded quietly, never announced.
     static let freshness: TimeInterval = 7 * 86_400
-    /// Remembered filing identities. The monitor returns at most 100 items per read.
+    /// Remembered filing identities, shared between both filing watches.
     static let capacity = 400
 
     enum Kind: String, Codable, Equatable, CaseIterable, Identifiable {
@@ -27,7 +28,7 @@ enum FilingAlert {
             switch self {
             case .earningsRelease: "8-K earnings release"
             case .quarterlyReport: "10-Q"
-            case .annualReport: "10-K, 20-F"
+            case .annualReport: "10-K, 20-F, 40-F"
             case .monthlyRevenue: "TSMC 6-K"
             }
         }
@@ -87,6 +88,42 @@ enum FilingAlert {
         ["kea.route": route, "symbol": symbol, "eventId": eventID]
     }
 
+    /// A receipt from the followed-listing monitor supplies the original SEC document even after it leaves the latest feed.
+    struct ListedReport: Codable, Hashable {
+        let listing: SECListing
+        let accession: String
+        let form: String
+        let filedAt: String
+        let documentURL: String
+
+        var eventID: String { "sec:\(listing.cik):\(accession)" }
+        var source: URL? { listing.originalURL(documentURL, accession: accession) }
+        var valid: Bool {
+            ["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form)
+                && filedAt.count == 10 && OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true) != nil && source != nil
+        }
+        var filing: SECListingDetailReceipt.Filing {
+            .init(form: form, accession: accession, filedAt: filedAt, documentUrl: documentURL)
+        }
+        var userInfo: [String: String] {
+            ["kea.route": FilingAlert.listedRoute, "symbol": listing.symbol, "name": listing.name, "cik": listing.cik,
+             "exchange": listing.exchange, "eventId": eventID, "form": form, "filedAt": filedAt, "documentURL": documentURL]
+        }
+    }
+
+    static func listedReport(from userInfo: [AnyHashable: Any]) -> ListedReport? {
+        guard userInfo.count == 9, userInfo["kea.route"] as? String == listedRoute,
+              let symbol = userInfo["symbol"] as? String, let name = userInfo["name"] as? String,
+              let cik = userInfo["cik"] as? String, let exchange = userInfo["exchange"] as? String,
+              let eventID = userInfo["eventId"] as? String, issuer(of: eventID) == cik,
+              let form = userInfo["form"] as? String, let filed = userInfo["filedAt"] as? String,
+              let document = userInfo["documentURL"] as? String else { return nil }
+        let listing = SECListing(symbol: symbol, name: name, cik: cik, exchange: exchange)
+        let report = ListedReport(listing: listing, accession: String(eventID.split(separator: ":")[2]),
+                                  form: form, filedAt: filed, documentURL: document)
+        return report.valid ? report : nil
+    }
+
     /// For the root notification delegate: the exact Filing update to open, or nil for anything else.
     static func route(from userInfo: [AnyHashable: Any]) -> (symbol: String, eventID: String)? {
         guard userInfo.count == 3, userInfo["kea.route"] as? String == route,
@@ -113,7 +150,8 @@ enum FilingAlert {
         return Notice(identifier: identifier(eventID: entry.eventID),
                       title: "\(entry.symbol) · \(label) (\(entry.form))",
                       body: "Filed with the SEC \(day). Kea found it when it checked your filing monitor.",
-                      userInfo: routing(symbol: entry.symbol, eventID: entry.eventID), eventID: entry.eventID)
+                      userInfo: entry.listedReport?.userInfo ?? routing(symbol: entry.symbol, eventID: entry.eventID),
+                      eventID: entry.eventID)
     }
 
     /// Whose filings may notify: the exact authenticated origin and the followed SEC issuers.
@@ -141,6 +179,8 @@ enum FilingAlert {
             let publishedAt: String
             let kind: Kind?
             var state: State
+            var listedReport: ListedReport? = nil
+            var listedSubscription: String? = nil
         }
         var version = 1
         let origin: String
@@ -149,9 +189,26 @@ enum FilingAlert {
         var entries: [Entry] = []
         var monitorCheckedAt: String?
         var processedAt: Date?
+        /// The last recorded check for an exact listing and its current follow time.
+        var listedChecks: [String: String]? = nil
 
         var queued: [Entry] { entries.filter { $0.state == .queued } }
         var sentCount: Int { entries.filter { $0.state == .sent }.count }
+    }
+
+    private static func fresh(_ publishedAt: String, now: Date) -> Bool {
+        guard let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true) else { return false }
+        return published >= now.addingTimeInterval(-freshness) && published <= now.addingTimeInterval(5 * 60)
+    }
+
+    private static func trim(_ baseline: inout Baseline, preserving present: Set<String>) {
+        guard baseline.entries.count > capacity else { return }
+        let removable = baseline.entries.enumerated()
+            .filter { $0.element.state != .queued && !present.contains($0.element.eventID) }
+            .sorted { $0.element.publishedAt < $1.element.publishedAt }
+            .prefix(baseline.entries.count - capacity).map(\.offset)
+        let drop = Set(removable)
+        baseline.entries = baseline.entries.enumerated().filter { !drop.contains($0.offset) }.map(\.element)
     }
 
     /// Pure planning step. Returns the next baseline and the entries to deliver now (state `.queued`).
@@ -169,31 +226,27 @@ enum FilingAlert {
         let present = Set(receipt.items.map(\.eventId))
         var due: [Baseline.Entry] = []
 
-        func fresh(_ publishedAt: String) -> Bool {
-            guard let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true) else { return false }
-            return published >= now.addingTimeInterval(-freshness) && published <= now.addingTimeInterval(5 * 60)
-        }
-
         for item in receipt.items {
             guard let issuer = issuer(of: item.eventId), scope.issuers.contains(issuer) else { continue }
             if let index = next.entries.firstIndex(where: { $0.eventID == item.eventId }) {
                 // A delivery that didn't complete is retried with the same identifier while still fresh.
-                if next.entries[index].state == .queued {
-                    if deliver && fresh(next.entries[index].publishedAt) && wanted(next.entries[index].kind) { due.append(next.entries[index]) }
+                if next.entries[index].state == .queued && next.entries[index].listedReport == nil {
+                    if deliver && fresh(next.entries[index].publishedAt, now: now) && wanted(next.entries[index].kind) { due.append(next.entries[index]) }
                     else { next.entries[index].state = .seen }
                 }
                 continue
             }
             let kind = kind(of: item, now: now)
-            let announce = deliver && baselined.contains(issuer) && wanted(kind) && fresh(item.publishedAt)
+            let announce = deliver && baselined.contains(issuer) && wanted(kind) && fresh(item.publishedAt, now: now)
             let entry = Baseline.Entry(eventID: item.eventId, issuer: issuer, symbol: item.symbol, form: item.form,
                                        publishedAt: item.publishedAt, kind: kind, state: announce ? .queued : .seen)
             next.entries.append(entry)
             if announce { due.append(entry) }
         }
         // Queued entries the monitor no longer lists still retry while fresh.
-        for index in next.entries.indices where next.entries[index].state == .queued && !present.contains(next.entries[index].eventID) {
-            if deliver && fresh(next.entries[index].publishedAt) && scope.issuers.contains(next.entries[index].issuer)
+        for index in next.entries.indices where next.entries[index].state == .queued && next.entries[index].listedReport == nil
+            && !present.contains(next.entries[index].eventID) {
+            if deliver && fresh(next.entries[index].publishedAt, now: now) && scope.issuers.contains(next.entries[index].issuer)
                 && wanted(next.entries[index].kind) {
                 due.append(next.entries[index])
             } else {
@@ -206,15 +259,61 @@ enum FilingAlert {
         next.monitorCheckedAt = receipt.lastCheckedAt
         next.processedAt = now
 
-        // Bounded: forget the oldest delivered or quiet entries that the current read no longer lists.
-        if next.entries.count > capacity {
-            let removable = next.entries.enumerated()
-                .filter { $0.element.state != .queued && !present.contains($0.element.eventID) }
-                .sorted { $0.element.publishedAt < $1.element.publishedAt }
-                .prefix(next.entries.count - capacity).map(\.offset)
-            let drop = Set(removable)
-            next.entries = next.entries.enumerated().filter { !drop.contains($0.offset) }.map(\.element)
+        trim(&next, preserving: present)
+        return (next, due)
+    }
+
+    static func planListed(_ receipt: SECListingWatchReceipt, origin: String, baseline previous: Baseline?, now: Date,
+                           deliver: Bool = true, topics: Set<Kind> = Topics.all) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+        var next = previous?.origin == origin && previous?.version == 1 ? previous! : Baseline(origin: origin)
+        func key(_ entry: SECListingWatchReceipt.Entry) -> String { "\(entry.id)|\(entry.followedAt)" }
+        let tracked = Set(receipt.results.map(key))
+        var checks = (next.listedChecks ?? [:]).filter { tracked.contains($0.key) }
+        var active = Set<String>()
+        var visible = Set<String>()
+        var seen = Set(next.entries.map(\.eventID))
+
+        let entries = receipt.results.sorted { (checks[key($0)] == nil ? 1 : 0, $0.id) < (checks[key($1)] == nil ? 1 : 0, $1.id) }
+        for entry in entries where entry.status == .watching {
+            guard let checkedAt = entry.filingsRetrievedAt,
+                  let checked = OwnerFilingCheckValidator.timestamp(checkedAt), checked <= now.addingTimeInterval(5 * 60) else { continue }
+            let subscription = key(entry)
+            let earlier = checks[subscription].flatMap { OwnerFilingCheckValidator.timestamp($0) }
+            guard earlier.map({ $0 <= checked }) ?? true else { continue }
+            active.insert(subscription)
+            for filing in entry.filings {
+                let report = ListedReport(listing: entry.listing, accession: filing.accession, form: filing.form,
+                                          filedAt: filing.filedAt, documentURL: filing.documentUrl)
+                guard report.valid else { continue }
+                visible.insert(report.eventID)
+                guard earlier.map({ $0 < checked }) ?? true, seen.insert(report.eventID).inserted else { continue }
+                let kind: Kind? = switch filing.form {
+                    case "8-K": filing.noticeKind == .earningsRelease ? .earningsRelease : nil
+                    case "10-Q": .quarterlyReport
+                    case "10-K", "20-F", "40-F": .annualReport
+                    default: nil
+                }
+                let announce = deliver && earlier.map { $0 < checked } == true && fresh(filing.filedAt, now: now)
+                    && kind.map(topics.contains) == true
+                next.entries.append(.init(eventID: report.eventID, issuer: entry.listing.cik, symbol: entry.listing.symbol,
+                                          form: filing.form, publishedAt: filing.filedAt, kind: kind,
+                                          state: announce ? .queued : .seen, listedReport: report, listedSubscription: subscription))
+            }
+            checks[subscription] = checkedAt
         }
+        var due: [Baseline.Entry] = []
+        for index in next.entries.indices where next.entries[index].state == .queued {
+            guard let subscription = next.entries[index].listedSubscription else { continue }
+            let entry = next.entries[index]
+            if !tracked.contains(subscription) || !deliver || !fresh(entry.publishedAt, now: now) || entry.kind.map(topics.contains) != true {
+                next.entries[index].state = .seen
+            } else if active.contains(subscription), entry.listedReport?.valid == true {
+                due.append(entry)
+            }
+        }
+        next.listedChecks = checks
+        next.processedAt = now
+        trim(&next, preserving: visible)
         return (next, due)
     }
 }
@@ -242,6 +341,21 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 
     static let enabledKey = "kea.filingAlerts.enabled.v1"
     static let filename = "filing-alert-baseline.json"
+
+    private enum Read {
+        case curated(OwnerFilingWatch)
+        case listings(SECListingWatchReceipt)
+
+        func plan(scope: FilingAlert.Scope, previous: FilingAlert.Baseline?, now: Date, deliver: Bool,
+                  topics: Set<FilingAlert.Kind>) -> (baseline: FilingAlert.Baseline, deliver: [FilingAlert.Baseline.Entry]) {
+            switch self {
+            case .curated(let receipt):
+                FilingAlert.plan(receipt, scope: scope, baseline: previous, now: now, deliver: deliver, topics: topics)
+            case .listings(let receipt):
+                FilingAlert.planListed(receipt, origin: scope.origin, baseline: previous, now: now, deliver: deliver, topics: topics)
+            }
+        }
+    }
 
     @Published private(set) var enabled: Bool
     /// Filing types that may notify. Changing them keeps the filing record, so nothing replays.
@@ -311,19 +425,28 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     /// Call after a successful, validated `readFilingWatch()`. A failed read should not call this, so the record is kept.
     /// Reads are processed one at a time.
     func observe(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool = { true }) async {
+        await enqueue(.curated(receipt), scope: scope, isCurrent: isCurrent)
+    }
+
+    func observeListed(_ receipt: SECListingWatchReceipt, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool = { true }) async {
+        guard !receipt.results.isEmpty || baseline?.listedChecks?.isEmpty == false else { return }
+        await enqueue(.listings(receipt), scope: scope, isCurrent: isCurrent)
+    }
+
+    private func enqueue(_ read: Read, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool) async {
         guard enabled, let scope else { return }
         let version = settingsVersion
         let canDeliver = { self.enabled && self.settingsVersion == version && isCurrent() }
         let previous = tail
         let task = Task { @MainActor in
             await previous?.value
-            await self.process(receipt, scope: scope, isCurrent: canDeliver)
+            await self.process(read, scope: scope, isCurrent: canDeliver)
         }
         tail = task
         await task.value
     }
 
-    private func process(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope, isCurrent: () -> Bool) async {
+    private func process(_ read: Read, scope: FilingAlert.Scope, isCurrent: () -> Bool) async {
         guard !blocked, isCurrent() else { return }
         let moment = now()
         let currentAuthorization = await center.authorization()
@@ -332,7 +455,8 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         let allowed = authorization == .allowed
         let firstRead = baseline?.origin != scope.origin
         let before = firstRead ? [] : Set(baseline?.issuers ?? [])
-        let planned = FilingAlert.plan(receipt, scope: scope, baseline: baseline, now: moment, deliver: allowed, topics: topics)
+        let previousListings = Set((baseline?.listedChecks ?? [:]).keys)
+        let planned = read.plan(scope: scope, previous: baseline, now: moment, deliver: allowed, topics: topics)
         var next = planned.baseline
         // Record the queue before any delivery so a crash or retry can never announce a filing twice.
         do { try files.save(next, to: Self.filename) } catch { outcome = .saveFailed(moment); return }
@@ -366,7 +490,8 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         if saveFailed { outcome = .saveFailed(moment) }
         else if failed > 0 { outcome = .retryPending(count: failed, at: moment) }
         else if delivered > 0 { outcome = .delivered(count: delivered, at: moment) }
-        else if firstRead || !Set(next.issuers).subtracting(before).isEmpty { outcome = .baselineRecorded(moment) }
+        else if firstRead || !Set(next.issuers).subtracting(before).isEmpty
+            || !Set((next.listedChecks ?? [:]).keys).subtracting(previousListings).isEmpty { outcome = .baselineRecorded(moment) }
         else { outcome = .nothingNew(moment) }
     }
 
@@ -403,6 +528,35 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 import SwiftUI
 import UIKit
 import UserNotifications
+
+struct ListedFilingNotificationPage: View {
+    let report: FilingAlert.ListedReport
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        if report.valid, let source = report.source {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · \(report.listing.exchange)")
+                    Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))").font(.subheadline)
+                    CompactSECFilingLink(title: "Open original SEC filing", url: source)
+                        .accessibilityIdentifier("listedFilingAlert.original")
+                    if SECListingStatementReceipt.comparisonPeriod(report.form) != nil {
+                        NavigationLink {
+                            SECListingStatementView(listing: report.listing, filing: report.filing)
+                        } label: { Text("Read what changed") }
+                    }
+                    Button("Open company") { router.push(.secListing(report.listing), in: .updates) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+            }
+            .canvasBackground().navigationTitle("Filing update").navigationBarTitleDisplayMode(.inline)
+        } else {
+            RouteUnavailableView(title: "Filing unavailable", message: "Open Followed stock filings in Updates to find the company’s latest reports.")
+        }
+    }
+}
 
 @MainActor final class SystemFilingAlertCenter: FilingAlertCenter {
     private let center = UNUserNotificationCenter.current()

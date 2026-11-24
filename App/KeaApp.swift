@@ -7,6 +7,7 @@ struct KeaApp: App {
     @StateObject private var store = ResearchStore()
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
+    @ObservedObject private var filingAlerts = FilingAlertStore.shared
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
@@ -25,11 +26,24 @@ struct KeaApp: App {
                     observeFilingReads()
                     store.bootstrap()
                 }
+                .task(id: filingAlertReadSession) {
+                    guard filingAlertReadSession != nil else { return }
+                    observeFilingReads()
+                    async let monitored = try? ownerStore.readFilingWatch()
+                    async let listed = try? ownerStore.readListingWatch()
+                    _ = await (monitored, listed)
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
             else { ownerStore.refreshAccess() }
         }
+    }
+
+    private var filingAlertReadSession: UUID? {
+        guard filingAlerts.enabled, scenePhase == .active, ownerStore.isConnected,
+              store.onboardingComplete, store.mode != .demo else { return nil }
+        return ownerStore.sessionID
     }
 
     private func observeFilingReads() {
@@ -39,6 +53,16 @@ struct KeaApp: App {
                 await FilingAlertStore.shared.observe(receipt, scope: scope) {
                     guard let ownerStore, let store, ownerStore.sessionID == session else { return false }
                     return Self.alertScope(owner: ownerStore, reader: store) == scope
+                }
+            }
+        }
+        ownerStore.didReadListingWatch = { [weak ownerStore, weak store] receipt, session, revision in
+            guard let ownerStore, let store, let scope = Self.alertScope(owner: ownerStore, reader: store) else { return }
+            Task { @MainActor [weak ownerStore, weak store] in
+                await FilingAlertStore.shared.observeListed(receipt, scope: scope) {
+                    guard let ownerStore, let store, ownerStore.sessionID == session,
+                          ownerStore.listingWatchState?.revision == revision else { return false }
+                    return Self.alertScope(owner: ownerStore, reader: store)?.origin == scope.origin
                 }
             }
         }
@@ -72,6 +96,9 @@ final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
         } else if let event = FilingAlert.route(from: request.content.userInfo),
                   request.identifier == FilingAlert.identifier(eventID: event.eventID) {
             route = .filingUpdate(symbol: event.symbol, eventID: event.eventID)
+        } else if let report = FilingAlert.listedReport(from: request.content.userInfo),
+                  request.identifier == FilingAlert.identifier(eventID: report.eventID) {
+            route = .listedFilingNotice(report)
         } else { return }
         await MainActor.run { pendingRoute = route }
     }
@@ -103,6 +130,7 @@ enum Route: Hashable, Codable {
     case earningsCalendar
     case reportingEvent(symbol: String, eventID: String)
     case filingUpdate(symbol: String, eventID: String)
+    case listedFilingNotice(FilingAlert.ListedReport)
     case investorDigest
     case priceAlerts(symbol: String?)
     case companyNotebook(symbol: String)
@@ -285,6 +313,7 @@ extension View {
             case .earningsCalendar: EarningsCalendarView()
             case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
             case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID)
+            case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)
             case .investorDigest: InvestorDigestView()
             case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
             case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)

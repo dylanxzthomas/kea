@@ -218,6 +218,7 @@ final class OwnerResearchStore: ObservableObject {
     @Published private(set) var rememberedConnectionWarning: String?
     /// Receives validated monitor reads for the active private session.
     var didReadFilingWatch: ((OwnerFilingWatch, UUID) -> Void)?
+    var didReadListingWatch: ((SECListingWatchReceipt, UUID, Int) -> Void)?
 
     private let files: ResearchFileStore
     private let connectionVault: OwnerConnectionVault
@@ -804,6 +805,7 @@ final class OwnerResearchStore: ObservableObject {
         listingWatchSupported = (session, true)
         if revision == listingWatchRevision {
             listingWatchState = .init(session: session, receipt: result, revision: revision)
+            didReadListingWatch?(result, session, revision)
         }
         return result
     }

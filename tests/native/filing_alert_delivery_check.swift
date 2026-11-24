@@ -288,7 +288,75 @@ import Foundation
         check(bounded.baseline.entries.contains { $0.eventID == "sec:\(apple):\(apple)-26-000012" } && bounded.deliver.count == 2, "current filings kept and the new ones due")
 
         await topicChecks()
-        print("Filing alert delivery checks passed: \(passed) assertions (designated types, identity and route, opt-in permission, quiet baselines, share-class and relaunch dedup, origin and issuer scope, failures, retries, crash recovery, bounds, filing topics).")
+        await checkListedAlerts()
+        print("Filing alert delivery checks passed: \(passed) assertions (designated types, exact routes, opt-in permission, quiet baselines, issuer and listing scope, both watches, retries, bounds and filing topics).")
+    }
+
+    @MainActor private static func checkListedAlerts() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kea-listed-alerts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "kea-listed-alert-check-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let files = ResearchFileStore(directory: root), center = FakeFilingCenter()
+        center.status = .allowed
+        let followed = scope(["AAPL"])
+        let pltr = "0001321655"
+        let watch = FilingAlertStore(center: center, files: files, defaults: defaults, now: { now })
+        await watch.setEnabled(true)
+
+        func listing(_ ticker: String, _ cik: String, reports: [Int], checked: String = "2026-11-23T10:00:00Z",
+                     followedAt: String = "2026-11-22T09:00:00Z", status: String = "watching", form: String = "10-Q") -> [String: Any] {
+            let holdings = reports.map { sequence -> [String: String] in
+                let accession = "\(cik)-26-\(String(format: "%06d", sequence))"
+                return ["accession": accession, "form": form, "filed_at": "2026-11-23",
+                        "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/filing.htm"]
+            }
+            return ["listing": ["symbol": ticker, "cik": cik, "name": ticker, "exchange": "Nasdaq"],
+                    "followed_at": followedAt, "filings_retrieved_at": checked, "status": status, "filings": holdings]
+        }
+        func listed(_ rows: [[String: Any]]) -> SECListingWatchReceipt {
+            let data = try! JSONSerialization.data(withJSONObject: ["schema_version": "sec-listing-watch-v1", "results": rows])
+            let response = try! ResearchJSON.decoder.decode(SECListingWatchReceipt.self, from: data)
+            try! response.validate(now: now)
+            return response
+        }
+
+        let initial = listed([listing("PLTR", pltr, reports: [1]), listing("AAPL", apple, reports: [1])])
+        await watch.observeListed(initial, scope: followed)
+        check(center.added.isEmpty && watch.baseline?.listedChecks?.count == 2, "first read quiet for each followed listing")
+        let inconsistent = listed([listing("PLTR", pltr, reports: [1, 2]), listing("AAPL", apple, reports: [1])])
+        await watch.observeListed(inconsistent, scope: followed)
+        check(center.added.isEmpty && watch.baseline?.entries.count == 2, "same check timestamp does not announce or consume a newly observed item")
+        let next = listed([listing("PLTR", pltr, reports: [1, 2], checked: "2026-11-23T11:00:00Z"), listing("AAPL", apple, reports: [1])])
+        center.failNext = 1
+        await watch.observeListed(next, scope: followed)
+        check(watch.baseline?.queued.first?.listedReport?.listing.symbol == "PLTR", "listed retry persists the exact report")
+        await watch.observe(receipt([item("AAPL", apple, 1)]), scope: followed)
+        check(center.added.isEmpty && watch.baseline?.queued.count == 1, "curated receipt keeps the listed queue intact")
+        await watch.observeListed(next, scope: followed)
+        let notice = center.added.last!
+        let source = FilingAlert.listedReport(from: notice.userInfo)
+        check(center.added.count == 1 && source?.listing.symbol == "PLTR" && source?.accession == "0001321655-26-000002", "listed retry opens the exact listing and accession")
+        check(source?.source?.absoluteString.hasSuffix("/000132165526000002/filing.htm") == true, "original SEC URL travels with the route")
+        var tampered = notice.userInfo
+        tampered["documentURL"] = "https://www.sec.gov/Archives/edgar/data/320193/000132165526000002/filing.htm"
+        check(FilingAlert.listedReport(from: tampered) == nil, "foreign issuer source cannot open from a notification")
+        let restored = FilingAlertStore(center: center, files: files, defaults: defaults, now: { now })
+        center.delivered.removeAll()
+        await restored.observeListed(next, scope: followed)
+        check(center.added.count == 1, "read and relaunch do not repeat wider alerts")
+
+        let curatedNew = item("AAPL", apple, 8)
+        await restored.observe(receipt([item("AAPL", apple, 1), curatedNew]), scope: followed)
+        check(center.added.count == 2, "curated notices still deliver after listed reads")
+        let overlap = listed([listing("PLTR", pltr, reports: [1, 2], checked: "2026-11-23T11:00:00Z"),
+                              listing("AAPL", apple, reports: [1, 8], checked: "2026-11-23T11:00:00Z")])
+        await restored.observeListed(overlap, scope: followed)
+        check(center.added.count == 2, "the same SEC event is deduplicated across both watches")
+        let refollowed = listed([listing("PLTR", pltr, reports: [3], checked: "2026-11-23T11:45:00Z", followedAt: "2026-11-23T11:30:00Z")])
+        await restored.observeListed(refollowed, scope: followed)
+        check(center.added.count == 2 && restored.baseline?.listedChecks?.count == 1, "re-followed listing starts quietly with a new subscription")
     }
 
     /// CLAUDE-70: which filing types may notify.
