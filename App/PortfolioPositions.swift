@@ -2436,7 +2436,7 @@ private struct LinkedBrokerageAccounts: View {
         let session = owner.sessionID
         connect = .opening
         do {
-            let outcome = try await owner.startBrokerageConnection(broker: attemptBroker)
+            let outcome = try await owner.openBrokerageConnection(broker: attemptBroker)
             guard owner.isConnected, session == owner.sessionID else { connect = .idle; return }
             switch outcome {
             case .portal(let url):
@@ -2714,7 +2714,7 @@ private struct BrokerageChooserSheet: View {
                     ProgressView("Checking available brokerages")
                 }
                 Section {
-                    Text("Read-only. You sign in to your brokerage in SnapTrade and approve read-only access there. Kea can read holdings and balances but can’t place trades or move money.")
+                    Text("Sign in to your brokerage in SnapTrade and approve read-only access. Kea reads your holdings and balances when you return.")
                         .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
