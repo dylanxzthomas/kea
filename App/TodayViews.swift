@@ -73,7 +73,8 @@ struct TodayView: View {
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
-                    TodayGlanceStrip(showsWatchlistTools: showsWatchedCompanies, openPortfolio: { portfolioShown = true })
+                    TodayGlanceStrip(showsWatchlistTools: store.mode != .demo, live: showsWatchedCompanies,
+                                     openPortfolio: { portfolioShown = true })
                     if !quotedWatchlist.isEmpty {
                         WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
                     }
@@ -454,6 +455,7 @@ private struct WatchlistMarketMoves: View {
 /// digest and upcoming reports. Each opens an existing screen; none shows a figure of its own.
 private struct TodayGlanceStrip: View {
     let showsWatchlistTools: Bool
+    let live: Bool
     let openPortfolio: () -> Void
     @EnvironmentObject private var router: AppRouter
     @AppStorage(UpdatesSection.storageKey) private var updatesSection = UpdatesSection.now.rawValue
@@ -463,7 +465,7 @@ private struct TodayGlanceStrip: View {
             KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie", action: openPortfolio)
                 .accessibilityIdentifier("today.portfolio")
             if showsWatchlistTools {
-                KeaGlanceCard(title: "Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle") {
+                KeaGlanceCard(title: "Watchlist digest", detail: live ? "What changed by day" : "Included SEC reports", symbol: "list.bullet.rectangle") {
                     router.updates = [.investorDigest]
                     router.show(.updates)
                 }

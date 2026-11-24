@@ -20,7 +20,7 @@ struct DigestReportedFigures: Equatable {
     struct Line: Equatable {
         let label: String
         let current: String
-        let prior: String
+        let prior: String?
         /// Year-over-year change, when the prior figure allows one.
         let change: String?
     }
@@ -54,6 +54,30 @@ struct DigestReportedFigures: Equatable {
                     lines: [Line(label: "Monthly revenue", current: amount(month.currentTWD, currency: "TWD", locale: locale),
                                  prior: amount(month.priorTWD, currency: "TWD", locale: locale), change: change)],
                     source: month.filing)
+    }
+
+    static func report(_ report: CompanyLatestReport, locale: Locale = .current) -> Self {
+        let source = report.current.filingURL
+        let sameReport = report.prior.flatMap { $0.filingURL == source ? $0 : nil }
+        let prior = sameReport.map { amount($0.amount, currency: report.currency, locale: locale) }
+        let change = prior.flatMap { _ in report.change }.map { percentText($0 * 100, locale: locale) + " year over year" }
+        let period = "\(report.quarterly ? "Quarter" : "Fiscal year") ended \(day(report.current.end, locale: locale))"
+        let basis = report.isUnaudited ? " · Unaudited" : ""
+        let line = Line(label: "Revenue", current: amount(report.current.amount, currency: report.currency, locale: locale),
+                        prior: prior, change: change)
+        return Self(period: period + basis, lines: [line], source: source)
+    }
+
+    static func includedListing(_ fact: IncludedReportedScreens.ListingFact,
+                                period: ReportedScreenPeriod, locale: Locale = .current) -> Self? {
+        let row = fact.result
+        guard let source = row.filing, let current = row.reportedRevenue, let prior = row.priorRevenue,
+              current >= 0, prior > 0 else { return nil }
+        let end = day(row.periodEnd, locale: locale)
+        let line = Line(label: "Revenue", current: amount(current, currency: row.unit, locale: locale),
+                        prior: amount(prior, currency: row.unit, locale: locale),
+                        change: percentText((current - prior) / prior * 100, locale: locale) + " year over year")
+        return Self(period: "\(period == .quarterly ? "Quarter" : "Fiscal year") ended \(end)", lines: [line], source: source)
     }
 
     static func revenueText(_ millions: Decimal, currency: String?, locale: Locale) -> String {
@@ -141,6 +165,52 @@ struct InvestorDigest {
     let entries: [Entry]
     var days: [String] { Set(entries.map(\.day)).sorted(by: >) }
     func earlier(than day: String) -> String? { days.first { $0 < day } }
+
+    static func included(companies: [ResearchCompany], listings: [SECListing], now: Date) -> Self {
+        var seenIssuers = Set<String>()
+        var entries: [Entry] = []
+        for company in companies {
+            guard !seenIssuers.contains(company.cik) else { continue }
+            let history = IncludedFinancialHistory.recent(for: company)
+            let statement = CompanyLatestReport.includedSupplemental(for: company)
+                ?? history.flatMap { CompanyLatestReport.from($0, for: company) }
+            let release = (history?.earningsReleases ?? []).compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue)? in
+                guard item.symbol == company.symbol, let revenue = item.verifiedRevenue(now: now) else { return nil }
+                return (item, revenue)
+            }.max { ($0.1.current.periodEnd, $0.0.publishedAt) < ($1.1.current.periodEnd, $1.0.publishedAt) }
+            let entry: Entry
+            if let (item, revenue) = release,
+               revenue.current.periodEnd >= (statement?.current.end ?? ""),
+               let day = publishedDay(item.publishedAt) {
+                let figures = DigestReportedFigures.release(revenue, eps: item.verifiedDilutedEPS(now: now))
+                entry = .init(id: item.eventId, day: day, company: company, title: "Reported earnings", detail: figures.period,
+                              priority: 0, filing: nil, source: figures.source, figures: figures)
+            } else if let statement, let accession = statement.accession {
+                let figures = DigestReportedFigures.report(statement)
+                entry = .init(id: "sec:\(company.cik):\(accession)", day: statement.filedAt, company: company,
+                              title: filingTitle(statement.form).0, detail: figures.period, priority: 1,
+                              filing: nil, source: figures.source, figures: figures)
+            } else { continue }
+            guard let day = publishedDay(entry.day), day <= Self.day(now) else { continue }
+            seenIssuers.insert(company.cik)
+            entries.append(entry)
+        }
+        for listing in listings where !seenIssuers.contains(listing.cik) {
+            let candidates = ReportedScreenPeriod.allCases.compactMap { period -> (ReportedScreenPeriod, IncludedReportedScreens.ListingFact)? in
+                guard let fact = IncludedReportedScreens.facts(for: listing, period: period).first(where: { $0.metric == .revenueGrowth }) else { return nil }
+                return (period, fact)
+            }
+            guard let (period, fact) = candidates.max(by: {
+                ($0.1.result.periodEnd, $0.0 == .annual ? 1 : 0) < ($1.1.result.periodEnd, $1.0 == .annual ? 1 : 0)
+            }), let figures = DigestReportedFigures.includedListing(fact, period: period), fact.result.filedAt <= Self.day(now) else { continue }
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            seenIssuers.insert(listing.cik)
+            entries.append(.init(id: "sec:\(listing.cik):\(fact.result.accession)", day: fact.result.filedAt, company: company,
+                                 title: filingTitle(fact.result.form).0, detail: figures.period, priority: 1,
+                                 filing: nil, source: figures.source, figures: figures))
+        }
+        return Self(entries: entries)
+    }
 
     func addingListedFilings(_ results: [HeldSECFilingReceipt.Entry]) -> Self {
         var known = Set(entries.map(\.id))
@@ -438,9 +508,15 @@ struct DigestBriefingScript: Equatable {
                 text += " " + figures.period + "."
                 speech += " " + spokenPeriod(figures.period) + "."
                 for line in figures.lines {
-                    let change = line.change.map { ", \($0)" } ?? ""
-                    text += " \(line.label) \(line.current), compared with \(line.prior) a year earlier\(change)."
-                    speech += " \(line.label) \(spoken(line.current)), compared with \(spoken(line.prior)) a year earlier\(line.change.map { ", " + spoken($0) } ?? "")."
+                    text += " \(line.label) \(line.current)"
+                    speech += " \(line.label) \(spoken(line.current))"
+                    if let prior = line.prior {
+                        let change = line.change.map { ", \($0)" } ?? ""
+                        text += ", compared with \(prior) a year earlier\(change)"
+                        speech += ", compared with \(spoken(prior)) a year earlier\(line.change.map { ", " + spoken($0) } ?? "")"
+                    }
+                    text += "."
+                    speech += "."
                 }
             } else if let detail = entry.detail, entry.figures == nil, entry.priority >= 4 || isSample {
                 // Headlines name their publisher; sample briefs keep their fictional summary.
@@ -853,16 +929,12 @@ struct PlayingBriefingView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(ResearchDate.display(script.day))
                                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                            Text("\(script.itemCount) \(script.itemCount == 1 ? "item" : "items")")
+                            Text("~\(script.estimatedMinutes) min")
                                 .font(.display(.largeTitle, weight: .light)).foregroundStyle(Palette.ink)
-                            HStack(spacing: 16) {
-                                Button(speech.playbackAction, action: speech.togglePlayback)
-                                    .buttonStyle(PrimaryButtonStyle())
-                                Button("Stop briefing", role: .destructive) {
-                                    speech.stop()
-                                    dismiss()
-                                }
-                                    .buttonStyle(SecondaryButtonStyle())
+                                .accessibilityLabel("About \(script.estimatedMinutes) minutes")
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 16) { playbackControls }
+                                VStack(alignment: .leading, spacing: 8) { playbackControls }
                             }
                         }
                         .padding(16)
@@ -887,6 +959,15 @@ struct PlayingBriefingView: View {
             .onChange(of: speech.key) { _, key in if key == nil { dismiss() } }
         }
     }
+
+    @ViewBuilder private var playbackControls: some View {
+        Button(speech.playbackAction, action: speech.togglePlayback).buttonStyle(PrimaryButtonStyle())
+        Button("Stop briefing", role: .destructive) {
+            speech.stop()
+            dismiss()
+        }
+        .buttonStyle(SecondaryButtonStyle())
+    }
 }
 
 struct InvestorDigestView: View {
@@ -897,6 +978,7 @@ struct InvestorDigestView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedListings = Data()
     @State private var selectedDate: Date?
     @State private var load: (session: UUID, watch: OwnerFilingWatch?)?
     @State private var requestID = UUID()
@@ -1002,10 +1084,19 @@ struct InvestorDigestView: View {
         return load?.watch
     }
     private var watched: [ResearchCompany] {
-        if let portfolio { return portfolio.companies(in: isSample ? store.companies : owner.companies) }
-        if isSample { return store.companies.filter { store.isFollowing($0.symbol) } }
+        if let portfolio { return portfolio.companies(in: isSample || !owner.isConnected ? store.companies : owner.companies) }
+        if isSample || !owner.isConnected { return store.companies.filter { store.isFollowing($0.symbol) } }
         return PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
     }
+    private var includedListed: [SECListing] {
+        guard !isSample, !owner.isConnected else { return [] }
+        guard let portfolio else { return IncludedListingWatchlist.listings(from: includedListings) }
+        return portfolio.extraListings.compactMap { holding in
+            guard let cik = portfolio.expectedListedIssuers[holding.id] else { return nil }
+            return IncludedReportedScreens.exactListings(symbol: holding.normalizedSymbol).first { $0.cik == cik && $0.exchange == holding.exchange }
+        }
+    }
+
     private var publishers: [String: ResearchCompany] {
         guard !isSample, owner.isConnected else { return [:] }
         return InvestorDigest.publisherListings(watched: watched, directory: owner.companies)
@@ -1036,7 +1127,10 @@ struct InvestorDigestView: View {
             let briefs = portfolio.map { ResearchSamples.feed(symbols: $0.symbols, companies: watched) } ?? store.items
             return .sample(briefs: briefs, watched: watched)
         }
-        guard owner.isConnected else { return nil }
+        if !owner.isConnected {
+            let included = InvestorDigest.included(companies: watched, listings: includedListed, now: .now)
+            return included.entries.isEmpty ? nil : included
+        }
         if watched.isEmpty { return InvestorDigest(entries: []).addingListedFilings(listed ?? []) }
         let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
         var merged = filings
@@ -1061,6 +1155,9 @@ struct InvestorDigestView: View {
                     .environment(\.timeZone, InvestorDigest.zone)
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
+                } else if !owner.isConnected && digest != nil {
+                    Text("Included SEC reports · by filing date")
+                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 } else if let checked = current?.lastCheckedAt {
                     Text("SEC monitor last checked \(ownerClock(checked))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1236,7 +1333,8 @@ struct InvestorDigestView: View {
 
     @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
         let title = "\(company.displayName) · \(company.symbol)"
-        if let listing = listed?.compactMap(\.listing).first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
+        if let listing = ((listed?.compactMap(\.listing) ?? []) + includedListed)
+            .first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
            !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
             NavigationLink { SECListingView(listing: listing) } label: {
                 Text(title).font(.kea(.headline))
@@ -1317,7 +1415,7 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
     }
 
     private func readBriefingIdeas(_ session: UUID) async {
@@ -1390,7 +1488,8 @@ struct InvestorDigestView: View {
                 ForEach(figures.lines, id: \.label) { line in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(line.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text("\(line.current) vs \(line.prior)").font(.kea(.subheadline)).monospacedDigit()
+                        Text(line.prior.map { "\(line.current) vs \($0)" } ?? line.current)
+                            .font(.kea(.subheadline)).monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
                         if let change = line.change { Text(change).font(.kea(.footnote)).monospacedDigit() }
                     }

@@ -582,6 +582,10 @@ struct PositionBook {
         var otherAccounts = 0
         var account: String? = nil
         var adds: Int { rows.filter { previous[$0.symbol] == nil }.count }
+        var absentSymbols: [String] {
+            Set(previous.keys).subtracting(rows.map(\.symbol)).sorted()
+        }
+        var canReplacePortfolio: Bool { !rows.isEmpty && unknown.isEmpty && !absentSymbols.isEmpty }
     }
     func review(_ bytes: Data, directory: [ResearchCompany]) throws -> ImportReview {
         guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
@@ -612,10 +616,15 @@ struct PositionBook {
                             account: HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 ? mapping.accountFilter : nil)
     }
 
-    mutating func confirm(_ review: ImportReview) throws {
+    mutating func confirm(_ review: ImportReview, replacingAbsent: Bool = false) throws {
         guard activeID == review.portfolioID, revision == review.revision else { throw Failure.changed }
-        let incoming = Set(review.rows.map(\.symbol))
-        try replace(with: positions.filter { !incoming.contains($0.symbol) } + review.rows)
+        if replacingAbsent {
+            guard review.canReplacePortfolio else { throw Failure.invalid }
+            try replace(with: review.rows)
+        } else {
+            let incoming = Set(review.rows.map(\.symbol))
+            try replace(with: positions.filter { !incoming.contains($0.symbol) } + review.rows)
+        }
     }
     mutating func select(_ id: String) throws {
         var next = data
@@ -1686,6 +1695,7 @@ struct PortfolioPositionsView: View {
     @State private var exporting = false
     @State private var exportDocument: PositionsCSVDocument?
     @State private var importReview: PositionBook.ImportReview?
+    @State private var confirmingReplacement = false
     /// A holdings export in another layout, waiting for the reader's column choices. Nothing is saved meanwhile.
     @State private var mappingDraft: MappingDraft?
     @State private var reviewedMapping: PositionBook.ImportReview?
@@ -1938,7 +1948,7 @@ struct PortfolioPositionsView: View {
                 List {
                     Section {
                         Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
-                        Text("Other positions stay in this portfolio.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        Text("Confirm import keeps positions absent from the file.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         if let account = review.account {
                             Text("From account \(account) only.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
@@ -1955,6 +1965,14 @@ struct PortfolioPositionsView: View {
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                     } header: { Text(review.portfolioName) }
+                    if review.canReplacePortfolio {
+                        Section("Missing from this file") {
+                            Text(review.absentSymbols.joined(separator: ", "))
+                                .font(.kea(.subheadline)).monospacedDigit()
+                            Button("Replace portfolio from file", role: .destructive) { confirmingReplacement = true }
+                                .accessibilityIdentifier("portfolio.csv.replace")
+                        }
+                    }
                     ForEach(review.rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
                             Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.kea(.headline))
@@ -1971,15 +1989,16 @@ struct PortfolioPositionsView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { importReview = nil } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Confirm import") {
-                            guard !isSample, !review.rows.isEmpty else { importReview = nil; return }
-                            do {
-                                try book.confirm(review)
-                                transferMessage = "Imported \(review.rows.count) positions into \(review.portfolioName)."
-                            } catch { self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again." }
-                            importReview = nil
-                        }
+                        Button("Confirm import") { confirmImport(review) }
                     }
+                }
+                .confirmationDialog("Replace positions in \(review.portfolioName)?", isPresented: $confirmingReplacement,
+                                    titleVisibility: .visible) {
+                    Button("Replace and remove \(review.absentSymbols.count)", role: .destructive) {
+                        confirmImport(review, replacingAbsent: true)
+                    }
+                } message: {
+                    Text("Remove \(review.absentSymbols.joined(separator: ", ")) from this portfolio and save the \(review.rows.count) positions in the file.")
                 }
             }
         }
@@ -2096,6 +2115,19 @@ struct PortfolioPositionsView: View {
         csvTarget = book
         transferMessage = nil
         importing = true
+    }
+
+    private func confirmImport(_ review: PositionBook.ImportReview, replacingAbsent: Bool = false) {
+        defer { importReview = nil }
+        guard !isSample, !review.rows.isEmpty else { return }
+        do {
+            try book.confirm(review, replacingAbsent: replacingAbsent)
+            transferMessage = replacingAbsent
+                ? "Updated \(review.portfolioName) to the \(review.rows.count) positions in the file."
+                : "Imported \(review.rows.count) positions into \(review.portfolioName)."
+        } catch {
+            self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again."
+        }
     }
 
     private var availableCompanies: [ResearchCompany] {

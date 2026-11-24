@@ -95,9 +95,44 @@ import Foundation
         precondition(afterFailure == corrupted)
         try verifyCSV(at: dir)
         try verifyMappedCSV(at: dir)
+        try verifyCompleteReplacement(at: dir)
         try verifyQuickAdd(at: dir)
         try verifyListedPosition(at: dir)
         print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyCompleteReplacement(at directory: URL) throws {
+        let files = ResearchFileStore(directory: directory.appendingPathComponent("replace-holdings"))
+        let companies = ResearchCompany.initial
+        var book = PositionBook(files: files)
+        let first = book.activeID
+        let original = PortfolioPosition(symbol: "NVDA", shares: 2, averageCost: nil, currency: "USD")
+        try book.replace(with: [original])
+        try book.create("Independent portfolio")
+        let second = book.activeID
+        let untouched = PortfolioPosition(symbol: "TSM", shares: 3, averageCost: nil, currency: "USD")
+        try book.replace(with: [untouched])
+        try book.select(first)
+
+        let bytes = Data((PositionsCSV.header + "\nAAPL,4,25,USD").utf8)
+        let merge = try book.review(bytes, directory: companies)
+        precondition(merge.absentSymbols == ["NVDA"] && merge.canReplacePortfolio)
+        try book.confirm(merge)
+        precondition(book.positions.map(\.symbol) == ["AAPL", "NVDA"])
+        do { try book.confirm(merge, replacingAbsent: true); preconditionFailure("An older import erased positions") }
+        catch PositionBook.Failure.changed { }
+
+        let incomplete = try HoldingsCSVMapping.parse(Data("Ticker,Quantity,Currency\nAAPL,4,USD\nZZZZ,1,USD".utf8))
+        let unresolved = try book.review(mapped: incomplete, mapping: HoldingsCSVMapping.suggest(incomplete.header), directory: companies)
+        precondition(unresolved.unknown == ["ZZZZ"] && !unresolved.canReplacePortfolio)
+        do { try book.confirm(unresolved, replacingAbsent: true); preconditionFailure("Unresolved holdings replaced a portfolio") }
+        catch PositionBook.Failure.invalid { }
+
+        let replace = try book.review(bytes, directory: companies)
+        try book.confirm(replace, replacingAbsent: true)
+        let reopened = PositionBook(files: files)
+        precondition(reopened.positions.map(\.symbol) == ["AAPL"])
+        precondition(reopened.portfolios.first { $0.id == second }?.positions == [untouched])
     }
 
     private static func verifyListedPosition(at directory: URL) throws {

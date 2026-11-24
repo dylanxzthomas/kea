@@ -2,6 +2,10 @@
 
 ## November 24 research workflows
 
+The iPhone simulator opened Today’s watchlist briefing before connecting, read NVIDIA’s reported 115,844 million quarterly revenue and opened its exact SEC exhibit from the playback transcript. The connected briefing playback regression also passed. [NVIDIA earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
+A complete holdings CSV can now replace one manual portfolio after a separate confirmation names the positions it will remove. The simulator replaced an authored snapshot, updated Apple and removed only NVIDIA from the selected test portfolio. The native store checks also kept a separate portfolio unchanged and rejected a replacement from an unresolved or stale review.
+
 The offline balance-sheet screen ranks the lowest liabilities-to-assets ratios and opens both underlying totals in the same filing. The iPhone simulator verified 9.4% for Credo at its August quarter-end and 9.6% for Reddit at its 2025 year-end, then opened both original SEC filing addresses. The included archive has 158 quarterly and 173 annual matches for this measure. The backend suite ran 1,020 checks with four optional skips. [Credo 10-Q](https://www.sec.gov/Archives/edgar/data/1807794/000162828026060111/crdo-20260801.htm) · [Reddit 10-K](https://www.sec.gov/Archives/edgar/data/1713445/000171344526000022/rddt-20251231.htm)
 
 The iPhone simulator followed the exact Micron listing before connecting, retained it across relaunch, reopened the original 10-Q and removed it from Today. It also saved Oracle from stock search with the verified listing and three shares without a cost. A separate file import confirmed Micron and Coca-Cola from the included archive, excluded the conflicting Apple exchange and the other account’s row, and reopened Micron from Portfolio. These portfolio checks used authored holding quantities.
