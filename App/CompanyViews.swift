@@ -1968,7 +1968,9 @@ struct CompanyHub: View {
                 withMotion(reduceMotion: reduceMotion) { tab = .sources }
             }
         }
-        EarningsCallEntry(company: company, isSample: isDemo)
+        EarningsCallEntry(company: company, isSample: isDemo) { event in
+            router.push(.reportingEvent(symbol: event.symbol, eventID: event.id), in: originTab)
+        }
         companyResearchLink("Earnings & estimates", detail: "Reported EPS and analyst coverage") {
             AnalystCoverageView(company: company)
         }

@@ -276,7 +276,20 @@ import SwiftUI
 struct EarningsCallEntry: View {
     let company: ResearchCompany
     let isSample: Bool
+    let openEvent: (EarningsCalendarEvent) -> Void
+    @EnvironmentObject private var owner: OwnerResearchStore
     @State private var reading = false
+    @State private var announced: (key: ScheduleKey, event: EarningsCalendarEvent)?
+
+    private struct ScheduleKey: Equatable {
+        let session: UUID
+        let company: ResearchCompany
+    }
+
+    private var scheduleKey: ScheduleKey? {
+        guard !isSample, owner.isConnected, IssuerCalendarReceipt.issuersBySymbol[company.symbol] == company.cik else { return nil }
+        return .init(session: owner.sessionID, company: company)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -297,6 +310,27 @@ struct EarningsCallEntry: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("View earnings documents") { reading = true }
                     .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
+                if let announced, announced.key == scheduleKey, let checked = announced.event.scheduleCheckedAt,
+                   Date().timeIntervalSince(checked) < 31 * 60, announced.event.date > Date() {
+                    let event = announced.event
+                    Button { openEvent(event) } label: {
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Next confirmed event").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                                Text(event.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                                Text(event.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("company.earnings.nextEvent")
+                }
             }
         }
         .sheet(isPresented: $reading) {
@@ -308,6 +342,15 @@ struct EarningsCallEntry: View {
         }
         .onChange(of: isSample) { _, _ in reading = false }
         .onChange(of: company.symbol) { _, _ in reading = false }
+        .task(id: scheduleKey) {
+            guard let key = scheduleKey else { return }
+            let receipt = try? await owner.readReportingCalendar(for: [key.company])
+            guard !Task.isCancelled, key == scheduleKey else { return }
+            announced = receipt.flatMap {
+                EarningsCalendarEvent.refreshedSchedule($0, companies: [key.company], now: Date())
+                    .filter(\.scheduleIsCurrent).min { $0.date < $1.date }.map { (key, $0) }
+            }
+        }
     }
 }
 
