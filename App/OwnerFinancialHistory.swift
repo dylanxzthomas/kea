@@ -246,6 +246,9 @@ struct OwnerFinancialHistory: Decodable {
             case systemSales = "system_sales", serviceAndUpgrades = "service_and_upgrades"
             case customerSupportAndOther = "customer_support_and_other"
             case premium, adSupported = "ad_supported"
+            case products, communicationsAndOther = "communications_and_other"
+            case licenseAndOther = "license_and_other", royalties
+            case connectivityAndCloud = "connectivity_and_cloud", advancedTechnology = "advanced_technology"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -310,6 +313,12 @@ struct OwnerFinancialHistory: Decodable {
                 case .customerSupportAndOther: "Customer support and other"
                 case .premium: "Premium"
                 case .adSupported: "Ad-Supported"
+                case .products: "Products"
+                case .communicationsAndOther: "Communications and other"
+                case .licenseAndOther: "License and other revenue"
+                case .royalties: "Royalties"
+                case .connectivityAndCloud: "Connectivity and Cloud Solutions"
+                case .advancedTechnology: "Advanced Technology Solutions"
                 }
             }
         }
@@ -329,18 +338,22 @@ struct OwnerFinancialHistory: Decodable {
             case hpeSegments = "hpe_segments"
             case asmlNetSales = "asml_net_sales", spotifySegments = "spotify_segments"
             case lamResearchRevenue = "lam_research_revenue"
+            case aristaRevenue = "arista_products_and_services", marvellEndMarkets = "marvell_end_markets"
+            case armRevenueSources = "arm_revenue_sources", celesticaSegments = "celestica_segments"
 
             var title: String {
                 switch self {
-                case .endMarkets, .analogDevicesMarkets: "Revenue by end market"
+                case .endMarkets, .analogDevicesMarkets, .marvellEndMarkets: "Revenue by end market"
                 case .marketPlatforms: "Revenue by market platform"
                 case .products: "Net sales by category"
                 case .businesses: "Revenue by business"
                 case .salesPlatforms: "Net revenue by platform"
                 case .amazonCategories: "Net sales by category"
-                case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments, .hpeSegments, .spotifySegments:
+                case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments, .hpeSegments,
+                     .spotifySegments, .celesticaSegments:
                     "Revenue by segment"
-                case .crowdStrikeServices, .irenAnnual, .irenQuarterly, .asmlNetSales, .lamResearchRevenue: "Revenue by source"
+                case .crowdStrikeServices, .irenAnnual, .irenQuarterly, .asmlNetSales, .lamResearchRevenue, .aristaRevenue, .armRevenueSources:
+                    "Revenue by source"
                 }
             }
 
@@ -359,6 +372,10 @@ struct OwnerFinancialHistory: Decodable {
                     "Spotify moved some activities from Ad-Supported to Premium in 2026. The same filing reclassifies the prior-year quarter for comparison."
                 case .lamResearchRevenue:
                     "Customer support and other includes service, spare parts, upgrades and equipment for older chipmaking processes."
+                case .aristaRevenue:
+                    "Product sales primarily come from switches, routers and related software. Services primarily come from initial support contracts and renewals."
+                case .armRevenueSources:
+                    "Licensing includes support and other revenue. Royalties depend on the terms and volume of licensed chips sold."
                 default: nil
                 }
             }
@@ -384,6 +401,10 @@ struct OwnerFinancialHistory: Decodable {
                 case .asmlNetSales: [.systemSales, .serviceAndUpgrades]
                 case .lamResearchRevenue: [.systemSales, .customerSupportAndOther]
                 case .spotifySegments: [.premium, .adSupported]
+                case .aristaRevenue: [.products, .services]
+                case .marvellEndMarkets: [.dataCenter, .communicationsAndOther]
+                case .armRevenueSources: [.licenseAndOther, .royalties]
+                case .celesticaSegments: [.connectivityAndCloud, .advancedTechnology]
                 }
             }
         }
@@ -415,6 +436,7 @@ struct OwnerFinancialHistory: Decodable {
             if [.analogDevicesMarkets, .hpeSegments].contains(kind) { return "Original earnings exhibit" }
             if kind == .asmlNetSales { return "Original Form 6-K financial statements" }
             if kind == .spotifySegments { return "Original Form 6-K segment note" }
+            if kind == .armRevenueSources { return fiscalQuarter == nil ? "Original Form 20-F revenue note" : "Original Form 6-K revenue note" }
             if fiscalQuarter == nil { return "Original 10-K revenue breakdown" }
             switch kind {
             case .products: return "Original earnings exhibit"
@@ -442,7 +464,8 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
-            guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments, .lamResearchRevenue].contains(kind),
+            guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments,
+                   .lamResearchRevenue, .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments].contains(kind),
                   let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }) else { return nil }
             return kind.components.compactMap { component -> (component: Component, value: Decimal)? in
                 guard let now = period.value(component), let before = prior.value(component), now > before else { return nil }
@@ -461,6 +484,14 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         private static let filings: [String: Filing] = [
+            "0001973239": .init(kind: .armRevenueSources, accession: "0001973239-26-000097", filename: "arm-20260331.htm",
+                                filedAt: "2026-05-26", periods: [(2026, "2025-04-01", "2026-03-31"), (2025, "2024-04-01", "2025-03-31"), (2024, "2023-04-01", "2024-03-31")]),
+            "0001030894": .init(kind: .celesticaSegments, accession: "0001030894-26-000011", filename: "cls-20251231.htm",
+                                filedAt: "2026-02-27", periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0001596532": .init(kind: .aristaRevenue, accession: "0001596532-26-000013", filename: "anet-20251231.htm",
+                                filedAt: "2026-02-17", periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0001835632": .init(kind: .marvellEndMarkets, accession: "0001835632-26-000011", filename: "mrvl-20260131.htm",
+                                filedAt: "2026-03-11", periods: [(2026, "2025-02-02", "2026-01-31"), (2025, "2024-02-04", "2025-02-01"), (2024, "2023-01-29", "2024-02-03")]),
             "0000937966": .init(kind: .asmlNetSales, accession: "0001628280-26-003701", filename: "financialstatementsusgaa.htm",
                                 filedAt: "2026-01-28", periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31")], unit: "EUR"),
             "0000006281": .init(kind: .analogDevicesMarkets, accession: "0000006281-26-000087", filename: "adiq426exhibit991.htm", filedAt: "2026-11-24",
@@ -492,6 +523,14 @@ struct OwnerFinancialHistory: Decodable {
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
+            "0001973239": .init(kind: .armRevenueSources, accession: "0001973239-26-000142", filename: "arm-20260930.htm",
+                                filedAt: "2026-11-04", periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 2),
+            "0001030894": .init(kind: .celesticaSegments, accession: "0001030894-26-000050", filename: "cls-20260930.htm",
+                                filedAt: "2026-10-26", periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0001596532": .init(kind: .aristaRevenue, accession: "0001596532-26-000254", filename: "anet-20260930.htm",
+                                filedAt: "2026-11-04", periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0001835632": .init(kind: .marvellEndMarkets, accession: "0001835632-26-000025", filename: "mrvl-20260801.htm",
+                                filedAt: "2026-08-28", periods: [(2027, "2026-05-03", "2026-08-01"), (2026, "2025-05-04", "2025-08-02")], fiscalQuarter: 2),
             "0000937966": .init(kind: .asmlNetSales, accession: "0001628280-26-065813", filename: "financial_statementsxusx.htm",
                                 filedAt: "2026-10-14", periods: [(2026, "2026-06-29", "2026-09-27"), (2025, "2025-06-30", "2025-09-28")],
                                 fiscalQuarter: 3, unit: "EUR"),
@@ -536,7 +575,8 @@ struct OwnerFinancialHistory: Decodable {
                   (1...proof.periods.count).contains(periods.count),
                   kind != .marketPlatforms || periods.count == proof.periods.count,
                   kind != .salesPlatforms || periods.count == proof.periods.count,
-                  ![.analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments, .lamResearchRevenue].contains(kind)
+                  ![.analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments, .lamResearchRevenue,
+                    .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments].contains(kind)
                     || (periods.count == proof.periods.count && sourceSha256?
                     .range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil),
                   let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),
@@ -558,8 +598,10 @@ struct OwnerFinancialHistory: Decodable {
                       unsigned.allSatisfy({ $0 >= 0 }),
                       ![.salesPlatforms, .analogDevicesMarkets, .asmlNetSales, .lamResearchRevenue].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000") }),
-                      ![.hpeSegments, .spotifySegments].contains(kind)
+                      ![.hpeSegments, .spotifySegments, .armRevenueSources].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000000") }),
+                      ![.aristaRevenue, .marvellEndMarkets, .celesticaSegments].contains(kind)
+                        || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("00000") }),
                       kind == .marketPlatforms ? validPlatforms(period, total: total) : (amounts.reduce(Decimal.zero, +) == total && period.reportedGrowthPercent == nil) else {
                     throw OwnerResearchError.invalidResponse
                 }

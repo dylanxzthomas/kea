@@ -263,6 +263,23 @@ class AnnualRevenueMixTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_quarterly_revenue_mix("LRCX", damaged, retrieved_at=NOW)
 
+    def test_additional_breakdowns_require_the_same_fiscal_quarter(self):
+        issuers = {"ANET": {"products", "services"}, "MRVL": {"data_center", "communications_and_other"},
+                   "ARM": {"license_and_other", "royalties"}, "CLS": {"connectivity_and_cloud", "advanced_technology"}}
+        for symbol, fields in issuers.items():
+            quarter, layout = QUARTERLY_INLINE_MIX[symbol]
+            original = source(symbol, include_prior=True, layout=layout)
+            report = extract_quarterly_revenue_mix(symbol, original, retrieved_at=NOW)
+            self.assertEqual(report["fiscal_quarter"], quarter)
+            self.assertEqual(report["source_sha256"], sha256(original.body).hexdigest())
+            self.assertEqual(set(report["periods"][0]["components"]), fields)
+            self.assertEqual([period["total"] for period in report["periods"]], ["60000000", "60000000"])
+            bad_period = original.body.replace(layout.periods[1][1].encode(), b"2025-01-01")
+            wrong_amount = original.body.replace(b">30</ix:nonFraction>", b">31</ix:nonFraction>", 1)
+            for body in (bad_period, wrong_amount):
+                with self.subTest(symbol=symbol), self.assertRaises(ValueError):
+                    extract_quarterly_revenue_mix(symbol, replace(original, body=body), retrieved_at=NOW)
+
     def test_financial_history_retains_the_original_receipt_across_reopen(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

@@ -272,6 +272,36 @@ final class RevenueMixStubProtocol: URLProtocol {
         let wrongCurrency = Data(String(decoding: bundled, as: UTF8.self).replacingOccurrences(of: "\"EUR\"", with: "\"USD\"").utf8)
         precondition(IncludedListedRevenueMix.verified(wrongCurrency, for: spotify, now: sourceDay) == nil)
 
+        let later = ISO8601DateFormatter().date(from: "2026-11-24T21:00:00Z")!
+        let arista = SECListing(symbol: "ANET", name: "Arista Networks", cik: "0001596532", exchange: "NYSE")
+        let aristaReports = IncludedListedRevenueMix.verified(bundled, for: arista, now: later)!
+        let aristaQuarter = aristaReports.quarterly!
+        precondition(aristaQuarter.periods.map(\.revenue) == [3_657_600_000, 2_308_300_000])
+        precondition(aristaQuarter.periods[0].value(.products) == 3_190_000_000)
+        precondition(aristaQuarter.largestPlatformIncrease(for: aristaQuarter.periods[0])?.value == 1_278_300_000)
+        precondition(aristaReports.annual?.periods[0].value(.services) == 1_428_800_000)
+        let marvell = SECListing(symbol: "MRVL", name: "Marvell Technology", cik: "0001835632", exchange: "Nasdaq")
+        let marvellReports = IncludedListedRevenueMix.verified(bundled, for: marvell, now: later)!
+        let marvellQuarter = marvellReports.quarterly!
+        precondition(marvellQuarter.periods.map(\.revenue) == [2_739_300_000, 2_006_100_000])
+        precondition(marvellQuarter.periods[0].value(.dataCenter) == 2_171_500_000)
+        precondition(marvellQuarter.largestPlatformIncrease(for: marvellQuarter.periods[0])?.value == 681_000_000)
+        precondition(marvellReports.annual?.periods.map { $0.value(.communicationsAndOther) } == [2_094_300_000, 1_603_100_000, 3_291_000_000])
+        let swappedSource = Data(String(decoding: bundled, as: UTF8.self).replacingOccurrences(of: "mrvl-20260801.htm", with: "anet-20260930.htm").utf8)
+        precondition(IncludedListedRevenueMix.verified(swappedSource, for: marvell, now: later)?.quarterly == nil)
+        let arm = SECListing(symbol: "ARM", name: "Arm Holdings", cik: "0001973239", exchange: "Nasdaq")
+        let armReports = IncludedListedRevenueMix.verified(bundled, for: arm, now: later)!
+        let armQuarter = armReports.quarterly!
+        precondition(armQuarter.fiscalQuarter == 2 && armQuarter.periods.map(\.revenue) == [1_443_000_000, 1_135_000_000])
+        precondition(armQuarter.periods[0].value(.licenseAndOther) == 773_000_000 && armQuarter.periods[0].value(.royalties) == 670_000_000)
+        precondition(armQuarter.sourceTitle == "Original Form 6-K revenue note" && armReports.annual?.sourceTitle == "Original Form 20-F revenue note")
+        let celestica = SECListing(symbol: "CLS", name: "Celestica", cik: "0001030894", exchange: "NYSE")
+        let celesticaReports = IncludedListedRevenueMix.verified(bundled, for: celestica, now: later)!
+        let celesticaQuarter = celesticaReports.quarterly!
+        precondition(celesticaQuarter.periods.map(\.revenue) == [5_829_700_000, 3_194_000_000])
+        precondition(celesticaQuarter.periods[0].value(.connectivityAndCloud) == 4_872_300_000)
+        precondition(celesticaReports.annual?.periods[0].value(.advancedTechnology) == 3_202_400_000)
+
         print("Company revenue mix passed the verified reports, currency, request headers and identity rejections.")
     }
 }

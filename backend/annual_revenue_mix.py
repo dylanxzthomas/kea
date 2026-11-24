@@ -98,6 +98,34 @@ REVENUE_MIX_LAYOUTS = {
         (("system_sales", "lrcx:SystemMember"), ("customer_support_and_other", "lrcx:CustomerSupportandOtherMember")),
         _SALES, _SALES, scale="3", require_all_periods=True,
     ),
+    "ANET": RevenueMixLayout(
+        FilingIdentity("0001596532", "0001596532-26-000013", "10-K", "anet-20251231.htm", "2026-02-17"),
+        'xmlns:anet="http://www.arista.com/20251231"', _PRODUCTS, "arista_products_and_services",
+        ((2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")),
+        (("products", "us-gaap:ProductMember"), ("services", "us-gaap:ServiceMember")),
+        _SALES, _SALES, plain=frozenset({"services"}), require_all_periods=True,
+    ),
+    "MRVL": RevenueMixLayout(
+        FilingIdentity("0001835632", "0001835632-26-000011", "10-K", "mrvl-20260131.htm", "2026-03-11"),
+        'xmlns:mrvl="http://www.marvell.com/20260131"', _PRODUCTS, "marvell_end_markets",
+        ((2026, "2025-02-02", "2026-01-31"), (2025, "2024-02-04", "2025-02-01"), (2024, "2023-01-29", "2024-02-03")),
+        (("data_center", "mrvl:DataCenterMember"), ("communications_and_other", "mrvl:CommunicationsAndOtherMember")),
+        _SALES, _SALES, plain=frozenset({"communications_and_other"}), require_all_periods=True,
+    ),
+    "ARM": RevenueMixLayout(
+        FilingIdentity("0001973239", "0001973239-26-000097", "20-F", "arm-20260331.htm", "2026-05-26"),
+        'xmlns:arm="http://www.arm.com/20260331"', _PRODUCTS, "arm_revenue_sources",
+        ((2026, "2025-04-01", "2026-03-31"), (2025, "2024-04-01", "2025-03-31"), (2024, "2023-04-01", "2024-03-31")),
+        (("license_and_other", "arm:LicenseAndOtherRevenueMember"), ("royalties", "us-gaap:RoyaltyMember")),
+        _SALES, _SALES, plain=frozenset({"license_and_other", "royalties"}), require_all_periods=True,
+    ),
+    "CLS": RevenueMixLayout(
+        FilingIdentity("0001030894", "0001030894-26-000011", "10-K", "cls-20251231.htm", "2026-02-27"),
+        'xmlns:cls="http://www.celestica.com/20251231"', _SEGMENTS, "celestica_segments",
+        ((2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")),
+        (("connectivity_and_cloud", "cls:CCSSegmentMember"), ("advanced_technology", "cls:ATSSegmentMember")),
+        _SALES, _SALES, plain=frozenset({"advanced_technology"}), require_all_periods=True,
+    ),
 }
 EXPANDED_MIX_SYMBOLS = frozenset({"AMZN", "META", "MSFT"})
 
@@ -165,6 +193,28 @@ QUARTERLY_INLINE_MIX = {
         filing=FilingIdentity("0000707549", "0000707549-26-000054", "10-Q", "lrcx-20260927.htm", "2026-10-22"),
         issuer_namespace='xmlns:lrcx="http://www.lamresearch.com/20260927"',
         periods=((2027, "2026-06-29", "2026-09-27"), (2026, "2025-06-30", "2025-09-28")),
+    )),
+    "ANET": (3, replace(
+        REVENUE_MIX_LAYOUTS["ANET"],
+        filing=FilingIdentity("0001596532", "0001596532-26-000254", "10-Q", "anet-20260930.htm", "2026-11-04"),
+        issuer_namespace='xmlns:anet="http://www.arista.com/20260930"', periods=_Q3_PERIODS,
+    )),
+    "MRVL": (2, replace(
+        REVENUE_MIX_LAYOUTS["MRVL"],
+        filing=FilingIdentity("0001835632", "0001835632-26-000025", "10-Q", "mrvl-20260801.htm", "2026-08-28"),
+        issuer_namespace='xmlns:mrvl="http://www.marvell.com/20260801"',
+        periods=((2027, "2026-05-03", "2026-08-01"), (2026, "2025-05-04", "2025-08-02")),
+    )),
+    "ARM": (2, replace(
+        REVENUE_MIX_LAYOUTS["ARM"],
+        filing=FilingIdentity("0001973239", "0001973239-26-000142", "6-K", "arm-20260930.htm", "2026-11-04"),
+        issuer_namespace='xmlns:arm="http://www.arm.com/20260930"',
+        periods=((2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")),
+    )),
+    "CLS": (3, replace(
+        REVENUE_MIX_LAYOUTS["CLS"],
+        filing=FilingIdentity("0001030894", "0001030894-26-000050", "10-Q", "cls-20260930.htm", "2026-10-26"),
+        issuer_namespace='xmlns:cls="http://www.celestica.com/20260930"', periods=_Q3_PERIODS,
     )),
 }
 QUARTERLY_REVENUE_FILES = {

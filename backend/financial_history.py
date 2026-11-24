@@ -813,17 +813,20 @@ class OwnerFinancialHistory:
 
     def import_annual_revenue_mix(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain a bound original 10-K with a supported revenue breakdown."""
-        if symbol not in REVENUE_MIX_LAYOUTS:
+        layout = REVENUE_MIX_LAYOUTS.get(symbol)
+        fields = _FILED_FIELDS.get(layout.filing.cik) if layout is not None else None
+        if fields is None:
             raise FinancialHistoryUnavailable()
-        slot = _FILED_FIELDS[REVENUE_MIX_LAYOUTS[symbol].filing.cik][0]
+        slot = fields[0]
         record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
         return record["revenue_mix"]
 
     def import_quarterly_revenue_mix(self, symbol, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain a separate original report for the same quarter of two fiscal years."""
-        if symbol not in QUARTERLY_REVENUE_FILES:
+        filing = QUARTERLY_REVENUE_FILES.get(symbol)
+        slot = _QUARTERLY_MIX_ISSUERS.get(filing[0].cik) if filing is not None else None
+        if slot is None:
             raise FinancialHistoryUnavailable()
-        slot = _QUARTERLY_MIX_ISSUERS[QUARTERLY_REVENUE_FILES[symbol][0].cik]
         record = self._import_filed_statement(slot, raw, source_url, retrieved_at, raw_sha256, required="revenue_mix")
         return record["revenue_mix"]
 
