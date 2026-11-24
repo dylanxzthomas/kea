@@ -4,6 +4,8 @@ Kea’s **Linked accounts** view reads an optionally connected SnapTrade Persona
 
 The operator connects a supported brokerage using a SnapTrade Connection Portal opened by Kea's configured private server, or from the SnapTrade Personal dashboard. The portal requests read-only access and expires in five minutes. SnapTrade returns holdings after the operator completes its consent flow. Kea's server uses the Personal client ID and consumer key. Its iPhone client uses the existing Kea private session. Production multi-user enrollment will require separate per-user authorization and isolation. [SnapTrade Personal setup](https://docs.snaptrade.com/docs/personal-api-key)
 
+Kea prioritizes Robinhood, Charles Schwab and Fidelity in the private connection chooser. SnapTrade documents support for reading account data from all three. The private backend verifies the configured Personal key’s actual broker permissions before offering a direct connection. Fidelity holdings can be up to 24 hours behind even after a refresh. Schwab includes money market funds in cash, and some Schwab holdings arrive without a usable cost basis. The iPhone shows provider holdings dates separately from stock quote times. [Robinhood coverage](https://snaptrade.com/brokerage-integrations/robinhood-api) · [Schwab read-only coverage](https://support.snaptrade.com/Schwab-Read-Only-4a4feaa69a1c831b9dda0190145c6dd9) · [Fidelity sync notes](https://support.snaptrade.com/Fidelity-ad8feaa69a1c83eca04301cfac6e5071)
+
 ## Private runtime
 
 The optional manifest block names separate environment variables for server credentials.

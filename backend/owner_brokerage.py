@@ -20,6 +20,12 @@ from .research_api import NoRedirect, utc_now
 BROKERAGE_ROUTE = "/owner/v1/brokerage"
 BROKERAGE_HISTORY_ROUTE = "/owner/v1/brokerage-history"
 BROKERAGE_CONNECT_ROUTE = "/owner/v1/brokerage-connect"
+BROKERAGE_OPTIONS_ROUTE = "/owner/v1/brokerage-options"
+PRIORITY_BROKERS = {
+    "robinhood": frozenset({"robinhood", "robinhood securities", "robinhood financial"}),
+    "schwab": frozenset({"schwab", "charles schwab", "schwab read only", "charles schwab read only"}),
+    "fidelity": frozenset({"fidelity", "fidelity investments"}),
+}
 _SOURCE = "SnapTrade"
 _HOST = "https://api.snaptrade.com"
 _PORTAL_PATH = "/snapTrade/redeemToken"
@@ -40,6 +46,8 @@ _HISTORY_CONCURRENT_READS = 6
 _HISTORY_CACHE_ENTRIES = 24
 _PORTAL_RETRY_SECONDS = 15
 _PORTAL_LIFETIME_SECONDS = 300
+_OPTIONS_TTL_SECONDS = 300
+_BROKER_SLUG = re.compile(r"[A-Z0-9][A-Z0-9_-]{0,63}\Z", re.ASCII)
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
@@ -56,6 +64,32 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
 
 def brokerage_connect_response(status, *, portal_url=None):
     return {"schema_version": "brokerage-connect-v1", "status": status, "portal_url": portal_url}
+
+
+def brokerage_options_response(status, allowed=()):
+    return {"schema_version": "brokerage-options-v1", "status": status, "allowed": list(allowed)}
+
+
+def _priority_broker_slugs(configuration):
+    if configuration.get("can_access_holdings") is not True:
+        return {}
+    recognized = {name: set() for name in PRIORITY_BROKERS}
+    for row in _rows(configuration.get("allowed_brokerages")):
+        if (row.get("enabled") is not True or row.get("has_reporting") is not True
+                or row.get("maintenance_mode", False) is not False or row.get("is_degraded", False) is not False):
+            continue
+        kind = row.get("brokerage_type")
+        if kind is not None and (not isinstance(kind, dict) or kind.get("name") != "Traditional Brokerage"):
+            continue
+        slug = _code(row.get("slug"), _BROKER_SLUG)
+        if slug is None or any(word in slug for word in ("AGENTIC", "TRADING", "CRYPTO", "SANDBOX", "DEMO")):
+            continue
+        names = {" ".join(re.sub(r"[^a-z0-9 ]", " ", name.casefold()).split()) for name in
+                 (row.get("name"), row.get("display_name")) if isinstance(name, str) and len(name) <= 160}
+        matches = [broker for broker, aliases in PRIORITY_BROKERS.items() if not names.isdisjoint(aliases)]
+        if len(matches) == 1:
+            recognized[matches[0]].add(slug)
+    return {broker: next(iter(slugs)) for broker, slugs in recognized.items() if len(slugs) == 1}
 
 
 def valid_history_account(value):
@@ -131,7 +165,7 @@ def _signature(path, query, key, *, content=None):
     return b64encode(hmac.digest(key.encode(), payload.encode(), "sha256")).decode("ascii")
 
 
-def _connection_portal_url(value):
+def _connection_portal_url(value, broker=None):
     if not isinstance(value, str) or re.fullmatch(r"[!-~]{1,3072}", value) is None or "#" in value:
         raise ValueError("Unexpected brokerage portal URL.")
     url = urlsplit(value)
@@ -139,6 +173,7 @@ def _connection_portal_url(value):
     token = fields.get("token", [])
     if (url.scheme != "https" or url.netloc != "app.snaptrade.com" or url.path != _PORTAL_PATH
             or not fields.keys() <= {"token", "clientId", "broker", "connectionPortalVersion", "sessionId"}
+            or (broker is not None and fields.get("broker") != [broker])
             or len(token) != 1 or not _PORTAL_TOKEN.fullmatch(token[0])
             or any(len(values) != 1 or _CREDENTIAL.fullmatch(values[0]) is None
                    for key, values in fields.items() if key != "token")):
@@ -210,9 +245,17 @@ class SnapTradePersonalReader:
         value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
 
-    def connection_portal(self, *, deadline):
-        result = _object(self._fetch("/snapTrade/login", deadline, content={"connectionType": "read"}))
-        return _connection_portal_url(result.get("redirectURI"))
+    def priority_brokers(self, *, deadline):
+        return _priority_broker_slugs(_object(self._get("/snapTrade/partners", deadline)))
+
+    def connection_portal(self, *, deadline, broker=None):
+        content = {"connectionType": "read"}
+        if broker is not None:
+            if _code(broker, _BROKER_SLUG) is None:
+                raise ValueError("Unknown provider broker identity.")
+            content["broker"] = broker
+        result = _object(self._fetch("/snapTrade/login", deadline, content=content))
+        return _connection_portal_url(result.get("redirectURI"), broker)
 
 
 def _position(row):
@@ -273,6 +316,8 @@ class OwnerBrokerage:
         self._portal_lock = threading.Lock()
         self._portal_retry_at = 0
         self._portal_refresh_until = 0
+        self._options_lock = threading.Lock()
+        self._options_cache = None
 
     def read(self):
         cache = self._cached
@@ -301,16 +346,49 @@ class OwnerBrokerage:
         return (cache is not None and now < cache[0]
                 and (now >= self._portal_refresh_until or now - cache[2] < _PORTAL_RETRY_SECONDS))
 
-    def connection_portal(self):
+    def _broker_options(self, deadline):
+        cached = self._options_cache
+        if cached is not None and self._monotonic() < cached[0]:
+            return cached[1]
+        if not self._options_lock.acquire(blocking=False):
+            return None
+        try:
+            cached = self._options_cache
+            if cached is not None and self._monotonic() < cached[0]:
+                return cached[1]
+            try:
+                slugs = self._reader.priority_brokers(deadline=deadline)
+            except (ValueError, UnicodeError, OverflowError):
+                slugs = None
+            ttl = _OPTIONS_TTL_SECONDS if slugs is not None else _FAILURE_TTL_SECONDS
+            self._options_cache = (self._monotonic() + ttl, slugs)
+            return slugs
+        finally:
+            self._options_lock.release()
+
+    def connection_options(self):
+        options = self._broker_options(self._monotonic() + _READ_DEADLINE_SECONDS)
+        return brokerage_options_response("unavailable") if options is None else brokerage_options_response("available", options)
+
+    def connection_portal(self, broker=None):
+        if broker is not None and (type(broker) is not str or broker not in PRIORITY_BROKERS):
+            raise ValueError("Unknown Kea brokerage option.")
         if not self._portal_lock.acquire(blocking=False):
             return brokerage_connect_response("try_again")
         try:
             started = self._monotonic()
             if started < self._portal_retry_at:
                 return brokerage_connect_response("try_again")
-            self._portal_retry_at = started + _PORTAL_RETRY_SECONDS
+            deadline = started + _READ_DEADLINE_SECONDS
+            selection = {}
+            if broker is not None:
+                options = self._broker_options(deadline)
+                if options is None or broker not in options:
+                    return brokerage_connect_response("unavailable")
+                selection["broker"] = options[broker]
+            self._portal_retry_at = self._monotonic() + _PORTAL_RETRY_SECONDS
             try:
-                url = self._reader.connection_portal(deadline=started + _READ_DEADLINE_SECONDS)
+                url = self._reader.connection_portal(deadline=deadline, **selection)
             except (ValueError, UnicodeError, OverflowError):
                 return brokerage_connect_response("unavailable")
             self._portal_refresh_until = self._monotonic() + _PORTAL_LIFETIME_SECONDS

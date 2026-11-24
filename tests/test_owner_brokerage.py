@@ -11,8 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from backend.assistant_runtime import BrokerageSettings, RuntimeConfigurationError
 from backend.owner_api import OwnerResearchService
-from backend.owner_brokerage import (BROKERAGE_CONNECT_ROUTE, BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage,
-                                     SnapTradePersonalReader, _connection_portal_url, _signature)
+from backend.owner_brokerage import (BROKERAGE_CONNECT_ROUTE, BROKERAGE_HISTORY_ROUTE, BROKERAGE_OPTIONS_ROUTE, BROKERAGE_ROUTE,
+                                     OwnerBrokerage, SnapTradePersonalReader, _connection_portal_url, _priority_broker_slugs, _signature)
 from tests.test_assistant_api import request as assistant_request
 from tests.test_owner_api import TOKEN, request
 
@@ -125,6 +125,55 @@ class BrokerReadChecks(unittest.TestCase):
         reader.cash.return_value = []
         self.assertEqual(assistant_request(service, BROKERAGE_ROUTE)[1]["accounts"][0]["name"], "Main")
         self.assertEqual(reader.accounts.call_count, 2)
+
+    def test_priority_choices_use_the_current_personal_entitlements_and_signed_read_only_portal(self):
+        def option(name, slug, **changes):
+            return {"name": name, "slug": slug, "enabled": True, "has_reporting": True, **changes}
+
+        metadata = {"can_access_holdings": True, "allowed_brokerages": [
+            option("Robinhood", "ROBINHOOD"), option("Schwab Read-Only", "TEST_SCHWAB_RO"),
+            option("Fidelity Investments", "FIDELITY", enabled=False), option("Robinhood", "ROBINHOOD_AGENTIC"),
+            option("American Fidelity", "OTHER"), option("Charles Schwab Trading", "SCHWAB_TRADING"),
+        ]}
+        self.assertEqual(_priority_broker_slugs(metadata), {"robinhood": "ROBINHOOD", "schwab": "TEST_SCHWAB_RO"})
+        self.assertEqual(_priority_broker_slugs({**metadata, "can_access_holdings": False}), {})
+        conflicting = metadata["allowed_brokerages"] + [option("Schwab", "SCHWAB_AMBIGUOUS")]
+        self.assertEqual(_priority_broker_slugs({**metadata, "allowed_brokerages": conflicting}), {"robinhood": "ROBINHOOD"})
+
+        client = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        client._get = Mock(return_value=metadata)
+        proper = PORTAL + "&broker=ROBINHOOD"
+        client._fetch = Mock(return_value={"redirectURI": proper})
+        self.assertEqual(client.priority_brokers(deadline=3)["robinhood"], "ROBINHOOD")
+        client._get.assert_called_once_with("/snapTrade/partners", 3)
+        self.assertEqual(client.connection_portal(deadline=3, broker="ROBINHOOD"), proper)
+        client._fetch.assert_called_once_with("/snapTrade/login", 3, content={"connectionType": "read", "broker": "ROBINHOOD"})
+        for wrong in (PORTAL, PORTAL + "&broker=FIDELITY"):
+            with self.assertRaises(ValueError):
+                _connection_portal_url(wrong, "ROBINHOOD")
+
+    def test_broker_option_read_and_named_link_never_accept_a_caller_provider_slug(self):
+        owner = OwnerResearchService(Mock(), owner_inspection=True, now=lambda: NOW)
+        service = SimpleNamespace(owner=owner, listing_watch=None)
+        self.assertEqual(request(owner, BROKERAGE_OPTIONS_ROUTE)[1],
+                         {"schema_version": "brokerage-options-v1", "status": "not_configured", "allowed": []})
+        reader = Mock()
+        reader.priority_brokers.return_value = {"robinhood": "ROBINHOOD", "fidelity": "TEST_FIDELITY"}
+        reader.connection_portal.return_value = PORTAL + "&broker=ROBINHOOD"
+        owner.brokerage = OwnerBrokerage(reader, monotonic=lambda: 3, now=lambda: NOW)
+        self.assertEqual(request(owner, BROKERAGE_OPTIONS_ROUTE, headers=[])[0], 401)
+        self.assertEqual(request(owner, BROKERAGE_OPTIONS_ROUTE + "?broker=anything")[0], 400)
+        reader.priority_brokers.assert_not_called()
+        status, result, _ = request(owner, BROKERAGE_OPTIONS_ROUTE)
+        self.assertEqual((status, result["status"], result["allowed"]), (200, "available", ["robinhood", "fidelity"]))
+        route = BROKERAGE_CONNECT_ROUTE
+        for bad in ({"broker": "ROBINHOOD"}, {"broker": "schwab-trading"}, {"broker": "robinhood", "connectionType": "trade"}, {"broker": []}):
+            self.assertEqual(assistant_request(service, route, method="POST", body=bad)[0], 400)
+        self.assertEqual(assistant_request(service, route, method="POST", body={"broker": "schwab"})[1]["status"], "unavailable")
+        reader.connection_portal.assert_not_called()
+        self.assertEqual(assistant_request(service, route, method="POST", body={"broker": "robinhood"})[1]["status"], "available")
+        reader.priority_brokers.assert_called_once()
+        reader.connection_portal.assert_called_once_with(deadline=13, broker="ROBINHOOD")
 
     def test_snapshot_keeps_accounts_separate_and_independent_timestamps(self):
         reader = Mock()

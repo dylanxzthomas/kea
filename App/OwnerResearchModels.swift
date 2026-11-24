@@ -1108,6 +1108,23 @@ enum BrokerageConnectOutcome: Equatable {
     case inProgress
 }
 
+struct BrokerageConnectionOptions: Decodable {
+    enum Broker: String, CaseIterable, Codable, Identifiable {
+        case robinhood, schwab, fidelity
+        var id: Self { self }
+    }
+
+    enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
+    let schemaVersion: String
+    let status: Status
+    let allowed: [Broker]
+
+    func validate() throws {
+        guard schemaVersion == "brokerage-options-v1", Set(allowed).count == allowed.count,
+              status == .available || allowed.isEmpty else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 struct BrokeragePortfolioReceipt: Decodable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
     struct Account: Decodable, Identifiable {

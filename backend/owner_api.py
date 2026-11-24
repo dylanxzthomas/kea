@@ -24,8 +24,9 @@ from .owner_treasury import TREASURY_ROUTE, OwnerTreasury
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
-from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, brokerage_connect_response,
-                              brokerage_history_response, brokerage_response, valid_history_account)
+from .owner_brokerage import (BROKERAGE_HISTORY_ROUTE, BROKERAGE_OPTIONS_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage,
+                              brokerage_connect_response, brokerage_history_response, brokerage_options_response,
+                              brokerage_response, valid_history_account)
 from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
@@ -234,10 +235,15 @@ class OwnerResearchService:
             return brokerage_history_response(account, "not_configured")
         return self.brokerage.history(account)
 
-    def brokerage_connection_portal(self):
+    def brokerage_connection_options(self):
+        if self.brokerage is None:
+            return brokerage_options_response("not_configured")
+        return self.brokerage.connection_options()
+
+    def brokerage_connection_portal(self, broker=None):
         if self.brokerage is None:
             return brokerage_connect_response("not_configured")
-        return self.brokerage.connection_portal()
+        return self.brokerage.connection_portal() if broker is None else self.brokerage.connection_portal(broker)
 
     def listing_analyst(self, symbol, cik, exchange):
         if self.listings is None:
@@ -328,6 +334,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != {"listing"}:
                         raise ValueError()
                     self.send_json(200, service.listing_quotes(holding_queries(values["listing"])))
+                    return
+                if target.path == BROKERAGE_OPTIONS_ROUTE:
+                    if target.query:
+                        raise ValueError()
+                    self.send_json(200, service.brokerage_connection_options())
                     return
                 if target.path == BROKERAGE_ROUTE:
                     if target.query:

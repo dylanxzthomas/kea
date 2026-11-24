@@ -34,6 +34,8 @@ struct OwnerResearchLoaders {
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
     var brokerageConnect: (() async throws -> BrokerageConnectReceipt?)?
+    var brokerageOptions: (() async throws -> BrokerageConnectionOptions?)?
+    var brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
@@ -72,6 +74,8 @@ struct OwnerResearchLoaders {
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         brokerageHistory = { try await client.brokerageHistory(account: $0) }
         brokerageConnect = { try await client.brokerageConnect() }
+        brokerageOptions = { try await client.brokerageOptions() }
+        brokerageConnectFor = { try await client.brokerageConnect(broker: $0) }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
@@ -113,6 +117,8 @@ struct OwnerResearchLoaders {
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
          brokerageConnect: (() async throws -> BrokerageConnectReceipt?)? = nil,
+         brokerageOptions: (() async throws -> BrokerageConnectionOptions?)? = nil,
+         brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
@@ -135,6 +141,8 @@ struct OwnerResearchLoaders {
         self.brokeragePortfolio = brokeragePortfolio
         self.brokerageHistory = brokerageHistory
         self.brokerageConnect = brokerageConnect
+        self.brokerageOptions = brokerageOptions
+        self.brokerageConnectFor = brokerageConnectFor
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
@@ -914,19 +922,38 @@ final class OwnerResearchStore: ObservableObject {
     /// The session with a Connect request in flight, so a second tap can't open a second portal.
     private var brokerageConnectSession: UUID?
 
+    func readBrokerageOptions() async throws -> BrokerageConnectionOptions? {
+        try Task.checkCancellation()
+        guard isConnected, let loader = loaders?.brokerageOptions else { return nil }
+        let session = sessionID
+        let result = try await loader()
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try result?.validate()
+        return result
+    }
+
     /// Starts SnapTrade's read-only Connection Portal for the current session, only from an explicit tap.
     /// Reading or refreshing Portfolio never calls this. A completion that crosses a disconnect, a session
     /// switch or cancellation is discarded. The returned link is held only in memory by the caller.
-    func openBrokerageConnection() async throws -> BrokerageConnectOutcome {
+    func openBrokerageConnection(broker: BrokerageConnectionOptions.Broker? = nil) async throws -> BrokerageConnectOutcome {
         try Task.checkCancellation()
         guard isConnected else { throw CancellationError() }
-        guard let loader = loaders?.brokerageConnect else { return .unsupported }
+        guard let loaders else { return .unsupported }
+        let load: () async throws -> BrokerageConnectReceipt?
+        if let broker {
+            guard let direct = loaders.brokerageConnectFor else { return .unsupported }
+            load = { try await direct(broker) }
+        } else {
+            guard let standard = loaders.brokerageConnect else { return .unsupported }
+            load = standard
+        }
         let session = sessionID
         guard brokerageConnectSession != session else { return .inProgress }
         brokerageConnectSession = session
         defer { if brokerageConnectSession == session { brokerageConnectSession = nil } }
         let receipt: BrokerageConnectReceipt?
-        do { receipt = try await loader() }
+        do { receipt = try await load() }
         catch {
             try Task.checkCancellation()
             guard isConnected, session == sessionID else { throw CancellationError() }
