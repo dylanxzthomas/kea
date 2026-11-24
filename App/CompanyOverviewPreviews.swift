@@ -68,11 +68,16 @@ enum CompanyOverviewPreview {
         if history.hasMore, !(history.transactions.last.map { $0.filing.filedAt < start } ?? false) {
             return .withheld("Only the latest \(SECInsiderHistory.transactionLimit) transactions are available.")
         }
-        let inWindow = history.transactions.filter { $0.transactionDate >= start && $0.transactionDate <= end }
-        // An amendment can restate an earlier report, so counting both would double it.
-        guard !inWindow.contains(where: { $0.filing.form == "4/A" }) else {
+        let window = start...end
+        // A correction can move a transaction date outside the window of the original report.
+        let hasAmendment = history.transactions.contains { row in
+            row.filing.form == "4/A" && (window.contains(row.transactionDate) || window.contains(row.filing.filedAt)
+                                        || row.filing.originalFilingDate.map(window.contains) == true)
+        }
+        guard !hasAmendment else {
             return .withheld("Amended reports in this window can restate earlier ones.")
         }
+        let inWindow = history.transactions.filter { window.contains($0.transactionDate) }
         return .verified(start: start, end: end,
                          purchases: inWindow.filter { $0.code == .purchase }.count,
                          sales: inWindow.filter { $0.code == .sale }.count)

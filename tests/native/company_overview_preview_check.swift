@@ -89,6 +89,10 @@ import Foundation
         let amended = trade("0001321655-26-000070:4001", day: "2026-10-02", code: "S",
                             filing: filing("0001321655-26-000070", filed: "2026-10-20", form: "4/A", original: "2026-10-05"))
         withheld(CompanyOverviewPreview.insider(history(rows: [rowA, rowB, amended, rowC, rowD])), "Amended", "amendment in window")
+        let earlierTrade = trade("0001321655-26-000070:4001", day: "2026-08-23", code: "S",
+                                 filing: filing("0001321655-26-000070", filed: "2026-10-20", form: "4/A", original: "2026-09-03"))
+        withheld(CompanyOverviewPreview.insider(history(rows: [rowA, rowB, earlierTrade, rowC, rowD])),
+                 "Amended", "amended transaction moved outside the window")
         precondition(CompanyOverviewPreview.insider(history(status: "unavailable", archives: [], rows: [], recentCheck: nil)) == nil,
                      "no ownership source, no preview")
 

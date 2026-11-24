@@ -154,6 +154,12 @@ flowchart TD
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
     Sources --> FilingBrowser["Company filing browser · forms and dates"]
+    Hub --> Activity["Overview activity · recent filings, insider transactions and same-industry stocks"]
+    SECCompany --> Activity
+    Activity --> FilingBrowser
+    Activity --> Evidence
+    Activity --> OwnershipRead
+    Activity --> Hub
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> ListedFilingFeed["Followed stock filings · recent originals and source check times"]
     ListedFollow --> ListedFilingFeed
