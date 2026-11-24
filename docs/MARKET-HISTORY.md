@@ -58,12 +58,13 @@ python3 -m backend.market_history \
   --receipt-directory /path/to/private/sec-cache
 ```
 
-Regenerate the iPhone's included screener after verifying the retained SEC archive and listing catalog. The export runs the same eligibility rules for each period and ranking. It includes the full bounded candidate set so the app applies editable thresholds before displaying the first 50. The snapshot records its date and opens the exact original filings.
+Regenerate the iPhone's included screener after verifying the retained SEC archive and listing catalog. The export runs the same eligibility rules for each period and ranking. It includes the full bounded candidate set so the app applies industry and threshold filters before displaying the first 50. The optional classification export includes dated SEC submissions receipts for issuers represented in the same financial snapshot. Each result opens the exact original filing. [SEC industry classifications](https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list)
 
 ```sh
 python3 -m backend.export_reported_screens \
   --sec-cache /path/to/private/sec-cache \
-  --output App/IncludedFinancials/Stock-screens.json
+  --output App/IncludedFinancials/Stock-screens.json \
+  --industry-output App/IncludedFinancials/Stock-industries.json
 ```
 
 Export the separate longer financial series from the same verified originals and included listing directory. Use one `--symbol` for each listing to include. The export verifies the exact public issuer and checksum for each archived original. Use an output file outside the SEC cache, then run the native Financials validation before packaging it.

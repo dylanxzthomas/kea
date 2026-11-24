@@ -607,16 +607,7 @@ private struct IncludedSECListingReader: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("company.included.addPosition")
                 if available.contains(.annual) {
-                    NavigationLink {
-                        ScrollView {
-                            SECPeerComparisonSection(first: listing)
-                                .padding(20).readableWidth()
-                        }
-                        .scrollDismissesKeyboard(.interactively)
-                        .canvasBackground()
-                        .navigationTitle("Compare \(listing.symbol)")
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
+                    NavigationLink(value: Route.includedSECComparison(listing)) {
                         Label("Compare annual figures", systemImage: "square.split.2x1")
                     }
                     .buttonStyle(SecondaryButtonStyle())
@@ -1191,7 +1182,28 @@ private struct SECListingDCFLink: View {
     }
 }
 
-/// Compare this SEC listing with a peer chosen through the authenticated listing search.
+struct IncludedSECComparisonPage: View {
+    let listing: SECListing
+    @EnvironmentObject private var store: ResearchStore
+
+    var body: some View {
+        if store.mode != .demo, let canonical = IncludedReportedScreens.listing(id: listing.id),
+           !IncludedReportedScreens.annualMetrics(for: canonical).isEmpty {
+            ScrollView {
+                SECPeerComparisonSection(first: canonical)
+                    .padding(20).readableWidth()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .canvasBackground()
+            .navigationTitle("Compare \(canonical.symbol)")
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included annual figures.")
+        }
+    }
+}
+
+/// Compare this SEC listing with a peer from the included or connected listing directory.
 private struct SECPeerComparisonSection: View {
     let first: SECListing
     let firstReceipt: SECListingDetailReceipt?
@@ -1221,6 +1233,12 @@ private struct SECPeerComparisonSection: View {
     private var firstMetrics: [SECListingDetailReceipt.Metric] {
         guard let firstReceipt else { return includedMetrics(first) }
         return firstReceipt.financialsRetrievedAt == nil ? [] : firstReceipt.annualMetrics
+    }
+
+    private var industryPeers: SECIndustryPeers? {
+        if included { return IncludedReportedScreens.industryPeers(for: first) }
+        guard let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id else { return nil }
+        return industry.receipt
     }
 
     private func includedMetrics(_ listing: SECListing) -> [SECListingDetailReceipt.Metric] {
@@ -1280,11 +1298,14 @@ private struct SECPeerComparisonSection: View {
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported annual figures.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            if let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
-               let assignment = industry.receipt.classification, !industry.receipt.candidates.isEmpty {
+            if let peers = industryPeers, let assignment = peers.classification, !peers.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Same SEC industry", detail: "\(assignment.name) · SIC \(assignment.code)")
-                    ForEach(industry.receipt.candidates) { entry in
+                    if included {
+                        NavigationLink("Screen industry", value: Route.reportedIndustryScreen(code: assignment.code))
+                            .font(.kea(.subheadline, weight: .semibold))
+                    }
+                    ForEach(peers.candidates) { entry in
                         peerOption(entry.listing)
                     }
                     SafariLinkButton(title: "How the SEC classifies industries", url: SECIndustryPeers.source, prominent: false)

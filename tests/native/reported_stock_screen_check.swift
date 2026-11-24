@@ -137,6 +137,37 @@ import Foundation
         precondition(ranked.matched == matches.count && ranked.results.map(\.id) == matches.prefix(50).map(\.id))
         try ranked.validate(metric: .revenueGrowth, period: .quarterly, now: .now, criteria: bothFloors)
 
+        let industryData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-industries.json"))
+        let industries = IncludedReportedScreens.validatedIndustries(industryData, in: included)!
+        let semiconductors = industries.options.first { $0.code == "3674" }!
+        precondition(industries.options.count >= 80 && semiconductors.archivedListings >= 15)
+        for base in included {
+            let criteria = base.criteria.map { _ in bothFloors }
+            let scope = IncludedReportedScreens.screen(metric: base.metric, period: base.period, criteria: criteria,
+                                                       industry: semiconductors.code, industries: industries, in: included)!
+            try scope.validate(metric: base.metric, period: base.period, now: .now, criteria: criteria, industry: semiconductors.code)
+            let expected = base.results.filter { industries.assignments[$0.listing.cik]?.code == semiconductors.code && (criteria.map($0.meets) ?? true) }
+            precondition(scope.results.map(\.id) == expected.prefix(50).map(\.id) && scope.matched == expected.count)
+        }
+        let chips = IncludedReportedScreens.screen(metric: .revenueGrowth, period: .quarterly, criteria: nil,
+                                                  industry: "3674", industries: industries, in: included)!
+        precondition(chips.results.first?.listing.symbol == "MU" && chips.results.contains { $0.listing.symbol == "NVDA" }
+                     && !chips.results.contains { $0.listing.symbol == "PLTR" })
+        let micron = chips.results.first!.listing
+        let peers = IncludedReportedScreens.industryPeers(for: micron, industries: industries, in: included)!
+        precondition(peers.classification?.code == "3674" && peers.candidates.contains { $0.listing.symbol == "AMD" }
+                     && peers.candidates.allSatisfy { $0.listing.cik != micron.cik && $0.assignment.code == "3674" })
+        let wrongVenue = SECListing(symbol: micron.symbol, name: micron.name, cik: micron.cik, exchange: "NYSE")
+        precondition(IncludedReportedScreens.industryPeers(for: wrongVenue, industries: industries, in: included) == nil)
+        precondition(IncludedReportedScreens.screen(metric: .revenueGrowth, period: .quarterly, criteria: nil,
+                                                   industry: "0000", industries: industries, in: included) == nil)
+        var amended = try JSONSerialization.jsonObject(with: industryData) as! [String: Any]
+        var assignments = amended["assignments"] as! [String: [String: String]]
+        assignments["0000002488"]?["source_url"] = "https://data.sec.gov/submissions/CIK0001045810.json"
+        amended["assignments"] = assignments
+        let checked = IncludedReportedScreens.validatedIndustries(try JSONSerialization.data(withJSONObject: amended), in: included)!
+        precondition(checked.assignments["0000002488"] == nil && checked.assignments["0001045810"]?.code == "3674")
+
         if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasSuffix(".json") {
             let captured = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let rows = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: captured)

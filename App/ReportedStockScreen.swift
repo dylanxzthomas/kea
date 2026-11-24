@@ -72,18 +72,24 @@ struct ReportedStockScreenView: View {
 
     private var request: Request {
         .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
-              criteria: criteria, industry: selectedIndustry?.code,
-              industryReady: !resolvingIndustry && !missingScopedIndustry, retry: retry)
+              criteria: criteria, industry: industryCode.isEmpty ? nil : industryCode,
+              industryReady: industryCode.isEmpty || connectedIndustries.contains { $0.code == industryCode }, retry: retry)
+    }
+
+    private var connectedIndustries: [ReportedScreenIndustries.Option] {
+        guard owner.isConnected, industries?.session == owner.sessionID else { return [] }
+        return industries?.value?.industries ?? []
     }
 
     private var industryOptions: [ReportedScreenIndustries.Option] {
-        guard industries?.session == owner.sessionID else { return [] }
-        return industries?.value?.industries ?? []
+        let connectedCodes = Set(connectedIndustries.map(\.code))
+        return (connectedIndustries + IncludedReportedScreens.industryOptions.filter { !connectedCodes.contains($0.code) })
+            .sorted { ($0.name.lowercased(), $0.code) < ($1.name.lowercased(), $1.code) }
     }
+
     private var industryCode: String { scopedIndustry ?? savedIndustry }
     private var selectedIndustry: ReportedScreenIndustries.Option? { industryOptions.first { $0.code == industryCode } }
-    private var resolvingIndustry: Bool { !industryCode.isEmpty && industries?.session != owner.sessionID }
-    private var missingScopedIndustry: Bool { scopedIndustry?.isEmpty == false && !resolvingIndustry && selectedIndustry == nil }
+    private var resolvingIndustry: Bool { owner.isConnected && !industryCode.isEmpty && industries?.session != owner.sessionID }
     private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
     private var criteria: ReportedScreenCriteria? {
         guard useCriteria, metric.supportsGrowthAndMargin else { return nil }
@@ -122,9 +128,10 @@ struct ReportedStockScreenView: View {
                     .accessibilityIdentifier("screen.period")
                 }
                 Text(metric.explanation).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                if !industryOptions.isEmpty {
+                if !industryOptions.isEmpty || !industryCode.isEmpty {
                     Button { industryPicker = true } label: {
-                        Label(selectedIndustry?.displayName ?? "All industries", systemImage: "line.3.horizontal.decrease")
+                        let label = industryCode.isEmpty ? "All industries" : selectedIndustry?.displayName ?? "SEC industry \(industryCode)"
+                        Label(label, systemImage: "line.3.horizontal.decrease")
                             .font(.kea(.subheadline, weight: .medium)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                     }
@@ -142,34 +149,28 @@ struct ReportedStockScreenView: View {
                     }
                 }
                 if !owner.isConnected {
-                    if let scopedIndustry, !scopedIndustry.isEmpty {
-                        SectionHeader(title: "Industry screen unavailable", detail: "Connect to screen SEC industry \(scopedIndustry).")
-                        Button("Show included stocks") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
-                    } else {
-                        includedResults()
-                        Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
-                    }
+                    includedResults()
+                    Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
                 } else if resolvingIndustry {
                     ProgressView("Checking industry coverage…")
-                } else if missingScopedIndustry {
-                    SectionHeader(title: "Industry screen unavailable", detail: "This connection has no screen for SEC industry \(industryCode).")
-                    Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
+                    if let receipt = includedScreen { results(receipt, included: true) }
+                } else if !request.industryReady {
+                    includedResults()
                 } else if let shown, shown.0 == request {
                     switch shown.1 {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
                         SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                         if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
-                        if selectedIndustry != nil { Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle()) }
-                        else { includedResults() }
+                        includedResults()
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
-                        if selectedIndustry == nil { includedResults() }
+                        includedResults()
                     }
                 } else {
                     ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if selectedIndustry == nil, let receipt = includedScreen {
+                    if let receipt = includedScreen {
                         results(receipt, included: true)
                     }
                 }
@@ -221,12 +222,16 @@ struct ReportedStockScreenView: View {
     }
 
     private var includedScreen: ReportedStockScreenReceipt? {
-        IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria)
+        IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria,
+                                       industry: industryCode.isEmpty ? nil : industryCode)
     }
 
     @ViewBuilder private func includedResults() -> some View {
         if let receipt = includedScreen {
             results(receipt, included: true)
+        } else if !industryCode.isEmpty {
+            SectionHeader(title: "Industry screen unavailable", detail: "The included archive has no screen for SEC industry \(industryCode).")
+            Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
         } else {
             SectionHeader(title: "No included results for this screen", detail: "Connect to read the current SEC archive.")
         }
@@ -237,15 +242,13 @@ struct ReportedStockScreenView: View {
             Text("Included SEC screen · \(ResearchDate.display(String(receipt.asOf.prefix(10))))")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.includedSource")
-            if !industryCode.isEmpty {
-                Text("Included results span all industries. Reconnect to apply your industry filter.")
-                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            }
         }
+        let coverage = included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
         SectionHeader(title: metric.label,
-                      detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
-        if !included, let selectedIndustry {
+                      detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) \(coverage) · \(receipt.archivedIssuers) in the archive")
+        if let selectedIndustry, receipt.industryCode == selectedIndustry.code {
             Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("screen.industryScope")
         }
         Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
             .font(.kea(.caption)).foregroundStyle(Palette.muted)

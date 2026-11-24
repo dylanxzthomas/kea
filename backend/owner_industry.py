@@ -134,3 +134,14 @@ class SECIndustryIndex:
         return {"schema_version": "sec-reported-screen-industries-v1", "as_of": now,
                 "source_url": INDUSTRY_CLASSIFICATION_SOURCE,
                 "industries": sorted(options.values(), key=lambda item: (item["name"].casefold(), item["code"]))}
+
+    def included_screen_assignments(self, issuers, *, now):
+        """Return original, dated assignments for issuers represented in the export."""
+        oldest, latest = industry_window(now)
+        with closing(sqlite3.connect(self._path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
+            rows = connection.execute("""
+                SELECT cik, code, name, checked_at FROM sec_current_industry
+                WHERE code IS NOT NULL AND checked_at BETWEEN ? AND ? ORDER BY cik
+            """, (oldest, latest))
+            return {cik: {"code": code, **_evidence(cik, name, checked)}
+                    for cik, code, name, checked in rows if cik in issuers}

@@ -72,8 +72,9 @@ flowchart TD
     GrowthAndMargin --> ScreenArchive
     ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
     ScreenIndustry --> ScreenArchive
+    ScreenIndustry --> ScreenSnapshot
     ReportedScreen --> ScreenArchive["Retained SEC facts · SQLite and verified issuer directory"]
-    ScreenArchive --> ScreenSnapshot["Dated included SEC screen · editable thresholds and exact sources"]
+    ScreenArchive --> ScreenSnapshot["Dated included SEC screen · industry scope, thresholds and exact sources"]
     ReportedScreen --> ScreenSnapshot
     ScreenSnapshot --> Evidence
     ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
@@ -89,6 +90,7 @@ flowchart TD
     ListedHistory --> FinancialChart
     IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
     ListedHistory --> IncludedPeer
+    IncludedPeer --> ScreenIndustry
     IncludedPeer --> Evidence
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]

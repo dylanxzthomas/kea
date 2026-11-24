@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The signed-out stock screener filters 232 included SEC issuers across 87 industry codes. The simulator selected semiconductors, showed Micron’s 345.7% year-over-year reported quarterly revenue growth and opened its original filing. It then opened the industry screen from Micron’s comparison, returned to that comparison and selected AMD from the included same-industry listings. The connected industry and two-threshold regression passed separately. [SEC industry code list](https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list) · [Micron original 10-Q index](https://www.sec.gov/Archives/edgar/data/723125/000072312526000015/0000723125-26-000015-index.html)
+
 AMD’s earnings reader compares actual revenue with its earlier published outlook and shows the next quarter’s range. The signed-out iPhone simulator verified September revenue landed USD 77 million above the high end of management’s range, showed the next quarter’s USD 16.49–17.51 billion range and opened the original August earnings exhibit used for the comparison. [AMD September results](https://ir.amd.com/news-events/press-releases/detail/1303/amd-reports-third-quarter-2026-financial-results) · [AMD August SEC exhibit](https://www.sec.gov/Archives/edgar/data/2488/000000248826000121/q22026991.htm)
 
 News & alerts now opens published issuer releases and included SEC filings before connecting. The iPhone simulator opened Anthropic’s IPO-close announcement, read the USD 83 issue price and opened the original publisher page inside Kea. The app still offers fictional articles in sample mode. [Anthropic IPO-close announcement](https://www.anthropic.com/news/ipo-close)

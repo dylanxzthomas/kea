@@ -140,6 +140,22 @@ enum IncludedReportedScreens {
         var id: ReportedScreenMetric { metric }
     }
 
+    struct Industries: Decodable {
+        let schemaVersion: String
+        let asOf: String
+        let sourceUrl: String
+        let assignments: [String: SECIndustryPeers.Assignment]
+
+        var options: [ReportedScreenIndustries.Option] {
+            let groups = Dictionary(grouping: assignments.values, by: \.code)
+            return groups.compactMap { code, members -> ReportedScreenIndustries.Option? in
+                members.max { ($0.checkedAt, $0.name) < ($1.checkedAt, $1.name) }.map { latest in
+                    .init(code: code, name: latest.name, archivedListings: members.count)
+                }
+            }.sorted { ($0.name.lowercased(), $0.code) < ($1.name.lowercased(), $1.code) }
+        }
+    }
+
     private static let baseline = ReportedScreenCriteria(minimumGrowth: ReportedScreenCriteria.growthRange.lowerBound,
                                                          minimumMargin: ReportedScreenCriteria.marginRange.lowerBound)
     private static let archive: [ReportedStockScreenReceipt] = {
@@ -151,6 +167,28 @@ enum IncludedReportedScreens {
         var seen = Set<String>()
         return archive.flatMap(\.results).map(\.listing).filter { seen.insert($0.id).inserted }
     }()
+    private static let industries: Industries? = {
+        guard let url = Bundle.main.url(forResource: "Stock-industries", withExtension: "json", subdirectory: "IncludedFinancials"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return validatedIndustries(data, in: archive)
+    }()
+    static let industryOptions = industries?.options ?? []
+
+    static func validatedIndustries(_ data: Data, in archive: [ReportedStockScreenReceipt]) -> Industries? {
+        guard data.count <= 125_000,
+              let index = try? ResearchJSON.decoder.decode(Industries.self, from: data),
+              index.schemaVersion == "sec-included-screen-industries-v1",
+              index.sourceUrl == SECIndustryPeers.source.absoluteString,
+              let checked = OwnerFilingCheckValidator.timestamp(index.asOf),
+              let first = archive.compactMap({ OwnerFilingCheckValidator.timestamp($0.asOf) }).min(),
+              checked <= first, index.assignments.count <= 350 else { return nil }
+        let covered = Set(archive.flatMap(\.results).map(\.listing.cik))
+        let assignments = index.assignments.filter { issuer, assignment in
+            covered.contains(issuer) && assignment.valid(issuer: issuer, now: checked)
+                && OwnerFilingCheckValidator.timestamp(assignment.checkedAt).map { $0 <= checked } == true
+        }
+        return .init(schemaVersion: index.schemaVersion, asOf: index.asOf, sourceUrl: index.sourceUrl, assignments: assignments)
+    }
 
     static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
         guard data.count <= 2_400_000,
@@ -164,21 +202,49 @@ enum IncludedReportedScreens {
     }
 
     static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
-                       criteria: ReportedScreenCriteria?) -> ReportedStockScreenReceipt? {
-        screen(metric: metric, period: period, criteria: criteria, in: archive)
+                       criteria: ReportedScreenCriteria?, industry: String? = nil) -> ReportedStockScreenReceipt? {
+        screen(metric: metric, period: period, criteria: criteria, industry: industry, industries: industries, in: archive)
     }
 
     static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod, criteria: ReportedScreenCriteria?,
+                       industry: String? = nil, industries: Industries? = nil,
                        in archive: [ReportedStockScreenReceipt]) -> ReportedStockScreenReceipt? {
         guard criteria?.valid ?? true,
               let stored = archive.first(where: {
                   $0.metric == metric && $0.period == period && $0.criteria == (criteria == nil ? nil : baseline)
               }) else { return nil }
-        let rows = criteria.map { floor in stored.results.filter { $0.meets(floor) } } ?? stored.results
-        return .init(schemaVersion: stored.schemaVersion, metric: metric, period: period,
+        let ranked = criteria.map { floor in stored.results.filter { $0.meets(floor) } } ?? stored.results
+        let rows: [ReportedStockScreenReceipt.Result]
+        let archived: Int
+        let considered: Int
+        let evaluated: Int
+        let schema: String
+        if let industry {
+            guard let industries, let checked = OwnerFilingCheckValidator.timestamp(stored.asOf) else { return nil }
+            let members = industries.assignments.filter { $0.value.code == industry && $0.value.valid(issuer: $0.key, now: checked) }
+            guard !members.isEmpty else { return nil }
+            rows = ranked.compactMap { row in
+                guard let assignment = members[row.listing.cik] else { return nil }
+                var scoped = row
+                scoped.industryAssignment = assignment
+                return scoped
+            }
+            let unfiltered = archive.first { $0.metric == metric && $0.period == period && $0.criteria == nil }
+            archived = members.count
+            considered = members.count
+            evaluated = unfiltered?.results.filter { members[$0.listing.cik] != nil }.count ?? rows.count
+            schema = metric == .operatingMarginChange || metric == .liabilitiesToAssets ? stored.schemaVersion : "sec-reported-screen-v4"
+        } else {
+            rows = ranked
+            archived = stored.archivedIssuers
+            considered = stored.consideredIssuers
+            evaluated = stored.evaluatedListed
+            schema = stored.schemaVersion
+        }
+        return .init(schemaVersion: schema, metric: metric, period: period,
                      catalogRetrievedAt: stored.catalogRetrievedAt, asOf: stored.asOf, oldestPeriodEnd: stored.oldestPeriodEnd,
-                     archivedIssuers: stored.archivedIssuers, consideredIssuers: stored.consideredIssuers,
-                     evaluatedListed: stored.evaluatedListed, matched: rows.count, results: Array(rows.prefix(50)), criteria: criteria)
+                     archivedIssuers: archived, consideredIssuers: considered, evaluatedListed: evaluated,
+                     matched: rows.count, results: Array(rows.prefix(50)), criteria: criteria, industryCode: industry)
     }
 
     static func listings(matching query: String) -> [SECListing] {
@@ -199,6 +265,31 @@ enum IncludedReportedScreens {
 
     static func listing(id: String) -> SECListing? {
         listings.first { $0.id == id }
+    }
+
+    static func industryPeers(for listing: SECListing) -> SECIndustryPeers? {
+        industryPeers(for: listing, industries: industries, in: archive)
+    }
+
+    static func industryPeers(for listing: SECListing, industries: Industries?,
+                              in archive: [ReportedStockScreenReceipt]) -> SECIndustryPeers? {
+        guard listing.valid, let industries, let assignment = industries.assignments[listing.cik],
+              let checked = OwnerFilingCheckValidator.timestamp(industries.asOf) else { return nil }
+        let annualListings = archive.filter { $0.period == .annual && $0.criteria == nil }.flatMap(\.results).map(\.listing)
+        guard annualListings.contains(where: { $0.id == listing.id }) else { return nil }
+        var seen: Set<String> = [listing.cik]
+        let candidates = annualListings.compactMap { peer -> SECIndustryPeers.Candidate? in
+            guard let member = industries.assignments[peer.cik], member.code == assignment.code,
+                  seen.insert(peer.cik).inserted else { return nil }
+            return .init(listing: peer, assignment: member)
+        }.sorted {
+            ($0.listing.name.lowercased(), $0.listing.symbol, $0.listing.exchange) <
+            ($1.listing.name.lowercased(), $1.listing.symbol, $1.listing.exchange)
+        }
+        let result = SECIndustryPeers(schemaVersion: "sec-industry-peers-v1", listing: listing, status: .available,
+                                      classification: assignment, classificationSourceUrl: industries.sourceUrl,
+                                      candidates: Array(candidates.prefix(6)))
+        return (try? result.validate(expected: listing, now: checked)) == nil ? nil : result
     }
 
     static func latestFact(for listing: SECListing, period: ReportedScreenPeriod) -> ListingFact? {
