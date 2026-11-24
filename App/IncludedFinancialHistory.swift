@@ -73,9 +73,10 @@ enum IncludedListedFinancialHistory {
     }()
 
     static func decode(_ data: Data) -> [String: SECListingDetailReceipt] {
-        guard data.count <= 3_000_000,
+        // Match the listed-history exporter’s caps before decoding the bundled receipts.
+        guard data.count <= 4_000_000,
               let entries = try? ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: data),
-              entries.count <= 40 else { return [:] }
+              entries.count <= 60 else { return [:] }
         return entries.filter { $0.key == $0.value.listing.id }
     }
 

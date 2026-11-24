@@ -13,6 +13,11 @@ from .owner_listings import OwnerSECListings, _clock, _company_profile, _filed_r
 from .research_api import MAX_LISTING_SUBMISSIONS_BYTES, SubmissionsSnapshot, utc_now
 
 
+# Match IncludedListedFinancialHistory's bounds in the iPhone app.
+_HISTORY_LIMIT = 60
+_MAX_INCLUDED_BYTES = 4_000_000
+
+
 def _included_submissions(sec_cache, listing, now):
     path = sec_cache / f"{listing['cik']}.json"
     if not path.is_file():
@@ -33,8 +38,8 @@ def _included_submissions(sec_cache, listing, now):
 
 
 def export_history(sec_cache, included_screens, symbols, now):
-    if not 1 <= len(symbols) <= 40 or len(set(symbols)) != len(symbols):
-        raise ValueError("Choose one to forty distinct ticker symbols.")
+    if not 1 <= len(symbols) <= _HISTORY_LIMIT or len(set(symbols)) != len(symbols):
+        raise ValueError(f"Choose one to {_HISTORY_LIMIT} distinct ticker symbols.")
     database = sec_cache / "market-history.sqlite3"
     if not database.is_file():
         raise ValueError("The SEC financial archive is missing.")
@@ -77,7 +82,7 @@ def export_history(sec_cache, included_screens, symbols, now):
             **{field: fields[field] for field in ("balance_sheets", "cash_flow_statements") if field in fields},
         }
     encoded = json.dumps(histories, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
-    if len(encoded) > 3_000_000:
+    if len(encoded) > _MAX_INCLUDED_BYTES:
         raise ValueError("The selected listing histories exceed the iPhone bundle limit.")
     return encoded
 

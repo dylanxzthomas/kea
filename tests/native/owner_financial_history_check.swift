@@ -145,7 +145,7 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count == 40)
+        precondition(listed.count == 55)
         for receipt in listed.values {
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
             precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)
@@ -154,6 +154,13 @@ import Foundation
         }
         precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
         precondition(listed["0001321655:PLTR:Nasdaq"]?.validatedPassages(now: now)?.cik == "0001321655")
+        let uiPath = listed["0001734722:PATH:NYSE"]!
+        let uiPathRevenue = uiPath.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
+        precondition(uiPathRevenue.points.count == 20 && uiPathRevenue.points.first?.decimal == 410_256_000
+                     && uiPathRevenue.points.first?.filingUrl == "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000050/0001734722-26-000050-index.html")
+        let spotify = listed["0001639920:SPOT:NYSE"]!
+        precondition(spotify.annualMetrics.first { $0.id == "revenue" }?.points.count == 10
+                     && spotify.validatedQuarterlyMetrics(now: now).isEmpty)
         let sofi = listed["0001818874:SOFI:Nasdaq"]!
         let sofiRevenue = sofi.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         precondition(sofiRevenue.isNetRevenue && sofiRevenue.displayLabel == "Net revenue"

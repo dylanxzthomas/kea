@@ -85,7 +85,7 @@ flowchart TD
     IncludedWatch --> Today
     IncludedStock --> AddPosition
     IncludedStock --> StockPositions
-    IncludedStock --> ListedHistory["40 included long-term histories · charts, statements and eligible DCF inputs"]
+    IncludedStock --> ListedHistory["55 included long-term histories · charts, statements and eligible DCF inputs"]
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]

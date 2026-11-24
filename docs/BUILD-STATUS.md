@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The included archive expands to 55 longer company histories with 656 original filing links. The signed-out iPhone simulator opened UiPath’s USD 410.26 million July-quarter history and exact SEC index, confirmed Spotify’s annual history and opened its original Form 20-F index. Micron’s earlier history still opened the exact 2017 fiscal-year filing. The device service is separate from the included archive. [UiPath quarterly report](https://www.sec.gov/Archives/edgar/data/1734722/000173472226000050/path-20260731.htm) · [Spotify annual report](https://www.sec.gov/Archives/edgar/data/1639920/000162828026006874/ck0001639920-20251231.htm)
+
 Hewlett Packard Enterprise’s original earnings exhibit now supplies the revenue breakdown in About. The simulator verified Cloud & AI’s USD 11.26 billion quarter and USD 4.58 billion year-over-year increase, opened the exhibit and switched to the full year. The original presents both years using its updated reporting segments. The Analog Devices walkthrough also passed. The backend suite ran 1,028 tests with four optional skips. [HPE SEC earnings exhibit](https://www.sec.gov/Archives/edgar/data/1645590/000164559026000097/ex-991x11232026x8k.htm)
 
 SEC peer comparisons now chart reported revenue and growth from the first matched fiscal period. The signed-out iPhone simulator showed Super Micro’s 1,472.0% and Microsoft’s 243.6% change since their June 2017 fiscal year, selected the baseline where both read 0.0%, opened Microsoft’s original filing and returned to the same selection. The calculation tests reject mismatched periods, different revenue definitions, zero starting revenue and incomplete coverage.
