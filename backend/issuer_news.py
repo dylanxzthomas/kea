@@ -42,6 +42,8 @@ SOURCES = {
                    re.compile(r"https://about\.fb\.com/news/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/")),
     "CRWD": Source("CrowdStrike Investor Relations", "https://ir.crowdstrike.com/rss/news-releases.xml",
                    re.compile(r"https://ir\.crowdstrike\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
+    "CRDO": Source("Credo Investor Relations", "https://investors.credosemi.com/rss/pressrelease.aspx",
+                   re.compile(r"https://investors\.credosemi\.com/news-events/news/news-details/[0-9]{4}/[A-Za-z0-9-]{1,300}/default\.aspx")),
     "DELL": Source("Dell Technologies Investor Relations", "https://investors.delltechnologies.com/news-events/press-releases/rss",
                    re.compile(r"https://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?")),
     "ZS": Source("Zscaler Investor Relations", "https://ir.zscaler.com/rss/news-releases.xml",

@@ -747,6 +747,7 @@ private struct IncludedSECListingReader: View {
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("company.included.compare")
                 }
+                CompanyIssuerHeadlinesSection(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik))
                 ForEach(filings.keys.sorted(by: >), id: \.self) { key in
                     if let group = filings[key], let row = group.first?.result {
                         VStack(alignment: .leading, spacing: 10) {
@@ -2886,9 +2887,7 @@ struct CompanyHub: View {
             readings
         } else {
             about.id(ScrollTarget.about)
-            if owner.isConnected, IssuerHeadlineReceipt.publisherSymbol(for: company, in: owner.companies) != nil {
-                CompanyIssuerHeadlinesSection(company: company)
-            }
+            CompanyIssuerHeadlinesSection(company: company)
             // Latest filings, insider activity and same-industry companies; each appears only
             // when connected and verified, and links to the full section it previews.
             CompanyOverviewActivityView(activity: activity, company: company,

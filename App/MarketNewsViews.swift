@@ -100,6 +100,12 @@ protocol MarketNewsProvider {
 
 enum IncludedIssuerNews {
     static let transactionAnnouncement = CorporateTransaction.crowdStrikeAnnouncementURL
+    private static let issuerCIKs: [String: String] = [
+        "AAPL": "0000320193", "ALAB": "0001736297", "AMAT": "0000006951", "ANT": "0002130357",
+        "CRDO": "0001807794", "CRWD": "0001535527", "GOOG": "0001652044", "GOOGL": "0001652044",
+        "LRCX": "0000707549", "MRVL": "0001835632", "MU": "0000723125", "NVDA": "0001045810",
+        "TSM": "0001046179", "ZS": "0001713683",
+    ]
 
     private struct Release {
         let symbol: String
@@ -160,6 +166,32 @@ enum IncludedIssuerNews {
               title: "TSMC publishes October sales",
               summary: "TSMC reported consolidated October revenue of approximately TWD 586.89 billion. The company reported 59.7% growth from October 2025.",
               original: "https://pr.tsmc.com/english/news/3349"),
+        .init(symbol: "ALAB", day: "2026-11-16", publisher: "Astera Labs Investor Relations",
+              title: "Hyve will offer Astera Labs’ Orion hardware",
+              summary: "Hyve plans to add Orion compute boards and fabric hardware to its Apex server platform. The companies expect the systems to become available in the first quarter of 2027.",
+              original: "https://ir.asteralabs.com/news-releases/news-release-details/hyve-solutions-and-astera-labs-collaborate-bring-ai-inference",
+              topic: .operations),
+        .init(symbol: "ALAB", day: "2026-11-03", publisher: "Astera Labs Investor Relations",
+              title: "Scorpio switches become Astera Labs’ largest product line",
+              summary: "Astera Labs reported about $584.9 million in September-quarter revenue and $0.99 in GAAP diluted earnings per share. Revenue increased 154% from a year earlier, and the company credited volume production for Scorpio’s growth.",
+              original: "https://ir.asteralabs.com/news-releases/news-release-details/astera-labs-reports-third-quarter-2026-financial-results",
+              topic: .earnings,
+              callReplay: "https://ir.asteralabs.com/events/event-details/astera-labs-third-quarter-2026-earnings-call"),
+        .init(symbol: "AMAT", day: "2026-11-12", publisher: "Applied Materials Investor Relations",
+              title: "Applied Materials reports 53% quarterly revenue growth",
+              summary: "Revenue reached $10.41 billion for the quarter ended October 25. Applied Materials reported a 50.4% GAAP gross margin and $3.40 in GAAP earnings per share.",
+              original: "https://ir.appliedmaterials.com/news-releases/news-release-details/applied-materials-announces-fourth-quarter-and-fiscal-year-2026",
+              topic: .earnings,
+              callReplay: "https://ir.appliedmaterials.com/events/event-details/q4-2026-applied-materials-earnings-conference-call"),
+        .init(symbol: "CRDO", day: "2026-11-17", publisher: "Credo Investor Relations",
+              title: "Credo and Marvell settle cable patent dispute",
+              summary: "Credo said the agreement concerns patents for active electrical cables. The companies also agreed to resolve pending patent challenges at the U.S. Patent and Trademark Office. They kept the terms confidential.",
+              original: "https://investors.credosemi.com/news-events/news/news-details/2026/Credo-Reaches-Settlement-in-Patent-Dispute/default.aspx",
+              otherListings: ["MRVL"]),
+        .init(symbol: "LRCX", day: "2026-11-05", publisher: "Lam Research Investor Relations",
+              title: "Lam Research authorizes up to $25 billion in buybacks",
+              summary: "The authorization adds to the earlier repurchase program. Lam also declared a $0.33 quarterly dividend per common share, payable January 6 to shareholders of record December 2.",
+              original: "https://investor.lamresearch.com/2026-11-05-Lam-Research-Corporation-Announces-25-Billion-Share-Repurchase-Authorization-and-Declares-Quarterly-Dividend"),
     ]
 
     static func stories(now: Date, transactions: [CorporateTransaction] = []) -> [MarketStory] {
@@ -189,6 +221,11 @@ enum IncludedIssuerNews {
             $0.date >= earliest && !watched.isDisjoint(with: $0.listedSymbols)
                 && ($0.transactionID.map { !excludingTransactions.contains($0) } ?? true)
         }.prefix(limit))
+    }
+
+    static func recent(for company: ResearchCompany, now: Date) -> [MarketStory] {
+        guard issuerCIKs[company.symbol] == company.cik else { return [] }
+        return recent(watched: [company.symbol], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID])
     }
 }
 
@@ -320,19 +357,28 @@ struct CompanyIssuerHeadlinesSection: View {
     }
 
     var body: some View {
+        let included = IncludedIssuerNews.recent(for: company, now: .now)
+        let live = loaded.flatMap { $0.key == key ? $0 : nil }
+        let originals = Set(included.compactMap(\.original))
+        let distinct = (live?.stories ?? []).filter { $0.original.map { !originals.contains($0) } ?? true }
+        let stories = (included + distinct).sorted { ($0.date, $0.id) > ($1.date, $1.id) }.prefix(2)
         VStack(alignment: .leading, spacing: 9) {
-            if let loaded, loaded.key == key, !loaded.stories.isEmpty {
+            if !stories.isEmpty {
                 SectionHeader(title: "Company news")
-                ForEach(loaded.stories) { story in
+                ForEach(Array(stories)) { story in
                     NavigationLink {
                         MarketArticleView(story: story, isSample: false)
                     } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(story.headline).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                            Text("\(story.publisher) · \(story.publicationLabel)")
-                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(story.headline).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                                Text("\(story.publisher) · \(ResearchDate.display(story.publicationLabel))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }.fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.kea(.caption2)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
@@ -340,14 +386,14 @@ struct CompanyIssuerHeadlinesSection: View {
                     .accessibilityIdentifier("company.issuerHeadline")
                     Hairline()
                 }
-                if loaded.stale {
+                if live?.stale == true {
                     Text("Showing earlier headlines while the publisher feed is unavailable.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
         }
         .task(id: key) {
-            guard let requested = key else { return }
+            guard let requested = key else { loaded = nil; return }
             let receipt = try? await owner.readIssuerHeadlines(for: company)
             guard !Task.isCancelled, requested == key else { return }
             guard let receipt else { loaded = nil; return }

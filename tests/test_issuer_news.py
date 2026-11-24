@@ -88,6 +88,7 @@ class IssuerNewsTests(unittest.TestCase):
 
     def test_registered_listing_issuers_accept_only_their_own_release_paths(self):
         articles = {
+            "CRDO": "https://investors.credosemi.com/news-events/news/news-details/2026/Example-Release/default.aspx",
             "CRWD": "https://ir.crowdstrike.com/news-releases/news-release-details/sample-release",
             "DELL": "https://investors.delltechnologies.com/news-events/press-releases/detail/1664/sample-release",
             "ZS": "https://ir.zscaler.com/news-releases/news-release-details/sample-release",
@@ -97,6 +98,8 @@ class IssuerNewsTests(unittest.TestCase):
                 row, = parse_headlines(symbol, RSS.replace(NVIDIA.encode(), article.encode()), NOW)
                 self.assertEqual(row["publisher"], SOURCES[symbol].publisher)
                 self.assertEqual(row["url"], article)
+                with self.assertRaises(ValueError):
+                    parse_headlines(symbol, RSS.replace(NVIDIA.encode(), (article + "?external=1").encode()), NOW)
                 for other in set(articles.values()) - {article}:
                     with self.assertRaises(ValueError):
                         parse_headlines(symbol, RSS.replace(NVIDIA.encode(), other.encode()), NOW)

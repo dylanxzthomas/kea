@@ -2427,6 +2427,8 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://about\.fb\.com/news/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/\z"#),
         "CRWD": (name: "CrowdStrike Investor Relations", feed: "https://ir.crowdstrike.com/rss/news-releases.xml",
                  article: #"\Ahttps://ir\.crowdstrike\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+        "CRDO": (name: "Credo Investor Relations", feed: "https://investors.credosemi.com/rss/pressrelease.aspx",
+                 article: #"\Ahttps://investors\.credosemi\.com/news-events/news/news-details/[0-9]{4}/[A-Za-z0-9-]{1,300}/default\.aspx\z"#),
         "DELL": (name: "Dell Technologies Investor Relations", feed: "https://investors.delltechnologies.com/news-events/press-releases/rss",
                  article: #"\Ahttps://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
         "ZS": (name: "Zscaler Investor Relations", feed: "https://ir.zscaler.com/rss/news-releases.xml",
@@ -2434,6 +2436,7 @@ struct IssuerHeadlineReceipt: Decodable {
     ]
 
     static let listedPublishers: [ResearchCompany] = [
+        .init(symbol: "CRDO", name: "Credo Technology Group", cik: "0001807794"),
         .init(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527"),
         .init(symbol: "DELL", name: "Dell Technologies", cik: "0001571996"),
         .init(symbol: "ZS", name: "Zscaler", cik: "0001713683"),
@@ -2442,6 +2445,7 @@ struct IssuerHeadlineReceipt: Decodable {
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
     static let earlierPublisherSets: [Set<String>] = [
+        ["AAPL", "AMD", "AVGO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "ZS"],
         ["AAPL", "AMD", "AVGO", "GOOG", "META", "MSFT", "NVDA"],
         ["AAPL", "AMD", "AVGO", "GOOG", "NVDA"], ["AAPL", "AMD", "AVGO", "NVDA"],
         ["AAPL", "AMD", "NVDA"], originalSymbols

@@ -32,7 +32,7 @@ import Foundation
 
     private static func verifyListedIssuerHeadlines() {
         let lookup = IssuerHeadlineReceipt.listedPublishers
-        precondition(Set(lookup.map(\.symbol)) == ["CRWD", "DELL", "ZS"])
+        precondition(Set(lookup.map(\.symbol)) == ["CRDO", "CRWD", "DELL", "ZS"])
         for company in lookup {
             precondition(IssuerHeadlineReceipt.publisherSymbol(for: company, in: []) == company.symbol)
             let mismatched = ResearchCompany(symbol: company.symbol, name: company.name, cik: "0000320193")
@@ -49,8 +49,8 @@ import Foundation
     private static func verifyIncludedReleases() {
         let clock = ISO8601DateFormatter()
         let reports = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-24T12:00:00Z")!)
-        precondition(reports.map(\.symbol) == ["CRWD", "CRWD", "ANT", "MU", "GOOG", "NVDA", "AAPL", "TSM"])
-        precondition(Set(reports.map(\.id)).count == 8 && reports.allSatisfy { $0.original?.scheme == "https" })
+        precondition(reports.map(\.symbol) == ["CRWD", "CRWD", "ANT", "MU", "GOOG", "NVDA", "CRDO", "ALAB", "AAPL", "AMAT", "TSM", "LRCX", "ALAB"])
+        precondition(Set(reports.map(\.id)).count == 13 && reports.allSatisfy { $0.original?.scheme == "https" })
         precondition(reports[2].original?.absoluteString == "https://www.anthropic.com/news/ipo-close")
         precondition(reports[2].publicationLabel == "2026-11-20" && reports[2].topic == .companyNews)
         precondition(reports[0].listedSymbols == ["CRWD", "ZS"] && reports[1].topic == .earnings
@@ -60,6 +60,11 @@ import Foundation
         precondition(reports.filter { watch.matches($0, watched: ["GOOGL"]) }.map(\.symbol) == ["GOOG"])
         precondition(reports.filter { watch.matches($0, watched: ["ZS"]) }.map(\.id) == [reports[0].id])
         let now = clock.date(from: "2026-11-24T12:00:00Z")!
+        let astera = ResearchCompany(symbol: "ALAB", name: "Astera Labs", cik: "0001736297")
+        let releases = IncludedIssuerNews.recent(for: astera, now: now)
+        precondition(releases.map(\.topic) == [.operations, .earnings] && releases[1].callReplay != nil)
+        precondition(IncludedIssuerNews.recent(for: .init(symbol: astera.symbol, name: astera.name, cik: "0000320193"), now: now).isEmpty)
+        precondition(IncludedIssuerNews.recent(watched: ["MRVL"], now: now).first?.listedSymbols == ["CRDO", "MRVL"])
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now).map(\.id) == [reports[0].id])
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID]).isEmpty)
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID]).map(\.id) == [reports[1].id])

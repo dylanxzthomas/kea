@@ -309,6 +309,18 @@ private final class OwnerOfflineHTTP: URLProtocol {
                 && olderGoogleNews?.sources.first(where: { $0.symbol == "GOOG" })?.status == .unavailable
                 && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=AMD,AVGO,GOOG,NVDA", "symbols=AMD,AVGO,NVDA"],
               "A server without Google still supplies the earlier publisher set")
+        let zscalerFeed: [String: Any] = [
+            "symbol": "ZS", "publisher": "Zscaler Investor Relations", "feed_url": "https://ir.zscaler.com/rss/news-releases.xml",
+            "status": "available", "retrieved_at": time,
+        ]
+        OwnerOfflineHTTP.rejectedIssuerSymbols = ["CRDO"]
+        OwnerOfflineHTTP.data = try headlineData([zscalerFeed], [])
+        let olderCredoNews = try await api.issuerHeadlines(symbols: ["CRDO", "ZS"])
+        try olderCredoNews?.validate(requested: ["CRDO", "ZS"], now: clock)
+        check(olderCredoNews?.sources.first(where: { $0.symbol == "CRDO" })?.status == .unavailable
+                && olderCredoNews?.sources.first(where: { $0.symbol == "ZS" })?.status == .available
+                && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=CRDO,ZS", "symbols=ZS"],
+              "A server without Credo still returns the Zscaler publisher")
         OwnerOfflineHTTP.rejectedIssuerSymbols = []
 
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {
