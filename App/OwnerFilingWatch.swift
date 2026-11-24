@@ -123,6 +123,8 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let currency: String?
         let fiscalYear: Int
         let fiscalQuarter: Int
+        let reportedFiscalYear: Int?
+        let reportedFiscalQuarter: Int?
         let reportedPeriodEnd: String
         let revenueMidpointMillions: String
         let revenueTolerancePercent: String
@@ -133,8 +135,15 @@ struct OwnerFilingWatch: Decodable, Equatable {
     }
 
     struct VerifiedOutlook: Equatable {
+        struct FiscalPeriod: Equatable {
+            let year: Int
+            let quarter: Int
+            var next: Self { quarter == 4 ? .init(year: year + 1, quarter: 1) : .init(year: year, quarter: quarter + 1) }
+        }
+
         let fiscalYear: Int
         let fiscalQuarter: Int
+        let reportedFiscalPeriod: FiscalPeriod?
         let currency: String?
         let revenueMillions: ClosedRange<Decimal>
         let grossMargin: ClosedRange<Decimal>?
@@ -501,8 +510,18 @@ extension OwnerFilingWatch.Item {
                   low > 0, high >= low, high <= 100 else { return nil }
             margin = low...high
         }
+        let reportedFiscalPeriod: OwnerFilingWatch.VerifiedOutlook.FiscalPeriod?
+        switch (wire.reportedFiscalYear, wire.reportedFiscalQuarter) {
+        case (nil, nil): reportedFiscalPeriod = nil
+        case let (year?, quarter?):
+            guard (2000...2100).contains(year), (1...4).contains(quarter) else { return nil }
+            let period = OwnerFilingWatch.VerifiedOutlook.FiscalPeriod(year: year, quarter: quarter)
+            guard period.next == .init(year: wire.fiscalYear, quarter: wire.fiscalQuarter) else { return nil }
+            reportedFiscalPeriod = period
+        default: return nil
+        }
         let delta = midpoint * tolerance / 100
-        return .init(fiscalYear: wire.fiscalYear, fiscalQuarter: wire.fiscalQuarter, currency: wire.currency,
+        return .init(fiscalYear: wire.fiscalYear, fiscalQuarter: wire.fiscalQuarter, reportedFiscalPeriod: reportedFiscalPeriod, currency: wire.currency,
                      revenueMillions: (midpoint - delta)...(midpoint + delta), grossMargin: margin,
                      additionalWeek: wire.additionalWeek, excludesChinaDataCenterCompute: wire.excludesChinaDataCenterCompute,
                      exhibit: revenue.exhibit)

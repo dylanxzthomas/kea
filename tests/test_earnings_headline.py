@@ -397,6 +397,22 @@ class EarningsHeadlineTests(unittest.TestCase):
             self.assertIsNotNone(item)
             self.assertIsNone(item.outlook)
 
+    def test_nvidia_outlook_can_bind_reported_fiscal_title_and_basis_point_range(self):
+        source = _source(_NVIDIA)
+        title = "<p>NVIDIA Announces Financial Results for Third Quarter Fiscal 2027</p>"
+        outlook_text = _OUTLOOK.replace("between 70.0% and 72.0%", "74.0%, plus or minus 50 basis points")
+        body = title + _nvidia_statement() + outlook_text
+        item = extract_earnings_headline(source, _response(source, body), retrieved_at=_ACQUIRED)
+        enc = earnings_figures(item)
+        outlook = enc["outlook"]
+        self.assertEqual((outlook["reported_fiscal_year"], outlook["reported_fiscal_quarter"]), (2027, 3))
+        self.assertEqual((outlook["gross_margin_low"], outlook["gross_margin_high"]), ("73.5", "74.5"))
+        self.assertEqual(verified_outlook("NVDA", source.filing.published_at, enc["revenue"], outlook, _stamp(_ACQUIRED)), outlook)
+        self.assertIsNone(verified_outlook("NVDA", source.filing.published_at, enc["revenue"],
+                                           outlook | {"reported_fiscal_quarter": 2}, _stamp(_ACQUIRED)))
+        wrong_title = body.replace("Third Quarter Fiscal", "Second Quarter Fiscal")
+        self.assertIsNone(extract_earnings_headline(source, _response(source, wrong_title), retrieved_at=_ACQUIRED).outlook)
+
     def test_nvidia_dividend_requires_the_exact_cash_announcement_and_never_guesses_an_ex_date(self):
         source = _source(_NVIDIA)
         body = _nvidia_statement() + _DISTRIBUTION

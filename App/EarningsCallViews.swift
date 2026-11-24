@@ -110,6 +110,7 @@ struct IssuerEarningsRelease: Identifiable {
     var guidance: OwnerFilingWatch.VerifiedBroadcomGuidance? = nil
     /// This quarter's actual revenue against an earlier release's guidance for exactly this quarter.
     var priorGuidance: GuidanceComparison? = nil
+    var priorOutlook: OutlookComparison? = nil
 
     var id: String { item.eventId }
 
@@ -122,6 +123,21 @@ struct IssuerEarningsRelease: Identifiable {
         let guidancePublishedAt: String
         let guidanceExhibit: URL
         var differenceMillions: Decimal { actualMillions - guidedMillions }
+    }
+
+    struct OutlookComparison: Equatable {
+        let actualMillions: Decimal
+        let forecastMillions: ClosedRange<Decimal>
+        let periodEnd: String
+        let currency: String?
+        let issuedAt: String
+        let exhibit: URL
+
+        var differenceFromRange: Decimal {
+            if actualMillions > forecastMillions.upperBound { return actualMillions - forecastMillions.upperBound }
+            if actualMillions < forecastMillions.lowerBound { return actualMillions - forecastMillions.lowerBound }
+            return 0
+        }
     }
 
     /// "USD 29.591B" from reported millions; "+USD 191M" for a signed difference.
@@ -159,6 +175,31 @@ struct IssuerEarningsRelease: Identifiable {
                                   guidanceExhibit: recent.1.exhibit)
     }
 
+    static func nvidiaComparison(for release: Self, among releases: [Self]) -> OutlookComparison? {
+        guard release.item.symbol == "NVDA", let current = release.outlook?.reportedFiscalPeriod,
+              let quarterEnd = OwnerFinancialHistory.calendarDay(release.revenue.current.periodEnd) else { return nil }
+        let candidates = releases.compactMap { prior -> OutlookComparison? in
+            guard prior.item.symbol == "NVDA", prior.id != release.id, let forecast = prior.outlook,
+                  forecast.reportedFiscalPeriod?.next == current, forecast.currency == release.revenue.currency,
+                  let issued = OwnerFilingCheckValidator.timestamp(prior.item.publishedAt, dateAllowed: true), issued < quarterEnd,
+                  let priorEnd = OwnerFinancialHistory.calendarDay(prior.revenue.current.periodEnd),
+                  (84.0 * 86_400...105.0 * 86_400).contains(quarterEnd.timeIntervalSince(priorEnd)) else { return nil }
+            return .init(actualMillions: release.revenue.current.amountMillions, forecastMillions: forecast.revenueMillions,
+                         periodEnd: release.revenue.current.periodEnd, currency: forecast.currency,
+                         issuedAt: prior.item.publishedAt, exhibit: forecast.exhibit)
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    private static func outlooksDisagree(_ a: OwnerFilingWatch.VerifiedOutlook?, _ b: OwnerFilingWatch.VerifiedOutlook?) -> Bool {
+        guard let a, let b else { return false }
+        return a.exhibit != b.exhibit || a.currency != b.currency || a.fiscalYear != b.fiscalYear || a.fiscalQuarter != b.fiscalQuarter
+            || a.revenueMillions != b.revenueMillions || a.additionalWeek != b.additionalWeek
+            || a.excludesChinaDataCenterCompute != b.excludesChinaDataCenterCompute
+            || (a.reportedFiscalPeriod != nil && b.reportedFiscalPeriod != nil && a.reportedFiscalPeriod != b.reportedFiscalPeriod)
+            || (a.grossMargin != nil && b.grossMargin != nil && a.grossMargin != b.grossMargin)
+    }
+
     /// Two copies of one release disagree when any guidance field differs; retrieval metadata may differ.
     static func guidanceConflicts(_ first: OwnerFilingWatch.BroadcomGuidanceWire?, _ second: OwnerFilingWatch.BroadcomGuidanceWire?) -> Bool {
         guard let first, let second else { return false }
@@ -184,6 +225,7 @@ struct IssuerEarningsRelease: Identifiable {
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
         var conflicted = Set<String>()
+        var conflictingOutlooks = Set<String>()
         var guidanceWires: [String: OwnerFilingWatch.BroadcomGuidanceWire] = [:]
         for item in filed + (watch?.items ?? []) {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
@@ -205,8 +247,11 @@ struct IssuerEarningsRelease: Identifiable {
                     }
                     if guidanceWires[item.eventId] == nil { guidanceWires[item.eventId] = item.reportedGuidance }
                     let merged = conflicted.contains(item.eventId) ? nil : previous.guidance ?? guidance
+                    if outlooksDisagree(previous.outlook, outlook) { conflictingOutlooks.insert(item.eventId) }
+                    let richer = outlook?.reportedFiscalPeriod != nil && previous.outlook?.reportedFiscalPeriod == nil
+                        ? outlook : previous.outlook ?? outlook
                     byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
-                                         eps: previous.eps ?? eps, outlook: previous.outlook ?? outlook, guidance: merged)
+                                         eps: previous.eps ?? eps, outlook: conflictingOutlooks.contains(item.eventId) ? nil : richer, guidance: merged)
                     continue
                 }
                 guard later > earlier else { continue }
@@ -218,6 +263,7 @@ struct IssuerEarningsRelease: Identifiable {
         return byQuarter.keys.sorted(by: >).prefix(4).compactMap { key in
             guard var release = byQuarter[key] else { return nil }
             release.priorGuidance = comparison(for: release, among: all)
+            release.priorOutlook = nvidiaComparison(for: release, among: all)
             return release
         }
     }
@@ -372,6 +418,9 @@ private struct EarningsDocumentReader: View {
                 if let comparison = selected.priorGuidance {
                     BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
                 }
+                if let comparison = selected.priorOutlook {
+                    NVIDIAOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
+                }
                 if let outlook = selected.outlook {
                     IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
                 } else if let guidance = selected.guidance {
@@ -486,6 +535,36 @@ struct IssuerOutlookSection: View {
     private func range(_ low: Decimal, _ high: Decimal) -> String {
         let format = Decimal.FormatStyle.number.precision(.fractionLength(0...3)).locale(locale)
         return "\(low.formatted(format))–\(high.formatted(format))"
+    }
+}
+
+private struct NVIDIAOutlookComparisonSection: View {
+    let comparison: IssuerEarningsRelease.OutlookComparison
+    let exhibit: URL
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let excess = comparison.differenceFromRange
+        let range = comparison.forecastMillions
+        let units = comparison.currency ?? "reported dollars"
+        VStack(alignment: .leading, spacing: 6) {
+            Hairline()
+            SectionHeader(title: "Revenue vs. earlier outlook", detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
+            LabeledContent("Actual revenue", value: "\(billions(comparison.actualMillions)) billion \(units)").monospacedDigit()
+            LabeledContent("Forecast on \(ResearchDate.display(comparison.issuedAt))",
+                           value: "\(billions(range.lowerBound))–\(billions(range.upperBound)) billion \(units)").monospacedDigit()
+            Text(excess == 0 ? "Within management’s range."
+                 : "\(billions(abs(excess))) billion \(excess > 0 ? "above" : "below") management’s range.")
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+            CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
+            CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
+        }
+        .font(.subheadline)
+        .accessibilityIdentifier("company.earnings.outlookComparison")
+    }
+
+    private func billions(_ millions: Decimal) -> String {
+        (millions / 1_000).formatted(.number.locale(locale).precision(.fractionLength(0...3)))
     }
 }
 

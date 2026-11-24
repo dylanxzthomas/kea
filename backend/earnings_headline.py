@@ -92,6 +92,7 @@ class NVIDIAOutlook:
     gross_margin_high: Decimal | None
     additional_week: bool
     excludes_china_data_center_compute: bool
+    reported_fiscal_period: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,9 @@ class EarningsHeadline:
 
 
 _QUARTER_ORDER = ("first", "second", "third", "fourth")
+_NVIDIA_REPORTED_QUARTER = re.compile(
+    r"NVIDIA Announces Financial Results for (First|Second|Third|Fourth) Quarter Fiscal ([0-9]{4})"
+)
 _NVIDIA_OUTLOOK = re.compile(
     r"NVIDIA['’]s outlook for the (first|second|third|fourth) quarter of fiscal ([0-9]{4})"
     r"(, which includes an additional week,)? is as follows:"
@@ -141,6 +145,10 @@ _NVIDIA_REVENUE_GUIDANCE = re.compile(
 _NVIDIA_MARGIN_GUIDANCE = re.compile(
     r"GAAP and non-GAAP gross margins are expected to be between ([0-9]{1,2}(?:\.[0-9]{1,3})?)%"
     r" and ([0-9]{1,2}(?:\.[0-9]{1,3})?)%\."
+)
+_NVIDIA_MARGIN_TOLERANCE = re.compile(
+    r"GAAP and non-GAAP gross margins are expected to be ([0-9]{1,2}(?:\.[0-9]{1,3})?)%,"
+    r" plus or minus ([0-9]{1,3}) basis points\."
 )
 _BROADCOM_HEADING = re.compile(r"(First|Second|Third|Fourth) Quarter Fiscal Year ([0-9]{4}) Business Outlook\Z")
 _BROADCOM_TARGET = re.compile(r"Based on current business trends and conditions, the outlook for the (first|second|third|fourth) "
@@ -198,6 +206,10 @@ def verified_cash_distribution(symbol, published, revenue, dividend, now):
     return dividend
 
 
+def _next_fiscal_period(year, quarter):
+    return (year + 1, 1) if quarter == 4 else (year, quarter + 1)
+
+
 def _nvidia_outlook(visible, filed_year):
     lines = visible.splitlines()
     anchors = [index for index, line in enumerate(lines) if line == "Outlook"]
@@ -217,7 +229,7 @@ def _nvidia_outlook(visible, filed_year):
         if item.startswith("Revenue is expected"):
             revenue_rows.append(_NVIDIA_REVENUE_GUIDANCE.fullmatch(item))
         if item.startswith("GAAP and non-GAAP gross margins"):
-            margin_rows.append(_NVIDIA_MARGIN_GUIDANCE.fullmatch(item))
+            margin_rows.append(item)
     if len(revenue_rows) != 1 or revenue_rows[0] is None:
         return None
     revenue = revenue_rows[0]
@@ -227,12 +239,23 @@ def _nvidia_outlook(visible, filed_year):
     if not (filed_year <= fiscal_year <= filed_year + 1 and midpoint > 0 and 0 < tolerance <= 25):
         return None
     low, high = None, None
-    if len(margin_rows) == 1 and margin_rows[0] is not None:
-        lower, upper = (Decimal(field) for field in margin_rows[0].groups())
-        if 0 < lower <= upper <= 100:
-            low, high = lower, upper
-    return NVIDIAOutlook(fiscal_year, _QUARTER_ORDER.index(heading[1]) + 1, midpoint, tolerance,
-                         low, high, heading[3] is not None, revenue[3] is not None)
+    if len(margin_rows) == 1:
+        if interval := _NVIDIA_MARGIN_GUIDANCE.fullmatch(margin_rows[0]):
+            low, high = map(Decimal, interval.groups())
+        elif spread := _NVIDIA_MARGIN_TOLERANCE.fullmatch(margin_rows[0]):
+            center, basis_points = map(Decimal, spread.groups())
+            low, high = center - basis_points / 100, center + basis_points / 100
+        if low is not None and not 0 < low <= high <= 100:
+            low, high = None, None
+    fiscal_quarter = _QUARTER_ORDER.index(heading[1]) + 1
+    titles = [match for line in lines[:anchors[0]] if (match := _NVIDIA_REPORTED_QUARTER.fullmatch(line))]
+    reported = None
+    if len(titles) == 1:
+        reported = int(titles[0][2]), _QUARTER_ORDER.index(titles[0][1].lower()) + 1
+        if _next_fiscal_period(*reported) != (fiscal_year, fiscal_quarter):
+            return None
+    return NVIDIAOutlook(fiscal_year, fiscal_quarter, midpoint, tolerance,
+                         low, high, heading[3] is not None, revenue[3] is not None, reported)
 
 
 def _broadcom_guidance(visible, reported_end, filed):
@@ -300,7 +323,8 @@ def verified_outlook(symbol, published, revenue, outlook, now):
     required = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "fiscal_year", "fiscal_quarter",
                 "reported_period_end", "revenue_midpoint_millions", "revenue_tolerance_percent", "gross_margin_low", "gross_margin_high",
                 "additional_week", "excludes_china_data_center_compute"}
-    if (symbol != "NVDA" or not isinstance(outlook, dict) or set(outlook) != required or not isinstance(revenue, dict)
+    reported = {"reported_fiscal_year", "reported_fiscal_quarter"}
+    if (symbol != "NVDA" or not isinstance(outlook, dict) or set(outlook) not in (required, required | reported) or not isinstance(revenue, dict)
             or outlook["schema_version"] != "sec-nvidia-quarterly-outlook-v1" or outlook["currency"] not in (None, "USD")
             or outlook["currency"] != revenue.get("currency")
             or outlook["exhibit_url"] != revenue.get("exhibit_url")
@@ -327,6 +351,11 @@ def verified_outlook(symbol, published, revenue, outlook, now):
             return None
         if margins != (None, None) and not 0 < number(margins[0]) <= number(margins[1]) <= 100:
             return None
+        if reported <= outlook.keys():
+            year, quarter = outlook["reported_fiscal_year"], outlook["reported_fiscal_quarter"]
+            if (type(year) is not int or type(quarter) is not int or not 1 <= quarter <= 4
+                    or _next_fiscal_period(year, quarter) != (outlook["fiscal_year"], outlook["fiscal_quarter"])):
+                return None
     except (KeyError, TypeError, ValueError):
         return None
     return outlook
@@ -886,6 +915,9 @@ def earnings_figures(report: EarningsHeadline) -> dict:
                               "gross_margin_high": format(outlook.gross_margin_high, "f") if outlook.gross_margin_high is not None else None,
                               "additional_week": outlook.additional_week,
                               "excludes_china_data_center_compute": outlook.excludes_china_data_center_compute}
+        if outlook.reported_fiscal_period is not None:
+            year, quarter = outlook.reported_fiscal_period
+            figures["outlook"].update(reported_fiscal_year=year, reported_fiscal_quarter=quarter)
     if report.cash_distribution is not None:
         dividend = report.cash_distribution
         figures["cash_distribution"] = {"schema_version": "sec-quarterly-cash-distribution-v1", **identity, "currency": "USD",

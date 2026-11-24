@@ -47,6 +47,19 @@ def _period(item):
     return item["reported_revenue"]["current"]["period_end"]
 
 
+def _enrich_outlook(existing, incoming):
+    if existing is None:
+        return incoming
+    optional_fields = {"reported_fiscal_year", "reported_fiscal_quarter", "gross_margin_low", "gross_margin_high"}
+    provenance = {"retrieved_at", "source_sha256"}
+    for field, value in existing.items():
+        if field in provenance or (field in optional_fields and value is None):
+            continue
+        if value != incoming.get(field):
+            return None
+    return incoming if any(existing.get(field) is None and incoming.get(field) is not None for field in optional_fields) else None
+
+
 def _valid_item(item, cik, now):
     revenue = item["reported_revenue"]
     if (item["symbol"] != _SYMBOLS_BY_CIK[cik] or item["form"] != "8-K" or item["status"] != "filing_available"
@@ -195,10 +208,10 @@ class OwnerEarningsArchive:
                         additions["reported_eps"] = item["reported_eps"]
                     old_revenue, new_revenue = existing["reported_revenue"], item["reported_revenue"]
                     same_amounts = all(old_revenue[key] == new_revenue[key] for key in ("current", "prior"))
-                    if same_amounts and "reported_outlook" not in existing and (outlook := verified_outlook(
-                            item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)):
+                    outlook = verified_outlook(item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)
+                    if same_amounts and outlook and (enriched := _enrich_outlook(existing.get("reported_outlook"), outlook)):
                         # Independently acquired bytes can differ while the reported amounts and the exhibit are unchanged.
-                        additions["reported_outlook"] = outlook
+                        additions["reported_outlook"] = enriched
                     if same_amounts and "reported_cash_distribution" not in existing and (distribution := verified_cash_distribution(
                             item["symbol"], item["published_at"], old_revenue, item.get("reported_cash_distribution"), now)):
                         additions["reported_cash_distribution"] = distribution
