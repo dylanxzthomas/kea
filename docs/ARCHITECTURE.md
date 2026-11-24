@@ -6,7 +6,7 @@ Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.
 
 ## Product and engineering decisions
 
-The product is a company research destination: discovery or a followed-company update leads to a company overview, financial evidence, investment arguments and original sources. A saved question and later alert preserve that context. The feed is one entrance, not the entire research product. The target interface follows Today, Companies, Updates and Saved and the reading/evidence continuity defined in WORKFLOWS.md. No new valuation-completion gate is required to read a useful company update.
+Kea opens to Portfolio. Select one linked account, all linked accounts or a manual portfolio to see positions, their coverage and what changed. A holding, Companies search, Today or Updates leads to a common company overview, reported financials, comparable companies, valuation, investment arguments and original sources. Saved keeps the exact reading context. The [native routes](#native-app-routes-and-data-sources) and [workflows](WORKFLOWS.md) show how each part connects.
 
 The [historical market data plan](MARKET-HISTORY.md) documents Kea’s separate SQLite archive of verified SEC originals and indexed as-filed values, the limits of its current seed, and the route to broader shared market data.
 

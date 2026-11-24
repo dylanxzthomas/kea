@@ -530,6 +530,15 @@ private struct CompanyValuationReader: View {
             TSMDividendScheduleSection(company: company)
             Hairline()
         }
+        if company.symbol == "NVDA", history?.cik == company.cik,
+           let dividend = history?.earningsReleases?.lazy.compactMap({ $0.verifiedCashDistribution(now: .now) }).first {
+            SectionHeader(title: "Latest verified dividend", detail: "Declared \(ResearchDate.display(dividend.publishedAt))")
+            line("Cash per share", "\(dividend.currency) " + dividend.amountPerShare.formatted(.number.precision(.fractionLength(2...6)).locale(locale)))
+            line("Record date", ResearchDate.display(dividend.recordDay))
+            line("Scheduled payment", ResearchDate.display(dividend.paymentDay))
+            SafariLinkButton(title: "Original NVIDIA announcement", url: dividend.exhibit, prominent: false)
+            Hairline()
+        }
         let earnings = history?.supplementalMetrics?.first { $0.id == .dilutedEPS }
         let dividends = history?.supplementalMetrics?.first { $0.id == .dividendPerShare }
         let annual = DividendDeclarationHistory(dividends: dividends, earnings: earnings)

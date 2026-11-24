@@ -95,6 +95,13 @@ class NVIDIAOutlook:
 
 
 @dataclass(frozen=True)
+class CashDistribution:
+    amount: Decimal
+    record_date: date
+    payment_date: date
+
+
+@dataclass(frozen=True)
 class EarningsHeadline:
     source: IndexedDocument
     retrieved_at: str
@@ -108,6 +115,7 @@ class EarningsHeadline:
     unit_label: str
     diluted_eps: ReportedDilutedEPS | None = None
     outlook: NVIDIAOutlook | None = None
+    cash_distribution: CashDistribution | None = None
 
 
 _QUARTER_ORDER = ("first", "second", "third", "fourth")
@@ -124,6 +132,52 @@ _NVIDIA_MARGIN_GUIDANCE = re.compile(
     r"GAAP and non-GAAP gross margins are expected to be between ([0-9]{1,2}(?:\.[0-9]{1,3})?)%"
     r" and ([0-9]{1,2}(?:\.[0-9]{1,3})?)%\."
 )
+_DIVIDEND_AMOUNT = r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,6})?"
+_NVIDIA_DIVIDEND = re.compile(
+    r"NVIDIA will pay its next quarterly cash dividend of \$(" + _DIVIDEND_AMOUNT
+    + r") per share on " + _MONTH + r" ([1-9][0-9]?), ([0-9]{4}), to all shareholders of record on "
+    + _MONTH + r" ([1-9][0-9]?), ([0-9]{4})\."
+)
+
+
+def _distribution_dates(declared, record, paid):
+    return declared <= record <= paid and (paid - declared).days <= 120
+
+
+def _nvidia_cash_distribution(visible, filed):
+    candidates = [line for line in visible.splitlines() if line.startswith("NVIDIA will pay its next quarterly cash dividend")]
+    if len(candidates) != 1 or (match := _NVIDIA_DIVIDEND.fullmatch(candidates[0])) is None:
+        return None
+    amount = Decimal(match[1])
+    try:
+        paid = date(int(match[4]), _MONTHS.index(match[2]) + 1, int(match[3]))
+        record = date(int(match[7]), _MONTHS.index(match[5]) + 1, int(match[6]))
+    except ValueError:
+        return None
+    return CashDistribution(amount, record, paid) if 0 < amount <= 100 and _distribution_dates(filed, record, paid) else None
+
+
+def verified_cash_distribution(symbol, published, revenue, dividend, now):
+    required = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "reported_period_end",
+                "amount_per_share", "record_date", "payment_date"}
+    if (symbol != "NVDA" or not isinstance(dividend, dict) or set(dividend) != required or not isinstance(revenue, dict)
+            or dividend["schema_version"] != "sec-quarterly-cash-distribution-v1" or dividend["currency"] != "USD"
+            or dividend["exhibit_url"] != revenue.get("exhibit_url")
+            or not isinstance(dividend["source_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", dividend["source_sha256"])
+            or not isinstance(dividend["amount_per_share"], str) or not re.fullmatch(_DIVIDEND_AMOUNT, dividend["amount_per_share"])
+            or not all(isinstance(dividend[key], str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", dividend[key])
+                       for key in ("record_date", "payment_date"))):
+        return None
+    try:
+        issued = _stamp(published, allow_date=True)
+        if (dividend["reported_period_end"] != revenue["current"]["period_end"]
+                or not issued <= _stamp(dividend["retrieved_at"]) <= now or not 0 < Decimal(dividend["amount_per_share"]) <= 100
+                or not _distribution_dates(issued.date(), date.fromisoformat(dividend["record_date"]),
+                                           date.fromisoformat(dividend["payment_date"]))):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return dividend
 
 
 def _nvidia_outlook(visible, filed_year):
@@ -706,7 +760,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         parser = _StatementParser(issuer, heading, width=width, separate_audit_label=cik == _NVIDIA)
         parser.feed(html)
         parser.close()
-        _reject_block_page(html, parser.visible_text())
+        visible = parser.visible_text()
+        _reject_block_page(html, visible)
         if cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -718,9 +773,10 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         filed = _stamp(source.filing.published_at, allow_date=True).date()
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
-        outlook = _nvidia_outlook(parser.visible_text(), filed.year) if cik == _NVIDIA else None
+        outlook = _nvidia_outlook(visible, filed.year) if cik == _NVIDIA else None
+        distribution = _nvidia_cash_distribution(visible, filed) if cik == _NVIDIA else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook)
+                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution)
     except ValueError:
         return None
 
@@ -751,4 +807,10 @@ def earnings_figures(report: EarningsHeadline) -> dict:
                               "gross_margin_high": format(outlook.gross_margin_high, "f") if outlook.gross_margin_high is not None else None,
                               "additional_week": outlook.additional_week,
                               "excludes_china_data_center_compute": outlook.excludes_china_data_center_compute}
+    if report.cash_distribution is not None:
+        dividend = report.cash_distribution
+        figures["cash_distribution"] = {"schema_version": "sec-quarterly-cash-distribution-v1", **identity, "currency": "USD",
+                                        "reported_period_end": report.current.period_end.isoformat(),
+                                        "amount_per_share": format(dividend.amount, "f"), "record_date": dividend.record_date.isoformat(),
+                                        "payment_date": dividend.payment_date.isoformat()}
     return figures

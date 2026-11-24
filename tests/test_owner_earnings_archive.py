@@ -11,7 +11,7 @@ from backend.owner_api import OwnerResearchService
 from backend.owner_earnings_archive import OwnerEarningsArchive
 from backend.research_api import SECClient
 from tests.test_earnings_headline import (
-    _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _NVIDIA, _OUTLOOK,
+    _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _DISTRIBUTION, _NVIDIA, _OUTLOOK,
     _alphabet_statement, _nvidia_statement, _peer_statement, _response, _source,
 )
 from tests.test_financial_history import REVENUE, fact, payload
@@ -104,6 +104,19 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         self.assertEqual(row["reported_outlook"]["source_sha256"], different.raw_sha256)
         self.assertNotEqual(different.raw_sha256, old["reported_revenue"]["source_sha256"])
         self.assertEqual(archive.releases(_NVIDIA), [row])
+
+    def test_verified_distribution_enriches_the_same_earnings_notice(self):
+        archive = OwnerEarningsArchive(self.directory(), now=lambda: NOW)
+        source = _source(_NVIDIA)
+        first, = archive.retain_verified(report())
+        later = extract_earnings_headline(source, _response(source, _nvidia_statement() + _DISTRIBUTION), retrieved_at=NOW)
+        mismatch = replace(later, prior=replace(later.prior, amount=later.prior.amount + 1))
+        self.assertEqual(archive.retain_verified(mismatch), [first])
+        updated, = archive.retain_verified(later)
+        self.assertEqual(updated["reported_revenue"], first["reported_revenue"])
+        self.assertEqual(updated["reported_cash_distribution"]["record_date"], "2026-12-03")
+        self.assertEqual(updated["reported_cash_distribution"]["source_sha256"], later.raw_sha256)
+        self.assertEqual(archive.releases(_NVIDIA), [updated])
 
     def test_financial_history_scope_includes_the_same_issuer_only_and_does_not_change_facts(self):
         root = self.directory()

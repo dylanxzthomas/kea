@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 
 from backend.documents import FetchResponse
-from backend.earnings_headline import earnings_figures, extract_earnings_headline, verified_outlook
+from backend.earnings_headline import earnings_figures, extract_earnings_headline, verified_cash_distribution, verified_outlook
 from backend.planned_source_acquisition import _unique_exhibit
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp, bind_exhibit
 
@@ -29,6 +29,8 @@ _OUTLOOK = ("<p>Outlook</p><p>NVIDIA’s outlook for the fourth quarter of fisca
             "<p>•Revenue is expected to be $120.0 billion, plus or minus 2%.</p>"
             "<p>•GAAP and non-GAAP gross margins are expected to be between 70.0% and 72.0%.</p>"
             "<p>Highlights</p>")
+_DISTRIBUTION = ("<p>NVIDIA will pay its next quarterly cash dividend of $0.12 per share on December 21, 2026, "
+                 "to all shareholders of record on December 3, 2026.</p>")
 
 
 def _source(cik=_APPLE, *, form="8-K", published_at="2026-10-29T20:30:00Z"):
@@ -368,6 +370,28 @@ class EarningsHeadlineTests(unittest.TestCase):
             item = extract_earnings_headline(source, _response(source, raw), retrieved_at=_ACQUIRED)
             self.assertIsNotNone(item)
             self.assertIsNone(item.outlook)
+
+    def test_nvidia_dividend_requires_the_exact_cash_announcement_and_never_guesses_an_ex_date(self):
+        source = _source(_NVIDIA)
+        body = _nvidia_statement() + _DISTRIBUTION
+        parsed = extract_earnings_headline(source, _response(source, body), retrieved_at=_ACQUIRED)
+        figures = earnings_figures(parsed)
+        dividend = figures["cash_distribution"]
+        self.assertEqual((dividend["currency"], dividend["amount_per_share"], dividend["record_date"], dividend["payment_date"]),
+                         ("USD", "0.12", "2026-12-03", "2026-12-21"))
+        self.assertNotIn("ex_dividend_date", dividend)
+        self.assertEqual(dividend["source_sha256"], figures["revenue"]["source_sha256"])
+        for change in ({}, {"payment_date": "2026-11-30"}, {"currency": "CAD"}, {"record_date": "20261203"},
+                       {"exhibit_url": source.index_url}, {"amount_per_share": "0.00"}):
+            with self.subTest(change=change):
+                verified = verified_cash_distribution("NVDA", source.filing.published_at, figures["revenue"],
+                                                      dividend | change, _stamp(_ACQUIRED))
+                self.assertEqual(verified, dividend if not change else None)
+        for candidate in (_DISTRIBUTION + _DISTRIBUTION, _DISTRIBUTION.replace("December 3", "December 22"),
+                          _DISTRIBUTION.replace("quarterly cash", "projected cash"), _DISTRIBUTION.replace("$0.12", "$012")):
+            unchanged = extract_earnings_headline(source, _response(source, _nvidia_statement() + candidate), retrieved_at=_ACQUIRED)
+            self.assertIsNotNone(unchanged)
+            self.assertIsNone(unchanged.cash_distribution)
 
     def test_nvidia_requires_printed_comparable_periods_and_exact_revenue_columns(self):
         source = _source(_NVIDIA)

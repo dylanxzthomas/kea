@@ -15,7 +15,8 @@ import stat
 from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
 from .earnings_headline import (
-    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline, verified_outlook,
+    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline,
+    verified_cash_distribution, verified_outlook,
 )
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
 from .owner_filing_watch import _sec_notice_kinds, _verified_eps
@@ -36,6 +37,7 @@ def _item(symbol, filing, report):
     return {"symbol": symbol, "event_id": filing.filing_id, "form": filing.form, "published_at": filing.published_at,
             "source_url": filing.document_url(filing.primary_filename), "status": "filing_available", "version_id": None,
             "notice_kind": "earnings_release", "reported_revenue": figures["revenue"],
+            **({"reported_cash_distribution": figures["cash_distribution"]} if "cash_distribution" in figures else {}),
             **({"reported_outlook": figures["outlook"]} if "outlook" in figures else {}),
             **({"reported_eps": figures["eps"]} if "eps" in figures else {})}
 
@@ -72,7 +74,9 @@ def _valid_item(item, cik, now):
         return False
     eps = item.get("reported_eps")
     outlook = item.get("reported_outlook")
+    distribution = item.get("reported_cash_distribution")
     return ((eps is None or _verified_eps(item, revenue, eps, now) is not None)
+            and (distribution is None or verified_cash_distribution(item["symbol"], item["published_at"], revenue, distribution, now) is not None)
             and (outlook is None or verified_outlook(item["symbol"], item["published_at"], revenue, outlook, now) is not None))
 
 
@@ -192,6 +196,9 @@ class OwnerEarningsArchive:
                             item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)):
                         # Independently acquired bytes can differ while the reported amounts and the exhibit are unchanged.
                         additions["reported_outlook"] = outlook
+                    if same_amounts and "reported_cash_distribution" not in existing and (distribution := verified_cash_distribution(
+                            item["symbol"], item["published_at"], old_revenue, item.get("reported_cash_distribution"), now)):
+                        additions["reported_cash_distribution"] = distribution
                     if not additions:
                         return current
                     item = {**existing, **additions}

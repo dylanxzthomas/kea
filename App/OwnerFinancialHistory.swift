@@ -802,7 +802,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
-    fileprivate static func calendarDay(_ value: String) -> Date? {
+    static func calendarDay(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
     }
