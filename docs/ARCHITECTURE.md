@@ -65,7 +65,7 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
-    Directory --> ReportedScreen["Stock screener · growth, margins and cash flow"]
+    Directory --> ReportedScreen["Stock screener · growth, gross and net margins, cash flow"]
     ReportedScreen --> ScreenPreset["Starter screens · editable metrics and thresholds"]
     ReportedScreen --> BalanceScreen["Liabilities / assets · both totals from one balance sheet"]
     BalanceScreen --> Evidence

@@ -202,7 +202,7 @@ enum IncludedReportedScreens {
     static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
         guard data.count <= 2_400_000,
               let receipts = try? ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: data),
-              receipts.count <= 14 else { return [] }
+              receipts.count <= 18 else { return [] }
         return receipts.filter { receipt in
             (receipt.criteria == nil || receipt.criteria == baseline)
                 && (try? receipt.validate(metric: receipt.metric, period: receipt.period, now: now,
@@ -242,7 +242,7 @@ enum IncludedReportedScreens {
             archived = members.count
             considered = members.count
             evaluated = unfiltered?.results.filter { members[$0.listing.cik] != nil }.count ?? rows.count
-            schema = metric == .operatingMarginChange || metric == .liabilitiesToAssets ? stored.schemaVersion : "sec-reported-screen-v4"
+            schema = metric.screenVersion == nil ? "sec-reported-screen-v4" : stored.schemaVersion
         } else {
             rows = ranked
             archived = stored.archivedIssuers

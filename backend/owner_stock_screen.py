@@ -7,7 +7,7 @@ from decimal import Decimal, localcontext
 import re
 import sqlite3
 
-from .financial_history import (METRICS, US_GAAP_ISSUER_REVENUE, _BASIS, _CASH_FLOW_TAGS, _filed_comparison,
+from .financial_history import (METRICS, SUPPLEMENTAL_METRICS, US_GAAP_ISSUER_REVENUE, _BASIS, _CASH_FLOW_TAGS, _filed_comparison,
                                 _latest_points, issuer_revenue_evidence, metric_concepts)
 from .owner_industry import industry_window, valid_industry_code, _evidence
 from .research_api import COMPANIES, ResearchError
@@ -18,7 +18,10 @@ SCREEN_FIELDS = {"revenue_growth", "operating_margin"}
 CASH_SCREEN_FIELDS = {"cash_flow_margin", "free_cash_flow_margin"}
 MARGIN_CHANGE_FIELD = "operating_margin_change"
 LIABILITIES_FIELD = "liabilities_to_assets"
-EXTENDED_SCREEN_VERSIONS = {"5": MARGIN_CHANGE_FIELD, "6": LIABILITIES_FIELD}
+PROFIT_MARGIN_FIELDS = {"gross_margin": "gross_profit", "net_margin": "net_income"}
+EXTENDED_SCREEN_VERSIONS = {"5": frozenset({MARGIN_CHANGE_FIELD}), "6": frozenset({LIABILITIES_FIELD}),
+                            "7": frozenset(PROFIT_MARGIN_FIELDS)}
+EXTENDED_SCREEN_FIELDS = frozenset().union(*EXTENDED_SCREEN_VERSIONS.values())
 SCREEN_PERIODS = {"quarterly": 185, "annual": 540}
 _ISSUER_LIMIT = 150
 _WIDE_ISSUER_LIMIT = 350
@@ -27,6 +30,8 @@ _REVENUE = next(item for item in METRICS if item.identifier == "revenue")
 _OPERATING_INCOME = next(item for item in METRICS if item.identifier == "operating_income")
 _REVENUE_TAGS = {"us-gaap": _REVENUE.us_gaap, "ifrs-full": _REVENUE.ifrs}
 _OPERATING_TAGS = {"us-gaap": _OPERATING_INCOME.us_gaap, "ifrs-full": _OPERATING_INCOME.ifrs}
+_PROFIT_TAGS = {metric.identifier: {"us-gaap": metric.us_gaap, "ifrs-full": metric.ifrs}
+                for metric in (*METRICS, *SUPPLEMENTAL_METRICS) if metric.identifier in PROFIT_MARGIN_FIELDS.values()}
 _OPERATING_CASH_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "operating")
                         for taxonomy, tags in _CASH_FLOW_TAGS.items()}
 _CAPEX_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "capital_expenditure")
@@ -164,6 +169,15 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
             prior_income, prior_rows = preceding
             inputs["previous_operating_income"] = format(prior_income, "f")
             observed = max(observed, _observation_clock(prior_rows, previous, prior_income))
+    elif metric in PROFIT_MARGIN_FIELDS:
+        field = PROFIT_MARGIN_FIELDS[metric]
+        matched = _matching_amount(groups, key, current, _PROFIT_TAGS[field])
+        if matched is None:
+            return None
+        numerator, other_rows = matched
+        denominator = current_value
+        inputs[f"reported_{field}"] = format(numerator, "f")
+        observed = max(observed, _observation_clock(other_rows, current, numerator))
     else:
         operating_cash = _matching_amount(groups, key, current, _OPERATING_CASH_TAGS)
         if operating_cash is None:
@@ -207,7 +221,7 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
 
 def supported_screen(metric, period, *, expanded=False):
     return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and (
-        metric in EXTENDED_SCREEN_VERSIONS.values() or (period == "annual" and metric in CASH_SCREEN_FIELDS)
+        metric in EXTENDED_SCREEN_FIELDS or (period == "annual" and metric in CASH_SCREEN_FIELDS)
     )))
 
 
@@ -253,6 +267,8 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
         concepts.update(_CASH_CONCEPTS)
     if metric == LIABILITIES_FIELD:
         concepts.update(_BALANCE_CONCEPTS)
+    if metric in PROFIT_MARGIN_FIELDS:
+        concepts.update(name for values in _PROFIT_TAGS[PROFIT_MARGIN_FIELDS[metric]].values() for name in values)
     limit = _WIDE_ISSUER_LIMIT if expanded else _ISSUER_LIMIT
     scope = {} if industry_code is None else {"industry": (industry_code, *industry_window(now))}
     try:
@@ -282,10 +298,8 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
     direction = 1 if metric == LIABILITIES_FIELD else -1
     rows.sort(key=lambda item: (direction * item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
     version = "sec-reported-screen-v1"
-    if metric == LIABILITIES_FIELD:
-        version = "sec-reported-screen-v6"
-    elif metric == MARGIN_CHANGE_FIELD:
-        version = "sec-reported-screen-v5"
+    if metric in EXTENDED_SCREEN_FIELDS:
+        version = next(f"sec-reported-screen-v{key}" for key, fields in EXTENDED_SCREEN_VERSIONS.items() if metric in fields)
     elif industry_code is not None:
         version = "sec-reported-screen-v4"
     elif criteria is not None:

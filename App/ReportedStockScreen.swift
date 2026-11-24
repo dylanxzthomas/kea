@@ -160,9 +160,13 @@ struct ReportedStockScreenView: View {
                     switch shown.1 {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
-                        SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
-                        if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
-                        includedResults()
+                        if let receipt = includedScreen {
+                            results(receipt, included: true)
+                        } else {
+                            SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
+                            if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
+                            includedResults()
+                        }
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -299,6 +303,8 @@ struct ReportedStockScreenView: View {
                         } else {
                             figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
                             figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                            figure("Gross profit", row.grossProfit, unit: row.unit)
+                            figure("Net income", row.netIncome, unit: row.unit)
                         }
                         if let before = row.previousEnd {
                             figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
@@ -325,6 +331,7 @@ struct ReportedStockScreenView: View {
                     .padding(.top, 6)
                 } label: {
                     Text("Figures and source")
+                        .accessibilityIdentifier("screen.figures.\(row.listing.id)")
                 }
                 .font(.kea(.footnote, weight: .medium))
             }

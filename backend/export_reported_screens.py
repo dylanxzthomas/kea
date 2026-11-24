@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from .market_history import MarketHistory
 from .owner_industry import INDUSTRY_CLASSIFICATION_SOURCE, SECIndustryIndex
 from .owner_listings import OwnerSECListings, _clock
-from .owner_stock_screen import LIABILITIES_FIELD, GrowthAndMargin, read_reported_screen, supported_screen
+from .owner_stock_screen import LIABILITIES_FIELD, PROFIT_MARGIN_FIELDS, GrowthAndMargin, read_reported_screen, supported_screen
 from .research_api import utc_now
 
 
@@ -42,7 +42,8 @@ def main():
         parser.error("A verified cached SEC listings catalog is required.")
     archive = MarketHistory(database)
     screens = []
-    for metric in ("revenue_growth", "operating_margin", "operating_margin_change", "cash_flow_margin", "free_cash_flow_margin", LIABILITIES_FIELD):
+    for metric in ("revenue_growth", "operating_margin", "operating_margin_change", "cash_flow_margin",
+                   "free_cash_flow_margin", LIABILITIES_FIELD, *PROFIT_MARGIN_FIELDS):
         for period in ("quarterly", "annual"):
             if not supported_screen(metric, period, expanded=True):
                 continue

@@ -82,6 +82,8 @@ Set `Kea-Stock-Screen: 5` with `metric=operating_margin_change` and choose `peri
 
 Set `Kea-Stock-Screen: 6` for `liabilities_to_assets` and either fiscal period. The optional `industry` applies before ranking. The `sec-reported-screen-v6` result's `reported_assets` and `reported_liabilities` are decimal strings from the same accession, reporting-date balance sheet, accounting basis and currency. The `period_end` is the statement date. The `percent` equals liabilities divided by assets times 100. Liabilities can be zero or exceed assets. Results rank lowest ratio first. Missing or ambiguous operands exclude the issuer.
 
+Set `Kea-Stock-Screen: 7` for `gross_margin` or `net_margin`, either fiscal period, and optional `industry`. The `sec-reported-screen-v7` row includes either `reported_gross_profit` or `reported_net_income` from the same accession, currency, accounting basis and period as revenue. The numerator may be negative. The response excludes rows that lack matching operands and ranks the reported percentage highest first.
+
 ## Private annual DCF reference
 
 `GET /owner/v1/valuation-reference?symbol=AAPL&cik=0000320193` reads a retained annual reference for the exact curated SEC issuer. `sec-valuation-reference-v1` binds `symbol`, `cik` and `status`. `available` contains a `report`; `not_covered` and `unavailable` contain `report: null`. A ticker with the wrong issuer returns 404. The current layouts cover Apple, NVIDIA, Microsoft and both listed Alphabet share classes.

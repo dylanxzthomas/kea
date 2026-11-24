@@ -119,7 +119,7 @@ import Foundation
 
         let includedData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-screens.json"))
         let included = IncludedReportedScreens.validatedArchive(includedData, now: .now)
-        precondition(included.count == 14)
+        precondition(included.count == 18)
         for period in ReportedScreenPeriod.allCases {
             let screen = IncludedReportedScreens.screen(metric: .liabilitiesToAssets, period: period, criteria: nil, in: included)!
             try screen.validate(metric: .liabilitiesToAssets, period: period, now: .now)
@@ -155,6 +155,20 @@ import Foundation
         let from = OwnerFilingCheckValidator.timestamp(quarter.oldestPeriodEnd, dateAllowed: true)!
         let checkedAt = OwnerFilingCheckValidator.timestamp(quarter.asOf)!
         precondition(!old.validate(metric: quarter.metric, period: quarter.period, minimumDay: from, asOf: checkedAt, criteria: nil))
+
+        let gross = included.first { $0.metric == .grossMargin && $0.period == .quarterly }!
+        let astera = gross.results.first { $0.listing.symbol == "ALAB" }!
+        precondition(gross.schemaVersion == "sec-reported-screen-v7" && astera.grossProfit == 422_752_000
+                     && astera.reportedRevenue == 584_899_000 && astera.accession == "0001736297-26-000045")
+        let profit = included.first { $0.metric == .netMargin && $0.period == .quarterly }!
+        let irenLoss = profit.results.first { $0.listing.id == iren.listing.id }!
+        precondition(irenLoss.netIncome == -263_000_000 && irenLoss.reportedRevenue == 228_000_000
+                     && irenLoss.signedRate == Decimal(string: "-115.350877"))
+        var wrongMetric = irenLoss
+        wrongMetric.reportedGrossProfit = "-263000000"
+        let recent = OwnerFilingCheckValidator.timestamp(profit.oldestPeriodEnd, dateAllowed: true)!
+        let asOf = OwnerFilingCheckValidator.timestamp(profit.asOf)!
+        precondition(!wrongMetric.validate(metric: .netMargin, period: .quarterly, minimumDay: recent, asOf: asOf, criteria: nil))
 
         let industryData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-industries.json"))
         let industries = IncludedReportedScreens.validatedIndustries(industryData, in: included)!

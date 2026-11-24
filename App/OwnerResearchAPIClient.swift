@@ -286,18 +286,13 @@ final class OwnerResearchAPIClient {
             query.append(.init(name: "industry", value: industry))
         }
         do {
-            let schema: String
-            switch metric {
-            case .operatingMarginChange: schema = "5"
-            case .liabilitiesToAssets: schema = "6"
-            default: schema = industry == nil ? (criteria == nil ? "2" : "3") : "4"
-            }
+            let schema = metric.screenVersion ?? (industry == nil ? (criteria == nil ? "2" : "3") : "4")
             let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: query,
                                                                                    headers: ["Kea-Stock-Screen": schema])
             try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria, industry: industry)
             return receipt
-        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || metric == .operatingMarginChange
-            || metric == .liabilitiesToAssets || criteria != nil || industry != nil {
+        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || metric.screenVersion != nil
+            || criteria != nil || industry != nil {
             return nil
         }
     }

@@ -55,6 +55,32 @@ class ReportedStockScreenTests(unittest.TestCase):
     def _route(self, metric, period="quarterly"):
         return STOCK_SCREEN_ROUTE + f"?metric={metric}&period={period}"
 
+    def test_gross_and_net_margins_filter_industry_and_require_same_filing(self):
+        index = SECIndustryIndex(self.archive.database)
+        for cik, scope, revenue, gross, net in [(PLTR, "7372", 100, 70, -20), (BRK, "6331", 200, 90, 50),
+                                              (ASML, "7372", 80, 40, 30)]:
+            current = observation(cik, revenue)
+            correct = cik != ASML
+            profit = {**current, "accn": current["accn"] if correct else cik + "-26-000002"}
+            self._retain(cik, us_gaap={REVENUE: {"units": {"USD": [current]}},
+                                      "GrossProfit": {"units": {"USD": [{**profit, "val": gross}]}},
+                                      "NetIncomeLoss": {"units": {"USD": [{**profit, "val": net}]}}})
+            index.retain(cik, SimpleNamespace(payload={"cik": int(cik), "sic": scope, "sicDescription": f"Authored {scope}"},
+                                              retrieved_at=NOW, acquisition="network"), now=NOW)
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 7"]
+        gross = self._route("gross_margin")
+        self.assertEqual(request(self.owner, gross)[0], 400)
+        self.assertEqual(request(self.owner, self._route("operating_margin"), headers=headers)[0], 400)
+        status, report, _ = request(self.owner, gross + "&industry=7372", headers=headers)
+        self.assertEqual((status, report["schema_version"], report["industry_code"]), (200, "sec-reported-screen-v7", "7372"))
+        row, = report["results"]
+        self.assertEqual((row["revenue"], row["reported_gross_profit"], row["percent"]), ("100", "70", "70.000000"))
+        self.assertEqual(row["industry_assignment"]["code"], "7372")
+        net = request(self.owner, self._route("net_margin"), headers=headers)[1]
+        self.assertEqual([(row["listing"]["symbol"], row["reported_net_income"], row["percent"]) for row in net["results"]],
+                         [("BRK-B", "50", "25.000000"), ("PLTR", "-20", "-20.000000")])
+        self.assertTrue(all("reported_gross_profit" not in row for row in net["results"]))
+
     def test_industry_scope_composes_with_filed_criteria_and_keeps_original_assignment(self):
         index = SECIndustryIndex(self.archive.database)
         for cik, code, checked in [(PLTR, "7372", NOW), (BRK, "6331", NOW), (ASML, "7372", "2025-11-01T16:00:00Z"),
