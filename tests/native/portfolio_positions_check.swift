@@ -7,6 +7,7 @@ import Foundation
         let files = ResearchFileStore(directory: dir)
         try verifyActivity(files: ResearchFileStore(directory: dir.appendingPathComponent("activity")))
         try verifyAccountImport(files: ResearchFileStore(directory: dir.appendingPathComponent("multi-account")))
+        try verifyImportedValues(files: ResearchFileStore(directory: dir.appendingPathComponent("imported-values")))
         var book = PositionBook(files: files)
         precondition(book.positions.isEmpty && !book.loadError)
         let fractional = PortfolioPosition(symbol: "AAPL", shares: 2.5, averageCost: 100, currency: "USD")
@@ -446,6 +447,67 @@ import Foundation
 }
 
 private extension PortfolioPositionsCheck {
+    static func verifyImportedValues(files: ResearchFileStore) throws {
+        let directory: [ResearchCompany] = [
+            .init(symbol: "AAPL", name: "Apple", cik: "0000320193"),
+            .init(symbol: "NVDA", name: "NVIDIA", cik: "0001045810"),
+            .init(symbol: "TSM", name: "TSMC", cik: "0001046179")
+        ]
+        let csv = Data("""
+        Account,Symbol,Quantity,Average Cost,Current Value,Last Price,Currency
+        Taxable,AAPL,9,100,"$1,980.50",220,USD
+        Taxable,NVDA,2,50,300,150,USD
+        Retirement,AAPL,3,93,660,220,USD
+        Retirement,TSM,1,222,,240,USD
+        """.utf8)
+        let table = try HoldingsCSVMapping.parse(csv)
+        var mapping = HoldingsCSVMapping.suggest(table.header)
+        precondition(mapping.marketValue == nil && mapping.cost == 3)
+        mapping.marketValue = 4
+        let filesPerImport = UUID()
+        var book = PositionBook(files: files)
+        func reject(_ invalid: HoldingsCSVMapping.Mapping) throws {
+            do {
+                _ = try book.reviewAccounts(mapped: table, mapping: invalid, directory: directory, verified: [:])
+                fatalError("Accepted invalid imported market value mapping")
+            } catch is PositionsCSV.Issue { }
+        }
+        try reject(mapping)
+        mapping.valuationFileID = filesPerImport
+        mapping.valuationDay = "2024-02-30"
+        try reject(mapping)
+        mapping.valuationDay = "9999-12-31"
+        try reject(mapping)
+        mapping.valuationDay = "2024-02-29"
+        var wrongColumn = mapping
+        wrongColumn.marketValue = 5
+        try reject(wrongColumn)
+        wrongColumn = mapping
+        wrongColumn.cost = nil
+        wrongColumn.marketValue = 3
+        try reject(wrongColumn)
+        let review = try book.reviewAccounts(mapped: table, mapping: mapping, directory: directory, verified: [:])
+        precondition(book.positions.isEmpty)
+        try book.confirmAccounts(review, names: ["Taxable": "Checking valuation", "Retirement": "Other valuation"])
+        let saved = PositionBook(files: files)
+        precondition(!saved.loadError && saved.positions.count == 2)
+        precondition(PortfolioPosition.importedValues(saved.positions)["USD"] == .init(amount: 2280.50, day: "2024-02-29", fileID: filesPerImport))
+        precondition(PortfolioPosition.costs(saved.positions)["USD"] == 1000)
+        precondition(PortfolioPosition.marketValues(saved.positions, quotes: ["AAPL": (250, "USD")]).isEmpty)
+        precondition(PortfolioPosition.importedValues(saved.portfolios.flatMap(\.positions)).isEmpty)
+        var changed = saved.positions
+        changed[0].importedValue = .init(amount: 1980.50, day: "2024-02-29", fileID: UUID())
+        precondition(PortfolioPosition.importedValues(changed).isEmpty)
+        changed[0].importedValue = .init(amount: 1980.50, day: "2024-03-01", fileID: filesPerImport)
+        precondition(PortfolioPosition.importedValues(changed).isEmpty)
+        let export = try PositionsCSV.encode(saved.positions)
+        let roundTrip = try PositionsCSV.decode(export, directory: directory)
+        precondition(roundTrip.allSatisfy { $0.importedValue == nil })
+        let unmarked = try book.review(export, directory: directory)
+        try book.confirm(unmarked)
+        precondition(PortfolioPosition.importedValues(book.positions).isEmpty)
+    }
+
     static func verifyAccountImport(files: ResearchFileStore) throws {
         let directory = ResearchCompany.initial
         let csv = """

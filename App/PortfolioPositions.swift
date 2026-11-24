@@ -3,12 +3,36 @@ import Foundation
 import SwiftUI
 #endif
 
+struct ImportedPositionValue: Codable, Equatable {
+    let amount: Decimal
+    let day: String
+    let fileID: UUID
+
+    var valid: Bool { amount >= 0 && amount <= 1_000_000_000_000_000 && Self.validDay(day) }
+
+    static func day(for date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        formatter.timeZone = .current
+        return formatter.string(from: date)
+    }
+
+    static func validDay(_ day: String) -> Bool {
+        guard day.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil else { return false }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        guard let date = formatter.date(from: day) else { return false }
+        return formatter.string(from: date) == day
+    }
+}
+
 struct PortfolioPosition: Codable, Equatable, Identifiable {
     let symbol: String
     let shares: Decimal
     let averageCost: Decimal?
     let currency: String
     var listing: SECListing? = nil
+    var importedValue: ImportedPositionValue? = nil
     var id: String { symbol }
     var quoteID: String { listing?.id ?? symbol }
     var cost: Decimal? { averageCost.map { shares * $0 } }
@@ -19,6 +43,7 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
             && shares > 0 && shares <= 1_000_000_000
             && (averageCost.map { $0 >= 0 && $0 <= 1_000_000_000 } ?? true)
             && Self.currencies.contains(currency)
+            && (importedValue?.valid ?? true)
     }
 
     static let currencies = ["USD", "CAD", "EUR", "GBP", "JPY", "TWD", "CHF", "AUD", "HKD", "MXN"]
@@ -74,6 +99,20 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
                 total += result.market
             }
             return total
+        }
+    }
+
+    /// Sum only complete groups from one export and valuation day. Never mix these amounts with current quotes.
+    static func importedValues(_ positions: [Self]) -> [String: ImportedPositionValue] {
+        Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
+            guard let first = group.first?.importedValue else { return nil }
+            var total: Decimal = 0
+            for position in group {
+                guard let value = position.importedValue, value.valid, value.day == first.day,
+                      value.fileID == first.fileID else { return nil }
+                total += value.amount
+            }
+            return .init(amount: total, day: first.day, fileID: first.fileID)
         }
     }
 
@@ -199,6 +238,9 @@ enum HoldingsCSVMapping {
         var account: Int?
         var exchange: Int?
         var issuer: Int?
+        var marketValue: Int?
+        var valuationDay: String?
+        var valuationFileID: UUID?
         /// The one source account to import when the file has several.
         var accountFilter: String?
     }
@@ -321,7 +363,11 @@ enum HoldingsCSVMapping {
                                                          "transaction", "tradedate", "settledate", "settlementdate"]
     /// Headers that must never be read as a cost basis.
     private static let priceHeaders: Set<String> = ["lastprice", "currentprice", "price", "marketprice", "closingprice", "quote",
-                                                     "marketvalue", "currentvalue", "lastpricechange", "todaysgainlossdollar"]
+                                                     "marketvalue", "currentvalue", "positionvalue", "marketval", "lastpricechange", "todaysgainlossdollar"]
+    private static let nonValueHeaders: Set<String> = ["lastprice", "currentprice", "price", "marketprice", "closingprice", "quote",
+                                                        "lastpricechange", "todaysgainlossdollar", "averagecost", "costbasis",
+                                                        "averagecostbasis", "avgcost", "costbasispershare", "averagecostpershare",
+                                                        "costpershare", "totalcostbasis", "costbasistotal", "totalgainlossdollar"]
 
     /// Distinct source accounts in the mapped account column, in file order.
     static func accounts(_ table: Table, mapping: Mapping) -> [String] {
@@ -396,12 +442,22 @@ enum HoldingsCSVMapping {
         guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity else {
             throw Issue(message: "Choose the ticker and quantity columns.")
         }
-        let used = [symbolColumn, quantityColumn] + [mapping.cost, mapping.currency, mapping.account, mapping.exchange, mapping.issuer].compactMap { $0 }
+        let used = [symbolColumn, quantityColumn] + [mapping.cost, mapping.currency, mapping.account, mapping.exchange,
+                                                     mapping.issuer, mapping.marketValue].compactMap { $0 }
         guard used.allSatisfy({ $0 >= 0 && $0 < table.header.count }), Set(used).count == used.count else {
             throw Issue(message: "Each Kea field needs a different column.")
         }
         if let costColumn = mapping.cost, priceHeaders.contains(names[costColumn]) {
             throw Issue(message: "\(table.header[costColumn]) is a price or value column. Choose a cost basis column or leave Cost unset.")
+        }
+        if let valueColumn = mapping.marketValue {
+            guard !nonValueHeaders.contains(names[valueColumn]) else {
+                throw Issue(message: "Choose a column with the total market value of each position, such as Current Value.")
+            }
+            guard let day = mapping.valuationDay, ImportedPositionValue.validDay(day), day <= ImportedPositionValue.day(for: .now),
+                  mapping.valuationFileID != nil else {
+                throw Issue(message: "Choose and confirm the date shown on the report for these market values.")
+            }
         }
         if mapping.currency == nil {
             guard let fallback = mapping.defaultCurrency, PortfolioPosition.currencies.contains(fallback) else {
@@ -483,7 +539,14 @@ enum HoldingsCSVMapping {
             guard cost.map({ $0 <= 1_000_000_000 }) ?? true else { throw Issue(message: "Line \(line) needs an average cost from zero to one billion.") }
             let currency = mapping.currency.map { row[$0].uppercased() } ?? mapping.defaultCurrency ?? ""
             guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
-            positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing))
+            var position = PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing)
+            if let column = mapping.marketValue, let day = mapping.valuationDay, let file = mapping.valuationFileID, !row[column].isEmpty {
+                guard let value = numericField(row[column]), value >= 0, value <= 1_000_000_000_000_000 else {
+                    throw Issue(message: "Line \(line) needs a nonnegative market value written with a decimal point, or a blank value.")
+                }
+                position.importedValue = .init(amount: value, day: day, fileID: file)
+            }
+            positions.append(position)
         }
         guard allowEmpty || !positions.isEmpty || !unknown.isEmpty else {
             throw Issue(message: "No holdings were found in the chosen columns.")
@@ -2437,6 +2500,7 @@ struct PortfolioPositionsView: View {
                                 Text("Current · \(importSummary(old))").font(.kea(.footnote))
                             }
                             Text("Import · \(importSummary(row))").font(.kea(.footnote))
+                            ImportedHoldingValue(position: row)
                         }
                     }
                 }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
@@ -2640,6 +2704,7 @@ struct PortfolioPositionsView: View {
         let holdings = Dictionary(grouping: positions, by: \.currency)
         let costs = PortfolioPosition.costs(positions)
         let values = PortfolioPosition.marketValues(positions, quotes: quotedPrices)
+        let imported = PortfolioPosition.importedValues(positions)
         let context = isSample ? "sample" : (showsAll ? "all" : book.activeID)
         return VStack(alignment: .leading, spacing: 12) {
             ForEach(holdings.keys.sorted(), id: \.self) { currency in
@@ -2650,6 +2715,15 @@ struct PortfolioPositionsView: View {
                                                context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")")
                         if let cost {
                             Text("Unrealized gain/loss  \(money(value - cost, currency))").font(.kea(.subheadline)).monospacedDigit()
+                            Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                        }
+                    } else if let value = imported[currency] {
+                        PortfolioHeadlineValue(label: "Imported holdings value", text: money(value.amount, currency), value: value.amount,
+                                               context: "manual|\(context)|\(currency)|imported|\(value.fileID)")
+                        Text("From your CSV · \(ResearchDate.display(value.day))")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("portfolio.importedValue.\(currency)")
+                        if let cost {
                             Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         }
                     } else if let cost, showsAll {
@@ -2664,12 +2738,12 @@ struct PortfolioPositionsView: View {
                             .font(.display(.title2, weight: .regular))
                     }
                     if cost == nil {
-                        Text("Add the missing average costs to see \(currency) cost basis and gains.")
+                        Text("Add the missing average costs to see \(currency) cost basis.")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
             }
-            if !isSample && values.count < holdings.count {
+            if !isSample && holdings.keys.contains(where: { values[$0] == nil && imported[$0] == nil }) {
                 Text("Market value needs checked prices for all holdings in a currency.")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
@@ -2808,6 +2882,8 @@ struct PortfolioPositionsView: View {
                     Text("Unrealized gain/loss  \(money(change, position.currency))").font(.kea(.subheadline))
                 }
                 Text("\(money(quote.price, quote.currency)) per share · \(quote.attribution)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            } else if position.importedValue != nil {
+                ImportedHoldingValue(position: position)
             } else {
                 Text("Awaiting a \(position.currency) quote").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
@@ -2876,6 +2952,9 @@ private struct HoldingsMappingSheet: View {
     @State private var mapping: HoldingsCSVMapping.Mapping
     @State private var allAccounts = false
     @State private var issue: String?
+    @State private var valuationDate = Date.now
+    @State private var valuationDateConfirmed = false
+    @State private var valuationFileID = UUID()
     @State private var choices: [MatchID: [SECListing]]? = nil
     @State private var verified: [MatchID: SECListing] = [:]
     @State private var lookup: Task<Void, Never>?
@@ -2944,6 +3023,8 @@ private struct HoldingsMappingSheet: View {
             }
             .onChange(of: mapping) { _, _ in resetLookup() }
             .onChange(of: allAccounts) { _, _ in resetLookup() }
+            .onChange(of: valuationDate) { _, _ in resetLookup() }
+            .onChange(of: valuationDateConfirmed) { _, _ in resetLookup() }
             .onChange(of: owner.sessionID) { _, _ in resetLookup() }
             .onDisappear { lookup?.cancel() }
         }
@@ -2970,6 +3051,17 @@ private struct HoldingsMappingSheet: View {
             }
         } header: { Text("Columns in this file") } footer: {
             Text("Ticker and quantity are required. Average cost is optional. Kea can look up tickers to verify listings. Account names and financial values stay on this device.")
+        }
+        Section("Dated market values") {
+            column("Market value", selection: $mapping.marketValue, optional: true)
+                .accessibilityIdentifier("portfolio.csv.marketValue")
+            if mapping.marketValue != nil {
+                DatePicker("Date on report", selection: $valuationDate, in: ...Date.now, displayedComponents: .date)
+                    .accessibilityIdentifier("portfolio.csv.valueDate")
+                    .onChange(of: valuationDate) { _, _ in valuationDateConfirmed = false }
+                Toggle("This date matches the report", isOn: $valuationDateConfirmed)
+                    .accessibilityIdentifier("portfolio.csv.valueDateConfirmed")
+            }
         }
         if mapping.currency == nil {
             Section("Currency for this file") {
@@ -3008,6 +3100,11 @@ private struct HoldingsMappingSheet: View {
     }
 
     private func review() {
+        var mapping = self.mapping
+        if valuationDateConfirmed {
+            mapping.valuationDay = ImportedPositionValue.day(for: valuationDate)
+            mapping.valuationFileID = valuationFileID
+        }
         do {
             if allAccounts && HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 {
                 var byAccount: [String: [String: SECListing]] = [:]
@@ -3132,6 +3229,7 @@ private struct HoldingsAccountsReview: View {
                                         Text("\(cost.formatted(.currency(code: position.currency))) average cost")
                                             .font(.kea(.footnote)).monospacedDigit().foregroundStyle(Palette.muted)
                                     }
+                                    ImportedHoldingValue(position: position)
                                 }
                             }
                         } else {
@@ -3191,8 +3289,10 @@ private struct PositionEditor: View {
         guard let units = PortfolioPosition.input(shares, locale: locale) else { return nil }
         let cost = PortfolioPosition.input(price, locale: locale)
         guard price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cost != nil else { return nil }
+        let previous = placement != nil ? saved : existing
+        let imported = previous.flatMap { $0.shares == units && $0.currency == currency ? $0.importedValue : nil }
         let position = PortfolioPosition(symbol: ticker, shares: units, averageCost: cost, currency: currency,
-                                         listing: placement?.listing ?? existing?.listing)
+                                         listing: placement?.listing ?? existing?.listing, importedValue: imported)
         return position.valid ? position : nil
     }
 
@@ -3294,6 +3394,18 @@ private struct PositionEditor: View {
                 if placement != nil { portfolioID = initialPortfolio }
                 if let existing { load(existing) }
             }
+        }
+    }
+}
+
+private struct ImportedHoldingValue: View {
+    let position: PortfolioPosition
+
+    var body: some View {
+        if let value = position.importedValue {
+            let amount = value.amount.formatted(.number.precision(.fractionLength(2...4)))
+            Text("Imported value · \(position.currency) \(amount) · \(ResearchDate.display(value.day))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
         }
     }
 }
