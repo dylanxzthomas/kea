@@ -31,6 +31,23 @@ _METRICS = {
 
 def read_spotify_interim(filing, response, *, retrieved_at):
     """Bind columns to the actual 6-K period, retain the prior-year quarter, and discard YTD."""
+    year, suffix, published, url, rows = _validated_source(filing, response, retrieved_at)
+    amounts, start_suffix = _standalone_columns(rows, year, suffix)
+    digest = sha256(response.body).hexdigest()
+    result = {}
+    for metric, values in amounts.items():
+        result[metric] = [
+            {"value": format(value if metric == "diluted_eps" else value * 1_000_000, "f"),
+             "period_start": f"{period_year}-{start_suffix[:2]}-{start_suffix[2:]}",
+             "period_end": f"{period_year}-{suffix[:2]}-{suffix[2:]}",
+             "form": "6-K", "filed_at": published.date().isoformat(), "accession": filing.accession,
+             "filing_url": url, "source_sha256": digest, "source_retrieved_at": retrieved_at}
+            for period_year, value in zip((year, year - 1), values)
+        ]
+    return result
+
+
+def _validated_source(filing, response, retrieved_at):
     if not isinstance(filing, FilingIdentity) or filing.cik != SPOTIFY_LISTING.split(":")[0] or filing.form != "6-K":
         raise ValueError("An exact Spotify interim filing is required.")
     filename = filing.primary_filename
@@ -57,19 +74,45 @@ def read_spotify_interim(filing, response, *, retrieved_at):
     if not any("Spotify Technology S.A." in row and "in accordance with IAS 34 Interim Financial Reporting" in row
                and "presented in millions of Euros" in row for row in rows):
         raise ValueError("The original filing must establish the reporting basis and currency.")
-    amounts, start_suffix = _standalone_columns(rows, year, suffix)
-    digest = sha256(response.body).hexdigest()
-    result = {}
-    for metric, values in amounts.items():
-        result[metric] = [
-            {"value": format(value if metric == "diluted_eps" else value * 1_000_000, "f"),
-             "period_start": f"{period_year}-{start_suffix[:2]}-{start_suffix[2:]}",
-             "period_end": f"{period_year}-{suffix[:2]}-{suffix[2:]}",
-             "form": "6-K", "filed_at": published.date().isoformat(), "accession": filing.accession,
-             "filing_url": url, "source_sha256": digest, "source_retrieved_at": retrieved_at}
-            for period_year, value in zip((year, year - 1), values)
-        ]
-    return result
+    return year, suffix, published, url, rows
+
+
+def read_spotify_segment_mix(filing, response, *, retrieved_at):
+    """Bind the segment note and its restated prior year to the consolidated statement."""
+    year, suffix, published, url, rows = _validated_source(filing, response, retrieved_at)
+    amounts, start = _standalone_columns(rows, year, suffix)
+    month_day, _, cumulative = _MONTHS[suffix]
+    column_count = 2 if cumulative is None else 4
+    header = ("Key financial performance measures of the segments including revenue, cost of revenue, and gross profit, are as follows:",
+              f"Three months ended {month_day}," + (f" {cumulative} months ended {month_day}," if cumulative else ""),
+              " ".join([f"{year} {year - 1}"] * (column_count // 2)), "(in € millions)")
+    matches = [i + len(header) for i in range(len(rows)) if tuple(rows[i:i + len(header)]) == header]
+    if len(matches) != 1:
+        raise ValueError("The Spotify segments need a unique standalone period heading.")
+    table = rows[matches[0]:matches[0] + 13]
+    if (len(table) != 13 or table[0:12:4] != ["Premium", "Ad-Supported", "Consolidated"]
+            or "Prior period amounts have been reclassified to conform to current period presentation." not in table[12]):
+        raise ValueError("The same-basis Spotify segments and prior-year reclassification must be explicit.")
+    parts = {
+        key: tuple(_values(table[i], label, column_count) for i, label in enumerate(
+            ("Revenue", "Cost of revenue", "Gross profit"), start=base))
+        for key, base in (("premium", 1), ("ad_supported", 5), ("total", 9))
+    }
+    premium, advertising, total = parts.values()
+    if (any(p + a != t for p_component, a_component, t_component in zip(premium, advertising, total, strict=True)
+            for p, a, t in zip(p_component, a_component, t_component, strict=True))
+            or any(r - c != g for table in parts.values() for r, c, g in zip(*table, strict=True))
+            or total[0][:2] != amounts["revenue"] or total[2][:2] != amounts["gross_profit"]):
+        raise ValueError("The Spotify breakdown must reconcile against the original consolidated statement.")
+    periods = [
+        {"fiscal_year": y, "period_start": f"{y}-{start[:2]}-{start[2:]}", "period_end": f"{y}-{suffix[:2]}-{suffix[2:]}",
+         "total": str(int(total[0][i] * 1_000_000)),
+         "components": {"premium": str(int(premium[0][i] * 1_000_000)), "ad_supported": str(int(advertising[0][i] * 1_000_000))}}
+        for i, y in enumerate((year, year - 1))
+    ]
+    return {"kind": "spotify_segments", "unit": "EUR", "source_url": url, "accession": filing.accession,
+            "filed_at": published.date().isoformat(), "retrieved_at": retrieved_at, "source_sha256": sha256(response.body).hexdigest(),
+            "periods": periods, "fiscal_quarter": int(suffix[:2]) // 3}
 
 
 def _standalone_columns(rows, year, suffix):
@@ -145,7 +188,7 @@ def spotify_interim_metrics(captures):
             for key, (label, unit) in _METRICS.items()]
 
 
-def load_spotify_metrics(directory, filings, *, now):
+def _load_spotify_captures(directory, filings, *, now):
     manifest = directory / "receipts.json"
     if manifest.stat().st_size > 30_000:
         raise ValueError("The interim source manifest exceeds its size bound.")
@@ -163,4 +206,15 @@ def load_spotify_metrics(directory, filings, *, now):
         with (directory / filing.primary_filename).open("rb") as file:
             raw = file.read(MAX_STATEMENT_BYTES + 1)
         captures.append((filing, FetchResponse(200, raw, row["url"], row["content_type"]), row["checked"]))
+    return captures
+
+
+def load_spotify_metrics(directory, filings, *, now):
+    captures = _load_spotify_captures(directory, filings, now=now)
     return spotify_interim_metrics(captures), max((captured for _, _, captured in captures), key=_stamp)
+
+
+def load_spotify_revenue_mix(directory, filings, *, now):
+    captures = _load_spotify_captures(directory, filings, now=now)
+    filing, response, acquired = max(captures, key=lambda capture: capture[0].published_at)
+    return {"quarterly": read_spotify_segment_mix(filing, response, retrieved_at=acquired)}

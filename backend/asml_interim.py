@@ -1,5 +1,6 @@
 """Standalone ASML US GAAP quarters from original Form 6-K financial exhibits."""
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -32,6 +33,13 @@ _METRICS = {
     "net_income": ("Net income", "EUR"),
     "diluted_eps": ("Diluted EPS", "EUR/shares"),
 }
+
+
+@dataclass(frozen=True)
+class ASMLStatement:
+    quarterly_metrics: dict
+    quarterly_mix: dict
+    annual_mix: dict | None
 
 
 def _quarter_ends(submissions, confirmed, years):
@@ -150,7 +158,7 @@ def read_asml_statement(filing, bound, response, *, retrieved_at, ends):
                 or abs(a["net_income"] / a["shares"] - a["diluted_eps"]) > Decimal("0.007")):
             raise ValueError("The original ASML statement columns do not reconcile at printed precision.")
     digest = sha256(response.body).hexdigest()
-    return {
+    points = {
         key: [{"value": format(amount if key == "diluted_eps" else amount * 1_000_000, "f"),
                "period_start": start.isoformat(), "period_end": end.isoformat(),
                "form": "6-K", "filed_at": filing.published_at, "accession": filing.accession, "filing_url": url,
@@ -158,9 +166,28 @@ def read_asml_statement(filing, bound, response, *, retrieved_at, ends):
               for start, end, amount in zip(starts, dates[:2], values[key][:2], strict=True)]
         for key in _METRICS
     }
+    quarterly_mix = _revenue_mix(values, (0, 1), starts, dates[:2], filing, url, retrieved_at, digest, quarter)
+    annual_mix = None
+    if quarter == 4:
+        annual_mix = _revenue_mix(values, (2, 3), [date(end.year, 1, 1) for end in dates[2:]], dates[2:],
+                                  filing, url, retrieved_at, digest, None)
+    return ASMLStatement(points, quarterly_mix, annual_mix)
 
 
-def load_asml_metrics(directory, filings, submissions, *, now):
+def _revenue_mix(values, indices, starts, ends, filing, url, retrieved_at, digest, quarter):
+    periods = []
+    for i, start, end in zip(indices, starts, ends, strict=True):
+        systems, services, total = (int(values[key][i] * 1_000_000) for key in ("systems", "services", "revenue"))
+        if min(systems, services) < 0 or systems + services != total:
+            raise ValueError("The ASML revenue split does not exactly reconcile to reported net sales.")
+        periods.append({"fiscal_year": end.year, "period_start": start.isoformat(), "period_end": end.isoformat(),
+                        "total": str(total), "components": {"system_sales": str(systems), "service_and_upgrades": str(services)}})
+    return {"kind": "asml_net_sales", "unit": "EUR", "source_url": url, "accession": filing.accession,
+            "filed_at": filing.published_at, "retrieved_at": retrieved_at, "source_sha256": digest,
+            "periods": list(reversed(periods)), **({"fiscal_quarter": quarter} if quarter is not None else {})}
+
+
+def _load_asml_statements(directory, filings, submissions, *, now):
     manifest = directory / "receipts.json"
     if manifest.stat().st_size > 30_000:
         raise ValueError("The ASML source manifest exceeds its byte limit.")
@@ -173,7 +200,7 @@ def load_asml_metrics(directory, filings, submissions, *, now):
                  and item["document_url"].endswith("/" + _PRIMARY)}
     years = {date.fromisoformat(row["period_end"]).year - offset for row in rows for offset in (0, 1)}
     ends = _quarter_ends(submissions, confirmed, years)
-    result = {key: {} for key in _METRICS}
+    reports = []
     seen = set()
     for row in rows:
         filing = FilingIdentity(_CIK, row["accession"], "6-K", _PRIMARY, row["filed"])
@@ -192,8 +219,15 @@ def load_asml_metrics(directory, filings, submissions, *, now):
         with (root / selection.filename).open("rb") as exhibit:
             body = exhibit.read(bound.index_listed_bytes + 513)
         response = FetchResponse(200, body, row["exhibit_url"], row["exhibit_content_type"])
-        values = read_asml_statement(filing, bound, response, retrieved_at=row["exhibit_checked"], ends=ends)
-        for metric, points in values.items():
+        reports.append(read_asml_statement(filing, bound, response, retrieved_at=row["exhibit_checked"], ends=ends))
+    return reports
+
+
+def load_asml_metrics(directory, filings, submissions, *, now):
+    reports = _load_asml_statements(directory, filings, submissions, now=now)
+    result = {key: {} for key in _METRICS}
+    for report in reports:
+        for metric, points in report.quarterly_metrics.items():
             for point in points:
                 previous = result[metric].get(point["period_end"])
                 if previous is None or previous["filed_at"] < point["filed_at"]:
@@ -203,4 +237,11 @@ def load_asml_metrics(directory, filings, submissions, *, now):
     return ([{"id": key, "label": label, "unit": unit, "accounting_basis": "US GAAP",
               "points": [result[key][end] for end in sorted(result[key], reverse=True)]}
              for key, (label, unit) in _METRICS.items()],
-            max((row["exhibit_checked"] for row in rows), key=_stamp))
+            max((report.quarterly_mix["retrieved_at"] for report in reports), key=_stamp))
+
+
+def load_asml_revenue_mix(directory, filings, submissions, *, now):
+    statements = _load_asml_statements(directory, filings, submissions, now=now)
+    latest = lambda reports: max(reports, key=lambda report: report["periods"][0]["period_end"], default=None)
+    return {"quarterly": latest(report.quarterly_mix for report in statements),
+            "annual": latest(report.annual_mix for report in statements if report.annual_mix is not None)}

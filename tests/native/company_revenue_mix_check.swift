@@ -256,6 +256,22 @@ final class RevenueMixStubProtocol: URLProtocol {
         let wrongAmount = Data(String(decoding: bundled, as: UTF8.self).replacingOccurrences(of: "11257000000", with: "11257000001").utf8)
         precondition(IncludedListedRevenueMix.verified(wrongAmount, for: hpe, now: sourceDay)?.quarterly == nil)
 
-        print("Company revenue mix passed the verified HPE segments, Analog Devices end markets, request headers and identity rejections.")
+        let asml = SECListing(symbol: "ASML", name: "ASML Holding", cik: "0000937966", exchange: "Nasdaq")
+        let asmlReports = IncludedListedRevenueMix.verified(bundled, for: asml, now: sourceDay)!
+        precondition(asmlReports.quarterly?.unit == "EUR" && asmlReports.annual?.unit == "EUR")
+        precondition(asmlReports.quarterly?.periods[0].value(.systemSales) == 8_373_200_000)
+        precondition(asmlReports.annual?.periods[0].value(.serviceAndUpgrades) == 8_193_000_000)
+        precondition(asmlReports.quarterly?.sourceUrl.hasSuffix("/financial_statementsxusx.htm") == true)
+        precondition(asmlReports.annual?.sourceUrl.hasSuffix("/financialstatementsusgaa.htm") == true)
+        let spotify = SECListing(symbol: "SPOT", name: "Spotify", cik: "0001639920", exchange: "NYSE")
+        let spotifyReports = IncludedListedRevenueMix.verified(bundled, for: spotify, now: sourceDay)!
+        precondition(spotifyReports.annual == nil && spotifyReports.quarterly?.unit == "EUR")
+        precondition(spotifyReports.quarterly?.periods.map { $0.value(.premium) } == [4_487_000_000, 3_835_000_000])
+        precondition(spotifyReports.quarterly?.periods[0].value(.adSupported) == 482_000_000)
+        precondition(spotifyReports.quarterly?.kind.basisNote?.contains("reclassifies") == true)
+        let wrongCurrency = Data(String(decoding: bundled, as: UTF8.self).replacingOccurrences(of: "\"EUR\"", with: "\"USD\"").utf8)
+        precondition(IncludedListedRevenueMix.verified(wrongCurrency, for: spotify, now: sourceDay) == nil)
+
+        print("Company revenue mix passed the verified reports, currency, request headers and identity rejections.")
     }
 }

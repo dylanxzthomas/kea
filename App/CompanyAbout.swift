@@ -126,9 +126,45 @@ struct CompanyAboutProfile {
                             sourceTitle: "UiPath FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000012/path-20260131.htm"),
         "0001753539": .init(text: "BlackSky began trading under its current ticker after its 2021 merger with a subsidiary of Osprey Technology Acquisition Corp.",
                             sourceTitle: "BlackSky FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1753539/000175353926000032/bksy-20251231.htm"),
+        "0000937966": .init(text: "Philips and ASMI founded ASML in 1984 in the Netherlands. Its first system transferred chip designs onto silicon one section at a time.",
+                            sourceTitle: "ASML corporate history", sourceURL: "https://www.asml.com/en/company/about-asml/history"),
+        "0001639920": .init(text: "Spotify was founded in 2006 and launched its streaming service in 2008. It later added podcasts and audiobooks.",
+                            sourceTitle: "Spotify corporate timeline", sourceURL: "https://newsroom.spotify.com/spotify-timeline/"),
     ]
 
     private static let listedProfiles: [String: Self] = [
+        "0000937966:ASML:Nasdaq": .init(
+            cik: "0000937966",
+            whatItDoes: "ASML makes machines that use light to print tiny patterns onto silicon wafers, a key step in making computer chips.",
+            howItMakesMoney: ["Sells lithography systems for chip factories, along with machines and software that measure and inspect chip patterns.",
+                              "Earns service and upgrade revenue from systems that customers already use."],
+            operations: [.init(label: "Lithography technologies", value: "Extreme ultraviolet (EUV) and deep ultraviolet (DUV)")], listing: [],
+            report: "ASML FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/937966/000162828026011378/asml-20251231.htm",
+            whoPays: ["Chip foundries and logic and memory chip manufacturers buy the systems and related services."],
+            currentFocus: .init(text: "ASML says it is exploring whether to expand its 2028 production capacity further and is using equipment upgrades to help customers process more wafers.",
+                                report: "ASML Q3 2026 SEC earnings exhibit",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/937966/000162828026065813/pressreleasefinancialresul.htm",
+                                dated: .filed("2026-10-14")),
+            customerConcentration: .init(period: "Year ended Dec 31, 2025",
+                                         facts: [.init(label: "Largest customer", value: "23.9% of net sales")],
+                                         sourceTitle: "ASML annual report · Customer concentration",
+                                         sourceURL: "https://ourbrand.asml.com/m/8ab959d4926657b/original/asml-2025-annual-report-strategic-report-section.pdf")
+        ),
+        "0001639920:SPOT:NYSE": .init(
+            cik: "0001639920",
+            whatItDoes: "Spotify runs a streaming service for music, podcasts and audiobooks.",
+            howItMakesMoney: ["Charges for Premium subscriptions. Subscription revenue depends on the number of subscribers and what each plan costs.",
+                              "Sells audio, video and display advertising directly and through advertising marketplaces."],
+            operations: [.init(label: "Reported segments", value: "Premium and Ad-Supported")], listing: [],
+            report: "Spotify FY2025 Form 20-F", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1639920/000162828026006874/ck0001639920-20251231.htm",
+            whoPays: ["Listeners pay for Premium. Brands and advertising agencies pay for advertising."],
+            currentFocus: .init(text: "Spotify expanded its program that lets eligible podcast creators earn revenue and announced a program to help emerging artists build an audience.",
+                                report: "Spotify Q3 2026 earnings update",
+                                sourceURL: "https://newsroom.spotify.com/2026-10-22/spotify-q3-2026-earnings/",
+                                dated: .filed("2026-10-22"))
+        ),
         "0000316709:SCHW:NYSE": .init(
             cik: "0000316709",
             whatItDoes: "Schwab provides brokerage, banking, investment advice and account services for independent financial advisers.",

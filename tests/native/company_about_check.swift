@@ -149,7 +149,7 @@ import Foundation
 
         let listed = [("ADI", "0000006281", "Nasdaq", "converters"), ("MDB", "0001441816", "Nasdaq", "usage of Atlas"),
                       ("DELL", "0001571996", "NYSE", "servers"), ("HPE", "0001645590", "NYSE", "GreenLake"),
-                      ("ZS", "0001713683", "Nasdaq", "subscriptions")]
+                      ("ZS", "0001713683", "Nasdaq", "subscriptions"), ("ASML", "0000937966", "Nasdaq", "lithography")]
         for (symbol, cik, exchange, model) in listed {
             let profile = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: exchange)!
             let prefix = "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/"
@@ -159,6 +159,12 @@ import Foundation
             precondition(profile.currentFocus?.sourceURL.hasPrefix(prefix) == true)
             precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Other") == nil)
         }
+        let asml = CompanyAboutProfile.lookup(listedSymbol: "ASML", cik: "0000937966", exchange: "Nasdaq")!
+        precondition(asml.customerConcentration?.facts.first?.value == "23.9% of net sales")
+        let spotify = CompanyAboutProfile.lookup(listedSymbol: "SPOT", cik: "0001639920", exchange: "NYSE")!
+        precondition(spotify.howItMakesMoney.first?.contains("Premium subscriptions") == true)
+        precondition(spotify.howItMakesMoney.last?.contains("advertising") == true && spotify.background != nil)
+        precondition(spotify.currentFocus?.sourceURL.hasPrefix("https://newsroom.spotify.com/") == true)
 
         print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }

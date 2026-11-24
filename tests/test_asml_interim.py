@@ -48,12 +48,16 @@ def statement():
 class ASMLInterimTests(unittest.TestCase):
     def test_small_fiscal_date_shift_preserves_exact_standalone_quarters(self):
         bound, document = statement()
-        result = read_asml_statement(FILING, bound, document, retrieved_at=NOW, ends=ENDS)
+        statement_result = read_asml_statement(FILING, bound, document, retrieved_at=NOW, ends=ENDS)
+        result = statement_result.quarterly_metrics
         self.assertEqual([r["value"] for r in result["revenue"]], ["7516000000.0", "11662000000.0"])
         self.assertEqual([r["value"] for r in result["diluted_eps"]], ["5.48", "12.93"])
         self.assertEqual([r["period_start"] for r in result["revenue"]], ["2025-06-30", "2026-06-29"])
         self.assertEqual([r["period_end"] for r in result["revenue"]], ["2025-09-28", "2026-09-27"])
         self.assertEqual({r["filing_url"] for r in result["revenue"]}, {bound.source_url})
+        self.assertEqual(statement_result.quarterly_mix["periods"][0]["components"],
+                         {"system_sales": "8373200000", "service_and_upgrades": "3288800000"})
+        self.assertIsNone(statement_result.annual_mix)
 
     def test_rejects_changed_exhibit_dates_units_and_reconciliation(self):
         bound, document = statement()

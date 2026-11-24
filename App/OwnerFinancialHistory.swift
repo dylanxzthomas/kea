@@ -242,6 +242,8 @@ struct OwnerFinancialHistory: Decodable {
             case government, commercial
             case subscriptions, professionalServices = "professional_services"
             case aiCloudServices = "ai_cloud_services", aiCloudLease = "ai_cloud_lease", bitcoinMining = "bitcoin_mining"
+            case systemSales = "system_sales", serviceAndUpgrades = "service_and_upgrades"
+            case premium, adSupported = "ad_supported"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -301,6 +303,10 @@ struct OwnerFinancialHistory: Decodable {
                 case .aiCloudServices: "AI Cloud Services"
                 case .aiCloudLease: "AI Cloud Lease"
                 case .bitcoinMining: "Bitcoin Mining"
+                case .systemSales: "System sales"
+                case .serviceAndUpgrades: "Service and upgrades"
+                case .premium: "Premium"
+                case .adSupported: "Ad-Supported"
                 }
             }
         }
@@ -318,6 +324,7 @@ struct OwnerFinancialHistory: Decodable {
             case irenAnnual = "iren_annual_revenue", irenQuarterly = "iren_quarterly_revenue"
             case analogDevicesMarkets = "analog_devices_end_markets"
             case hpeSegments = "hpe_segments"
+            case asmlNetSales = "asml_net_sales", spotifySegments = "spotify_segments"
 
             var title: String {
                 switch self {
@@ -327,8 +334,9 @@ struct OwnerFinancialHistory: Decodable {
                 case .businesses: "Revenue by business"
                 case .salesPlatforms: "Net revenue by platform"
                 case .amazonCategories: "Net sales by category"
-                case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments, .hpeSegments: "Revenue by segment"
-                case .crowdStrikeServices, .irenAnnual, .irenQuarterly: "Revenue by source"
+                case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments, .hpeSegments, .spotifySegments:
+                    "Revenue by segment"
+                case .crowdStrikeServices, .irenAnnual, .irenQuarterly, .asmlNetSales: "Revenue by source"
                 }
             }
 
@@ -343,6 +351,8 @@ struct OwnerFinancialHistory: Decodable {
                     "IREN reports these quarterly figures to the nearest million and shows lease revenue separately."
                 case .hpeSegments:
                     "The earnings release reports both years using its current segment structure."
+                case .spotifySegments:
+                    "Spotify moved some activities from Ad-Supported to Premium in 2026. The same filing reclassifies the prior-year quarter for comparison."
                 default: nil
                 }
             }
@@ -365,6 +375,8 @@ struct OwnerFinancialHistory: Decodable {
                 case .irenQuarterly: [.aiCloudServices, .aiCloudLease, .bitcoinMining]
                 case .analogDevicesMarkets: [.industrial, .automotive, .communications, .consumer]
                 case .hpeSegments: [.networking, .cloudAndAI, .corporateInvestments]
+                case .asmlNetSales: [.systemSales, .serviceAndUpgrades]
+                case .spotifySegments: [.premium, .adSupported]
                 }
             }
         }
@@ -394,6 +406,8 @@ struct OwnerFinancialHistory: Decodable {
 
         var sourceTitle: String {
             if [.analogDevicesMarkets, .hpeSegments].contains(kind) { return "Original earnings exhibit" }
+            if kind == .asmlNetSales { return "Original Form 6-K financial statements" }
+            if kind == .spotifySegments { return "Original Form 6-K segment note" }
             if fiscalQuarter == nil { return "Original 10-K revenue breakdown" }
             switch kind {
             case .products: return "Original earnings exhibit"
@@ -421,7 +435,7 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
-            guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments].contains(kind),
+            guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments].contains(kind),
                   let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }) else { return nil }
             return kind.components.compactMap { component -> (component: Component, value: Decimal)? in
                 guard let now = period.value(component), let before = prior.value(component), now > before else { return nil }
@@ -440,6 +454,8 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         private static let filings: [String: Filing] = [
+            "0000937966": .init(kind: .asmlNetSales, accession: "0001628280-26-003701", filename: "financialstatementsusgaa.htm",
+                                filedAt: "2026-01-28", periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31")], unit: "EUR"),
             "0000006281": .init(kind: .analogDevicesMarkets, accession: "0000006281-26-000087", filename: "adiq426exhibit991.htm", filedAt: "2026-11-24",
                                 periods: [(2026, "2025-11-02", "2026-10-31"), (2025, "2024-11-03", "2025-11-01")]),
             "0001645590": .init(kind: .hpeSegments, accession: "0001645590-26-000097", filename: "ex-991x11232026x8k.htm", filedAt: "2026-11-23",
@@ -467,6 +483,12 @@ struct OwnerFinancialHistory: Decodable {
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
+            "0000937966": .init(kind: .asmlNetSales, accession: "0001628280-26-065813", filename: "financial_statementsxusx.htm",
+                                filedAt: "2026-10-14", periods: [(2026, "2026-06-29", "2026-09-27"), (2025, "2025-06-30", "2025-09-28")],
+                                fiscalQuarter: 3, unit: "EUR"),
+            "0001639920": .init(kind: .spotifySegments, accession: "0001628280-26-066889", filename: "spot-20260930x6xk.htm",
+                                filedAt: "2026-10-22", periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")],
+                                fiscalQuarter: 3, unit: "EUR"),
             "0000006281": .init(kind: .analogDevicesMarkets, accession: "0000006281-26-000087", filename: "adiq426exhibit991.htm", filedAt: "2026-11-24",
                                 periods: [(2026, "2026-08-02", "2026-10-31"), (2025, "2025-08-03", "2025-11-01")], fiscalQuarter: 4),
             "0001645590": .init(kind: .hpeSegments, accession: "0001645590-26-000097", filename: "ex-991x11232026x8k.htm", filedAt: "2026-11-23",
@@ -503,7 +525,8 @@ struct OwnerFinancialHistory: Decodable {
                   (1...proof.periods.count).contains(periods.count),
                   kind != .marketPlatforms || periods.count == proof.periods.count,
                   kind != .salesPlatforms || periods.count == proof.periods.count,
-                  ![.analogDevicesMarkets, .hpeSegments].contains(kind) || (periods.count == proof.periods.count && sourceSha256?
+                  ![.analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments].contains(kind)
+                    || (periods.count == proof.periods.count && sourceSha256?
                     .range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil),
                   let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),
                   let filed = OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true), filed <= acquired else {
@@ -522,9 +545,9 @@ struct OwnerFinancialHistory: Decodable {
                 guard proof.periods.contains(where: { $0 == interval }), Set(period.components.keys) == expected,
                       let total = period.revenue, total > 0, amounts.count == expected.count,
                       unsigned.allSatisfy({ $0 >= 0 }),
-                      ![.salesPlatforms, .analogDevicesMarkets].contains(kind)
+                      ![.salesPlatforms, .analogDevicesMarkets, .asmlNetSales].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000") }),
-                      kind != .hpeSegments
+                      ![.hpeSegments, .spotifySegments].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000000") }),
                       kind == .marketPlatforms ? validPlatforms(period, total: total) : (amounts.reduce(Decimal.zero, +) == total && period.reportedGrowthPercent == nil) else {
                     throw OwnerResearchError.invalidResponse

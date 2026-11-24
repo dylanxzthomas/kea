@@ -879,7 +879,8 @@ struct RevenueMixSection: View {
                 if let driver = report.largestPlatformIncrease(for: period) {
                     let group = switch report.kind {
                     case .salesPlatforms: "platform"
-                    case .hpeSegments: "segment"
+                    case .hpeSegments, .spotifySegments: "segment"
+                    case .asmlNetSales: "category"
                     default: "end-market"
                     }
                     Text("\(driver.component.label) added \(format(driver.value)), the largest \(group) increase year over year.")
