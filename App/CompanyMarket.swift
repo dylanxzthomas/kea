@@ -123,6 +123,14 @@ struct MarketSnapshot: Equatable, Sendable {
         guard availability == .available else { return false }
         return price != nil || !points.isEmpty
     }
+
+    /// Price change between the first and last received bars, in percent units.
+    var chartChangePercent: Decimal? {
+        guard availability == .available, let first = points.first, let last = points.last,
+              first.time < last.time, first.price.value > 0, last.price.value > 0 else { return nil }
+        let change = (last.price.value / first.price.value - 1) * 100
+        return change.isNaN ? nil : change
+    }
 }
 
 struct MarketBenchmark: Equatable {

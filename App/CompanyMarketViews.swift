@@ -362,6 +362,9 @@ private struct MarketPriceChart: View {
                     .id(snapshot.ticker + snapshot.range.rawValue)
             } else if points.count >= 2 {
                 chart
+                if let change = snapshot.chartChangePercent, let first = points.first, let last = points.last {
+                    chartChange(change, from: first.time, through: last.time)
+                }
             } else {
                 Text("No \(snapshot.range.spoken) chart from this feed.").font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -432,6 +435,17 @@ private struct MarketPriceChart: View {
     }
 
     // MARK: Chart
+
+    private func chartChange(_ change: Decimal, from start: Date, through end: Date) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Chart change \(MarketFormat.percent(change))")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+            Text("\(MarketFormat.point(start, range: snapshot.range)) to \(MarketFormat.point(end, range: snapshot.range))")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("company.market.chartChange")
+    }
 
     private var chart: some View {
         let extremes = MarketScrub.extremes(points)

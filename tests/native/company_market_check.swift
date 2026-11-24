@@ -53,6 +53,8 @@ struct CompanyMarketCheck {
         check(full?.session == nil, "null session stays absent, nothing inferred")
         check(full?.points.count == 3 && full?.points[2].price.value == Decimal(string: "99.875"), "points exact")
         check(full?.hasDisplayablePrice == true, "available response is displayable")
+        check(full?.chartChangePercent.map { MarketFormat.percent($0, locale: us) } == "-0.22%",
+              "chart change uses displayed bars even when the latest trade rose")
         check(full.map { MarketFormat.money($0.price!, currency: "USD", locale: us) } == "$104.50", "money shows two decimals")
         check(MarketFormat.money(try! MarketDecimal("99.875"), currency: "USD", locale: us) == "$99.875", "money keeps delivered precision")
         check(full.map { MarketFormat.money($0.change!, currency: "USD", signed: true, locale: us) } == "+$4.50", "signed positive change")
@@ -68,8 +70,10 @@ struct CompanyMarketCheck {
         // Chart without a latest trade, and a latest trade without chart points.
         let chartOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),\#(points)"#))
         check(chartOnly?.price == nil && chartOnly?.points.count == 3 && chartOnly?.hasDisplayablePrice == true, "chart alone is displayable")
+        check(chartOnly?.chartChangePercent == full?.chartChangePercent, "chart change does not depend on a latest trade")
         let snapshotOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),"points":[]"#))
         check(snapshotOnly?.price != nil && snapshotOnly?.points.isEmpty == true && snapshotOnly?.hasDisplayablePrice == true, "latest trade alone is displayable")
+        check(snapshotOnly?.chartChangePercent == nil, "latest trade alone does not imply a chart change")
         let empty = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[]"#))
         check(empty?.hasDisplayablePrice == false, "nothing priced is not displayable")
 
