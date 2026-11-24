@@ -197,7 +197,7 @@ struct UpdatesView: View {
                     }
                 }
                 RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist",
-                                 excludesTransaction: CorporateTransaction.recent(in: transactionScope) != nil)
+                                 excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id)))
                     .accessibilityIdentifier("updates.includedHeadlines")
             }
         }

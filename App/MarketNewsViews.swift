@@ -25,6 +25,7 @@ struct MarketStory: Identifiable, Hashable {
     var otherListings: Set<String> = []
     var isIncluded = false
     var callReplay: URL? = nil
+    var transactionID: String? = nil
     var listedSymbols: Set<String> { otherListings.union([symbol]) }
     var publicationLabel: String {
         if let timestampKind {
@@ -161,16 +162,32 @@ enum IncludedIssuerNews {
               original: "https://pr.tsmc.com/english/news/3349"),
     ]
 
-    static func stories(now: Date) -> [MarketStory] { releases.compactMap { $0.story(now: now) } }
+    static func stories(now: Date, transactions: [CorporateTransaction] = []) -> [MarketStory] {
+        var stories = releases.compactMap { $0.story(now: now) }
+        if let index = stories.firstIndex(where: { $0.original?.absoluteString == transactionAnnouncement }) {
+            stories[index].transactionID = CorporateTransaction.crowdStrikeID
+        }
+        let additions = transactions.compactMap { item -> MarketStory? in
+            guard item.id != CorporateTransaction.crowdStrikeID,
+                  let date = OwnerFilingCheckValidator.timestamp(item.announcedOn, dateAllowed: true), date <= now else { return nil }
+            return .init(id: item.id, symbol: item.buyer.symbol, topic: .companyNews, headline: item.title,
+                         body: "", date: date, publisher: "Joint issuer announcement", original: item.buyer.exhibitUrl,
+                         publication: item.announcedOn, otherListings: [item.target.symbol], isIncluded: true, transactionID: item.id)
+        }
+        return (stories + additions).enumerated().sorted { first, next in
+            first.element.date == next.element.date ? first.offset < next.offset : first.element.date > next.element.date
+        }.map(\.element)
+    }
 
-    static func recent(watched: Set<String>, now: Date, limit: Int = 2, excludesTransaction: Bool = false) -> [MarketStory] {
+    static func recent(watched: Set<String>, now: Date, limit: Int = 2, transactions: [CorporateTransaction] = [],
+                       excludingTransactions: Set<String> = []) -> [MarketStory] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         guard limit > 0, !watched.isEmpty,
               let earliest = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) else { return [] }
-        return Array(stories(now: now).filter {
+        return Array(stories(now: now, transactions: transactions).filter {
             $0.date >= earliest && !watched.isDisjoint(with: $0.listedSymbols)
-                && (!excludesTransaction || $0.original?.absoluteString != transactionAnnouncement)
+                && ($0.transactionID.map { !excludingTransactions.contains($0) } ?? true)
         }.prefix(limit))
     }
 }
@@ -362,7 +379,10 @@ struct MarketNewsEntry: View {
             let checked = Set(newsroom?.sources.filter { $0.status == .available }.map(\.symbol) ?? [])
             let current = (disclosures ?? []) + headlines
             let reported = Set(current.map(\.id))
-            let archive = IncludedIssuerNews.stories(now: .now).filter { !checked.contains($0.symbol) && !reported.contains($0.id) }
+            let archive = IncludedIssuerNews.stories(now: .now, transactions: CorporateTransaction.included).filter {
+                ($0.transactionID != nil || !checked.contains($0.symbol)) && !reported.contains($0.id)
+                    && ($0.original.map { direct in !current.contains { $0.original == direct } } ?? true)
+            }
             let exact = IncludedListingWatchlist.listings(from: includedWatchlist)
             let listedFilings = includedFilings(companies: [], listings: exact, now: .now).filter { !reported.contains($0.id) }
             return MarketNewsSnapshot(stories: current + archive + listedFilings,
@@ -373,7 +393,8 @@ struct MarketNewsEntry: View {
     private func includedSnapshot(now: Date = .now) -> MarketNewsSnapshot {
         let exact = IncludedListingWatchlist.listings(from: includedWatchlist)
         let filings = includedFilings(companies: store.companies, listings: exact, now: now)
-        return MarketNewsSnapshot(stories: IncludedIssuerNews.stories(now: now) + filings, includedOnly: true)
+        let stories = IncludedIssuerNews.stories(now: now, transactions: CorporateTransaction.included)
+        return MarketNewsSnapshot(stories: stories + filings, includedOnly: true)
     }
 
     private func includedFilings(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [MarketStory] {
@@ -415,12 +436,13 @@ struct MarketNewsEntry: View {
 struct RecentIssuerNews: View {
     let symbols: Set<String>
     let detail: String
-    var excludesTransaction = false
+    var excludingTransactions: Set<String> = []
     @AppStorage("kea.market-news.live.read.v1") private var read = Data()
     @State private var opened: MarketStory?
 
     var body: some View {
-        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now, excludesTransaction: excludesTransaction)
+        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now, transactions: CorporateTransaction.included,
+                                               excludingTransactions: excludingTransactions)
         if !stories.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader(title: "Company news", detail: detail)
@@ -650,9 +672,8 @@ private struct MarketArticleView: View {
     private var isSECDisclosure: Bool { story.id.hasPrefix("sec:") }
 
     var body: some View {
-        if !isSample, story.original?.absoluteString == IncludedIssuerNews.transactionAnnouncement,
-           let transaction = CorporateTransaction.included {
-            CorporateTransactionPage(id: transaction.id)
+        if !isSample, let id = story.transactionID, CorporateTransaction.included.contains(where: { $0.id == id }) {
+            CorporateTransactionPage(id: id)
         } else {
             article
         }

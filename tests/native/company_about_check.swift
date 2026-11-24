@@ -166,6 +166,14 @@ import Foundation
         precondition(spotify.howItMakesMoney.last?.contains("advertising") == true && spotify.background != nil)
         precondition(spotify.currentFocus?.sourceURL.hasPrefix("https://newsroom.spotify.com/") == true)
 
+        let texasPacific = CompanyAboutProfile.lookup(listedSymbol: "TPL", cik: "0001811074", exchange: "NYSE")!
+        let eagleRock = CompanyAboutProfile.lookup(listedSymbol: "EROK", cik: "0002104882", exchange: "NYSE")!
+        precondition(texasPacific.source == .annual(periodEnd: "2025-12-31") && texasPacific.background?.text.contains("1888") == true)
+        precondition(eagleRock.source == .quarterly(periodEnd: "2026-09-30") && eagleRock.howItMakesMoney.first?.contains("caliche") == true)
+        precondition(eagleRock.currentFocus?.sourceURL == texasPacific.currentFocus?.sourceURL)
+        precondition(!texasPacific.whoPays.isEmpty && !eagleRock.whoPays.isEmpty)
+        precondition(CompanyAboutProfile.lookup(listedSymbol: "EROK", cik: "0001811074", exchange: "NYSE") == nil)
+
         print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }
 }

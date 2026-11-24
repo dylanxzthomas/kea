@@ -27,6 +27,12 @@ BUYER = Party("CRWD", "CrowdStrike", FilingIdentity("0001535527", "0001104659-26
 TARGET = Party("ZS", "Zscaler", FilingIdentity("0001713683", "0001193125-26-471211", "8-K",
                                                 "d115803d8k.htm", "2026-11-23"),
                ExhibitSelection("d115803dex991.htm", 4))
+TPL = Party("TPL", "Texas Pacific Land", FilingIdentity("0001811074", "0001193125-26-472518", "8-K",
+                                                        "d166244d8k.htm", "2026-11-23"),
+            ExhibitSelection("d166244dex991.htm", 4))
+EROCK = Party("EROK", "EagleRock", FilingIdentity("0002104882", "0001193125-26-470902", "8-K",
+                                                "d179845d8k.htm", "2026-11-23"),
+              ExhibitSelection("d179845dex991.htm", 2))
 
 _LIMIT = 256_000
 _DECIMAL = r"([0-9]{1,8}(?:\.[0-9]{1,6})?)"
@@ -61,18 +67,37 @@ def _agreement_ratio(text):
     return _one(rf"right to receive {_DECIMAL} fully paid and non-assessable shares of Class A common stock of Parent", text)
 
 
-def _read_original(documents, party):
+def _land_terms(text):
+    text = " ".join(text.split())
+    equity = _one(rf"implied equity value of approximately \${_DECIMAL} billion", text)
+    section = _one(r"TRANSACTION DETAILS (.+?) ADVISORS", text)
+    ratio = _one(rf"fixed ratio of {_DECIMAL} shares of New TPL common stock for each EagleRock Class A share", section)
+    value = _one(rf"TPL.s five-day VWAP as of November 20, 2026, the Exchange Ratio implies a value of approximately "
+                 rf"\${_DECIMAL} per EagleRock Class A share", section)
+    _one(r"expected to close in the (first half of 2027), subject to approval by EagleRock shareholders", section)
+    _one(r"(each outstanding share of TPL common stock would convert automatically into one share of New TPL common stock)", section)
+    if not all(Decimal(item) > 0 for item in (equity, ratio, value)):
+        raise ValueError("The announced equity value, ratio and price basis must all be positive.")
+    return equity, ratio, value
+
+
+def _land_agreement_ratio(text):
+    text = " ".join(text.split())
+    return _one(rf"shares of (?:New TPL|Holdco) Common Stock equal to {_DECIMAL} \(the .Exchange Ratio.\)", text)
+
+
+def _read_original(documents, party, *, terms_parser=_terms, agreement_parser=_agreement_ratio):
     bound = documents.fetch_index(party.filing, party.exhibit)
     response, received = documents._acquire(bound.source_url, published_at=party.filing.published_at, max_bytes=_LIMIT)
     if response.final_url != bound.source_url or _stamp(received) < _stamp(bound.index_retrieved_at):
         raise ValueError("The SEC exhibit does not match its original index receipt.")
     text, digest = _normalize_snapshot(response.body, response.content_type)
-    terms = _terms(text)
+    terms = terms_parser(text)
     primary_url = party.filing.document_url(party.filing.primary_filename)
     primary, primary_received = documents._acquire(primary_url, published_at=party.filing.published_at, max_bytes=_LIMIT)
     agreement, primary_digest = _normalize_snapshot(primary.body, primary.content_type)
     if (primary.final_url != primary_url or _stamp(primary_received) < _stamp(received)
-            or Decimal(_agreement_ratio(agreement)) != Decimal(terms[1])):
+            or Decimal(agreement_parser(agreement)) != Decimal(terms[1])):
         raise ValueError("The 8-K and joint exhibit do not establish the same original exchange terms.")
     return terms, {"symbol": party.symbol, "company": party.company, "cik": party.filing.cik,
                    "accession": party.filing.accession, "exhibit_url": bound.source_url, "index_url": bound.index_url,
@@ -92,11 +117,29 @@ def export(documents):
             "reported_implied_target_share_usd": implied, "expected_close": "Second half of CrowdStrike fiscal 2028"}
 
 
+def export_land(documents):
+    buyer_terms, buyer = _read_original(documents, TPL, terms_parser=_land_terms, agreement_parser=_land_agreement_ratio)
+    target_terms, target = _read_original(documents, EROCK, terms_parser=_land_terms, agreement_parser=_land_agreement_ratio)
+    if buyer_terms != target_terms:
+        raise ValueError("The two issuers' filed equity and exchange terms do not agree.")
+    equity, ratio, implied = buyer_terms
+    return {"schema_version": "sec-transaction-announcement-v1", "announced_on": TPL.filing.published_at,
+            "basis_day": "2026-11-20", "buyer": buyer, "target": target,
+            "reported_equity_billions_usd": equity, "buyer_shares_per_target_share": ratio,
+            "reported_implied_target_share_usd": implied, "expected_close": "First half of 2027",
+            "payment_security": "shares of New TPL common stock", "eligible_target_shares": "EagleRock Class A share",
+            "reference_price": "five_day_vwap",
+            "conditions": "EagleRock shareholder approval, the end of the U.S. antitrust waiting period and customary closing conditions.",
+            "additional_terms": "Each existing Texas Pacific Land share would also convert into one share of the new holding company."}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--transaction", choices=("crowdstrike-zscaler", "tpl-eaglerock"), default="crowdstrike-zscaler")
     args = parser.parse_args()
-    report = export(DocumentClient(os.environ.get("SEC_USER_AGENT", "")))
+    read = export if args.transaction == "crowdstrike-zscaler" else export_land
+    report = read(DocumentClient(os.environ.get("SEC_USER_AGENT", "")))
     args.output.write_text(json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
 
 

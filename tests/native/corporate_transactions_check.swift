@@ -8,7 +8,7 @@ import Foundation
         let deal = CorporateTransaction.decode(data, now: now)!
         precondition(deal.id == "sec-merger:0001535527:0001713683:2026-11-23")
         let posix = Locale(identifier: "en_US_POSIX")
-        precondition(deal.enterpriseValue == Decimal(string: "43.9", locale: posix)
+        precondition(deal.transactionValue == Decimal(string: "43.9", locale: posix)
                      && deal.exchangeRatio == Decimal(string: "1.135", locale: posix)
                      && deal.impliedValue == Decimal(string: "260.41", locale: posix))
         precondition(deal.matches(["0001535527"]) && deal.matches(["0001713683"]))
@@ -33,6 +33,16 @@ import Foundation
             let bytes = try JSONSerialization.data(withJSONObject: invalid)
             precondition(CorporateTransaction.decode(bytes, now: now) == nil)
         }
+        let landData = try Data(contentsOf: URL(filePath: CommandLine.arguments[2]))
+        let land = CorporateTransaction.decode(landData, now: now)!
+        precondition(land.id == "sec-merger:0001811074:0002104882:2026-11-23" && land.valueBasis == "equity value")
+        precondition(land.transactionValue == 3 && land.exchangeRatio == Decimal(string: "0.0831", locale: posix))
+        precondition(land.priceBasis == "five-day volume-weighted average share price")
+        precondition(land.matches(["0001811074"]) && land.matches(["0002104882"]) && !land.matches([deal.buyer.cik]))
+        var wrongLabel = try JSONSerialization.jsonObject(with: landData) as! [String: Any]
+        wrongLabel["reported_enterprise_billions_usd"] = "3.0"
+        let ambiguous = try JSONSerialization.data(withJSONObject: wrongLabel)
+        precondition(CorporateTransaction.decode(ambiguous, now: now) == nil)
         print("Transaction verified both SEC issuers, date basis, announced value, exchange ratio and exact watchlist scope.")
     }
 }

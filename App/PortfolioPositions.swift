@@ -1762,11 +1762,11 @@ struct PortfolioChangesSection: View {
     }
 
     var body: some View {
-        let showsTransaction = CorporateTransaction.recent(in: transactionIssuers) != nil
+        let transactions = CorporateTransaction.recent(in: transactionIssuers)
         VStack(alignment: .leading, spacing: 8) {
             if !owner.isConnected, !scope.isEmpty {
                 let included = recentIncludedFilings()
-                if !included.isEmpty || showsTransaction {
+                if !included.isEmpty || !transactions.isEmpty {
                     SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.")
                     CorporateTransactionEntry(issuers: transactionIssuers)
                     includedRows(included)
@@ -1810,7 +1810,7 @@ struct PortfolioChangesSection: View {
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
-            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", excludesTransaction: showsTransaction)
+            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", excludingTransactions: Set(transactions.map(\.id)))
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)

@@ -323,9 +323,9 @@ struct InvestorDigest {
             entry.id != transaction.id && !exactIDs.contains(entry.id) && (entry.source.map { !originals.contains($0) } ?? true)
         }
         let company = ResearchCompany(symbol: covered.symbol, name: covered.company, cik: covered.cik)
-        let billions = transaction.enterpriseValue.formatted(.number.locale(locale))
+        let billions = transaction.transactionValue.formatted(.number.locale(locale))
         let shares = transaction.exchangeRatio.formatted(.number.precision(.fractionLength(0...6)).locale(locale))
-        let detail = "The announcement gives an enterprise value of \(billions) billion US dollars and an exchange ratio of \(shares) \(transaction.buyer.company) shares per \(transaction.target.company) share. Closing requires shareholder and regulatory approvals."
+        let detail = "The announcement gives an \(transaction.valueBasis) of \(billions) billion US dollars and an exchange ratio of \(shares) \(transaction.issuedSecurity) per \(transaction.targetSecurity). Closing requires \(transaction.approvalConditions)"
         let event = Entry(id: transaction.id, day: transaction.announcedOn, company: company, title: transaction.title,
                           detail: detail, priority: -1, filing: nil, source: covered.formUrl, transactionID: transaction.id)
         return .init(entries: unique + [event])
@@ -1335,13 +1335,14 @@ struct InvestorDigestView: View {
     }
     private var digest: InvestorDigest? {
         let base = sourceDigest
-        guard !isSample, let transaction = CorporateTransaction.included else { return base }
+        guard !isSample else { return base }
         var issuers = Set(watched.map(\.cik) + includedListed.map(\.cik))
         issuers.formUnion(connectedListings?.compactMap(\.listing?.cik) ?? [])
         if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
         else { issuers.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik)) }
-        guard transaction.matches(issuers) else { return base }
-        return (base ?? .init(entries: [])).addingTransaction(transaction, issuers: issuers)
+        let transactions = CorporateTransaction.included.filter { $0.matches(issuers) }
+        guard !transactions.isEmpty else { return base }
+        return transactions.reduce(base ?? .init(entries: [])) { $0.addingTransaction($1, issuers: issuers) }
     }
 
     private var sourceDigest: InvestorDigest? {

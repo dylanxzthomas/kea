@@ -44,9 +44,16 @@ import Foundation
         precondition(reports.filter { watch.matches($0, watched: ["ZS"]) }.map(\.id) == [reports[0].id])
         let now = clock.date(from: "2026-11-24T12:00:00Z")!
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now).map(\.id) == [reports[0].id])
-        precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now, excludesTransaction: true).isEmpty)
-        precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, excludesTransaction: true).map(\.id) == [reports[1].id])
+        precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID]).isEmpty)
+        precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID]).map(\.id) == [reports[1].id])
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, limit: 1).count == 1)
+        let landBytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/corporate-transaction-eaglerock.json"))
+        let landNow = clock.date(from: "2026-11-25T01:00:00Z")!
+        let land = CorporateTransaction.decode(landBytes, now: landNow)!
+        let follow = IncludedIssuerNews.recent(watched: ["EROK", "TPL"], now: landNow, transactions: [land])
+        precondition(follow.count == 1 && follow[0].transactionID == land.id)
+        precondition(follow[0].original == land.buyer.exhibitUrl && follow[0].listedSymbols == ["TPL", "EROK"])
+        precondition(IncludedIssuerNews.recent(watched: ["EROK"], now: landNow, transactions: [land], excludingTransactions: [land.id]).isEmpty)
         precondition(IncludedIssuerNews.recent(watched: ["PLTR"], now: now).isEmpty)
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: clock.date(from: "2026-12-24T00:00:00Z")!).isEmpty)
         let beforeIPO = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-19T15:00:00Z")!)

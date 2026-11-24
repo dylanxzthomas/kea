@@ -14,7 +14,8 @@ def main():
         executable = Path(directory) / "check"
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", *SOURCES, "tests/native/corporate_transactions_check.swift", "-o", str(executable)],
                        cwd=ROOT, check=True, timeout=120)
-        subprocess.run([str(executable), "App/IncludedFinancials/corporate-transaction.json"],
+        subprocess.run([str(executable), "App/IncludedFinancials/corporate-transaction.json",
+                        "App/IncludedFinancials/corporate-transaction-eaglerock.json"],
                        cwd=ROOT, check=True, timeout=30)
 
 
