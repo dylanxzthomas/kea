@@ -93,6 +93,8 @@ flowchart TD
     ListedHistory --> IncludedPeer
     IncludedPeer --> ScreenIndustry
     IncludedPeer --> Evidence
+    ReportedScreen --> ComparisonPicker["Select two results with included annual figures"]
+    ComparisonPicker --> IncludedPeer
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio

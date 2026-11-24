@@ -1196,13 +1196,14 @@ private struct SECListingDCFLink: View {
 
 struct IncludedSECComparisonPage: View {
     let listing: SECListing
+    var suggestedPeer: SECListing? = nil
     @EnvironmentObject private var store: ResearchStore
 
     var body: some View {
         if store.mode != .demo, let canonical = IncludedReportedScreens.listing(id: listing.id),
-           !IncludedReportedScreens.annualMetrics(for: canonical).isEmpty {
+           IncludedReportedScreens.hasAnnualFigures(canonical) {
             ScrollView {
-                SECPeerComparisonSection(first: canonical)
+                SECPeerComparisonSection(first: canonical, suggestedPeer: exactPeer)
                     .padding(20).readableWidth()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -1213,12 +1214,20 @@ struct IncludedSECComparisonPage: View {
             RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included annual figures.")
         }
     }
+
+    private var exactPeer: SECListing? {
+        guard let suggestedPeer, let canonical = IncludedReportedScreens.listing(id: suggestedPeer.id),
+              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil,
+              IncludedReportedScreens.hasAnnualFigures(canonical) else { return nil }
+        return canonical
+    }
 }
 
 /// Compare this SEC listing with a peer from the included or connected listing directory.
 private struct SECPeerComparisonSection: View {
     let first: SECListing
     let firstReceipt: SECListingDetailReceipt?
+    let suggestedPeer: SECListing?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     /// The chosen peer per first stock, kept when sources open and close and when returning here.
@@ -1231,16 +1240,21 @@ private struct SECPeerComparisonSection: View {
     @State private var selectedEnd: Date?
     @State private var attempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
+    @State private var updatedPeer = false
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
     private enum PeerRead { case loading, missing, failed, loaded([SECListingDetailReceipt.Metric]) }
 
-    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil) {
+    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil) {
         self.first = first
         self.firstReceipt = firstReceipt
+        self.suggestedPeer = suggestedPeer
     }
 
-    private var peer: SECListing? { SECPeerSelection.decode(stored).peer(for: first) }
+    private var peer: SECListing? {
+        if !updatedPeer, let suggestedPeer { return suggestedPeer }
+        return SECPeerSelection.decode(stored).peer(for: first)
+    }
     private var included: Bool { firstReceipt == nil }
     private var firstMetrics: [SECListingDetailReceipt.Metric] {
         guard let firstReceipt else { return includedMetrics(first) }
@@ -1257,6 +1271,18 @@ private struct SECPeerComparisonSection: View {
         if let receipt = IncludedListedFinancialHistory.history(for: listing), !receipt.annualMetrics.isEmpty {
             return receipt.annualMetrics
         }
+        if let company = ResearchCompany.initial.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }),
+           let history = IncludedFinancialHistory.recent(for: company) {
+            let rows = (history.metrics + (history.supplementalMetrics ?? [])).compactMap { metric -> SECListingDetailReceipt.Metric? in
+                guard SECPeerComparison.metricOrder.contains(metric.id.rawValue), !metric.annual.isEmpty,
+                      let unit = metric.unit, let basis = metric.accountingBasis else { return nil }
+                let concept = ReportedRevenueConcept.required(for: listing.cik, metric: metric.id.rawValue)
+                guard concept.map({ metric.concept == $0.rawValue }) ?? true else { return nil }
+                return .init(id: metric.id.rawValue, label: metric.label, unit: unit, accountingBasis: basis,
+                             points: metric.annual, revenueConcept: concept)
+            }
+            if !rows.isEmpty { return rows }
+        }
         return IncludedReportedScreens.annualMetrics(for: listing)
     }
 
@@ -1264,6 +1290,7 @@ private struct SECPeerComparisonSection: View {
         var selection = SECPeerSelection.decode(stored)
         selection.peers[first.id] = listing
         if let data = try? JSONEncoder().encode(selection) { stored = data }
+        updatedPeer = true
         metricID = nil
         selectedEnd = nil
         peerSearchFocused = false

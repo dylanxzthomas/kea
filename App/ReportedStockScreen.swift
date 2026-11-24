@@ -18,6 +18,8 @@ struct ReportedStockScreenView: View {
     @State private var industryPicker = false
     @State private var scopedIndustry: String?
     @State private var includedFiling: ReportedStockScreenReceipt.Result?
+    @State private var choosingComparison = false
+    @State private var comparisonListings: [SECListing] = []
 
     init(originTab: AppTab, startingIndustry: String? = nil) {
         self.originTab = originTab
@@ -185,6 +187,20 @@ struct ReportedStockScreenView: View {
         .navigationTitle("Stock screener")
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
+        .toolbar {
+            if store.mode != .demo {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(choosingComparison ? "Cancel" : "Compare") {
+                        if choosingComparison { comparisonListings.removeAll() }
+                        choosingComparison.toggle()
+                    }
+                    .accessibilityIdentifier("screen.compare.toggle")
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if choosingComparison { comparisonBar }
+        }
         .refreshable {
             await loadIndustries(for: owner.sessionID)
             await fetch(request)
@@ -223,6 +239,53 @@ struct ReportedStockScreenView: View {
             ForEach(choices, id: \.self) { level in Text("\(level)%").tag(level) }
         }
         .pickerStyle(.menu)
+    }
+
+    private var comparisonBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if comparisonListings.isEmpty {
+                Text("Choose two stocks with annual figures.")
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+            } else {
+                HStack(spacing: 12) {
+                    ForEach(comparisonListings) { listing in
+                        Button { toggle(listing) } label: {
+                            Label(listing.symbol, systemImage: "xmark").font(.mono(.footnote, weight: .medium))
+                                .frame(minHeight: 40)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Palette.focus)
+                        .accessibilityLabel("Remove \(listing.symbol) from comparison")
+                    }
+                }
+            }
+            Button("Compare annual figures") {
+                guard comparisonListings.count == 2 else { return }
+                router.push(.includedSECComparisonPair(first: comparisonListings[0], second: comparisonListings[1]), in: originTab)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(comparisonListings.count != 2)
+            .accessibilityIdentifier("screen.compare.open")
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.canvas)
+    }
+
+    private func isSelected(_ listing: SECListing) -> Bool {
+        comparisonListings.contains { $0.id == listing.id }
+    }
+
+    private func canSelect(_ listing: SECListing) -> Bool {
+        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasAnnualFigures(listing)
+                                && !comparisonListings.contains { $0.cik == listing.cik })
+    }
+
+    private func toggle(_ listing: SECListing) {
+        if let index = comparisonListings.firstIndex(where: { $0.id == listing.id }) {
+            comparisonListings.remove(at: index)
+        } else if canSelect(listing), let canonical = IncludedReportedScreens.listing(id: listing.id) {
+            comparisonListings.append(canonical)
+        }
     }
 
     private var includedScreen: ReportedStockScreenReceipt? {
@@ -272,7 +335,8 @@ struct ReportedStockScreenView: View {
             Hairline()
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    openResult(row, included: included)
+                    if choosingComparison { toggle(row.listing) }
+                    else { openResult(row, included: included) }
                 } label: {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { issuer(row); Spacer(minLength: 16); score(row) }
@@ -283,6 +347,8 @@ struct ReportedStockScreenView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(choosingComparison && !canSelect(row.listing))
+                .accessibilityAddTraits(choosingComparison && isSelected(row.listing) ? .isSelected : [])
                 .accessibilityIdentifier("screen.company.\(row.listing.id)")
                 if let growth = row.growthRate, let margin = row.operatingMarginRate {
                     Text("\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin")
@@ -369,7 +435,12 @@ struct ReportedStockScreenView: View {
                 Text(metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate))
                     .font(.display(.title3, weight: .semibold)).monospacedDigit()
             }
-            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            if choosingComparison {
+                Image(systemName: isSelected(row.listing) ? "checkmark.square.fill" : "square")
+                    .font(.kea(.caption)).foregroundStyle(isSelected(row.listing) ? Palette.focus : Palette.muted).accessibilityHidden(true)
+            } else {
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
         }.fixedSize()
     }
 

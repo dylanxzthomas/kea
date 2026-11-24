@@ -176,6 +176,8 @@ enum IncludedReportedScreens {
         var seen = Set<String>()
         return archive.flatMap(\.results).map(\.listing).filter { seen.insert($0.id).inserted }
     }()
+    private static let annualListings = Set(archive.filter { $0.period == .annual && $0.criteria == nil }
+        .flatMap(\.results).map(\.listing.id))
     private static let industries: Industries? = {
         guard let url = Bundle.main.url(forResource: "Stock-industries", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -275,6 +277,8 @@ enum IncludedReportedScreens {
     static func listing(id: String) -> SECListing? {
         listings.first { $0.id == id }
     }
+
+    static func hasAnnualFigures(_ listing: SECListing) -> Bool { annualListings.contains(listing.id) }
 
     static func industryPeers(for listing: SECListing) -> SECIndustryPeers? {
         industryPeers(for: listing, industries: industries, in: archive)
