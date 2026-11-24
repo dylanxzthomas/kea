@@ -1546,7 +1546,6 @@ private struct LinkedBrokerageAccounts: View {
     /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
     var sample: BrokerageSample? = nil
     @Environment(\.dismiss) private var dismiss
-    @State private var showingSample = false
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
     @State private var state: LoadState = .loading
@@ -1612,7 +1611,7 @@ private struct LinkedBrokerageAccounts: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if sample != nil {
-                    SampleBanner(text: "Fictional sample accounts, positions, prices and balances. Not a linked brokerage.")
+                    SampleBanner(text: "Fictional sample accounts, positions, prices and balances.")
                 }
                 if sample == nil && !owner.isConnected {
                     Text("Connect Kea to read linked accounts.")
@@ -1654,10 +1653,6 @@ private struct LinkedBrokerageAccounts: View {
                 }
             }
         }
-        // A separate local presentation: closing it returns here with no selection, data or link kept.
-        .fullScreenCover(isPresented: $showingSample) {
-            NavigationStack { LinkedBrokerageAccounts(openCompany: nil, sample: BrokerageSample.demo) }
-        }
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
         // counts as success: the accounts are simply read again.
@@ -1688,10 +1683,12 @@ private struct LinkedBrokerageAccounts: View {
 
     /// Explore fictional accounts before linking a brokerage; offered only from the live view's unlinked states.
     @ViewBuilder private var sampleEntry: some View {
-        if sample == nil, BrokerageSample.demo != nil {
-            Button("Try sample accounts") { showingSample = true }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("brokerage.sample")
+        if sample == nil, let demo = BrokerageSample.demo {
+            NavigationLink {
+                LinkedBrokerageAccounts(openCompany: nil, sample: demo)
+            } label: { Text("Try sample accounts") }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("brokerage.sample")
         }
     }
 
@@ -2044,7 +2041,7 @@ private struct LinkedBrokerageAccounts: View {
             if let value = row.marketValue {
                 LabeledContent("Market value", value: markAmount(value)).monospacedDigit()
             } else {
-                Text(row.pricedLots == 0 ? "No price for this stock yet." : "Priced in \(row.pricedLots) of \(row.lots.count) accounts, so no total is shown.")
+                Text(row.pricedLots == 0 ? "No price for this stock yet." : "Market value unavailable · \(row.pricedLots) of \(row.lots.count) positions priced")
                     .font(.caption).foregroundStyle(Palette.muted)
             }
             if row.lots.count > 1 || row.accountCount > 1 {
