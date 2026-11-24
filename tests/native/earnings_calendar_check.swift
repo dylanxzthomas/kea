@@ -403,8 +403,9 @@ import Foundation
 
         let lam = histories["0000707549:LRCX:Nasdaq"]!.listing
         let lamCompany = ResearchCompany(symbol: lam.symbol, name: lam.name, cik: lam.cik)
-        let lamItems = IncludedListedEarnings.verified(earnings[lam.id]!, for: lam, now: now)
-        let lamReports = IssuerEarningsRelease.recent(for: lamCompany, history: nil, watch: nil, now: now, listedArchive: lamItems)
+        let lamCheckTime = ResearchDate.parse("2026-11-24T19:00:00Z")!
+        let lamItems = IncludedListedEarnings.verified(earnings[lam.id]!, for: lam, now: lamCheckTime)
+        let lamReports = IssuerEarningsRelease.recent(for: lamCompany, history: nil, watch: nil, now: lamCheckTime, listedArchive: lamItems)
         precondition(lamReports.map(\.revenue.current.periodEnd) == ["2026-09-27", "2026-06-28", "2026-03-29", "2025-12-28"])
         let september = lamReports[0]
         precondition(september.revenue.current.amountMillions == Decimal(string: "8219.418"))
