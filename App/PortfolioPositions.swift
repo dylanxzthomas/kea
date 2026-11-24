@@ -2546,7 +2546,10 @@ struct PortfolioPositionsView: View {
                 else { throw CocoaError(.fileWriteUnknown) }
             }
         }
-        .onAppear(perform: openQuickAdd)
+        .onAppear {
+            book = PositionBook()
+            openQuickAdd()
+        }
         .onChange(of: importRequested?.wrappedValue, initial: true) { _, requested in
             guard requested == true else { return }
             importRequested?.wrappedValue = false
