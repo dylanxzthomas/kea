@@ -67,7 +67,7 @@ _UNITS = re.compile(
 )
 _NVIDIA_UNITS = re.compile(r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, except per share data\)\Z", re.ASCII)
 _ENVELOPE = re.compile(
-    rb"\A<DOCUMENT>\r?\n<TYPE>(EX-99\.[12]|6-K)\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
+    rb"\A<DOCUMENT>\r?\n<TYPE>(EX-99\.[123]|6-K)\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
     rb"<FILENAME>([A-Za-z0-9_.-]{1,200})\r?\n<DESCRIPTION>[^<>\r\n]{1,200}\r?\n<TEXT>\r?\n"
 )
 _ENVELOPE_END = re.compile(rb"\r?\n</TEXT>\r?\n</DOCUMENT>(?:\r?\n)?\Z")

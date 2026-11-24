@@ -574,7 +574,8 @@ struct EarningsCalendarEvent: Identifiable {
                   }), let amount = Decimal(string: point.value, locale: Locale(identifier: "en_US_POSIX")),
                   amount > 0, let date = ResearchDate.parse(point.filedAt) else { return nil }
             let filing = receipt.filings.first { $0.accession == point.accession && $0.filedAt == point.filedAt && $0.form == point.form }
-            guard let source = listing.originalURL(filing?.documentUrl ?? point.filingUrl, accession: point.accession) else { return nil }
+            let sourceText = point.form == "6-K" ? point.filingUrl : filing?.documentUrl ?? point.filingUrl
+            guard let source = listing.originalURL(sourceText, accession: point.accession) else { return nil }
             let screenedChange = growth(period).flatMap { candidate -> Decimal? in
                 guard candidate.listing.id == listing.id, candidate.accession == point.accession,
                       candidate.filedAt == point.filedAt, candidate.form == point.form,
@@ -584,7 +585,7 @@ struct EarningsCalendarEvent: Identifiable {
                 return candidate.signedRate
             }
             // The foreign interim receipt already bound each column to the same original 6-K.
-            let change = screenedChange ?? sameFilingInterimGrowth(for: point, in: revenue, amount: amount)
+            let change = screenedChange ?? sameFilingInterimGrowth(for: point, in: revenue, amount: amount, listing: listing)
             let eps = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue
                 && $0.unit == "\(revenue.unit)/shares" && $0.accountingBasis == revenue.accountingBasis })?
                 .points.first { $0.accession == point.accession && $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd }
@@ -599,12 +600,15 @@ struct EarningsCalendarEvent: Identifiable {
     }
 
     private static func sameFilingInterimGrowth(for current: OwnerFinancialHistory.Point,
-                                               in revenue: SECListingDetailReceipt.Metric, amount: Decimal) -> Decimal? {
+                                               in revenue: SECListingDetailReceipt.Metric, amount: Decimal, listing: SECListing) -> Decimal? {
         guard current.form == "6-K", let year = Int(current.periodEnd.prefix(4)),
               let prior = revenue.points.first(where: { point in
-                  point.form == current.form && point.accession == current.accession && point.filingUrl == current.filingUrl
-                      && point.sourceSha256 == current.sourceSha256 && point.filedAt == current.filedAt
-                      && point.periodEnd == "\(year - 1)\(current.periodEnd.dropFirst(4))"
+                  guard point.form == current.form, point.accession == current.accession, point.filingUrl == current.filingUrl,
+                        point.sourceSha256 == current.sourceSha256, point.filedAt == current.filedAt else { return false }
+                  if listing.id == SECListingDetailReceipt.asmlListingID {
+                      return point.periodEnd.prefix(7) == "\(year - 1)\(current.periodEnd.dropFirst(4).prefix(3))"
+                  }
+                  return point.periodEnd == "\(year - 1)\(current.periodEnd.dropFirst(4))"
                       && point.periodStart == "\(year - 1)\(current.periodStart.dropFirst(4))"
               })?.decimal, prior > 0 else { return nil }
         return (amount - prior) / prior * 100

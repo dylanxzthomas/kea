@@ -174,6 +174,21 @@ import Foundation
             sourceSha256: spotifyRevenue.points[0].sourceSha256, sourceRetrievedAt: spotifyRevenue.points[0].sourceRetrievedAt)
         wrongSpotify.quarterlyMetrics = .init([.init(id: "revenue", label: "Revenue", unit: "EUR", accountingBasis: "IFRS", points: [badQuarter])])
         precondition(wrongSpotify.validatedQuarterlyMetrics(now: now).isEmpty)
+        let asml = listed[SECListingDetailReceipt.asmlListingID]!
+        let asmlQuarters = asml.validatedQuarterlyMetrics(now: now)
+        precondition(asmlQuarters.count == 5 && asmlQuarters.allSatisfy { $0.points.count == 8 && $0.accountingBasis == "US GAAP" })
+        let asmlRevenue = asmlQuarters.first { $0.id == "revenue" }!
+        let latestASML = asmlRevenue.points[0]
+        precondition(latestASML.decimal == 11_662_000_000 && latestASML.periodStart == "2026-06-29" && latestASML.periodEnd == "2026-09-27")
+        precondition(asmlRevenue.points[4].decimal == 7_516_000_000 && asmlRevenue.points[4].periodStart == "2025-06-30"
+                     && asmlRevenue.points[4].periodEnd == "2025-09-28" && asmlRevenue.points[4].sourceSha256 == latestASML.sourceSha256)
+        var wrongASML = asml
+        let asmlCover = OwnerFinancialHistory.Point(value: latestASML.value, periodStart: latestASML.periodStart,
+            periodEnd: latestASML.periodEnd, form: latestASML.form, filedAt: latestASML.filedAt, accession: latestASML.accession,
+            filingUrl: latestASML.filingUrl.replacingOccurrences(of: "financial_statementsxusx.htm", with: "form6-kquarterlyfilings.htm"),
+            sourceSha256: latestASML.sourceSha256, sourceRetrievedAt: latestASML.sourceRetrievedAt)
+        wrongASML.quarterlyMetrics = .init([.init(id: "revenue", label: "Revenue", unit: "EUR", accountingBasis: "US GAAP", points: [asmlCover])])
+        precondition(wrongASML.validatedQuarterlyMetrics(now: now).isEmpty)
         let sofi = listed["0001818874:SOFI:Nasdaq"]!
         let sofiRevenue = sofi.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         precondition(sofiRevenue.isNetRevenue && sofiRevenue.displayLabel == "Net revenue"

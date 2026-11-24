@@ -84,8 +84,8 @@ class ExhibitSelection:
         _filename(self.filename, html_only=True)
         if type(self.sequence) is not int or not 1 <= self.sequence <= 999:
             raise SourceDocumentError("An explicit positive SEC document sequence is required.")
-        if self.document_type != "EX-99.1":
-            raise SourceDocumentError("Only explicitly selected EX-99.1 HTML is supported.")
+        if self.document_type not in {"EX-99.1", "EX-99.3"}:
+            raise SourceDocumentError("The selected HTML exhibit type is unsupported.")
 
 
 @dataclass(frozen=True)
@@ -104,6 +104,13 @@ class IndexedDocument:
             raise SourceDocumentError("Typed parent and selection are required.")
         if self.filing.form == "424B4":
             raise SourceDocumentError("A 424B4 prospectus is supported only as its primary document, not an exhibit parent.")
+        if self.selection.document_type == "EX-99.3" and (
+            self.filing.cik != "0000937966" or self.filing.form != "6-K"
+            or self.filing.primary_filename != "form6-kquarterlyfilings.htm"
+            or self.selection.sequence != 4
+            or self.selection.filename not in {"financialstatementsusgaa.htm", "financial_statementsxusx.htm"}
+        ):
+            raise SourceDocumentError("The statement exhibit must be bound to ASML's original quarterly Form 6-K.")
         if self.source_url != self.filing.document_url(self.selection.filename) or self.index_url != self.filing.index_url:
             raise SourceDocumentError("Index descriptor URLs conflict with parent identity.")
         if not isinstance(self.index_raw_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", self.index_raw_sha256):
@@ -148,6 +155,8 @@ def validate_current_windows(windows: tuple[DocumentWindow, ...]) -> tuple[Docum
 def parse_exhibit_selection(value):
     if not isinstance(value, dict) or set(value) != {"filename", "sequence", "document_type"}:
         raise SourceDocumentError("source_document requires exactly filename, sequence and document_type.")
+    if value["document_type"] != "EX-99.1":
+        raise SourceDocumentError("Only explicitly selected EX-99.1 HTML is supported for source planning.")
     return ExhibitSelection(**value)
 
 
@@ -350,7 +359,7 @@ def _bound_link(href, *, filing, filename):
 
 def bind_exhibit(index_body: bytes, *, index_url: str, retrieved_at: str, content_type: str,
                  filing: FilingIdentity, selection: ExhibitSelection) -> IndexedDocument:
-    """Bind supplied index bytes to an explicit same-filing EX-99.1 selection."""
+    """Bind supplied index bytes to an explicit supported exhibit in the same filing."""
     from .documents import _decode_html, _reject_block_page, DocumentError
     if not isinstance(filing, FilingIdentity) or not isinstance(selection, ExhibitSelection):
         raise SourceDocumentError("Verified parent metadata and an explicit exhibit selection are required.")

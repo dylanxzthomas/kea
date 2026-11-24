@@ -323,6 +323,13 @@ import Foundation
         precondition(spotifyQuarter.filedFigures?.currency == "EUR" && spotifyQuarter.filedFigures?.basis == "IFRS"
                      && spotifyQuarter.filedFigures?.revenue == 4_969_000_000 && spotifyQuarter.filedFigures?.dilutedEPS == Decimal(string: "2.48"))
         precondition(spotifyQuarter.filedFigures?.changePercent.map { 16 < $0 && $0 < 17 } == true)
+        let asml = histories[SECListingDetailReceipt.asmlListingID]!
+        let asmlQuarter = EarningsCalendarEvent.latestFiledResult(asml, now: now) { _ in nil }!
+        precondition(asmlQuarter.periodEnd == "2026-09-27" && asmlQuarter.source?.absoluteString
+                     == "https://www.sec.gov/Archives/edgar/data/937966/000162828026065813/financial_statementsxusx.htm")
+        precondition(asmlQuarter.filedFigures?.currency == "EUR" && asmlQuarter.filedFigures?.basis == "US GAAP"
+                     && asmlQuarter.filedFigures?.revenue == 11_662_000_000 && asmlQuarter.filedFigures?.dilutedEPS == Decimal(string: "12.93"))
+        precondition(asmlQuarter.filedFigures?.changePercent.map { 55 < $0 && $0 < 56 } == true)
         let result = EarningsCalendarEvent.latestFiledResult(crowdStrike, now: now) { growth(crowdStrike, $0) }!
         precondition(result.kind == .filing && result.periodEnd == "2026-10-31" && result.filedFigures?.filedAt == "2026-11-23")
         precondition(result.exactListing == crowdStrike.listing && result.includedReport && result.result == nil)

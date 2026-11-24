@@ -613,7 +613,7 @@ private struct IncludedSECListingReader: View {
     var body: some View {
         let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
         let release = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd, now: .now)
-        let interim = listing.id == SECListingDetailReceipt.spotifyListingID
+        let interim = SECListingDetailReceipt.reportedInterimListingIDs.contains(listing.id)
             ? EarningsCalendarEvent.includedFiledResult(for: listing, now: .now) : nil
         let available = ReportedScreenPeriod.allCases.filter {
             ($0 == .quarterly && (release != nil || interim?.fiscalPeriod == "Fiscal quarter"))
@@ -707,7 +707,8 @@ private struct IncludedSECListingReader: View {
                 Text("Quarter ended \(ResearchDate.display(periodEnd)) · \(figures.basis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let source = event.source {
-                    CompactSECFilingLink(title: "Original Form 6-K", url: source)
+                    CompactSECFilingLink(title: listing.id == SECListingDetailReceipt.asmlListingID
+                                         ? "Original Form 6-K financial statements" : "Original Form 6-K", url: source)
                         .accessibilityIdentifier("company.included.originalInterim")
                 }
             }
