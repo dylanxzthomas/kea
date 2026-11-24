@@ -215,6 +215,10 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func treasuryReference() async throws -> TreasuryReference? {
+        try await optionalOwnerRead(path: "owner/v1/treasury-reference", query: [])
+    }
+
     func trailingFinancials(for company: ResearchCompany, listing: SECListing?) async throws -> SECTrailingFinancials? {
         var query = [URLQueryItem(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik)]
         if let listing {

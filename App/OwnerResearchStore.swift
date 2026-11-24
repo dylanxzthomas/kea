@@ -11,6 +11,7 @@ struct OwnerResearchLoaders {
     var extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)?
     var valuationReference: ((ResearchCompany) async throws -> SECValuationReference?)?
     var issuerDividends: ((ResearchCompany) async throws -> IssuerDividendSchedule?)?
+    var treasuryReference: (() async throws -> TreasuryReference?)?
     var trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
@@ -48,6 +49,7 @@ struct OwnerResearchLoaders {
         extendedFinancialHistory = { try await client.financialHistory(company: $0, depth: .extended) }
         valuationReference = { try await client.valuationReference(for: $0) }
         issuerDividends = { try await client.issuerDividends(for: $0) }
+        treasuryReference = { try await client.treasuryReference() }
         trailingFinancials = { try await client.trailingFinancials(for: $0, listing: $1) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
@@ -87,6 +89,7 @@ struct OwnerResearchLoaders {
          extendedFinancialHistory: ((ResearchCompany) async throws -> OwnerFinancialHistory)? = nil,
          valuationReference: ((ResearchCompany) async throws -> SECValuationReference?)? = nil,
          issuerDividends: ((ResearchCompany) async throws -> IssuerDividendSchedule?)? = nil,
+         treasuryReference: (() async throws -> TreasuryReference?)? = nil,
          trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
@@ -139,6 +142,7 @@ struct OwnerResearchLoaders {
         self.extendedFinancialHistory = extendedFinancialHistory
         self.valuationReference = valuationReference
         self.issuerDividends = issuerDividends
+        self.treasuryReference = treasuryReference
         self.trailingFinancials = trailingFinancials
         self.tsmQuarterReport = tsmQuarterReport
         self.antAnnualReport = antAnnualReport
@@ -637,6 +641,17 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate(company: company, now: now())
         return result
+    }
+
+    func readTreasuryReference() async throws -> TreasuryReference? {
+        try Task.checkCancellation()
+        guard isConnected, let load = loaders?.treasuryReference else { return nil }
+        let session = sessionID
+        let receipt = try await load()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        try receipt?.validate(now: now())
+        return receipt
     }
 
     func readTrailingFinancials(for company: ResearchCompany, listing: SECListing?) async throws -> SECTrailingFinancials? {

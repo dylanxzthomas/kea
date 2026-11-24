@@ -38,6 +38,7 @@ import Foundation
         precondition((try? read(envelope: ["status": "unavailable"])) == nil)
         let unavailable = try read(envelope: ["status": "unavailable", "report": NSNull()])
         precondition(unavailable.report == nil)
+        try verifyTreasury()
 
         let tsm = ResearchCompany.initial.first { $0.symbol == "TSM" }!
         let tsmOriginal = "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/0001628280-26-025362-index.htm"
@@ -69,5 +70,37 @@ import Foundation
             }
         }
         print("DCF reference checked for exact source, interval, currency and both formulas.")
+    }
+
+    private static func verifyTreasury() throws {
+        let body: [String: Any] = [
+            "schema_version": "fred-treasury-reference-v1", "series": "DGS10", "currency": "USD", "unit": "percent",
+            "source_url": "https://fred.stlouisfed.org/series/DGS10", "status": "available", "retrieved_at": "2026-11-23T21:30:00Z",
+            "source_sha256": String(repeating: "a", count: 64),
+            "observations": [["date": "2026-11-19", "percent": "4.81"], ["date": "2026-11-20", "percent": "4.72"]]
+        ]
+        func reference(_ changes: [String: Any] = [:]) throws -> TreasuryReference {
+            let bytes = try JSONSerialization.data(withJSONObject: body.merging(changes) { _, new in new })
+            let result = try ResearchJSON.decoder.decode(TreasuryReference.self, from: bytes)
+            try result.validate(now: now)
+            return result
+        }
+        let values = try reference().observations
+        precondition(values.last?.value == Decimal(string: "4.72"))
+        for mutation in [
+            ["series": "DGS2"], ["currency": "TWD"], ["source_sha256": "wrong"],
+            ["retrieved_at": "2026-11-24T21:30:00Z"], ["status": "unavailable"],
+            ["observations": [["date": "2026-11-21", "percent": "4.72"]]],
+            ["observations": [["date": "2026-11-20", "percent": "NaN"]]],
+            ["observations": [["date": "2026-11-18", "percent": "4.72"]]]
+        ] as [[String: Any]] {
+            precondition((try? reference(mutation)) == nil)
+        }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--treasury" {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+            let actual = try ResearchJSON.decoder.decode(TreasuryReference.self, from: bytes)
+            try actual.validate(now: .now)
+            precondition(actual.observations.last?.date == "2026-11-20" && actual.observations.last?.value == Decimal(string: "4.92"))
+        }
     }
 }

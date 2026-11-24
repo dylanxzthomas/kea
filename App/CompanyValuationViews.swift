@@ -1213,6 +1213,7 @@ struct CompanyDiscountedCashFlowView: View {
             }
             input("Annual cash flow growth (%)", text: $growth)
             input("Discount rate / WACC (%)", text: $discount)
+            if !isSample && currency == "USD" && owner.isConnected { TreasuryDiscountReference() }
             input("Long-term growth (%)", text: $terminal)
             input("Net debt (millions)", text: $netDebt)
             Text("Enter a negative amount for net cash. Leave blank to show enterprise value only.")
@@ -1374,6 +1375,85 @@ struct CompanyDiscountedCashFlowView: View {
 
     private func shareValue(_ value: Decimal, currencyCode: String? = nil) -> String {
         value.formatted(.currency(code: currencyCode ?? currency).precision(.fractionLength(2)).locale(locale))
+    }
+}
+
+private struct TreasuryDiscountReference: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var expanded = false
+    @State private var result: (session: UUID, receipt: TreasuryReference?)?
+    @State private var selectedDay: Date?
+    @State private var retry = 0
+
+    var body: some View {
+        DisclosureGroup("USD Treasury reference", isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let result, result.session == owner.sessionID {
+                    if let reference = result.receipt, reference.status != .unavailable {
+                        observationChart(reference)
+                    } else {
+                        Text("The latest yield couldn’t be read. The Federal Reserve publishes the source below.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                        Button("Check again") { retry += 1 }
+                    }
+                } else {
+                    ProgressView("Reading the Federal Reserve yield")
+                }
+                Text("The 10-year yield is a benchmark for USD cash flows. Your discount rate also reflects business risk and financing.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                SafariLinkButton(title: "Federal Reserve DGS10 series", url: TreasuryReference.originalSource, prominent: false)
+            }
+            .padding(.top, 8)
+        }
+        .font(.subheadline.weight(.medium))
+        .task(id: "\(owner.sessionID)|\(expanded)|\(retry)") {
+            guard expanded else { return }
+            let session = owner.sessionID
+            let receipt = try? await owner.readTreasuryReference()
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            result = (session, receipt)
+            selectedDay = nil
+        }
+    }
+
+    @ViewBuilder private func observationChart(_ reference: TreasuryReference) -> some View {
+        let points = reference.observations.compactMap { row -> YieldPoint? in
+            guard let day = row.day, let value = row.value else { return nil }
+            return YieldPoint(day: day, label: row.date, value: value)
+        }
+        let active = selectedDay.flatMap { selection in
+            points.min { abs($0.day.timeIntervalSince(selection)) < abs($1.day.timeIntervalSince(selection)) }
+        } ?? points.last
+        if let active {
+            LabeledContent("10-year yield", value: (active.value / 100).formatted(.percent.precision(.fractionLength(2...4)).locale(locale)))
+                .monospacedDigit()
+            Text("\(reference.status == .stale ? "Last available · " : "")\(ResearchDate.display(active.label))")
+                .font(.caption).foregroundStyle(reference.status == .stale ? Palette.caution : Palette.muted)
+            if points.count > 1, let low = points.map(\.percent).min(), let high = points.map(\.percent).max() {
+                Chart {
+                    ForEach(points) { point in
+                        LineMark(x: .value("Date", point.day), y: .value("Yield (%)", point.percent))
+                            .foregroundStyle(Palette.focus)
+                    }
+                    PointMark(x: .value("Selected date", active.day), y: .value("Yield (%)", active.percent))
+                        .foregroundStyle(Palette.focus)
+                }
+                .chartYScale(domain: max(0, low - 0.1)...(high + 0.1))
+                .chartXAxis(.hidden)
+                .chartXSelection(value: $selectedDay)
+                .frame(height: 112)
+                .accessibilityLabel("Recent daily ten-year Treasury yields")
+            }
+        }
+    }
+
+    private struct YieldPoint: Identifiable {
+        let day: Date
+        let label: String
+        let value: Decimal
+        var id: Date { day }
+        var percent: Double { NSDecimalNumber(decimal: value).doubleValue }
     }
 }
 #endif

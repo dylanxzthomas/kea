@@ -27,6 +27,7 @@ from .generate_research import load_config as load_generation_config, _money, _s
 from .http_limits import PrivateHTTPSOriginPolicy
 from .issuer_calendar import IssuerCalendar
 from .issuer_dividends import IssuerDividends
+from .owner_treasury import OwnerTreasury
 from .issuer_news import IssuerNewsProvider
 from .market_history import MarketHistory
 from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
@@ -638,7 +639,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                 quarter_report=OwnerQuarterReport(sec, documents, receipt_dir=config.sec_cache_dir),
                                 annual_report=OwnerAnnualReport(config.sec_cache_dir), market_data=market_data,
                                 issuer_news=issuer_news, issuer_calendar=issuer_calendar, brokerage=brokerage,
-                                listings=listings, analyst=analyst, issuer_dividends=issuer_dividends)
+                                listings=listings, analyst=analyst, issuer_dividends=issuer_dividends, treasury=OwnerTreasury())
     policy = QuestionPolicy(config.cost_db, config.period_start, config.period_end, config.cap_usd,
                             config.questions.execution, open_ended=config.open_ended) if config.questions else None
     service = PrivateAssistantService(owner, jobs, question_dependencies=question_dependencies if config.questions else None,

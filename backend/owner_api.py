@@ -20,6 +20,7 @@ from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits
 from .insider_history import INSIDER_ROUTE
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_dividends import DIVIDEND_ROUTE, IssuerDividends
+from .owner_treasury import TREASURY_ROUTE, OwnerTreasury
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
@@ -109,7 +110,7 @@ class DatabaseOwnerReader:
 class OwnerResearchService:
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
                  quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None,
-                 brokerage=None, listings=None, analyst=None, issuer_dividends=None):
+                 brokerage=None, listings=None, analyst=None, issuer_dividends=None, treasury=None):
         if owner_inspection is not True:
             raise ValueError("Explicit private owner inspection is required.")
         self.reader, self.now = reader, now
@@ -135,10 +136,13 @@ class OwnerResearchService:
             raise ValueError("An explicit analyst data capability is required.")
         if issuer_dividends is not None and not isinstance(issuer_dividends, IssuerDividends):
             raise ValueError("An explicit issuer dividend capability is required.")
+        if treasury is not None and not isinstance(treasury, OwnerTreasury):
+            raise ValueError("An explicit Treasury reference capability is required.")
         self.market_data = market_data
         self.issuer_news = issuer_news
         self.issuer_calendar = issuer_calendar
         self.issuer_dividends = issuer_dividends
+        self.treasury = treasury
         self.brokerage = brokerage
         self.listings = listings
         self.analyst = analyst
@@ -386,6 +390,14 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(200, service.financial_history.tsm_valuation_reference())
                     else:
                         self.send_json(200, service.listings.dcf_reference(company))
+                    return
+                if target.path == TREASURY_ROUTE:
+                    if target.query:
+                        raise ValueError()
+                    if service.treasury is None:
+                        self.send_json(404, {"error": "Treasury reference is not configured."})
+                    else:
+                        self.send_json(200, service.treasury.reference())
                     return
                 if target.path == DIVIDEND_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)

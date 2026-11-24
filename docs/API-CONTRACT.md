@@ -84,6 +84,10 @@ For TSM, `Kea-Valuation-Reference: 2` reads the original FY2025 Form 20-F retain
 
 An NVIDIA earnings archive or filing watch receipt can carry `reported_cash_distribution` when its SEC exhibit explicitly gives the cash per common share, record date and scheduled payment date. The optional `sec-quarterly-cash-distribution-v1` object preserves the exact exhibit, reported quarter, USD amount, both calendar dates, retrieval time and digest. Other earnings figures and original announcements remain readable when the disclosure omits a usable dividend. The field contains no implied ex-dividend date. [NVIDIA’s original earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
 
+## Private USD Treasury reference
+
+`GET /owner/v1/treasury-reference` returns `fred-treasury-reference-v1`. This authenticated read accepts no query parameters. It supplies up to 22 dated nominal 10-year U.S. Treasury observations from the Federal Reserve’s DGS10 series, with the same original source URL, actual retrieval time, raw-data hash and USD percentage basis. The states are `available`, `stale` and `unavailable`. Missing dates are omitted, while old and failed data never become zero observations. The DCF view uses this source for optional USD context and leaves the model’s discount rate under the reader’s control. [Federal Reserve DGS10 series](https://fred.stlouisfed.org/series/DGS10)
+
 ## Private trailing financials
 
 `GET /owner/v1/trailing-financials?symbol=GOOG&cik=0001652044` reads `sec-trailing-financials-v1` from retained Company Facts only. A wider listing also supplies its exact `exchange` for SEC identity confirmation. The response binds `symbol`, `cik`, `status`, and an optional `report`. Unavailable coverage has `report: null`. The operation makes no model request.

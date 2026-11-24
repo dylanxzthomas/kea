@@ -935,6 +935,61 @@ struct OwnerReportedRevenuePeriod: Decodable {
     }
 }
 
+/// A published nominal USD yield series, separate from company valuation inputs.
+struct TreasuryReference: Decodable {
+    enum Status: String, Decodable { case available, stale, unavailable }
+
+    struct Observation: Decodable, Identifiable {
+        let date: String
+        let percent: String
+        var id: String { date }
+        var day: Date? { OwnerFinancialHistory.calendarDay(date) }
+        var value: Decimal? {
+            guard percent.range(of: #"\A(?:0|[1-9][0-9]?)(?:\.[0-9]{1,4})?\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: percent, locale: Locale(identifier: "en_US_POSIX"))
+        }
+    }
+
+    static let originalSource = URL(string: "https://fred.stlouisfed.org/series/DGS10")!
+    let schemaVersion: String
+    let series: String
+    let currency: String
+    let unit: String
+    let sourceUrl: String
+    let status: Status
+    let retrievedAt: String?
+    let sourceSha256: String?
+    let observations: [Observation]
+
+    func validate(now: Date) throws {
+        guard schemaVersion == "fred-treasury-reference-v1", series == "DGS10", currency == "USD", unit == "percent",
+              sourceUrl == Self.originalSource.absoluteString else { throw OwnerResearchError.invalidResponse }
+        if status == .unavailable {
+            guard retrievedAt == nil, sourceSha256 == nil, observations.isEmpty else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard let retrievedAt, let retrieved = OwnerFilingCheckValidator.timestamp(retrievedAt), retrieved <= now.addingTimeInterval(300),
+              sourceSha256?.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+              (1...22).contains(observations.count) else { throw OwnerResearchError.invalidResponse }
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(identifier: "America/New_York") ?? .gmt
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let currentDay = utc.date(from: local.dateComponents([.year, .month, .day], from: now))
+        let acquiredDay = utc.date(from: local.dateComponents([.year, .month, .day], from: min(now, retrieved)))
+        guard let currentDay, let acquiredDay, let last = observations.last?.day,
+              currentDay.timeIntervalSince(last) <= 10 * 86_400,
+              status != .available || (currentDay.timeIntervalSince(last) <= 4 * 86_400 && now.timeIntervalSince(retrieved) <= 3900),
+              zip(observations, observations.dropFirst()).allSatisfy({ $0.date < $1.date }) else { throw OwnerResearchError.invalidResponse }
+        for item in observations {
+            guard let day = item.day, day <= acquiredDay, day >= acquiredDay.addingTimeInterval(-52 * 86_400),
+                  (2...6).contains(utc.component(.weekday, from: day)), let amount = item.value, (0...50).contains(amount) else {
+                throw OwnerResearchError.invalidResponse
+            }
+        }
+    }
+}
+
 /// A source-checked distribution schedule for TSMC’s separate securities.
 struct IssuerDividendSchedule: Decodable {
     enum Status: String, Decodable { case checked, stale, unavailable }

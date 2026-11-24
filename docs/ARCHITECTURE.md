@@ -82,6 +82,7 @@ flowchart TD
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
+    AccountCalendar --> AccountDividends["Dividends · issuer-declared per-unit amounts and scheduled payment dates"]
     AccountCalendar --> Calendar
     HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
     HeldListingFilings --> SECCompany
@@ -99,6 +100,7 @@ flowchart TD
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
+    Audio --> AudioCalendar["Optional upcoming reports · selected holdings and original calendars"]
     Digest --> Audio
     Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
     Watch --> Hub
@@ -116,6 +118,7 @@ flowchart TD
     Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Valuation --> DCF["Discounted cash flow · editable firm model and sensitivity"]
+    DCF --> Treasury["USD Treasury reference · dated Federal Reserve yield series"]
     DCF --> DCFScenarios["On-device Base, Downside and Upside cases by ticker and issuer"]
     DCF --> ADSBasis["TSMC · original TWD filing and per-ADS share basis"]
     ADSBasis --> Evidence
