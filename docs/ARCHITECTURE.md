@@ -158,7 +158,7 @@ flowchart TD
     SECCompany --> Activity
     Activity --> FilingBrowser
     Activity --> Evidence
-    Activity --> OwnershipRead
+    Activity --> FullInsiderReader["Insider transactions · reported trades and original Form 4 filings"]
     Activity --> Hub
     Updates --> Events["Automatic SEC filing changes"]
     Updates --> ListedFilingFeed["Followed stock filings · recent originals and source check times"]
