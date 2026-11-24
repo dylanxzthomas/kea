@@ -32,6 +32,30 @@
         precondition(SECPeerComparison.rejection(first: nvda, candidate: otherExchange) == .sameIssuer)
         precondition(SECPeerComparison.rejection(first: nvda, candidate: SECListing(symbol: "x y", name: "Bad", cik: "1", exchange: "OTC")) == .invalid)
 
+        let historyBytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/Listed-histories.json"))
+        let histories = try! ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: historyBytes)
+        let astera = histories["0001736297:ALAB:Nasdaq"]!
+        let arista = histories["0001596532:ANET:NYSE"]!
+        let credo = histories["0001807794:CRDO:Nasdaq"]!
+        let marvell = histories["0001835632:MRVL:Nasdaq"]!
+        let directory = histories.values.map(\.listing)
+        let suggested = SECPeerComparison.suggestedPeers(for: astera.listing, in: directory)
+        precondition(suggested?.title == "AI data-center connectivity")
+        precondition(suggested?.listings.map(\.id) == [arista.listing.id, credo.listing.id, marvell.listing.id])
+        precondition(SECPeerComparison.suggestedPeers(for: nvda, in: directory) == nil)
+        let now = ResearchDate.parse("2026-11-24T21:00:00Z")!
+        func quarterlyRevenue(_ receipt: SECListingDetailReceipt) -> Metric {
+            receipt.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
+        }
+        let september = SECPeerComparison.rows(first: quarterlyRevenue(astera), second: quarterlyRevenue(arista),
+                                              firstListing: astera.listing, secondListing: arista.listing, period: .quarterly)
+        precondition(september.first?.first?.periodEnd == "2026-09-30" && september.first?.second?.periodEnd == "2026-09-30")
+        precondition(september.first?.status == .comparable(difference: -3_072_701_000, higher: arista.listing))
+        let august = SECPeerComparison.rows(first: quarterlyRevenue(credo), second: quarterlyRevenue(marvell),
+                                           firstListing: credo.listing, secondListing: marvell.listing, period: .quarterly)
+        precondition(august.first?.first?.periodEnd == "2026-08-01" && august.first?.second?.periodEnd == "2026-08-01")
+        precondition(august.first?.status == .comparable(difference: -2_260_297_000, higher: marvell.listing))
+
         // Shared metrics, revenue first; partial coverage stays visible to the caller.
         let first = receipt(nvda, [metric("net_income", []), metric("diluted_eps", unit: "USD/shares", []), metric("revenue", []), metric("operating_cash_flow", [])])
         let second = receipt(amd, [metric("diluted_eps", unit: "USD/shares", []), metric("revenue", []), metric("net_income", []), metric("operating_income", [])])

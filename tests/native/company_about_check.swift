@@ -149,7 +149,9 @@ import Foundation
 
         let listed = [("ADI", "0000006281", "Nasdaq", "converters"), ("MDB", "0001441816", "Nasdaq", "usage of Atlas"),
                       ("DELL", "0001571996", "NYSE", "servers"), ("HPE", "0001645590", "NYSE", "GreenLake"),
-                      ("ZS", "0001713683", "Nasdaq", "subscriptions"), ("ASML", "0000937966", "Nasdaq", "lithography")]
+                      ("ZS", "0001713683", "Nasdaq", "subscriptions"), ("ASML", "0000937966", "Nasdaq", "lithography"),
+                      ("ANET", "0001596532", "NYSE", "maintenance"), ("CRDO", "0001807794", "Nasdaq", "transceivers"),
+                      ("MRVL", "0001835632", "Nasdaq", "custom chips")]
         for (symbol, cik, exchange, model) in listed {
             let profile = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: exchange)!
             let prefix = "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/"

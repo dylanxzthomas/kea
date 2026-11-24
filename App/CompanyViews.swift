@@ -311,15 +311,20 @@ private struct SECListingSearchSection: View {
 /// other, last about as long, and share unit and accounting basis. Otherwise the pair is shown with its
 /// actual dates and the reason, and nothing is computed across the two.
 enum SECPeerComparison {
-    /// The original annual reports describe the equipment these issuers sell. Their SEC SIC codes differ.
-    private static let equipmentMakerIDs = ["0000707549:LRCX:Nasdaq", "0000006951:AMAT:Nasdaq",
-                                             "0000319201:KLAC:Nasdaq", "0000937966:ASML:Nasdaq"]
+    /// Product groups from the issuers’ business descriptions. The filings can use different SEC industry codes.
+    private static let groups = [
+        (title: "Equipment makers", ids: ["0000707549:LRCX:Nasdaq", "0000006951:AMAT:Nasdaq",
+                                          "0000319201:KLAC:Nasdaq", "0000937966:ASML:Nasdaq"]),
+        (title: "AI data-center connectivity", ids: ["0001736297:ALAB:Nasdaq", "0001596532:ANET:NYSE",
+                                                    "0001807794:CRDO:Nasdaq", "0001835632:MRVL:Nasdaq"]),
+    ]
 
-    static func equipmentPeers(for listing: SECListing, in directory: [SECListing]) -> [SECListing] {
-        guard listing.valid, equipmentMakerIDs.contains(listing.id) else { return [] }
-        return equipmentMakerIDs.compactMap { id in
+    static func suggestedPeers(for listing: SECListing, in directory: [SECListing]) -> (title: String, listings: [SECListing])? {
+        guard listing.valid, let group = groups.first(where: { $0.ids.contains(listing.id) }) else { return nil }
+        let peers = group.ids.compactMap { id in
             directory.first { $0.id == id && rejection(first: listing, candidate: $0) == nil }
         }
+        return peers.isEmpty ? nil : (group.title, peers)
     }
 
     enum Rejection: Equatable {
@@ -1568,11 +1573,12 @@ private struct SECPeerComparisonSection: View {
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported financials.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            let equipment = SECPeerComparison.equipmentPeers(for: first, in: IncludedListedFinancialHistory.listings)
-            if !equipment.isEmpty {
-                SectionHeader(title: "Equipment makers")
-                ForEach(equipment) { listing in peerOption(listing) }
+            let suggestions = SECPeerComparison.suggestedPeers(for: first, in: IncludedListedFinancialHistory.listings)
+            if let suggestions {
+                SectionHeader(title: suggestions.title)
+                ForEach(suggestions.listings) { listing in peerOption(listing) }
             }
+            let suggestedIDs = Set(suggestions?.listings.map(\.id) ?? [])
             if let peers = industryPeers, let assignment = peers.classification, !peers.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Same SEC industry", detail: "\(assignment.name) · SIC \(assignment.code)")
@@ -1580,7 +1586,7 @@ private struct SECPeerComparisonSection: View {
                         NavigationLink("Screen industry", value: Route.reportedIndustryScreen(code: assignment.code))
                             .font(.kea(.subheadline, weight: .semibold))
                     }
-                    ForEach(peers.candidates.filter { entry in !equipment.contains(where: { $0.id == entry.listing.id }) }) { entry in
+                    ForEach(peers.candidates.filter { !suggestedIDs.contains($0.listing.id) }) { entry in
                         peerOption(entry.listing)
                     }
                     SafariLinkButton(title: "How the SEC classifies industries", url: SECIndustryPeers.source, prominent: false)
