@@ -9,7 +9,8 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from .owner_earnings_archive import resolve_earnings_exhibit
+from .earnings_headline import LISTED_EARNINGS_ISSUERS
+from .owner_earnings_archive import _item, _valid_item, read_earnings_exhibit, resolve_earnings_exhibit
 from .owner_listings import ListingNotFound, _clock
 from .research_api import ResearchError, utc_now
 from .source_documents import FilingIdentity
@@ -26,8 +27,9 @@ _EXHIBIT_CHECK = "_earnings_index_checked_at"
 _MANAGEMENT_CHECK = "_management_checked_at"
 _PREVIEW_CHECK = "_financial_preview_checked_at"
 _PREVIEW = "_financial_preview"
+_EARNINGS_RELEASE = "_verified_earnings_release"
 _PREVIEW_RETRY = timedelta(hours=2)
-_PRIVATE_FILING_FIELDS = {_EXHIBIT_CHECK, _MANAGEMENT_CHECK, _PREVIEW_CHECK, _PREVIEW}
+_PRIVATE_FILING_FIELDS = {_EXHIBIT_CHECK, _MANAGEMENT_CHECK, _PREVIEW_CHECK, _PREVIEW, _EARNINGS_RELEASE}
 _STATEMENT_FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 
 
@@ -133,6 +135,9 @@ class OwnerListingWatch:
                                       for item in retained]}
                 if _PREVIEW in newest:
                     result["statement_preview"] = newest[_PREVIEW]
+                release = self._latest_earnings(symbol, cik, exchange, retained)
+                if release is not None:
+                    result["earnings_release"] = release
                 results.append(result)
         return {"schema_version": "sec-listing-watch-v1", "results": results}
 
@@ -146,7 +151,25 @@ class OwnerListingWatch:
                 retained[item["accession"]] = dict(item)
         return sorted(retained.values(), key=lambda item: (item["filed_at"], item["accession"]), reverse=True)[:_MAX_FILINGS]
 
-    def _read_earnings_exhibit(self, cik, candidate):
+    def _latest_earnings(self, symbol, cik, exchange, filings):
+        if LISTED_EARNINGS_ISSUERS.get(symbol) != (cik, exchange):
+            return None
+        now = _clock(self.now())
+        releases = []
+        for filing in filings:
+            release = filing.get(_EARNINGS_RELEASE)
+            if release is None:
+                continue
+            try:
+                if (_valid_item(release, cik, now) and release["source_url"] == filing["document_url"]
+                        and release["event_id"] == f"sec:{cik}:{filing['accession']}" and release["published_at"] == filing["filed_at"]
+                        and release["reported_revenue"]["exhibit_url"] == filing.get("earnings_exhibit_url")):
+                    releases.append(release)
+            except (KeyError, TypeError, ValueError):
+                continue
+        return max(releases, key=lambda item: (item["reported_revenue"]["current"]["period_end"], item["published_at"]), default=None)
+
+    def _read_earnings_exhibit(self, symbol, cik, candidate, *, verify_figures):
         try:
             filename = candidate["document_url"].rsplit("/", 1)[-1]
             filing = FilingIdentity(cik, candidate["accession"], candidate["form"], filename, candidate["filed_at"])
@@ -154,19 +177,26 @@ class OwnerListingWatch:
                 exhibit = resolve_earnings_exhibit(filing, self.documents)
                 if exhibit is not None and exhibit.source_url != candidate["document_url"]:
                     candidate["earnings_exhibit_url"] = exhibit.source_url
+                    if verify_figures:
+                        report = read_earnings_exhibit(exhibit, self.documents)
+                        if report is not None:
+                            release = _item(symbol, filing, report)
+                            if _valid_item(release, cik, _clock(self.now())):
+                                candidate[_EARNINGS_RELEASE] = release
         except (ResearchError, OSError, ValueError, RecursionError):
             pass
 
-    def _enrich_report(self, cik, filings):
-        """One optional original source per poll, after persisting the filing list."""
+    def _enrich_report(self, symbol, cik, exchange, filings):
+        """One optional original report per poll, after persisting the filing list."""
         attempt = self.now()
         earliest = _clock(attempt) - _EXHIBIT_RETRY
+        supports_figures = LISTED_EARNINGS_ISSUERS.get(symbol) == (cik, exchange)
         for item in filings:
             if (item["form"] == "8-K" and item.get("notice_kind") == "earnings_release"
-                    and "earnings_exhibit_url" not in item
+                    and ("earnings_exhibit_url" not in item or (supports_figures and _EARNINGS_RELEASE not in item))
                     and (_EXHIBIT_CHECK not in item or _clock(item[_EXHIBIT_CHECK]) <= earliest)):
                 item[_EXHIBIT_CHECK] = attempt
-                self._read_earnings_exhibit(cik, item)
+                self._read_earnings_exhibit(symbol, cik, item, verify_figures=supports_figures)
                 return True
             if (self.management is not None and item["form"] in {"10-K", "10-Q"}
                     and (_MANAGEMENT_CHECK not in item or _clock(item[_MANAGEMENT_CHECK]) <= earliest)):
@@ -233,7 +263,7 @@ class OwnerListingWatch:
             return
         changed = self._enrich_preview(symbol, cik, exchange, recent)
         if not changed and self.documents is not None:
-            changed = self._enrich_report(cik, recent)
+            changed = self._enrich_report(symbol, cik, exchange, recent)
         if changed:
             with closing(self._connect()) as database, database:
                 database.execute("""

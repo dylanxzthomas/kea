@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The automatic listing watcher verified Zscaler’s original SEC release in an isolated live check. Simulator tests using that receipt showed the reported figures in Updates, the Following earnings calendar, and the selected portfolio. The simulator opened the exact exhibit from the portfolio and Followed stock filings, then confirmed the Apple portfolio did not show Zscaler. The backend suite ran 1,024 tests with four optional skips. The private iPhone service has not been updated with this change. [Zscaler SEC exhibit](https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/d255961dex991.htm)
+
 The signed-out Zscaler overview now leads with the newer October earnings release. The simulator opened the original exhibit, switched to the separate fiscal year, then returned to the October result and found the same release in Updates. CrowdStrike still opened its exact periodic filing from the calendar. [Zscaler SEC exhibit](https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/d255961dex991.htm)
 
 The selected portfolio’s What changed view now includes verified exchange-listed earnings releases. The simulator read Zscaler’s current revenue and GAAP diluted EPS, opened both the original SEC exhibit and exact stock page, then switched to an Apple portfolio and confirmed the Zscaler disclosure left the view. Existing NVIDIA and Palantir portfolio routes and the native digest checks passed. [Zscaler SEC exhibit](https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/d255961dex991.htm)

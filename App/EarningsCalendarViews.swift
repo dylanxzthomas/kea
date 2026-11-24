@@ -522,6 +522,29 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    static func watchedListedReports(_ watch: SECListingWatchReceipt?, now: Date) -> [Self] {
+        (watch?.results ?? []).compactMap { entry in
+            guard let release = entry.verifiedEarningsRelease(now: now) else { return nil }
+            let listing = entry.listing
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            guard var event = releases(nil, archived: [release], companies: [company], now: now).first else { return nil }
+            event.exactListing = listing
+            return event
+        }
+    }
+
+    static func newerListedReports(checked: [Self], included: [Self]) -> [Self] {
+        var latest: [String: Self] = [:]
+        for candidate in included + checked {
+            guard let listing = candidate.exactListing else { continue }
+            if let previous = latest[listing.id], (candidate.periodEnd ?? "", candidate.date) < (previous.periodEnd ?? "", previous.date) {
+                continue
+            }
+            latest[listing.id] = candidate
+        }
+        return merge(releases: [], filings: Array(latest.values))
+    }
+
     private static func exchangeDay(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York")!)
             .year().month().day().dateSeparator(.dash))
@@ -854,15 +877,20 @@ struct EarningsCalendarView: View {
             if let id = page.portfolioID {
                 return savedPortfolios.first { $0.id == id }?.exactListings.contains { $0.id == listing.id } == true
             }
-            if page.filter == "following" { return IncludedListingWatchlist.listings(from: includedWatchlist).contains { $0.id == listing.id } }
+            if page.filter == "following" {
+                let local = IncludedListingWatchlist.listings(from: includedWatchlist)
+                return local.contains { $0.id == listing.id } || owner.currentListingWatch?.isFollowing(listing) == true
+            }
             return page.filter == "all" || page.filter == listing.id
         }
     }
 
     private var widerEvents: [EarningsCalendarEvent] {
         guard !sample else { return [] }
-        return upcoming ? EarningsCalendarEvent.widerIncludedSchedule(now: today)
-            : EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
+        if upcoming { return EarningsCalendarEvent.widerIncludedSchedule(now: today) }
+        let archive = EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
+        let watched = EarningsCalendarEvent.watchedListedReports(owner.currentListingWatch, now: today)
+        return EarningsCalendarEvent.newerListedReports(checked: watched, included: archive)
     }
     private var widerCompanies: [SECListing] {
         var seen = Set<String>()
@@ -1034,12 +1062,17 @@ struct EarningsCalendarView: View {
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: request) { await loadSchedule(request) }
+        .task(id: owner.sessionID) {
+            if !sample, owner.isConnected, owner.currentListingWatch == nil { _ = try? await owner.readListingWatch() }
+        }
         .task { if linked == nil, case .loading = portfolioRead { readPortfolios() } }
         .refreshable {
-            guard let request else { return }
+            guard owner.isConnected, !sample else { return }
+            async let followed = try? await owner.readListingWatch()
             async let reported: Void = load(request)
             await loadSchedule(request)
             await reported
+            _ = await followed
         }
     }
 

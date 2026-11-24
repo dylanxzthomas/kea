@@ -354,5 +354,36 @@ import Foundation
         precondition(release.result?.eps?.current.amount == Decimal(string: "-0.17"))
         precondition(release.result?.eps?.prior.amount == Decimal(string: "-0.07"))
         precondition(release.result?.exhibit.lastPathComponent == "d255961dex991.htm")
+
+        let rawBytes = try Data(contentsOf: root.appendingPathComponent("Listed-earnings.json"))
+        let received = (try JSONSerialization.jsonObject(with: rawBytes) as? [String: [[String: Any]]])![zscaler.id]!.first!
+        let exhibit = release.result!.exhibit.absoluteString
+        let watchedFiling: [String: Any] = ["form": "8-K", "accession": "0001193125-26-470942", "filed_at": "2026-11-23",
+                                           "document_url": received["source_url"]!, "notice_kind": "earnings_release", "earnings_exhibit_url": exhibit]
+        func checkedWatch(filings: [[String: Any]], archived: Any, state: String = "watching") throws -> SECListingWatchReceipt {
+            let adoption: [String: Any] = ["listing": ["symbol": zscaler.symbol, "cik": zscaler.cik, "name": zscaler.name, "exchange": zscaler.exchange],
+                                          "followed_at": "2026-11-24T13:00:00Z", "filings_retrieved_at": "2026-11-24T14:00:00Z",
+                                          "status": state, "filings": filings, "earnings_release": archived]
+            let watch = try ResearchJSON.decoder.decode(SECListingWatchReceipt.self, from: JSONSerialization.data(withJSONObject:
+                ["schema_version": "sec-listing-watch-v1", "results": [adoption]]))
+            try watch.validate(now: now)
+            return watch
+        }
+        let live = try checkedWatch(filings: [watchedFiling], archived: received)
+        let fresh = EarningsCalendarEvent.watchedListedReports(live, now: now)
+        precondition(fresh.count == 1 && fresh[0].id == release.id && fresh[0].exactListing?.id == zscaler.id)
+        precondition(!fresh[0].includedReport && fresh[0].dilutedEPSLabel == "GAAP diluted EPS")
+        var included = fresh[0]
+        included.includedReport = true
+        precondition(EarningsCalendarEvent.newerListedReports(checked: fresh, included: [included]).first?.includedReport == false)
+        let phantom = try checkedWatch(filings: [], archived: received)
+        precondition(EarningsCalendarEvent.watchedListedReports(phantom, now: now).isEmpty)
+        let malformed = try checkedWatch(filings: [watchedFiling], archived: 7)
+        precondition(malformed.results.first?.filings.count == 1 && EarningsCalendarEvent.watchedListedReports(malformed, now: now).isEmpty)
+        let wrongExhibit = watchedFiling.merging(["earnings_exhibit_url": exhibit.replacingOccurrences(of: "d255961dex991.htm", with: "unmatched.htm")]) { _, replacement in replacement }
+        let mismatched = try checkedWatch(filings: [wrongExhibit], archived: received)
+        precondition(EarningsCalendarEvent.watchedListedReports(mismatched, now: now).isEmpty)
+        let unconfirmed = try checkedWatch(filings: [watchedFiling], archived: received, state: "unconfirmed")
+        precondition(EarningsCalendarEvent.watchedListedReports(unconfirmed, now: now).isEmpty)
     }
 }

@@ -960,6 +960,7 @@ struct PortfolioChange: Identifiable, Equatable {
     let issuer: String
     let day: String
     var amounts: [ReportedAmount] = []
+    var earningsExhibit: URL? = nil
 
     var id: String {
         switch source {
@@ -1026,6 +1027,17 @@ enum PortfolioChanges {
             if let watched = listingWatch?.entry(for: listing) {
                 for filing in recent where watched.filings.contains(where: { $0.accession == filing.accession && $0.form == filing.form
                     && $0.filedAt == filing.filedAt && $0.documentUrl == filing.documentUrl }) {
+                    if let item = watched.verifiedEarningsRelease(for: filing, now: readAt), let revenue = item.verifiedRevenue(now: readAt),
+                       let currency = revenue.currency {
+                        var amounts: [PortfolioChange.ReportedAmount] = [.init(id: "revenue", label: "Revenue", currency: currency,
+                            current: revenue.current.amountMillions * 1_000_000, prior: revenue.prior.amountMillions * 1_000_000)]
+                        if let eps = item.verifiedDilutedEPS(now: readAt) {
+                            amounts.append(.init(id: "diluted_eps", label: "GAAP diluted EPS", currency: currency,
+                                                 current: eps.current.amount, prior: eps.prior.amount))
+                        }
+                        return PortfolioChange(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt,
+                                               amounts: amounts, earningsExhibit: revenue.exhibit)
+                    }
                     guard let report = watched.verifiedStatementPreview(for: filing, now: readAt) else { continue }
                     let amounts: [PortfolioChange.ReportedAmount] = report.headlineMetrics.compactMap { line in
                         guard let figures = line.amounts else { return nil }
@@ -1425,10 +1437,13 @@ struct PortfolioChangesSection: View {
                     let style = Decimal.FormatStyle.number.notation(.compactName).precision(.significantDigits(1...4))
                     let primary = featured && amount.id == change.amounts.first?.id
                     Text("\(amount.label) · \(amount.currency) \(amount.current.formatted(style)) vs \(amount.prior.formatted(style)) a year earlier")
-                        .font(primary ? .display(.title3, weight: .regular) : .footnote.weight(.semibold))
+                        .font(primary ? .display(.title3, weight: .regular) : .kea(.footnote, weight: .semibold))
                         .monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 }
-                if !change.amounts.isEmpty {
+                if let exhibit = change.earningsExhibit {
+                    CompactSECFilingLink(title: "Original SEC earnings exhibit", url: exhibit)
+                        .accessibilityIdentifier("portfolio.checkedEarnings.\(listing.symbol)")
+                } else if !change.amounts.isEmpty {
                     NavigationLink {
                         SECListingStatementView(listing: listing, filing: filing)
                     } label: {

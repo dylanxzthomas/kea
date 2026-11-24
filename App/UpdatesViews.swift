@@ -696,6 +696,7 @@ enum UpdatesReconnect {
 struct FollowedListingFilingsView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
     @State private var failed = false
     @State private var expanded: Set<String> = []
 
@@ -787,6 +788,11 @@ struct FollowedListingFilingsView: View {
                                 .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                         }
                     }
+                } else if let release = entry.verifiedEarningsRelease(for: filing, now: .now),
+                          let figures = EarningsCalendarResult.from(release, now: .now) {
+                    Text(figures.summary(locale: locale, dilutedEPSLabel: "GAAP diluted EPS"))
+                        .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                        .accessibilityIdentifier("updates.exhibit.figures.\(filing.accession)")
                 }
                 if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
                     NavigationLink {
@@ -843,6 +849,7 @@ struct UpdatesUpcomingSection: View {
 
     private struct Read {
         let request: Request
+        let coveredListings: [SECListing]
         let schedule: [EarningsCalendarEvent]
         let uncheckedSchedules: [String]
         let reported: [EarningsCalendarEvent]
@@ -873,16 +880,18 @@ struct UpdatesUpcomingSection: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if !owner.isConnected {
                 includedUpcoming
-            } else if followed.isEmpty && exactListings.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Upcoming reports")
-                    Text("Follow companies on Today to see their confirmed reporting dates and latest results here.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Button { router.show(.today) } label: { Label("Open Today", systemImage: "list.bullet") }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
             } else if let current {
-                content(current)
+                if current.request.followed.isEmpty && current.coveredListings.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeader(title: "Upcoming reports")
+                        Text("Follow companies on Today to see their confirmed reporting dates and latest results here.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        Button { router.show(.today) } label: { Label("Open Today", systemImage: "list.bullet") }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
+                } else {
+                    content(current)
+                }
             } else {
                 ProgressView("Checking reporting dates…").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .frame(minHeight: 44, alignment: .leading)
@@ -894,6 +903,9 @@ struct UpdatesUpcomingSection: View {
         .task(id: request) { await load(request) }
         .sheet(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
         .onChange(of: owner.sessionID) { _, _ in source = nil }
+        .onChange(of: owner.listingWatchState?.revision) { previous, _ in
+            if previous != nil { attempt += 1 }
+        }
     }
 
     @ViewBuilder private var includedUpcoming: some View {
@@ -927,7 +939,7 @@ struct UpdatesUpcomingSection: View {
         let plan = UpdatesUpcoming.plan(
             entries: read.schedule.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: true) }
                 + read.reported.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: false) },
-            followed: read.request.followed.map(\.symbol) + read.request.exactListings.map(\.symbol),
+            followed: read.request.followed.map(\.symbol) + read.coveredListings.map(\.symbol),
             confirmable: Set(IssuerCalendarReceipt.issuersBySymbol.keys).union(read.schedule.compactMap { $0.exactListing?.symbol }),
             now: read.at, calendar: calendar)
         let week = plan.days.flatMap(\.entries)
@@ -961,7 +973,7 @@ struct UpdatesUpcomingSection: View {
                     .padding(.top, 6).accessibilityAddTraits(.isHeader)
                 ForEach(rest, id: \.id) { event in tileRow(event, now: read.at); Hairline() }
             }
-            let coverage = [UpdatesUpcoming.scopeText(count: Set(read.request.followed.map(\.symbol) + read.request.exactListings.map(\.symbol)).count),
+            let coverage = [UpdatesUpcoming.scopeText(count: Set(read.request.followed.map(\.symbol) + read.coveredListings.map(\.symbol)).count),
                             UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap { $0 }.joined(separator: " ")
             Text(coverage).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("updates.upcoming.coverage")
@@ -1131,6 +1143,7 @@ struct UpdatesUpcomingSection: View {
             .accessibilityIdentifier("updates.reported.\(event.id)")
             if let result = event.result {
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: result.exhibit)
+                    .accessibilityIdentifier("updates.reported.source.\(event.id)")
             } else if let url = event.source {
                 CompactSECFilingLink(title: event.monthlyReport == nil ? "Original SEC document" : "Original SEC monthly filing", url: url)
             }
@@ -1187,7 +1200,8 @@ struct UpdatesUpcomingSection: View {
     @MainActor private func load(_ requested: Request?) async {
         guard let requested, requested == request else { return }
         let covered = requested.followed.filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
-        async let watch = try? await owner.readFilingWatch()
+        async let watch = requested.followed.isEmpty ? nil : try? await owner.readFilingWatch()
+        async let listings = try? await owner.readListingWatch()
         var unchecked = covered.map(\.symbol)
         var schedule: [EarningsCalendarEvent] = []
         var readSources = Set<String>()
@@ -1203,17 +1217,23 @@ struct UpdatesUpcomingSection: View {
                 return
             } catch { /* Keep the reporting sources that could not be checked. */ }
         }
-        let filingWatch = await watch
+        let (filingWatch, receivedListings) = await (watch, listings)
         guard !Task.isCancelled, requested == request else { return }
+        let listingWatch = owner.currentListingWatch ?? receivedListings
         let now = Date()
         schedule += EarningsCalendarEvent.includedSchedule(companies: covered.filter { !readSources.contains($0.symbol) }, now: now)
-        schedule += EarningsCalendarEvent.widerIncludedSchedule(now: now, for: requested.exactListings)
+        var seen = Set<String>()
+        let coveredListings = (requested.exactListings + (listingWatch?.results ?? []).map(\.listing))
+            .filter { seen.insert($0.id).inserted }
+        schedule += EarningsCalendarEvent.widerIncludedSchedule(now: now, for: coveredListings)
         let includedReports = EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
         let releases = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
         let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
-        let wider = EarningsCalendarEvent.widerIncludedReports(now: now, for: requested.exactListings, excluding: requested.followed)
+        let includedWider = EarningsCalendarEvent.widerIncludedReports(now: now, for: coveredListings, excluding: requested.followed)
+        let checkedWider = EarningsCalendarEvent.watchedListedReports(listingWatch, now: now)
+        let wider = EarningsCalendarEvent.newerListedReports(checked: checkedWider, included: includedWider)
         let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports + wider)
-        read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
+        read = Read(request: requested, coveredListings: coveredListings, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }
 

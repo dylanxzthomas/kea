@@ -1974,6 +1974,7 @@ struct SECListingWatchReceipt: Decodable {
         let status: Status
         let filings: [SECListingDetailReceipt.Filing]
         var statementPreview: SECListingDetailReceipt.LossyStatements<StatementPreview>? = nil
+        var earningsRelease: SECListingDetailReceipt.LossyStatements<OwnerFilingWatch.Item>? = nil
         var id: String { listing.id }
 
         func verifiedStatementPreview(for filing: SECListingDetailReceipt.Filing, now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
@@ -1983,6 +1984,18 @@ struct SECListingWatchReceipt: Decodable {
                   preview.comparison.form == filing.form, listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,
                   SECListingDetailReceipt.validReportedChange(preview.comparison, period: period, listing: listing, checked: retrieved) else { return nil }
             return preview.comparison
+        }
+
+        func verifiedEarningsRelease(for requested: SECListingDetailReceipt.Filing? = nil, now: Date) -> OwnerFilingWatch.Item? {
+            guard status != .unconfirmed, filingsRetrievedAt != nil, let item = earningsRelease?.value,
+                  IncludedListedEarnings.verified([item], for: listing, now: now).count == 1,
+                  let filing = filings.first(where: { item.eventId == "sec:\(listing.cik):\($0.accession)" }),
+                  requested.map({ $0.accession == filing.accession && $0.form == filing.form
+                      && $0.filedAt == filing.filedAt && $0.documentUrl == filing.documentUrl }) ?? true,
+                  filing.filedAt == item.publishedAt, filing.documentUrl == item.sourceUrl,
+                  let exhibit = listing.earningsExhibitURL(for: filing),
+                  exhibit.absoluteString == item.reportedRevenue?.exhibitUrl else { return nil }
+            return item
         }
     }
 

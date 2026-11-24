@@ -1,9 +1,12 @@
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from backend.documents import FetchResponse
+from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue
 from backend.owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, MAX_FOLLOWS, ListingWatchFull, OwnerListingWatch
 from backend.owner_listings import ListingNotFound
 from backend.research_api import ResearchError
@@ -132,6 +135,48 @@ class ListingWatchTests(unittest.TestCase):
         self.watch.tick()
         self.assertEqual(self.watch.snapshot()["results"][0]["filings"], filings)
         self.watch.documents._acquire.assert_called_once()
+
+    def test_supported_listing_polls_earnings_figures_once_and_keeps_exact_receipts(self):
+        listing = {"symbol": "ZS", "cik": "0001713683", "exchange": "Nasdaq"}
+        accession = "0001193125-26-470942"
+        directory = "https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/"
+        original, exhibit = directory + "results.htm", directory + "official-release.htm"
+        filing = {"form": "8-K", "accession": accession, "filed_at": "2026-11-23",
+                  "document_url": original, "notice_kind": "earnings_release"}
+        self.listings.confirmed_listing.return_value = {**listing, "name": "Zscaler, Inc."}
+        self.listings.watched_filings.side_effect = lambda *_: (self.now, [filing])
+        self.watch.documents = Mock()
+        rows = row(1, "results.htm", "8-K", href=original.removeprefix("https://www.sec.gov"))
+        rows += row(2, "official-release.htm", "EX-99.1", href=exhibit.removeprefix("https://www.sec.gov"))
+        index_response = FetchResponse(200, index(rows=rows, cik=listing["cik"], accession=accession),
+                                       directory + accession + "-index.htm")
+        self.watch.documents._acquire.return_value = (index_response, self.now)
+
+        def read(bound, documents):
+            self.assertEqual((bound.source_url, documents), (exhibit, self.watch.documents))
+            current, prior = date(2026, 10, 31), date(2025, 10, 31)
+            return EarningsHeadline(bound, self.now, "a" * 64, "Revenue", "Three Months Ended",
+                                    ReportedQuarterRevenue(current, Decimal("949.326")),
+                                    ReportedQuarterRevenue(prior, Decimal("788.112")), 1_000_000, "USD", "thousands",
+                                    ReportedDilutedEPS(ReportedQuarterEPS(current, Decimal("-0.17")),
+                                                       ReportedQuarterEPS(prior, Decimal("-0.07")), "USD"))
+
+        with patch("backend.owner_listing_watch.read_earnings_exhibit", side_effect=read) as extract:
+            self.watch.set_followed({**listing, "followed": True})
+            self.watch.tick()
+            observation = self.watch.snapshot()["results"][0]
+            reported = observation["earnings_release"]
+            self.assertEqual(observation["filings"], [{**filing, "earnings_exhibit_url": exhibit}])
+            self.assertEqual(reported["event_id"], "sec:0001713683:" + accession)
+            self.assertEqual(reported["reported_eps"]["current"]["amount_per_share"], "-0.17")
+            self.now = "2026-11-23T20:30:00Z"
+            self.watch.tick()
+            self.assertEqual(self.watch.snapshot()["results"][0]["earnings_release"], reported)
+            self.now = "2026-11-23T21:00:00Z"
+            self.listings.watched_filings.side_effect = ResearchError("temporary outage")
+            self.watch.tick()
+            self.assertEqual(self.watch.snapshot()["results"][0]["earnings_release"], reported)
+            extract.assert_called_once()
 
     def test_ambiguous_or_cross_filing_exhibit_is_skipped_without_losing_filings(self):
         self.watch.documents = Mock()

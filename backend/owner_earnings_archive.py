@@ -171,7 +171,11 @@ def _acquire(filing, documents):
     bound = resolve_earnings_exhibit(filing, documents)
     if bound is None:
         return None
-    exhibit, received = documents._acquire(bound.source_url, published_at=filing.published_at, max_bytes=_MAX_EXHIBIT_BYTES)
+    return read_earnings_exhibit(bound, documents)
+
+
+def read_earnings_exhibit(bound, documents):
+    exhibit, received = documents._acquire(bound.source_url, published_at=bound.filing.published_at, max_bytes=_MAX_EXHIBIT_BYTES)
     return extract_earnings_headline(bound, exhibit, retrieved_at=received)
 
 

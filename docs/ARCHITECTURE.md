@@ -447,7 +447,18 @@ Job uniqueness is `(task_type, company, source_packet_hash, pipeline_policy_vers
 
 During the target pilot, use one worker with concurrency one. A persistent per-provider next-request slot serializes SEC request starts conservatively to at most one per second across workers; all deployment processes must share that limit. This extends the current prototype's **per-process** throttle. Separate API reads from source polling so opening a feed does not block for eight sequential network calls. Reader requests return cached published records plus current coverage status.
 
-The private Mac service checks the configured research issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. An independent listing watch stores up to 20 explicitly selected ticker, issuer and venue identities. It checks one due follow per minute at most and retains verified original filings across outages. The listing watch itself submits no generation jobs. The public feed refreshes independently.
+The private Mac service checks the configured research issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. An independent listing watch stores up to 20 explicitly selected ticker, issuer and venue identities. It checks one due follow per minute at most and retains verified original filings across outages. For supported filings it reads the original SEC earnings exhibit through the same rate limit, verifies the comparable quarterly figures, and stores the receipt alongside the filing. The listing watch itself submits no generation jobs. The public feed refreshes independently.
+
+```mermaid
+flowchart LR
+    Follow[Exact followed SEC listing] --> Poll[Due listing check]
+    Poll --> Index[SEC 8-K and exhibit index]
+    Index --> Exhibit[Verify the original earnings exhibit]
+    Exhibit --> Store[(Retained filing and reported figures)]
+    Store --> Receipt[Authenticated listing watch receipt]
+    Receipt --> Updates[Updates and Earnings Calendar]
+    Receipt --> Portfolio[Selected portfolio with the same held filing]
+```
 
 News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Filing notifications use the device’s permission and the reader's selected filing types. After opt-in, Kea reads both retained watch receipts on opening or returning to the foreground. With an active in-memory connection, the app may repeat those same reads when iOS grants a background refresh. The history uses entries accepted for scheduling by iOS. The first verified check for each newly followed issuer or exact listing establishes a quiet baseline. The shared record keys filings by SEC issuer and accession and keeps track of filings seen while a topic is off. Delivery on a fixed cadence or after a cold launch without an active connection needs a different delivery path.
 
