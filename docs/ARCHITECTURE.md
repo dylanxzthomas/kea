@@ -71,6 +71,9 @@ flowchart TD
     ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
     ScreenIndustry --> ScreenArchive
     ReportedScreen --> ScreenArchive["Retained SEC facts · SQLite and verified issuer directory"]
+    ScreenArchive --> ScreenSnapshot["Dated included SEC screen · editable thresholds and exact sources"]
+    ReportedScreen --> ScreenSnapshot
+    ScreenSnapshot --> Evidence
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio

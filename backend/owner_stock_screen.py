@@ -214,7 +214,8 @@ def _filtered_signal(groups, listing, *, metric, period, as_of, cutoff, criteria
                    "observed_at": max(result["observed_at"], operating["observed_at"])}
 
 
-def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None, industry_code=None):
+def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None, industry_code=None,
+                         include_all_results=False):
     if not supported_screen(metric, period, expanded=expanded):
         raise ValueError("Choose a supported reported metric and fiscal period.")
     if criteria is not None and (not expanded or metric not in SCREEN_FIELDS or not isinstance(criteria, GrowthAndMargin)):
@@ -261,10 +262,11 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
         version = "sec-reported-screen-v3"
     elif expanded:
         version = "sec-reported-screen-v2"
+    displayed = rows if include_all_results else rows[:_RESULT_LIMIT]
     return {"schema_version": version, "metric": metric, "period": period,
             "catalog_retrieved_at": captured_at, "as_of": now, "oldest_period_end": cutoff,
             "archived_issuers": universe, "considered_issuers": min(universe, limit), "evaluated_listed": len(coverage),
-            "matched": len(rows), "results": [row for _, row in rows[:_RESULT_LIMIT]],
+            "matched": len(rows), "results": [row for _, row in displayed],
             **({"industry_code": industry_code} if industry_code is not None else {}),
             **({"criteria": {"minimum_growth": criteria.minimum_growth, "minimum_margin": criteria.minimum_margin}}
                if criteria is not None else {})}

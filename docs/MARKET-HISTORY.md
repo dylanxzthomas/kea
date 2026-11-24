@@ -55,6 +55,14 @@ python3 -m backend.market_history \
   --receipt-directory /path/to/private/sec-cache
 ```
 
+Regenerate the iPhone's included screener after verifying the retained SEC archive and listing catalog. The export runs the same eligibility rules for each period and ranking. It includes the full bounded candidate set so the app applies editable thresholds before displaying the first 50. The snapshot records its date and opens the exact original filings.
+
+```sh
+python3 -m backend.export_reported_screens \
+  --sec-cache /path/to/private/sec-cache \
+  --output App/IncludedFinancials/Stock-screens.json
+```
+
 For a targeted expansion or update, the exact listed-ticker importer resolves the issuer against the current SEC directory and checks up to 100 requested symbols. It shares the existing SEC request limits and skips an issuer verified within 20 hours. Two current classes of the same issuer share one acquisition. A successful check of identical bytes advances the independent recheck clock and preserves the original fact observation timestamps. Set the authorized `SEC_USER_AGENT` in the local environment before running it. [SEC EDGAR access and fair-use guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
 
 ```sh

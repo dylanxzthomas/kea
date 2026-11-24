@@ -407,6 +407,13 @@ struct ReportedStockScreenReceipt: Decodable {
         var growthRate: Decimal? { revenueGrowthPercent.flatMap(Self.amount) }
         var operatingMarginRate: Decimal? { operatingMarginPercent.flatMap(Self.amount) }
 
+        func meets(_ criteria: ReportedScreenCriteria) -> Bool {
+            guard let revenue = reportedRevenue, revenue > 0, let prior = priorRevenue, prior > 0,
+                  let income = reportedOperatingIncome else { return false }
+            return (revenue - prior) * 100 >= Decimal(criteria.minimumGrowth) * prior
+                && income * 100 >= Decimal(criteria.minimumMargin) * revenue
+        }
+
         private static func amount(_ raw: String) -> Decimal? {
             guard raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
             return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
@@ -446,8 +453,7 @@ struct ReportedStockScreenReceipt: Decodable {
                     guard let income = reportedOperatingIncome, let growth = growthRate, let margin = operatingMarginRate,
                           rate == (metric == .revenueGrowth ? growth : margin),
                           abs(calculated - growth) <= tolerance, abs(income / amount * 100 - margin) <= tolerance,
-                          (amount - prior) * 100 >= Decimal(criteria.minimumGrowth) * prior,
-                          income * 100 >= Decimal(criteria.minimumMargin) * amount else { return false }
+                          meets(criteria) else { return false }
                     return true
                 }
             case .operatingMargin:
@@ -496,7 +502,8 @@ struct ReportedStockScreenReceipt: Decodable {
     var industryCode: String? = nil
 
     func validate(metric requested: ReportedScreenMetric, period requestedPeriod: ReportedScreenPeriod, now: Date,
-                  criteria requestedCriteria: ReportedScreenCriteria? = nil, industry requestedIndustry: String? = nil) throws {
+                  criteria requestedCriteria: ReportedScreenCriteria? = nil, industry requestedIndustry: String? = nil,
+                  includesAllResults: Bool = false) throws {
         let marginChange = schemaVersion == "sec-reported-screen-v5"
         let scoped = schemaVersion == "sec-reported-screen-v4" || (marginChange && industryCode != nil)
         let filtered = schemaVersion == "sec-reported-screen-v3" || (scoped && criteria != nil)
@@ -513,7 +520,8 @@ struct ReportedStockScreenReceipt: Decodable {
               oldestPeriodEnd.count == 10, let lower = OwnerFilingCheckValidator.timestamp(oldestPeriodEnd, dateAllowed: true), lower <= checked,
               archivedIssuers >= 0, consideredIssuers == min(archivedIssuers, wide ? 350 : 150),
               (0...consideredIssuers).contains(evaluatedListed), (0...evaluatedListed).contains(matched),
-              results.count == min(matched, 50), Set(results.map(\.listing.cik)).count == results.count,
+              results.count == (includesAllResults ? matched : min(matched, 50)),
+              Set(results.map(\.listing.cik)).count == results.count,
               results.allSatisfy({ row in
                   guard row.validate(metric: metric, period: period, minimumDay: lower, asOf: checked, criteria: criteria) else { return false }
                   if let industryCode, let assignment = row.industryAssignment {

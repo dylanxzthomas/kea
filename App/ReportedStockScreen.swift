@@ -3,6 +3,7 @@ import SwiftUI
 struct ReportedStockScreenView: View {
     let originTab: AppTab
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
     @AppStorage("reportedStockScreen.metric") private var metric = ReportedScreenMetric.revenueGrowth
@@ -16,6 +17,7 @@ struct ReportedStockScreenView: View {
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
     @State private var industryPicker = false
     @State private var scopedIndustry: String?
+    @State private var includedFiling: ReportedStockScreenReceipt.Result?
 
     init(originTab: AppTab, startingIndustry: String? = nil) {
         self.originTab = originTab
@@ -137,8 +139,13 @@ struct ReportedStockScreenView: View {
                     }
                 }
                 if !owner.isConnected {
-                    SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
-                    Button("Open connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                    if let scopedIndustry, !scopedIndustry.isEmpty {
+                        SectionHeader(title: "Industry screen unavailable", detail: "Connect to screen SEC industry \(scopedIndustry).")
+                        Button("Show included stocks") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        includedResults()
+                        Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                    }
                 } else if resolvingIndustry {
                     ProgressView("Checking industry coverage…")
                 } else if missingScopedIndustry {
@@ -151,9 +158,11 @@ struct ReportedStockScreenView: View {
                         SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                         if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
                         if selectedIndustry != nil { Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle()) }
+                        else { includedResults() }
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                        if selectedIndustry == nil { includedResults() }
                     }
                 } else {
                     ProgressView("Reading reported financials…")
@@ -176,6 +185,9 @@ struct ReportedStockScreenView: View {
                 selectIndustry(code)
                 industryPicker = false
             }
+        }
+        .fullScreenCover(item: $includedFiling) { result in
+            if let source = result.filing { SafariView(url: source).ignoresSafeArea() }
         }
         .onChange(of: owner.sessionID) { _, _ in industryPicker = false }
     }
@@ -202,10 +214,27 @@ struct ReportedStockScreenView: View {
         .pickerStyle(.menu)
     }
 
-    @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt) -> some View {
+    @ViewBuilder private func includedResults() -> some View {
+        if let receipt = IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria) {
+            results(receipt, included: true)
+        } else {
+            SectionHeader(title: "No included results for this screen", detail: "Connect to read the current SEC archive.")
+        }
+    }
+
+    @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt, included: Bool = false) -> some View {
+        if included {
+            Text("Included SEC screen · \(ResearchDate.display(String(receipt.asOf.prefix(10))))")
+                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("screen.includedSource")
+            if !industryCode.isEmpty {
+                Text("Included results span all industries. Reconnect to apply your industry filter.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        }
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
-        if let selectedIndustry {
+        if !included, let selectedIndustry {
             Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
@@ -226,7 +255,7 @@ struct ReportedStockScreenView: View {
             Hairline()
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    router.push(.secListing(row.listing), in: originTab)
+                    openResult(row, included: included)
                 } label: {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { issuer(row); Spacer(minLength: 16); score(row) }
@@ -282,6 +311,18 @@ struct ReportedStockScreenView: View {
         if receipt.results.count < receipt.matched {
             Text("Showing the highest \(receipt.results.count) of \(receipt.matched) ranked companies.")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func openResult(_ row: ReportedStockScreenReceipt.Result, included: Bool) {
+        if !included {
+            router.push(.secListing(row.listing), in: originTab)
+        } else if store.mode != .demo, let company = ResearchCompany.initial.first(where: {
+            $0.symbol == row.listing.symbol && $0.cik == row.listing.cik && IncludedFinancialHistory.recent(for: $0) != nil
+        }) {
+            router.push(.companySection(symbol: company.symbol, section: .financials), in: originTab)
+        } else if row.filing != nil {
+            includedFiling = row
         }
     }
 

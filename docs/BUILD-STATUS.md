@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The stock screener opens the dated included SEC archive without a connection. The November 24 snapshot has 251 archived issuers and 12 ranking and filter combinations. The iPhone simulator applied both 10% floors, ranked 76 matches among 244 issuers with recent facts, opened Micron's original 10-Q index and returned to the ranking. The connected presets and company-to-industry routes also passed. [Micron 10-Q filing](https://www.sec.gov/Archives/edgar/data/723125/000072312526000015/0000723125-26-000015-index.html)
+
 The integrated iPhone simulator completed four workflows in one run. Today opened its lead filing and then the Upcoming section of Updates. The offline watchlist read NVIDIA’s October-quarter revenue and opened its exact SEC exhibit. Files imported a test account’s Palantir and JPMorgan positions after verifying the listings, with the other account and a conflicting venue left out. Profitable growth applied both 10% thresholds to the requested quarterly screen. The SEC financial bundle supplies the offline numbers. The import directory and screening responses in this run used controlled test inputs.
 
 Claude’s Companies redesign adds a compact Explore rail and same-market-day changes on followed stocks when quotes are available. The preview uses authored quotes. Market-data and brokerage connectors require separate configuration. The paired iPhone still has build 19.

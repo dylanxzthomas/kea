@@ -104,6 +104,22 @@ import Foundation
         precondition((try? read(snapshot(metric: .revenueGrowth), metric: .operatingMargin)) == nil)
         let empty = try read(snapshot(metric: .revenueGrowth, change: ["matched": 0, "results": []]), metric: .revenueGrowth)
         precondition(empty.results.isEmpty && empty.evaluatedListed == 47)
+
+        let includedData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-screens.json"))
+        let included = IncludedReportedScreens.validatedArchive(includedData, now: .now)
+        precondition(included.count == 12)
+        let fallback = included.first { $0.metric == .revenueGrowth && $0.period == .quarterly && $0.criteria != nil }!
+        precondition(fallback.results.count == fallback.matched && fallback.results.count > 50)
+        precondition((try? fallback.validate(metric: .revenueGrowth, period: .quarterly, now: .now, criteria: fallback.criteria)) == nil)
+        let bothFloors = ReportedScreenCriteria(minimumGrowth: 10, minimumMargin: 10)
+        let ranked = IncludedReportedScreens.screen(metric: .revenueGrowth, period: .quarterly, criteria: bothFloors, in: included)!
+        let matches = fallback.results.filter { row in
+            let current = row.reportedRevenue!, prior = row.priorRevenue!, income = row.reportedOperatingIncome!
+            return current >= prior * Decimal(string: "1.1")! && income >= current / 10
+        }
+        precondition(ranked.matched == matches.count && ranked.results.map(\.id) == matches.prefix(50).map(\.id))
+        try ranked.validate(metric: .revenueGrowth, period: .quarterly, now: .now, criteria: bothFloors)
+
         if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasSuffix(".json") {
             let captured = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let rows = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: captured)

@@ -44,3 +44,44 @@ enum IncludedFinancialHistory {
         return try? ResearchJSON.decoder.decode(T.self, from: data)
     }
 }
+
+/// A dated SEC archive extract. The stored rows extend past the first 50 so filters
+/// rank all covered issuers before applying the same display limit as the connected screen.
+enum IncludedReportedScreens {
+    private static let baseline = ReportedScreenCriteria(minimumGrowth: ReportedScreenCriteria.growthRange.lowerBound,
+                                                         minimumMargin: ReportedScreenCriteria.marginRange.lowerBound)
+    private static let archive: [ReportedStockScreenReceipt] = {
+        guard let url = Bundle.main.url(forResource: "Stock-screens", withExtension: "json", subdirectory: "IncludedFinancials"),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return validatedArchive(data, now: .now)
+    }()
+
+    static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
+        guard data.count <= 2_400_000,
+              let receipts = try? ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: data),
+              receipts.count <= 12 else { return [] }
+        return receipts.filter { receipt in
+            (receipt.criteria == nil || receipt.criteria == baseline)
+                && (try? receipt.validate(metric: receipt.metric, period: receipt.period, now: now,
+                                           criteria: receipt.criteria, includesAllResults: true)) != nil
+        }
+    }
+
+    static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
+                       criteria: ReportedScreenCriteria?) -> ReportedStockScreenReceipt? {
+        screen(metric: metric, period: period, criteria: criteria, in: archive)
+    }
+
+    static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod, criteria: ReportedScreenCriteria?,
+                       in archive: [ReportedStockScreenReceipt]) -> ReportedStockScreenReceipt? {
+        guard criteria?.valid ?? true,
+              let stored = archive.first(where: {
+                  $0.metric == metric && $0.period == period && $0.criteria == (criteria == nil ? nil : baseline)
+              }) else { return nil }
+        let rows = criteria.map { floor in stored.results.filter { $0.meets(floor) } } ?? stored.results
+        return .init(schemaVersion: stored.schemaVersion, metric: metric, period: period,
+                     catalogRetrievedAt: stored.catalogRetrievedAt, asOf: stored.asOf, oldestPeriodEnd: stored.oldestPeriodEnd,
+                     archivedIssuers: stored.archivedIssuers, consideredIssuers: stored.consideredIssuers,
+                     evaluatedListed: stored.evaluatedListed, matched: rows.count, results: Array(rows.prefix(50)), criteria: criteria)
+    }
+}
