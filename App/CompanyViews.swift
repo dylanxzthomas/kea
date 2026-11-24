@@ -21,6 +21,7 @@ struct CompaniesView: View {
         let searchesSEC = !query.isEmpty && watchlist.usesPrivateDesk
         let selected = watchlist.followedSymbols
         let matches = watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
+        let exactMatch = matches.first { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
         let following = matches.filter { selected.contains($0.symbol) }
         let others = matches.filter { !selected.contains($0.symbol) }
         ScrollView {
@@ -42,6 +43,9 @@ struct CompaniesView: View {
                     TodayEmptyState(symbol: "magnifyingglass", title: "No supported match for “\(search)”",
                                     message: "Search Kea's covered companies by ticker or name.",
                                     primary: ("Clear search", { search = "" }))
+                }
+                if let exactMatch {
+                    sectionShortcuts(for: exactMatch)
                 }
                 // Keep one row identity while a company moves across the two headings.
                 ForEach(following + others) { company in
@@ -88,6 +92,34 @@ struct CompaniesView: View {
         .navigationTitle("Companies")
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+    }
+
+    private func sectionShortcuts(for company: ResearchCompany) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) { shortcutLinks(for: company) }
+            VStack(alignment: .leading, spacing: 0) { shortcutLinks(for: company) }
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private func shortcutLinks(for company: ResearchCompany) -> some View {
+        shortcutButton("\(company.symbol) Financials", identifier: "companies.search.financials") {
+            router.push(.companyFinancials(symbol: company.symbol, selection: .init()), in: .companies)
+        }
+        shortcutButton("\(company.symbol) Research", identifier: "companies.search.research") {
+            router.push(.companySection(symbol: company.symbol, section: .research), in: .companies)
+        }
+    }
+
+    private func shortcutButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.ink)
+        .accessibilityIdentifier(identifier)
     }
 
     private func listHeader(_ title: String, count: Int) -> some View {

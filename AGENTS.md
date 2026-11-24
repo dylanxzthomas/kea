@@ -14,6 +14,10 @@ Build an original, research-first investing app that uses Seeking Alpha's produc
 
 Documents describe targets separately from implemented behavior. Metadata-only filings are not completed research. Synthetic examples stay labeled; failures never silently substitute samples. No fake author, rating, forecast or continuous alert coverage.
 
+## Product research
+
+When a feature depends on how another product behaves, use REA where it can observe the relevant public workflow, or cite the product's own documentation when direct observation is unavailable. Record the page, date, user action, visible result and observation limits in [the research blueprint](docs/SEEKING-ALPHA-BLUEPRINT.md). Apply the finding to Kea's own design and verify the resulting flow in Kea. Use the source repository and simulator for ordinary Kea development.
+
 ## Parallel development
 
 GPT and Claude must use separate worktrees and branches. Do not work directly on main. Use only the files assigned in your task. Shared contract changes require integration review before adoption by both lanes. If a change needs another owner's file, describe the interface need instead of editing it unannounced.
