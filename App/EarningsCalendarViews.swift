@@ -4,6 +4,7 @@ struct EarningsCalendarPage: Codable, Equatable {
     var filter: String = "all"
     var month: Date
     var upcoming: Bool
+    var reportedDay: Date? = nil
 
     func companies(covered: [ResearchCompany], following: [ResearchCompany]) -> [ResearchCompany] {
         if filter == "all" { return covered }
@@ -297,22 +298,31 @@ struct EarningsCalendarEvent: Identifiable {
     private static let broadcomCIK = "0001730168"
 
     static let micron = SECListing(symbol: "MU", name: "MICRON TECHNOLOGY INC", cik: "0000723125", exchange: "Nasdaq")
+    private static let analog = SECListing(symbol: "ADI", name: "ANALOG DEVICES INC", cik: "0000006281", exchange: "Nasdaq")
+    private static let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
+    private static let mongoDB = SECListing(symbol: "MDB", name: "MongoDB, Inc.", cik: "0001441816", exchange: "Nasdaq")
 
     static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
-        if let listings, !listings.contains(where: { $0.id == micron.id }) { return [] }
         let pressReleases = "https://investors.micron.com/news/press-release/2026/"
-        let rows: [(id: String, date: String, kind: Kind, period: String?, name: String?, path: String)] = [
-            ("mu-ubs-conference-2026", "2026-12-01T08:15:00-07:00", .investorEvent, nil, "UBS technology conference",
-             "Micron-Announces-Participation-in-Investor-Events"),
-            ("mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,
-             "Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026"),
+        let rows: [(listing: SECListing, id: String, date: String, kind: Kind, period: String?, name: String?, url: String)] = [
+            (analog, "adi-fy2026-q4-call", "2026-11-24T10:00:00-05:00", .earningsCall, "Fiscal 2026 Q4", nil,
+             "https://investor.analog.com/events/event-details/q4-2026-analog-devices-inc-earnings-conference-call"),
+            (dell, "dell-fy2027-q3-call", "2026-11-24T15:30:00-06:00", .earningsCall, "Fiscal 2027 Q3", nil,
+             "https://investors.delltechnologies.com/news-events/press-releases/detail/1661/dell-technologies-to-hold-conference-call-nov-24-to-discuss-third-quarter-fiscal-2027-financial-results"),
+            (micron, "mu-ubs-conference-2026", "2026-12-01T08:15:00-07:00", .investorEvent, nil, "UBS technology conference",
+             pressReleases + "Micron-Announces-Participation-in-Investor-Events/default.aspx"),
+            (mongoDB, "mdb-fy2027-q3-call", "2026-12-01T17:00:00-05:00", .earningsCall, "Fiscal 2027 Q3", nil,
+             "https://investors.mongodb.com/news-releases/news-release-details/mongodb-inc-announces-date-third-quarter-fiscal-2027-earnings"),
+            (micron, "mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,
+             pressReleases + "Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"),
         ]
+        let wanted = listings.map { Set($0.map(\.id)) }
         return rows.compactMap { row in
-            guard let date = ResearchDate.parse(row.date), date >= now,
-                  let source = URL(string: pressReleases + row.path + "/default.aspx") else { return nil }
-            return Self(id: row.id, symbol: micron.symbol, date: date, kind: row.kind,
+            guard wanted?.contains(row.listing.id) != false, let date = ResearchDate.parse(row.date), date >= now,
+                  let source = URL(string: row.url) else { return nil }
+            return Self(id: row.id, symbol: row.listing.symbol, date: date, kind: row.kind,
                         periodEnd: nil, source: source, fiscalPeriod: row.period, name: row.name,
-                        scheduleIsCurrent: false, includedScheduleDay: "2026-11-24", exactListing: micron)
+                        scheduleIsCurrent: false, includedScheduleDay: "2026-11-24", exactListing: row.listing)
         }
     }
 
@@ -592,6 +602,16 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    static func reportDays(_ events: [Self], calendar: Calendar) -> [Date] {
+        Set(events.lazy.filter { !$0.kind.isUpcoming }.map { calendar.startOfDay(for: $0.date) }).sorted(by: >)
+    }
+
+    static func onReportDay(_ selection: Date?, in events: [Self], calendar: Calendar) -> [Self] {
+        guard let selection else { return events }
+        let scoped = events.filter { calendar.isDate($0.date, inSameDayAs: selection) }
+        return scoped.isEmpty ? events : scoped
+    }
+
     static func examples(companies: [ResearchCompany], today: Date, calendar: Calendar) -> [Self] {
         companies.prefix(8).enumerated().flatMap { index, company in
             [2 + index * 4, -3 - index * 6].compactMap { day in
@@ -774,7 +794,12 @@ struct EarningsCalendarView: View {
     }
     private var month: Date {
         get { page.month }
-        nonmutating set { page.month = newValue }
+        nonmutating set {
+            var next = page
+            next.month = newValue
+            next.reportedDay = nil
+            page = next
+        }
     }
     private var upcoming: Bool { page.upcoming }
     private var followed: [ResearchCompany] {
@@ -972,10 +997,13 @@ struct EarningsCalendarView: View {
                     }
                 }
                 let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
+                let days = upcoming ? [] : EarningsCalendarEvent.reportDays(visible, calendar: calendar)
+                let selectedDay = page.reportedDay.flatMap { selection in days.first { calendar.isDate($0, inSameDayAs: selection) } }
+                if days.count > 1 { reportDayPicker(days, selected: selectedDay) }
                 if visible.isEmpty {
                     emptyState
                 } else {
-                    ForEach(visible) { event in
+                    ForEach(EarningsCalendarEvent.onReportDay(selectedDay, in: visible, calendar: calendar)) { event in
                         Hairline()
                         eventRow(event)
                     }
@@ -1005,6 +1033,25 @@ struct EarningsCalendarView: View {
             await loadSchedule(request)
             await reported
         }
+    }
+
+    private func reportDayPicker(_ dates: [Date], selected: Date?) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                FilterChip(title: "All dates", isSelected: selected == nil) { page.reportedDay = nil }
+                    .accessibilityIdentifier("earnings.reportDay.all")
+                ForEach(dates, id: \.self) { day in
+                    let date = day.formatted(.dateTime.month(.abbreviated).day())
+                    FilterChip(title: date, isSelected: day == selected) { page.reportedDay = day }
+                        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                        .accessibilityIdentifier("earnings.reportDay.\(calendar.component(.day, from: day))")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Filing date")
+        .sensoryFeedback(.selection, trigger: selected)
     }
 
     @ViewBuilder private var scheduleStatus: some View {

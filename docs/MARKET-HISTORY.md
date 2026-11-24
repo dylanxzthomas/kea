@@ -33,6 +33,8 @@ The November 24 read verified **251 original issuer snapshots**, of which 250 su
 
 A later November 24 acquisition retained 258 originals for 257 issuers and indexed 583,445 observations across 256 issuers. The included screen classifies 239 of those issuers in 89 SEC industries. The app includes 35 longer histories and 416 original filing links. When issuer-specific mappings add a verified concept, replay its retained originals with `python3 -m backend.market_history --database /path/to/market-history.sqlite3 --reindex-issuer CIK`, then regenerate both included screener assets. The replay keeps the original digest and observation time.
 
+The next iPhone export expands the included coverage to 40 longer histories and 476 filing links with retained SEC data for Analog Devices, Dell, Hewlett Packard Enterprise, MongoDB and Zscaler.
+
 Trailing financials use the original annual amount plus the current year-to-date amount less the same prior-year interval. The two interim values must come from the same filing and concept. This preserves the fiscal basis, avoids combining standalone quarters with year-to-date figures, and allows the reader to verify each value against the original filings. Alphabet's September 2026 report provided USD 357.269 billion in current and USD 289.007 billion in prior-year revenue through September. Combined with the FY2025 annual revenue of USD 402.836 billion, the trailing 12-month figure is USD 471.098 billion. [Alphabet 2025 annual filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm) · [Alphabet September 2026 quarterly filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm)
 
 ```mermaid

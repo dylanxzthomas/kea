@@ -145,7 +145,7 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count == 35)
+        precondition(listed.count == 40)
         for receipt in listed.values {
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
             precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)

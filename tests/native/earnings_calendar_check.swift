@@ -45,12 +45,20 @@ import Foundation
         let next = calendar.date(byAdding: .month, value: 1, to: now)!
         precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
-        let wider = EarningsCalendarEvent.widerIncludedSchedule(now: now)
+        let wider = EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [EarningsCalendarEvent.micron])
         precondition(wider.map(\.date) == ["2026-12-01T15:15:00Z", "2026-12-17T21:30:00Z"].compactMap(ResearchDate.parse))
         precondition(wider.map(\.kind) == [.investorEvent, .earningsCall])
         precondition(wider.allSatisfy { $0.exactListing?.id == "0000723125:MU:Nasdaq" && $0.source?.host == "investors.micron.com" })
         precondition(wider.allSatisfy { $0.includedScheduleDay == "2026-11-24" && !$0.scheduleIsCurrent })
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: wider[1].date.addingTimeInterval(1)).isEmpty)
+        let expandedWider = EarningsCalendarEvent.widerIncludedSchedule(now: now)
+        precondition(expandedWider.map(\.symbol) == ["ADI", "DELL", "MU", "MDB", "MU"])
+        precondition(expandedWider[0].date == ResearchDate.parse("2026-11-24T15:00:00Z"))
+        precondition(expandedWider[1].date == ResearchDate.parse("2026-11-24T21:30:00Z"))
+        precondition(expandedWider[3].date == ResearchDate.parse("2026-12-01T22:00:00Z"))
+        let dell = expandedWider[1].exactListing!
+        precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [dell]).map(\.id) == [expandedWider[1].id])
+        precondition(EarningsCalendarEvent.widerIncludedSchedule(now: expandedWider[1].date.addingTimeInterval(1), for: [dell]).isEmpty)
         try checkFiledResults()
         let exact = EarningsCalendarEvent.micron
         let wrong = SECListing(symbol: exact.symbol, name: exact.name, cik: exact.cik, exchange: "NYSE")
@@ -321,6 +329,15 @@ import Foundation
         precondition(netRevenue?.filedFigures?.label == "Net revenue" && netRevenue?.filedFigures?.revenue == 1_385_099_000)
         let loss = EarningsCalendarEvent.latestFiledResult(iren, now: now) { growth(iren, $0) }
         precondition(loss?.filedFigures?.changePercent == -5 && loss?.filedFigures?.dilutedEPS == Decimal(string: "-0.66"))
+        let available = [result, netRevenue!, loss!]
+        let calendar = Calendar.current
+        let days = EarningsCalendarEvent.reportDays(available, calendar: calendar)
+        precondition(days.count == 2 && days[0] > days[1])
+        precondition(EarningsCalendarEvent.onReportDay(days[0], in: available, calendar: calendar).map(\.symbol) == ["CRWD"])
+        precondition(EarningsCalendarEvent.onReportDay(days[1], in: available, calendar: calendar).map(\.symbol) == ["SOFI", "IREN"])
+        precondition(EarningsCalendarEvent.onReportDay(.distantPast, in: available, calendar: calendar).count == 3)
+        let previous = EarningsCalendarEvent.latestFiledResult(crowdStrike, endingOn: "2026-07-31", now: now) { growth(crowdStrike, $0) }
+        precondition(previous?.filedFigures?.revenue == 1_470_897_000 && previous?.filedFigures?.filedAt == "2026-08-27")
         let earlier = ResearchDate.parse("2026-11-23T03:59:00Z")!
         precondition(EarningsCalendarEvent.latestFiledResult(crowdStrike, now: earlier) { growth(crowdStrike, $0) }?.periodEnd != "2026-10-31")
     }
