@@ -75,7 +75,11 @@ struct OwnerFinancialHistorySection: View {
                 Button("Connect private desk") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 originalLink
             } else {
-                if company.symbol == "ANT" { OwnerANTFiledAnnualView().id(owner.sessionID) }
+                if company.symbol == "ANT" {
+                    // The latest unaudited quarters lead; the audited annual path stays for older or failed servers.
+                    OwnerANTQuarterlyView().id(owner.sessionID)
+                    OwnerANTFiledAnnualView().id(owner.sessionID)
+                }
                 Picker("History range", selection: Binding(get: { depth }, set: { depthRaw = $0.rawValue })) {
                     ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
                 }
@@ -1008,6 +1012,172 @@ struct TSMFiledEPSComparison: View {
                 .font(.headline).monospacedDigit()
             Text("\(prior) for the quarter ended \(ResearchDate.display(eps.prior.end))")
                 .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// BEGIN FOUNDATION ANT QUARTERS
+/// Anthropic's seven validated prospectus quarters for reading one at a time: dates, the same quarter a year
+/// earlier when the filing has it, and signed changes. Values are the filing's own USD amounts; nothing is derived
+/// beyond a difference of two reported values.
+struct ANTQuarterReading {
+    struct Line: Identifiable, Equatable {
+        enum Kind: String { case revenue, operating, net, fairValue }
+        let kind: Kind
+        let title: String
+        let value: Int64
+        let prior: Int64?
+        var change: Int64? { prior.map { value - $0 } }
+        var id: Kind { kind }
+    }
+
+    let quarters: [OwnerProspectusFinancials.Quarter]
+
+    init?(_ financials: OwnerProspectusFinancials?) {
+        guard let report = financials?.report, !report.quarterly.isEmpty else { return nil }
+        quarters = report.quarterly
+    }
+
+    /// The latest reported quarter leads.
+    var latest: OwnerProspectusFinancials.Quarter { quarters[quarters.count - 1] }
+
+    func quarter(_ id: String?) -> OwnerProspectusFinancials.Quarter { quarters.first { $0.id == id } ?? latest }
+
+    /// "Q3 2026" from the calendar quarter of the period end.
+    static func label(_ quarter: OwnerProspectusFinancials.Quarter) -> String {
+        let parts = quarter.periodEnd.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return quarter.periodEnd }
+        return "Q\((parts[1] - 1) / 3 + 1) \(parts[0])"
+    }
+
+    /// The same quarter one year earlier, only when this filing reports it.
+    func priorYear(of quarter: OwnerProspectusFinancials.Quarter) -> OwnerProspectusFinancials.Quarter? {
+        guard let year = Int(quarter.periodEnd.prefix(4)) else { return nil }
+        let earlier = String(year - 1) + quarter.periodEnd.dropFirst(4)
+        return quarters.first { $0.periodEnd == earlier }
+    }
+
+    /// Reported operating results, then the financing revaluation kept apart from them.
+    func lines(for quarter: OwnerProspectusFinancials.Quarter) -> (results: [Line], financing: Line)? {
+        typealias Q = OwnerProspectusFinancials.Quarter
+        let prior = priorYear(of: quarter)
+        func line(_ kind: Line.Kind, _ title: String, _ value: (Q) -> String) -> Line? {
+            guard let current = Q.dollars(value(quarter)) else { return nil }
+            return Line(kind: kind, title: title, value: current, prior: prior.flatMap { Q.dollars(value($0)) })
+        }
+        guard let revenue = line(.revenue, "Revenue", \.revenue),
+              let operating = line(.operating, "Operating income (loss)", \.operatingIncome),
+              let net = line(.net, "Net income (loss)", \.netIncome),
+              let fair = line(.fairValue, "Change in fair value of convertible notes, derivative liabilities and SAFEs", \.convertibleFairValueChange)
+        else { return nil }
+        return ([revenue, operating, net], fair)
+    }
+
+    /// "$16.956B", "-$567M": USD as filed, in billions or millions.
+    static func usd(_ dollars: Int64, signed: Bool = false) -> String {
+        let magnitude = Decimal(dollars.magnitude)
+        let billions = magnitude >= 1_000_000_000
+        let scaled = magnitude / (billions ? 1_000_000_000 : 1_000_000)
+        let digits = scaled.formatted(.number.precision(.fractionLength(0...3)).locale(Locale(identifier: "en_US_POSIX")).grouping(.never))
+        let sign = dollars < 0 ? "-" : signed && dollars > 0 ? "+" : ""
+        return "\(sign)$\(digits)\(billions ? "B" : "M")"
+    }
+}
+// END FOUNDATION ANT QUARTERS
+
+/// Anthropic Company → Financials: the prospectus's unaudited quarters, one at a time, latest first. An older or
+/// failing server shows nothing here or a retry, and the audited annual card below still reads.
+private struct OwnerANTQuarterlyView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    private enum Phase { case loading, loaded(OwnerProspectusFinancials?), failed }
+    @State private var phase = Phase.loading
+    @State private var attempt = 0
+    @State private var selected: String?
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .loading:
+                ProgressView("Opening quarterly figures").tint(Palette.accent).foregroundStyle(Palette.muted)
+            case .failed:
+                SectionStatusView(status: .unavailable, title: "Quarterly figures couldn’t load",
+                                  message: "The audited annual revenue below is still available.")
+                Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            case .loaded(let financials):
+                if let reading = ANTQuarterReading(financials), let report = financials?.report {
+                    content(reading, report: report)
+                }
+            }
+        }
+        .task(id: attempt) {
+            phase = .loading
+            do {
+                let value = try await owner.readANTQuarterlyProspectus()
+                guard !Task.isCancelled else { return }
+                phase = .loaded(value)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                phase = .failed
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ reading: ANTQuarterReading, report: OwnerProspectusFinancials.Report) -> some View {
+        let quarter = reading.quarter(selected)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Quarterly results", detail: "Unaudited · consolidated · US GAAP · USD")
+            Chart(reading.quarters) { item in
+                BarMark(x: .value("Quarter", ANTQuarterReading.label(item)),
+                        y: .value("Revenue (USD billions)", Double(OwnerProspectusFinancials.Quarter.dollars(item.revenue) ?? 0) / 1_000_000_000))
+                    .foregroundStyle(item.id == quarter.id ? Palette.focus : Palette.focus.opacity(0.3))
+            }
+            .chartXSelection(value: Binding(get: { ANTQuarterReading.label(quarter) }, set: { label in
+                if let label, let match = reading.quarters.first(where: { ANTQuarterReading.label($0) == label }) { selected = match.id }
+            }))
+            .chartYAxisLabel("Revenue, USD billions")
+            .frame(height: 160)
+            .accessibilityLabel("Quarterly revenue, \(reading.quarters.count) quarters")
+            Picker("Quarter", selection: Binding(get: { quarter.id }, set: { selected = $0 })) {
+                ForEach(reading.quarters.reversed()) { Text(ANTQuarterReading.label($0)).tag($0.id) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("financials.ant.quarter")
+            Text("\(ANTQuarterReading.label(quarter)) · \(ResearchDate.display(quarter.periodStart)) to \(ResearchDate.display(quarter.periodEnd))")
+                .font(.subheadline.weight(.semibold))
+            if let lines = reading.lines(for: quarter) {
+                let prior = reading.priorYear(of: quarter)
+                ForEach(lines.results) { line in lineView(line, quarter: quarter, prior: prior) }
+                if prior == nil {
+                    Text("This filing has no same quarter a year earlier to compare.").font(.caption).foregroundStyle(Palette.muted)
+                }
+                Hairline()
+                Text("Financing revaluation, separate from operating results").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                lineView(lines.financing, quarter: quarter, prior: prior)
+            }
+            Text("From the final prospectus filed \(ResearchDate.display(report.filedAt)) · unaudited quarterly figures, consolidated, USD")
+                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if let url = URL(string: report.originalUrl) {
+                SafariLinkButton(title: "Open the original prospectus", url: url, prominent: false)
+            }
+        }
+        .surface(padding: 14)
+        .accessibilityIdentifier("financials.ant.quarterly")
+    }
+
+    private func lineView(_ line: ANTQuarterReading.Line, quarter: OwnerProspectusFinancials.Quarter,
+                          prior: OwnerProspectusFinancials.Quarter?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(line.title).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            FinancialNumberText(text: ANTQuarterReading.usd(line.value), value: Decimal(line.value),
+                                contextID: "ant-quarter|\(quarter.periodEnd)|\(line.kind.rawValue)")
+                .font(.headline).monospacedDigit().foregroundStyle(Palette.ink)
+            if let change = line.change, let prior {
+                Text("\(ANTQuarterReading.usd(change, signed: true)) vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(line.prior ?? 0)))")
+                    .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+            }
         }
         .accessibilityElement(children: .combine)
     }
