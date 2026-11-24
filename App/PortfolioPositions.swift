@@ -1272,6 +1272,27 @@ struct PortfolioChangesSection: View {
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
     private var visible: Bool { router.tab == .portfolio && router.portfolio.isEmpty && scenePhase == .active }
+    private var includedListings: [SECListing] {
+        scope.listings.compactMap { holding in
+            guard let cik = scope.expectedIssuers[holding.id] else { return nil }
+            return IncludedReportedScreens.exactListings(symbol: holding.symbol).first {
+                $0.exchange == holding.exchange && $0.cik == cik
+            }
+        }
+    }
+
+    private var newsSymbols: Set<String> {
+        let checkedListings: [String]
+        if let result, result.key == key {
+            checkedListings = result.changes.compactMap { change in
+                if case .listing(let listing, _) = change.source { return listing.symbol }
+                return nil
+            }
+        } else {
+            checkedListings = []
+        }
+        return Set(scope.companies.map(\.symbol) + includedListings.map(\.symbol) + checkedListings)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1319,6 +1340,8 @@ struct PortfolioChangesSection: View {
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
+            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio")
+                .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.changes")
@@ -1326,15 +1349,9 @@ struct PortfolioChangesSection: View {
     }
 
     private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
-        let verified = scope.listings.compactMap { holding -> SECListing? in
-            guard let cik = scope.expectedIssuers[holding.id] else { return nil }
-            return IncludedReportedScreens.exactListings(symbol: holding.symbol).first {
-                $0.exchange == holding.exchange && $0.cik == cik
-            }
-        }
         let start = InvestorDigest.calendar.date(byAdding: .day, value: -PortfolioChanges.listingWindowDays, to: now) ?? now
         let since = InvestorDigest.day(start)
-        let entries = InvestorDigest.included(companies: scope.companies, listings: verified, now: now).entries
+        let entries = InvestorDigest.included(companies: scope.companies, listings: includedListings, now: now).entries
         return Array(entries.filter { $0.day >= since }
             .sorted { ($0.day, $0.company.symbol) > ($1.day, $1.company.symbol) }
             .prefix(PortfolioChanges.limit))

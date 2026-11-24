@@ -584,9 +584,7 @@ private struct IncludedSECListingReader: View {
         let period = available.contains(selection) ? selection : available.first ?? .quarterly
         let facts = IncludedReportedScreens.facts(for: listing, period: period)
         let latest = IncludedReportedScreens.latestFact(for: listing, period: period)
-        let filings = Dictionary(grouping: facts) { fact in
-            "\(fact.result.periodEnd):\(fact.result.periodStart):\(fact.result.accession):\(fact.result.basis):\(fact.result.unit)"
-        }
+        let filings = Dictionary(grouping: facts, by: \.filingPeriod)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(listing.symbol) · \(listing.exchange)").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
@@ -598,7 +596,9 @@ private struct IncludedSECListingReader: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("company.included.period")
                 }
-                if let latest { figure(latest) }
+                if let latest {
+                    figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
+                }
                 IncludedListingHistoryLink(listing: listing)
                 IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
@@ -642,7 +642,7 @@ private struct IncludedSECListingReader: View {
         .canvasBackground()
     }
 
-    private func figure(_ fact: IncludedReportedScreens.ListingFact) -> some View {
+    private func figure(_ fact: IncludedReportedScreens.ListingFact, comparison: IncludedReportedScreens.ListingFact?) -> some View {
         let row = fact.result
         return VStack(alignment: .leading, spacing: 6) {
             Text("Included SEC figures · \(ResearchDate.display(String(fact.checkedAt.prefix(10))))")
@@ -656,6 +656,14 @@ private struct IncludedSECListingReader: View {
                     .accessibilityLabel("\(row.unit) \(amount.formatted(.number.locale(locale)))")
             }
             Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let growth = comparison?.result, let rate = growth.signedRate, let previous = growth.priorRevenue,
+               let priorEnd = growth.previousEnd {
+                Text("\((rate / 100).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year")
+                    .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityIdentifier("company.included.revenueGrowth")
+                Text("Prior year \(SECListingSeries.amountText(previous, unit: row.unit, locale: locale)) · Ended \(ResearchDate.display(priorEnd))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
             if let source = row.filing {
                 CompactSECFilingLink(title: "Open original \(row.form)", url: source)
                     .accessibilityIdentifier("company.included.original")

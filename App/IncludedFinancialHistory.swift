@@ -138,6 +138,15 @@ enum IncludedReportedScreens {
         let result: ReportedStockScreenReceipt.Result
         let checkedAt: String
         var id: ReportedScreenMetric { metric }
+        var filingPeriod: String {
+            "\(result.periodEnd):\(result.periodStart):\(result.accession):\(result.basis):\(result.unit)"
+        }
+
+        func sameRevenue(as other: Self) -> Bool {
+            result.listing.id == other.result.listing.id && filingPeriod == other.filingPeriod
+                && result.revenueConcept == other.result.revenueConcept
+                && result.reportedRevenue == other.result.reportedRevenue
+        }
     }
 
     struct Industries: Decodable {

@@ -60,6 +60,7 @@ flowchart TD
     Today --> Highlights["What changed · up to three followed issuers"]
     Highlights --> FilingUpdate["Exact filing event in Updates"]
     Highlights --> Digest
+    Updates --> WatchNews["Recent watchlist issuer news · original announcement and call replay"]
     Watch --> ListEditor["Edit watchlist · local selection and order"]
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
@@ -95,6 +96,7 @@ flowchart TD
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
+    Portfolio --> HeldNews["Recent issuer news for the selected account or manual portfolio"]
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]

@@ -160,6 +160,16 @@ enum IncludedIssuerNews {
     ]
 
     static func stories(now: Date) -> [MarketStory] { releases.compactMap { $0.story(now: now) } }
+
+    static func recent(watched: Set<String>, now: Date, limit: Int = 2) -> [MarketStory] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard limit > 0, !watched.isEmpty,
+              let earliest = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) else { return [] }
+        return Array(stories(now: now).filter {
+            $0.date >= earliest && !watched.isDisjoint(with: $0.listedSymbols)
+        }.prefix(limit))
+    }
 }
 
 struct SampleMarketNews: MarketNewsProvider {
@@ -331,6 +341,7 @@ struct MarketNewsEntry: View {
     var provider: (any MarketNewsProvider)?
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
     private var source: any MarketNewsProvider {
         if let provider { return provider }
         if store.mode == .demo { return SampleMarketNews() }
@@ -346,28 +357,36 @@ struct MarketNewsEntry: View {
             if disclosures == nil && newsroom == nil { return includedSnapshot() }
             let headlines = IssuerDisclosureNews.headlines(from: newsroom, companies: owner.companies)
             let checked = Set(newsroom?.sources.filter { $0.status == .available }.map(\.symbol) ?? [])
-            let reported = Set(headlines.map(\.id))
+            let current = (disclosures ?? []) + headlines
+            let reported = Set(current.map(\.id))
             let archive = IncludedIssuerNews.stories(now: .now).filter { !checked.contains($0.symbol) && !reported.contains($0.id) }
-            return MarketNewsSnapshot(stories: (disclosures ?? []) + headlines + archive,
+            let exact = IncludedListingWatchlist.listings(from: includedWatchlist)
+            let listedFilings = includedFilings(companies: [], listings: exact, now: .now).filter { !reported.contains($0.id) }
+            return MarketNewsSnapshot(stories: current + archive + listedFilings,
                                       coverage: newsroom?.sources ?? [], disclosuresUnavailable: disclosures == nil)
         }
     }
 
     private func includedSnapshot(now: Date = .now) -> MarketNewsSnapshot {
-        let reports = InvestorDigest.recentIncluded(companies: store.companies, listings: [], now: now)
-        let filings = reports.compactMap { report -> MarketStory? in
+        let exact = IncludedListingWatchlist.listings(from: includedWatchlist)
+        let filings = includedFilings(companies: store.companies, listings: exact, now: now)
+        return MarketNewsSnapshot(stories: IncludedIssuerNews.stories(now: now) + filings, includedOnly: true)
+    }
+
+    private func includedFilings(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [MarketStory] {
+        InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now).compactMap { report in
             guard let url = report.source, let date = OwnerFilingCheckValidator.timestamp(report.day, dateAllowed: true) else { return nil }
             let figures = report.figures.map { snapshot in
                 ([snapshot.period] + snapshot.lines.map { line in
                     [line.label, line.current, line.change].compactMap { $0 }.joined(separator: " · ")
                 }).joined(separator: "\n")
             }
-            let aliases = store.companies.filter { $0.cik == report.company.cik && $0.symbol != report.company.symbol }.map(\.symbol)
+            let aliases = companies.filter { $0.cik == report.company.cik }.map(\.symbol)
+                + listings.filter { $0.cik == report.company.cik }.map(\.symbol)
             return MarketStory(id: report.id, symbol: report.company.symbol, topic: report.title == "Reported earnings" ? .earnings : .filings,
                                headline: report.title, body: figures ?? "", date: date, publisher: "SEC EDGAR",
-                               original: url, publication: report.day, otherListings: Set(aliases), isIncluded: true)
+                               original: url, publication: report.day, otherListings: Set(aliases).subtracting([report.company.symbol]), isIncluded: true)
         }
-        return MarketNewsSnapshot(stories: IncludedIssuerNews.stories(now: now) + filings, includedOnly: true)
     }
     @State private var showing = false
     var body: some View {
@@ -387,6 +406,54 @@ struct MarketNewsEntry: View {
         .sheet(isPresented: $showing) { MarketNewsDesk(provider: source).id(owner.sessionID) }
         .onChange(of: owner.sessionID) { _, _ in showing = false }
         .onChange(of: store.mode) { _, _ in showing = false }
+    }
+}
+
+struct RecentIssuerNews: View {
+    let symbols: Set<String>
+    let detail: String
+    @AppStorage("kea.market-news.live.read.v1") private var read = Data()
+    @State private var opened: MarketStory?
+
+    var body: some View {
+        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now)
+        if !stories.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeader(title: "Company news", detail: detail)
+                ForEach(stories) { story in
+                    Button { open(story) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(story.headline).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                                Text("\(story.symbol) · \(story.publisher) · \(ResearchDate.display(story.publicationLabel))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.kea(.caption2)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    Hairline()
+                }
+            }
+            .sheet(item: $opened) { story in
+                NavigationStack {
+                    MarketArticleView(story: story, isSample: false)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) { Button("Done") { opened = nil } }
+                        }
+                }
+            }
+        }
+    }
+
+    private func open(_ story: MarketStory) {
+        var state = MarketStoryReads(data: read, scope: .live)
+        state.mark([story])
+        if let encoded = try? state.encoded() { read = encoded }
+        opened = story
     }
 }
 

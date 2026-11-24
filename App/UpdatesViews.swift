@@ -32,6 +32,11 @@ struct UpdatesView: View {
 
     private var exactWatchlist: [SECListing] { IncludedListingWatchlist.listings(from: includedWatchlist) }
 
+    private var watchedSymbols: Set<String> {
+        let companies = owner.isConnected ? connectedWatchlist : store.followedCompanies
+        return Set(companies.map(\.symbol) + exactWatchlist.map(\.symbol))
+    }
+
     private var section: Binding<UpdatesSection> {
         Binding(get: { UpdatesSection(rawValue: sectionRaw) ?? .now }, set: { sectionRaw = $0.rawValue })
     }
@@ -188,6 +193,8 @@ struct UpdatesView: View {
                         }
                     }
                 }
+                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist")
+                    .accessibilityIdentifier("updates.includedHeadlines")
             }
         }
     }

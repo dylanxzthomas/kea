@@ -144,6 +144,12 @@ import Foundation
         let iren = quarter.results.first { $0.listing.symbol == "IREN" }!
         precondition(iren.revenueConcept == .consolidatedTotal && iren.reportedRevenue == 228_000_000
                      && iren.priorRevenue == 240_000_000 && iren.signedRate == -5)
+        let disclosure = IncludedReportedScreens.ListingFact(metric: .revenueGrowth, result: iren, checkedAt: quarter.asOf)
+        let wrongDisclosure = IncludedReportedScreens.ListingFact(metric: .revenueGrowth, result: cloud, checkedAt: quarter.asOf)
+        precondition(disclosure.sameRevenue(as: disclosure) && !disclosure.sameRevenue(as: wrongDisclosure))
+        let earlier = included.first { $0.metric == .revenueGrowth && $0.period == .annual && $0.criteria == nil }!
+        let annualIREN = earlier.results.first { $0.listing.id == iren.listing.id }!
+        precondition(!disclosure.sameRevenue(as: .init(metric: .revenueGrowth, result: annualIREN, checkedAt: earlier.asOf)))
         var old = net
         old.revenueConcept = nil
         let from = OwnerFilingCheckValidator.timestamp(quarter.oldestPeriodEnd, dateAllowed: true)!
