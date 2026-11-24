@@ -629,7 +629,8 @@ struct SECListingView: View {
         if listing.valid && store.mode != .demo && owner.isConnected && !prefersIncluded {
             SECListingReader(listing: listing).id(owner.sessionID)
         } else if listing.valid && store.mode != .demo,
-                  !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
+                  IncludedListedFinancialHistory.history(for: listing) != nil
+                    || !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
                     || !IncludedReportedScreens.facts(for: listing, period: .annual).isEmpty {
             IncludedSECListingReader(listing: listing)
         } else {
@@ -658,6 +659,7 @@ private struct IncludedSECListingReader: View {
         let facts = IncludedReportedScreens.facts(for: listing, period: period)
         let latest = IncludedReportedScreens.latestFact(for: listing, period: period)
         let filings = Dictionary(grouping: facts, by: \.filingPeriod)
+        let history = available.isEmpty ? IncludedListedFinancialHistory.history(for: listing) : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(listing.symbol) · \(listing.exchange)").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
@@ -680,6 +682,8 @@ private struct IncludedSECListingReader: View {
                     interimFigure(interim)
                 } else if let latest {
                     figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
+                } else if let history {
+                    historyFigure(history)
                 }
                 CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
                     .id(listing.id)
@@ -725,6 +729,28 @@ private struct IncludedSECListingReader: View {
         .navigationTitle(listing.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
+    }
+
+    @ViewBuilder private func historyFigure(_ history: SECListingDetailReceipt) -> some View {
+        let now = Date.now
+        let quarterly = history.validatedQuarterlyMetrics(now: now)
+        let annual = quarterly.isEmpty
+        if let metric = (annual ? history.annualMetrics : quarterly).first,
+           let point = metric.points.max(by: { $0.periodEnd < $1.periodEnd }), let amount = point.decimal {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("\(annual ? "Fiscal year" : "Quarter") ended \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
+                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(metric.displayLabel).font(.kea(.subheadline, weight: .semibold))
+                FinancialNumberText(text: SECListingSeries.amountText(amount, unit: metric.unit, locale: locale),
+                                    value: amount, contextID: "\(listing.id)|\(metric.id)|\(point.id)")
+                    .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
+                if let source = listing.originalURL(point.filingUrl, accession: point.accession) {
+                    CompactSECFilingLink(title: "Original Form \(point.form)", url: source)
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+            .accessibilityIdentifier("company.included.archiveFigure")
+        }
     }
 
     @ViewBuilder private func interimFigure(_ event: EarningsCalendarEvent) -> some View {

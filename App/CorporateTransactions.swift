@@ -13,12 +13,16 @@ struct CorporateTransaction: Decodable, Identifiable {
         let formRetrievedAt: String
         let sha256: String
         let formSha256: String
+        let form: String?
+
+        var formName: String { "Form \(form ?? "8-K")" }
 
         func valid(announced: String, now: Date) -> Bool {
             guard cik.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil, let issuer = Int(cik), issuer > 0,
                   accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
                   symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil,
-                  !company.isEmpty, company.count <= 70 else { return false }
+                  !company.isEmpty, company.count <= 70,
+                  ["8-K", "6-K"].contains(form ?? "8-K") else { return false }
             let root = "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/"
             guard indexUrl.absoluteString == root + accession + "-index.htm", formUrl != exhibitUrl,
                   [formUrl, exhibitUrl].allSatisfy({ url in
@@ -33,7 +37,11 @@ struct CorporateTransaction: Decodable, Identifiable {
         }
     }
 
-    enum ReferencePrice: String, Decodable { case closing, fiveDayVWAP = "five_day_vwap" }
+    enum ReferencePrice: String, Decodable {
+        case closing
+        case fiveDayVWAP = "five_day_vwap"
+        case unaffectedClosing = "unaffected_closing"
+    }
 
     let schemaVersion: String
     let announcedOn: String
@@ -42,8 +50,10 @@ struct CorporateTransaction: Decodable, Identifiable {
     let target: Party
     let reportedEnterpriseBillionsUsd: String?
     let reportedEquityBillionsUsd: String?
-    let buyerSharesPerTargetShare: String
-    let reportedImpliedTargetShareUsd: String
+    let buyerSharesPerTargetShare: String?
+    let reportedImpliedTargetShareUsd: String?
+    let cashPerTargetShareUsd: String?
+    let reportedTargetPremiumPercent: String?
     let expectedClose: String
     let paymentSecurity: String?
     let eligibleTargetShares: String?
@@ -71,6 +81,26 @@ struct CorporateTransaction: Decodable, Identifiable {
     }
     var exchangeRatio: Decimal { Self.number(buyerSharesPerTargetShare) ?? 0 }
     var impliedValue: Decimal { Self.number(reportedImpliedTargetShareUsd) ?? 0 }
+    var cashConsideration: Decimal? { Self.number(cashPerTargetShareUsd) }
+    var targetPremiumPercent: Decimal? { Self.number(reportedTargetPremiumPercent) }
+
+    func paymentSummary(locale: Locale = .current) -> String {
+        if let cashConsideration {
+            let amount = cashConsideration.formatted(.number.precision(.fractionLength(2)).locale(locale))
+            return "USD \(amount) in cash per \(targetSecurity)"
+        }
+        let shares = exchangeRatio.formatted(.number.precision(.fractionLength(0...6)).locale(locale))
+        return "\(shares) \(issuedSecurity) per \(targetSecurity)"
+    }
+
+    private var validPayment: Bool {
+        if cashPerTargetShareUsd != nil || reportedTargetPremiumPercent != nil || referencePrice == .unaffectedClosing {
+            return cashConsideration != nil && targetPremiumPercent != nil && referencePrice == .unaffectedClosing
+                && buyerSharesPerTargetShare == nil && reportedImpliedTargetShareUsd == nil && paymentSecurity == nil
+                && reportedEquityBillionsUsd != nil
+        }
+        return exchangeRatio > 0 && impliedValue > 0
+    }
 
     private static func number(_ value: String?) -> Decimal? {
         guard let value, value.range(of: #"\A[0-9]{1,8}(\.[0-9]{1,6})?\z"#, options: .regularExpression) != nil,
@@ -90,7 +120,7 @@ struct CorporateTransaction: Decodable, Identifiable {
               let announcement = OwnerFilingCheckValidator.timestamp(result.announcedOn, dateAllowed: true),
               (0...(7 * 86_400)).contains(announcement.timeIntervalSince(basis)),
               (result.reportedEnterpriseBillionsUsd == nil) != (result.reportedEquityBillionsUsd == nil),
-              result.transactionValue > 0, result.exchangeRatio > 0, result.impliedValue > 0,
+              result.transactionValue > 0, result.validPayment,
               [result.expectedClose, result.paymentSecurity, result.eligibleTargetShares].compactMap({ $0 }).allSatisfy({ (1...120).contains($0.count) }),
               [result.conditions, result.additionalTerms].compactMap({ $0 }).allSatisfy({ (1...300).contains($0.count) }) else { return nil }
         return result
@@ -107,7 +137,7 @@ struct CorporateTransaction: Decodable, Identifiable {
 
     static let crowdStrikeID = "sec-merger:0001535527:0001713683:2026-11-23"
     static let included: [Self] = {
-        let names = ["corporate-transaction", "corporate-transaction-eaglerock"]
+        let names = ["corporate-transaction", "corporate-transaction-eaglerock", "corporate-transaction-insmed"]
         let now = Date.now
         return names.compactMap { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "IncludedFinancials"),
@@ -170,10 +200,16 @@ struct CorporateTransactionPage: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(16).keaFluidField()
                     VStack(alignment: .leading, spacing: 9) {
                         SectionHeader(title: "What shareholders were offered")
-                        Text("\(item.exchangeRatio.formatted(.number.precision(.fractionLength(0...6)))) \(item.issuedSecurity) per \(item.targetSecurity) at closing, subject to the merger agreement.")
-                            .font(.kea(.body)).accessibilityIdentifier("transaction.exchangeRatio")
-                        Text("The companies put the implied value at USD \(item.impliedValue.formatted(.number.precision(.fractionLength(2)))) per \(item.targetSecurity), using \(item.buyer.company)’s \(item.priceBasis) as of \(ResearchDate.display(item.basisDay)).")
-                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        Text("\(item.paymentSummary()) at closing, subject to the merger agreement.")
+                            .font(.kea(.body)).accessibilityIdentifier(item.cashConsideration != nil ? "transaction.cashConsideration" : "transaction.exchangeRatio")
+                        if let premium = item.targetPremiumPercent {
+                            Text("\(item.target.company) reported a premium of approximately \(premium.formatted())% to its unaffected closing price on \(ResearchDate.display(item.basisDay)).")
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                                .accessibilityIdentifier("transaction.cashPremium")
+                        } else {
+                            Text("The companies put the implied value at USD \(item.impliedValue.formatted(.number.precision(.fractionLength(2)))) per \(item.targetSecurity), using \(item.buyer.company)’s \(item.priceBasis) as of \(ResearchDate.display(item.basisDay)).")
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        }
                         if let terms = item.otherTerms { Text(terms).font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -183,9 +219,14 @@ struct CorporateTransactionPage: View {
                     }
                     VStack(alignment: .leading, spacing: 7) {
                         SectionHeader(title: "Original SEC filings")
-                        CompactSECFilingLink(title: "Joint announcement", url: item.buyer.exhibitUrl)
-                        CompactSECFilingLink(title: "\(item.buyer.company) Form 8-K", url: item.buyer.formUrl)
-                        CompactSECFilingLink(title: "\(item.target.company) Form 8-K", url: item.target.formUrl)
+                        if item.cashConsideration != nil {
+                            CompactSECFilingLink(title: "\(item.target.company) announcement and price basis", url: item.target.exhibitUrl)
+                            CompactSECFilingLink(title: "\(item.buyer.company) announcement", url: item.buyer.exhibitUrl)
+                        } else {
+                            CompactSECFilingLink(title: "Joint announcement", url: item.buyer.exhibitUrl)
+                        }
+                        CompactSECFilingLink(title: "\(item.buyer.company) \(item.buyer.formName)", url: item.buyer.formUrl)
+                        CompactSECFilingLink(title: "\(item.target.company) \(item.target.formName)", url: item.target.formUrl)
                     }
                     if item.id == CorporateTransaction.crowdStrikeID,
                        let independent = URL(string: "https://apnews.com/article/cf5a66aaa14f98763eabfb767ff8727c") {

@@ -526,21 +526,25 @@ class OwnerFilingWatchTests(unittest.TestCase):
         self.clock += timedelta(minutes=30)
         rows = [(2, "8-K", "2026-11-18T20:10:00Z", "results.htm"),
                 (3, "8-K", "2026-11-18T20:11:00Z", "officer.htm"),
-                (4, "8-K", "2026-11-18T20:12:00Z", "unclassified.htm")]
+                (4, "8-K", "2026-11-18T20:12:00Z", "unclassified.htm"),
+                (5, "8-K", "2026-11-18T20:13:00Z", "agreement.htm")]
         self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(symbol, rows if symbol == "NVDA" else [], retrieved=self.now())
                               for symbol in MONITORED_SYMBOLS}
-        self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02,9.01", "5.02,9.01", "not item codes"]
+        self.sec.snapshots[NVDA].payload["filings"]["recent"]["items"] = ["2.02,9.01", "5.02,9.01", "not item codes", "1.01,9.01"]
         watch.tick(self.service)
         items = {item["event_id"]: item for item in watch.snapshot(self.service)["items"]}
         self.assertEqual([call.kwargs["filing_id"] for call in self.generation.submit.call_args_list],
                          [filing_id(NVDA, 2), filing_id(NVDA, 4)])
-        self.assertEqual(list(items), [filing_id(NVDA, index) for index in (4, 3, 2)])
+        self.assertEqual(list(items), [filing_id(NVDA, index) for index in (5, 4, 3, 2)])
         self.assertEqual(items[filing_id(NVDA, 2)]["notice_kind"], "earnings_release")
         self.assertEqual(items[filing_id(NVDA, 2)]["status"], "queued")
         self.assertEqual(items[filing_id(NVDA, 3)]["notice_kind"], "director_or_officer_notice")
         self.assertEqual(items[filing_id(NVDA, 3)]["status"], "filing_available")
         self.assertNotIn("notice_kind", items[filing_id(NVDA, 4)])
         self.assertEqual(items[filing_id(NVDA, 4)]["status"], "queued")
+        self.assertEqual(items[filing_id(NVDA, 5)]["notice_kind"], "material_agreement")
+        self.assertEqual(items[filing_id(NVDA, 5)]["status"], "filing_available")
+        self.assertTrue(items[filing_id(NVDA, 5)]["source_url"].endswith("/agreement.htm"))
 
     def test_periodic_and_earnings_get_available_slots_before_unclassified_current_report(self):
         periodic = watched("NVDA")

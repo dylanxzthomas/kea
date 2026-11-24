@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
-from backend.export_corporate_transactions import BUYER, TARGET, _agreement_ratio, _terms, export
+from backend.export_corporate_transactions import BUYER, TARGET, _agreement_ratio, _terms, export, export_insmed
 
 
 TERMS = (
@@ -40,3 +40,19 @@ class CorporateTransactionTests(TestCase):
                             (('43.9', '1.153', '260.41'), {"symbol": "ZS"})]
         with self.assertRaises(ValueError):
             export(transport)
+
+    @mock.patch("backend.export_corporate_transactions._read_original")
+    def test_cash_offer_corroborates_amount_and_preserves_target_premium(self, read):
+        from decimal import Decimal
+
+        cash_equity = (Decimal("41.0"), Decimal("175"))
+        read.side_effect = [((*cash_equity, None), {"symbol": "SNY"}),
+                            ((*cash_equity, Decimal("46")), {"symbol": "INSM"})]
+        result = export_insmed(SimpleNamespace())
+        self.assertEqual(result["cash_per_target_share_usd"], "175")
+        self.assertEqual(result["reported_target_premium_percent"], "46")
+        self.assertNotIn("buyer_shares_per_target_share", result)
+        read.side_effect = [((*cash_equity, None), {"symbol": "SNY"}),
+                            ((Decimal("41"), Decimal("174"), Decimal("46")), {"symbol": "INSM"})]
+        with self.assertRaises(ValueError):
+            export_insmed(SimpleNamespace())

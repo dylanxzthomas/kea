@@ -33,6 +33,12 @@ TPL = Party("TPL", "Texas Pacific Land", FilingIdentity("0001811074", "000119312
 EROCK = Party("EROK", "EagleRock", FilingIdentity("0002104882", "0001193125-26-470902", "8-K",
                                                 "d179845d8k.htm", "2026-11-23"),
               ExhibitSelection("d179845dex991.htm", 2))
+SANOFI = Party("SNY", "Sanofi", FilingIdentity("0001121404", "0001193125-26-473314", "6-K",
+                                              "d130092d6k.htm", "2026-11-24"),
+               ExhibitSelection("d130092dex991.htm", 2))
+INSMED = Party("INSM", "Insmed", FilingIdentity("0001104506", "0001140361-26-045364", "8-K",
+                                                 "ef20086426_8-k.htm", "2026-11-24"),
+               ExhibitSelection("ef20086426_ex99-1.htm", 3))
 
 _LIMIT = 256_000
 _DECIMAL = r"([0-9]{1,8}(?:\.[0-9]{1,6})?)"
@@ -62,7 +68,7 @@ def _terms(text):
     return enterprise, ratio, implied
 
 
-def _agreement_ratio(text):
+def _agreement_ratio(text, _terms=None):
     text = " ".join(text.split())
     return _one(rf"right to receive {_DECIMAL} fully paid and non-assessable shares of Class A common stock of Parent", text)
 
@@ -81,9 +87,35 @@ def _land_terms(text):
     return equity, ratio, value
 
 
-def _land_agreement_ratio(text):
+def _land_agreement_ratio(text, _terms):
     text = " ".join(text.split())
     return _one(rf"shares of (?:New TPL|Holdco) Common Stock equal to {_DECIMAL} \(the .Exchange Ratio.\)", text)
+
+
+def _insmed_terms(text):
+    text = " ".join(text.split())
+    cash, equity = _one(rf"outstanding shares of Insmed for \${_DECIMAL} per share in cash, "
+                        rf"reflecting a total equity value of approximately \${_DECIMAL} billion", text)
+    premium = (_one(rf"premium of approximately {_DECIMAL}\s*% to Insmed.s unaffected closing share price on November 18, 2026", text)
+               if "unaffected closing share price" in text.lower() else None)
+    _one(r"expected to close in the (first half of 2027)", text)
+    _one(r"subject to approval by Insmed shareholders, receipt of (U\.S\. and certain non-U\.S\. regulatory approvals)", text)
+    values = tuple(Decimal(value) if value is not None else None for value in (equity, cash, premium))
+    if any(value is not None and value <= 0 for value in values):
+        raise ValueError("Published cash, equity value and premium must be positive.")
+    return values
+
+
+def _insmed_agreement_cash(text, _terms):
+    return _one(rf"right to receive \${_DECIMAL} in cash, without interest", " ".join(text.split()))
+
+
+def _sanofi_cover(text, terms):
+    # This 6-K incorporates its indexed exhibit. Insmed's separate 8-K
+    # independently specifies the cash consideration in its agreement summary.
+    _one(r"On November 24, 2026, Sanofi issued the press release (attached hereto as Exhibit 99\.1 "
+         r"which is incorporated herein by reference)", " ".join(text.split()))
+    return terms[1]
 
 
 def _read_original(documents, party, *, terms_parser=_terms, agreement_parser=_agreement_ratio):
@@ -96,13 +128,14 @@ def _read_original(documents, party, *, terms_parser=_terms, agreement_parser=_a
     primary_url = party.filing.document_url(party.filing.primary_filename)
     primary, primary_received = documents._acquire(primary_url, published_at=party.filing.published_at, max_bytes=_LIMIT)
     agreement, primary_digest = _normalize_snapshot(primary.body, primary.content_type)
+    amount = agreement_parser(agreement, terms)
     if (primary.final_url != primary_url or _stamp(primary_received) < _stamp(received)
-            or Decimal(agreement_parser(agreement)) != Decimal(terms[1])):
+            or Decimal(amount) != Decimal(terms[1])):
         raise ValueError("The 8-K and joint exhibit do not establish the same original exchange terms.")
     return terms, {"symbol": party.symbol, "company": party.company, "cik": party.filing.cik,
                    "accession": party.filing.accession, "exhibit_url": bound.source_url, "index_url": bound.index_url,
                    "retrieved_at": received, "sha256": digest, "form_url": primary_url,
-                   "form_retrieved_at": primary_received, "form_sha256": primary_digest}
+                   "form_retrieved_at": primary_received, "form_sha256": primary_digest, "form": party.filing.form}
 
 
 def export(documents):
@@ -133,12 +166,30 @@ def export_land(documents):
             "additional_terms": "Each existing Texas Pacific Land share would also convert into one share of the new holding company."}
 
 
+def export_insmed(documents):
+    buyer_terms, buyer = _read_original(documents, SANOFI, terms_parser=_insmed_terms,
+                                        agreement_parser=_sanofi_cover)
+    target_terms, target = _read_original(documents, INSMED, terms_parser=_insmed_terms,
+                                          agreement_parser=_insmed_agreement_cash)
+    if buyer_terms[:2] != target_terms[:2] or target_terms[2] is None or buyer_terms[2] not in (None, target_terms[2]):
+        raise ValueError("The two issuers' filed cash terms do not agree.")
+    equity, cash, premium = (format(value.normalize(), "f") for value in target_terms)
+    return {"schema_version": "sec-transaction-announcement-v1", "announced_on": INSMED.filing.published_at,
+            "basis_day": "2026-11-18", "buyer": buyer, "target": target, "reported_equity_billions_usd": equity,
+            "cash_per_target_share_usd": cash, "reported_target_premium_percent": premium,
+            "eligible_target_shares": "Insmed common share", "reference_price": "unaffected_closing",
+            "expected_close": "First half of 2027",
+            "conditions": "Insmed shareholder approval, U.S. and certain non-U.S. regulatory approvals and customary closing conditions.",
+            "additional_terms": "The filed terms specify cash without interest, subject to any tax withholding."}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--transaction", choices=("crowdstrike-zscaler", "tpl-eaglerock"), default="crowdstrike-zscaler")
+    exports = {"crowdstrike-zscaler": export, "tpl-eaglerock": export_land, "sanofi-insmed": export_insmed}
+    parser.add_argument("--transaction", choices=exports, default="crowdstrike-zscaler")
     args = parser.parse_args()
-    read = export if args.transaction == "crowdstrike-zscaler" else export_land
+    read = exports[args.transaction]
     report = read(DocumentClient(os.environ.get("SEC_USER_AGENT", "")))
     args.output.write_text(json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
 

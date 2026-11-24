@@ -39,7 +39,8 @@ def _included_submissions(sec_cache, listing, now):
     return {"filings_retrieved_at": snapshot.retrieved_at, "filings": filings[:12], "company_profile": profile}
 
 
-def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources=None, asml_sources=None):
+def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources=None, asml_sources=None,
+                   allow_unscreened_listed=False):
     if not 1 <= len(symbols) <= _HISTORY_LIMIT or len(set(symbols)) != len(symbols):
         raise ValueError(f"Choose one to {_HISTORY_LIMIT} distinct ticker symbols.")
     database = sec_cache / "market-history.sqlite3"
@@ -56,9 +57,10 @@ def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources
     archive = MarketHistory(database)
     histories = {}
     for symbol in symbols:
-        matches = [listing for key, listing in listings.items() if key in included and listing["symbol"] == symbol]
+        matches = [listing for key, listing in listings.items()
+                   if listing["symbol"] == symbol and (key in included or allow_unscreened_listed)]
         if len(matches) != 1:
-            raise ValueError(f"The included catalog must have one exact listing for {symbol}.")
+            raise ValueError(f"The selected catalog must have one exact listing for {symbol}.")
         listing = matches[0]
         cik = listing["cik"]
         snapshot = archive.latest_snapshot(cik, now)
@@ -108,12 +110,15 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--spotify-sources", type=Path, help="Directory of retained original Spotify 6-Ks and their acquisition receipts.")
     parser.add_argument("--asml-sources", type=Path, help="Directory of retained original ASML exhibit/index pairs and their acquisition receipts.")
+    parser.add_argument("--allow-unscreened-listed", action="store_true",
+                        help="Use exact SEC directory listings with verified histories even if no screen ranks them.")
     args = parser.parse_args()
     if args.output.resolve() == args.included_screens.resolve() or args.output.resolve().is_relative_to(args.sec_cache.resolve()):
         parser.error("Choose an output path separate from the verified SEC source files.")
     try:
         data = export_history(args.sec_cache, args.included_screens, args.symbol, utc_now(),
-                              spotify_sources=args.spotify_sources, asml_sources=args.asml_sources)
+                              spotify_sources=args.spotify_sources, asml_sources=args.asml_sources,
+                              allow_unscreened_listed=args.allow_unscreened_listed)
         args.output.write_bytes(data)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.error(str(error))

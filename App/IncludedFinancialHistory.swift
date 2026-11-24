@@ -223,7 +223,8 @@ enum IncludedReportedScreens {
     }()
     private static let listings: [SECListing] = {
         var seen = Set<String>()
-        return archive.flatMap(\.results).map(\.listing).filter { seen.insert($0.id).inserted }
+        let ranked = archive.flatMap(\.results).map(\.listing)
+        return (ranked + IncludedListedFinancialHistory.listings).filter { $0.valid && seen.insert($0.id).inserted }
     }()
     private static let listedByPeriod = Dictionary(grouping: archive.filter { $0.criteria == nil }, by: \.period)
         .mapValues { Set($0.flatMap(\.results).map(\.listing.id)) }

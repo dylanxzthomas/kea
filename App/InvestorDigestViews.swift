@@ -324,8 +324,7 @@ struct InvestorDigest {
         }
         let company = ResearchCompany(symbol: covered.symbol, name: covered.company, cik: covered.cik)
         let billions = transaction.transactionValue.formatted(.number.locale(locale))
-        let shares = transaction.exchangeRatio.formatted(.number.precision(.fractionLength(0...6)).locale(locale))
-        let detail = "The announcement gives an \(transaction.valueBasis) of \(billions) billion US dollars and an exchange ratio of \(shares) \(transaction.issuedSecurity) per \(transaction.targetSecurity). Closing requires \(transaction.approvalConditions)"
+        let detail = "The announcement gives an \(transaction.valueBasis) of \(billions) billion US dollars. It offers \(transaction.paymentSummary(locale: locale)). Closing requires \(transaction.approvalConditions)"
         let event = Entry(id: transaction.id, day: transaction.announcedOn, company: company, title: transaction.title,
                           detail: detail, priority: -1, filing: nil, source: covered.formUrl, transactionID: transaction.id)
         return .init(entries: unique + [event])
@@ -344,6 +343,7 @@ struct InvestorDigest {
         switch notice {
         case .earningsRelease?: return ("Financial results", 0)
         case .acquisitionOrDisposition?: return ("Acquisition or disposition", 1)
+        case .materialAgreement?: return ("Material agreement", 1)
         case .financialStatementNotice?: return ("Financial statement notice", 1)
         case .directorOrOfficerNotice?: return ("Director or officer notice", 2)
         case nil: return nil
@@ -390,13 +390,8 @@ struct InvestorDigest {
                 detail = figures?.period
             } else {
                 let classification: (String, Int)
-                switch item.noticeKind {
-                case .earningsRelease?: classification = ("Earnings release", 0)
-                case .acquisitionOrDisposition?: classification = ("Acquisition or disposition", 1)
-                case .financialStatementNotice?: classification = ("Financial statement notice", 1)
-                case .directorOrOfficerNotice?: classification = ("Director or officer notice", 2)
-                case nil: classification = filingTitle(item.form)
-                }
+                if item.noticeKind == .earningsRelease { classification = ("Earnings release", 0) }
+                else { classification = noticeTitle(item.noticeKind) ?? filingTitle(item.form) }
                 title = classification.0; rank = classification.1
                 if item.form.hasSuffix("/A") { detail = "Amended filing" }
             }

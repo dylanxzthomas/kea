@@ -134,9 +134,42 @@ struct CompanyAboutProfile {
                             sourceTitle: "Texas Pacific Land 2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1811074/000181107426000018/tpl-20251231.htm"),
         "0002104882": .init(text: "EagleRock Land formed in December 2025 for its initial public offering. Its Class A shares began trading in May 2026.",
                             sourceTitle: "EagleRock Land September 2026 quarterly report", sourceURL: "https://www.sec.gov/Archives/edgar/data/2104882/000119312526458250/ck0002104882-20260930.htm"),
+        "0001121404": .init(text: "Sanofi began in 1973, merged with Synthélabo in 1999 and acquired Aventis in 2004.",
+                            sourceTitle: "Sanofi-Aventis 2004 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1121404/000119312505073750/d20f.htm"),
+        "0001104506": .init(text: "Insmed incorporated in Virginia in 1999. In 2010 it combined with Transave, a developer of inhaled medicines for serious lung diseases.",
+                            sourceTitle: "Insmed September 2012 quarterly report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1104506/000114036112045934/form10q.htm"),
     ]
 
     private static let listedProfiles: [String: Self] = [
+        "0001121404:SNY:Nasdaq": .init(
+            cik: "0001121404",
+            whatItDoes: "Sanofi develops and sells prescription medicines and vaccines around the world.",
+            howItMakesMoney: ["Sells prescription medicines such as Dupixent and treatments for rare diseases.",
+                              "Sells vaccines across age groups, including vaccines for influenza and childhood immunization."],
+            operations: [.init(label: "Major businesses", value: "Prescription medicines and vaccines")],
+            listing: [.init(label: "U.S. listing", value: "American depositary shares")],
+            report: "Sanofi 2025 Form 20-F", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1121404/000162828026008403/sny-20251231.htm",
+            whoPays: ["Wholesalers and other distributors purchase products. Governments and other health systems buy or reimburse medicines and vaccines."],
+            currentFocus: .init(text: "Sanofi says its proposed Insmed acquisition would expand its respiratory medicine business. The agreement requires shareholder and regulatory approvals.",
+                                report: "Sanofi’s Insmed acquisition announcement",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1121404/000119312526473314/d130092dex991.htm",
+                                dated: .filed("2026-11-24"))
+        ),
+        "0001104506:INSM:Nasdaq": .init(
+            cik: "0001104506",
+            whatItDoes: "Insmed develops medicines for serious diseases and sells two treatments for chronic lung conditions.",
+            howItMakesMoney: ["Earns net sales from Brinsupri and Arikayce, with revenue reported separately for each treatment.",
+                              "Reported net sales account for rebates, discounts and eligible patient assistance."],
+            operations: [.init(label: "Marketed medicines", value: "Brinsupri and Arikayce")], listing: [],
+            report: "Insmed September 2026 quarterly report", source: .quarterly(periodEnd: "2026-09-30"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1104506/000110450626000047/insm-20260930.htm",
+            whoPays: ["U.S. customers include specialty pharmacies and a specialty distributor. Government programs and health plans may reimburse purchases."],
+            currentFocus: .init(text: "Insmed agreed to be acquired by Sanofi. The agreement sets a cash payment to Insmed shareholders if the acquisition closes.",
+                                report: "Insmed’s original transaction disclosure",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1104506/000114036126045364/ef20086426_8-k.htm",
+                                dated: .filed("2026-11-24"))
+        ),
         "0001811074:TPL:NYSE": .init(
             cik: "0001811074",
             whatItDoes: "Texas Pacific Land owns land and oil and gas royalty interests and provides water services in the Permian Basin.",

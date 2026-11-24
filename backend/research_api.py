@@ -53,7 +53,8 @@ MAX_RESPONSE_BYTES = 3_000_000
 MAX_LISTING_SUBMISSIONS_BYTES = 8_000_000
 _SEC_ITEM_CODES = re.compile(r"[1-9]\.[0-9]{2}(?:,[1-9]\.[0-9]{2}){0,19}\Z", re.ASCII)
 _SEC_NOTICES = (("2.02", "earnings_release"), ("4.02", "financial_statement_notice"),
-                ("2.01", "acquisition_or_disposition"), ("5.02", "director_or_officer_notice"))
+                ("2.01", "acquisition_or_disposition"), ("1.01", "material_agreement"),
+                ("5.02", "director_or_officer_notice"))
 # Company Facts contains all tagged concepts for an issuer in one SEC response.
 MAX_COMPANY_FACTS_BYTES = 20_000_000
 MAX_ITEMS_PER_COMPANY = 3

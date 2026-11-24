@@ -27,6 +27,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             case earningsRelease = "earnings_release"
             case financialStatementNotice = "financial_statement_notice"
             case acquisitionOrDisposition = "acquisition_or_disposition"
+            case materialAgreement = "material_agreement"
             case directorOrOfficerNotice = "director_or_officer_notice"
         }
 

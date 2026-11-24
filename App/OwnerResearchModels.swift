@@ -2276,6 +2276,7 @@ enum SECListingWatchText {
         case ("8-K", .earningsRelease?): base = "Earnings release"
         case ("8-K", .financialStatementNotice?): base = "Financial statement notice"
         case ("8-K", .acquisitionOrDisposition?): base = "Acquisition or disposition"
+        case ("8-K", .materialAgreement?): base = "Material agreement"
         case ("8-K", .directorOrOfficerNotice?): base = "Director or officer change"
         case ("8-K", _): base = "Current report"
         case ("10-K", _), ("20-F", _), ("40-F", _): base = "Annual report"

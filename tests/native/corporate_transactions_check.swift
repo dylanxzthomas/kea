@@ -43,6 +43,16 @@ import Foundation
         wrongLabel["reported_enterprise_billions_usd"] = "3.0"
         let ambiguous = try JSONSerialization.data(withJSONObject: wrongLabel)
         precondition(CorporateTransaction.decode(ambiguous, now: now) == nil)
-        print("Transaction verified both SEC issuers, date basis, announced value, exchange ratio and exact watchlist scope.")
+        let cashData = try Data(contentsOf: URL(filePath: CommandLine.arguments[3]))
+        let cash = CorporateTransaction.decode(cashData, now: now)!
+        precondition(cash.id == "sec-merger:0001121404:0001104506:2026-11-24")
+        precondition(cash.transactionValue == 41 && cash.cashConsideration == 175 && cash.targetPremiumPercent == 46)
+        precondition(cash.buyer.formName == "Form 6-K" && cash.target.formName == "Form 8-K")
+        precondition(cash.paymentSummary(locale: posix) == "USD 175.00 in cash per Insmed common share")
+        var mixed = try JSONSerialization.jsonObject(with: cashData) as! [String: Any]
+        mixed["buyer_shares_per_target_share"] = "1.0"
+        let mixedData = try JSONSerialization.data(withJSONObject: mixed)
+        precondition(CorporateTransaction.decode(mixedData, now: now) == nil)
+        print("Transaction verified SEC issuer identities, announced values, stock and cash terms and exact watchlist scope.")
     }
 }

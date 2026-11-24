@@ -281,6 +281,7 @@ struct IssuerDisclosureNews: MarketNewsProvider {
                 switch (item.form, item.noticeKind) {
                 case (_, .earningsRelease): (topic, title) = (.earnings, "Earnings release")
                 case (_, .acquisitionOrDisposition): (topic, title) = (.operations, "Acquisition or disposition report")
+                case (_, .materialAgreement): (topic, title) = (.operations, "Material agreement")
                 case (_, .directorOrOfficerNotice): (topic, title) = (.operations, "Director or officer notice")
                 case ("10-Q", _): (topic, title) = (.earnings, "Quarterly report")
                 case ("10-K", _), ("20-F", _): (topic, title) = (.earnings, "Annual report")

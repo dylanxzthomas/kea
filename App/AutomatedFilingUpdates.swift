@@ -632,6 +632,7 @@ extension OwnerFilingWatch.Item {
             case .earningsRelease: return "Earnings release"
             case .financialStatementNotice: return "Financial statement notice"
             case .acquisitionOrDisposition: return "Acquisition or disposition report"
+            case .materialAgreement: return "Material agreement"
             case .directorOrOfficerNotice: return "Director or officer notice"
             }
         }
