@@ -283,7 +283,6 @@ struct TodayView: View {
                 }
             }
             .padding(.top, 12)
-            .accessibilityIdentifier("today.includedWatchlist")
         }
     }
 
