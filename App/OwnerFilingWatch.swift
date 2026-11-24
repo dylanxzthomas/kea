@@ -45,25 +45,27 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let reportedEps: ReportedEPSWire?
         let reportedMonthlyRevenue: MonthlyRevenueWire?
         let reportedOutlook: OutlookWire?
+        let reportedGuidance: BroadcomGuidanceWire?
         let reportedCashDistribution: CashDistributionWire?
 
         var id: String { eventId }
 
         private enum CodingKeys: String, CodingKey {
             case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind
-            case reportedRevenue, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedCashDistribution
+            case reportedRevenue, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedGuidance, reportedCashDistribution
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
              status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil,
              noticeKind: NoticeKind? = nil, reportedEps: ReportedEPSWire? = nil, reportedOutlook: OutlookWire? = nil,
-             reportedCashDistribution: CashDistributionWire? = nil) {
+             reportedCashDistribution: CashDistributionWire? = nil, reportedGuidance: BroadcomGuidanceWire? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
             self.reportedMonthlyRevenue = reportedMonthlyRevenue
             self.noticeKind = noticeKind
             self.reportedEps = reportedEps
             self.reportedOutlook = reportedOutlook
+            self.reportedGuidance = reportedGuidance
             self.reportedCashDistribution = reportedCashDistribution
         }
 
@@ -81,6 +83,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             reportedEps = (try? values.decodeIfPresent(ReportedEPSWire.self, forKey: .reportedEps)) ?? nil
             reportedMonthlyRevenue = (try? values.decodeIfPresent(MonthlyRevenueWire.self, forKey: .reportedMonthlyRevenue)) ?? nil
             reportedOutlook = (try? values.decodeIfPresent(OutlookWire.self, forKey: .reportedOutlook)) ?? nil
+            reportedGuidance = (try? values.decodeIfPresent(BroadcomGuidanceWire.self, forKey: .reportedGuidance)) ?? nil
             reportedCashDistribution = (try? values.decodeIfPresent(CashDistributionWire.self, forKey: .reportedCashDistribution)) ?? nil
         }
 
@@ -137,6 +140,30 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let grossMargin: ClosedRange<Decimal>?
         let additionalWeek: Bool
         let excludesChinaDataCenterCompute: Bool
+        let exhibit: URL
+    }
+
+    struct BroadcomGuidanceWire: Decodable, Equatable {
+        let schemaVersion: String
+        let exhibitUrl: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String
+        let reportedPeriodEnd: String
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let targetPeriodEnd: String
+        let approximateRevenueMillions: String
+        let nonGaapOperatingMargin: String?
+    }
+
+    struct VerifiedBroadcomGuidance: Equatable {
+        let fiscalYear: Int
+        let fiscalQuarter: Int
+        let targetPeriodEnd: String
+        let approximateRevenueMillions: Decimal
+        let nonGAAPOperatingMargin: Decimal?
+        let publishedAt: String
         let exhibit: URL
     }
 
@@ -479,6 +506,34 @@ extension OwnerFilingWatch.Item {
                      revenueMillions: (midpoint - delta)...(midpoint + delta), grossMargin: margin,
                      additionalWeek: wire.additionalWeek, excludesChinaDataCenterCompute: wire.excludesChinaDataCenterCompute,
                      exhibit: revenue.exhibit)
+    }
+
+    func verifiedBroadcomGuidance(now: Date) -> OwnerFilingWatch.VerifiedBroadcomGuidance? {
+        func amount(_ raw: String, pattern: String) -> Decimal? {
+            guard Self.matches(raw, pattern) else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        guard symbol == "AVGO", let wire = reportedGuidance, wire.schemaVersion == "sec-broadcom-quarterly-guidance-v1",
+              let revenue = verifiedRevenue(now: now), revenue.currency == "USD", wire.currency == "USD",
+              wire.exhibitUrl == revenue.exhibit.absoluteString, wire.reportedPeriodEnd == revenue.current.periodEnd,
+              Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
+              let issued = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
+              let observed = OwnerFilingCheckValidator.timestamp(wire.retrievedAt), issued <= observed, observed <= now.addingTimeInterval(60),
+              let current = OwnerFinancialHistory.calendarDay(wire.reportedPeriodEnd),
+              let target = OwnerFinancialHistory.calendarDay(wire.targetPeriodEnd), issued < target,
+              (77...105).contains(Int(target.timeIntervalSince(current) / 86_400)), (1...4).contains(wire.fiscalQuarter),
+              let year = Int(wire.targetPeriodEnd.prefix(4)), (year...(year + 1)).contains(wire.fiscalYear),
+              let projected = amount(wire.approximateRevenueMillions, pattern: #"\A[1-9][0-9]{0,6}(?:\.[0-9]{1,3})?\z"#) else { return nil }
+        let margin: Decimal?
+        if let raw = wire.nonGaapOperatingMargin {
+            guard let value = amount(raw, pattern: #"\A[0-9]{1,3}(?:\.[0-9]{1,3})?\z"#), 0 < value, value <= 100 else { return nil }
+            margin = value
+        } else {
+            margin = nil
+        }
+        return .init(fiscalYear: wire.fiscalYear, fiscalQuarter: wire.fiscalQuarter, targetPeriodEnd: wire.targetPeriodEnd,
+                     approximateRevenueMillions: projected, nonGAAPOperatingMargin: margin,
+                     publishedAt: publishedAt, exhibit: revenue.exhibit)
     }
 
     func verifiedCashDistribution(now: Date) -> OwnerFilingWatch.VerifiedCashDistribution? {

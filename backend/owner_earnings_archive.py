@@ -16,7 +16,7 @@ from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
 from .earnings_headline import (
     EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline,
-    verified_cash_distribution, verified_outlook,
+    verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
 )
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
 from .owner_filing_watch import _sec_notice_kinds, _verified_eps
@@ -39,6 +39,7 @@ def _item(symbol, filing, report):
             "notice_kind": "earnings_release", "reported_revenue": figures["revenue"],
             **({"reported_cash_distribution": figures["cash_distribution"]} if "cash_distribution" in figures else {}),
             **({"reported_outlook": figures["outlook"]} if "outlook" in figures else {}),
+            **({"reported_guidance": figures["guidance"]} if "guidance" in figures else {}),
             **({"reported_eps": figures["eps"]} if "eps" in figures else {})}
 
 
@@ -75,9 +76,11 @@ def _valid_item(item, cik, now):
     eps = item.get("reported_eps")
     outlook = item.get("reported_outlook")
     distribution = item.get("reported_cash_distribution")
+    guidance = item.get("reported_guidance")
     return ((eps is None or _verified_eps(item, revenue, eps, now) is not None)
             and (distribution is None or verified_cash_distribution(item["symbol"], item["published_at"], revenue, distribution, now) is not None)
-            and (outlook is None or verified_outlook(item["symbol"], item["published_at"], revenue, outlook, now) is not None))
+            and (outlook is None or verified_outlook(item["symbol"], item["published_at"], revenue, outlook, now) is not None)
+            and (guidance is None or verified_broadcom_guidance(item["symbol"], item["published_at"], revenue, guidance, now) is not None))
 
 
 def _read(directory, name, cik, now):
@@ -199,6 +202,9 @@ class OwnerEarningsArchive:
                     if same_amounts and "reported_cash_distribution" not in existing and (distribution := verified_cash_distribution(
                             item["symbol"], item["published_at"], old_revenue, item.get("reported_cash_distribution"), now)):
                         additions["reported_cash_distribution"] = distribution
+                    if same_amounts and "reported_guidance" not in existing and (guidance := verified_broadcom_guidance(
+                            item["symbol"], item["published_at"], old_revenue, item.get("reported_guidance"), now)):
+                        additions["reported_guidance"] = guidance
                     if not additions:
                         return current
                     item = {**existing, **additions}

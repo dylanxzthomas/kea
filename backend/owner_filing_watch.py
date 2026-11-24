@@ -8,7 +8,9 @@ import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
-from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_cash_distribution, verified_outlook
+from .earnings_headline import (
+    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
+)
 from .filing_watch import WatchState, plan_filing_watch
 from .owner_jobs import JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_parent
 from .research_api import COMPANY_BY_SYMBOL, sec_current_report_notice, utc_now, valid_iso_timestamp
@@ -525,6 +527,9 @@ class OwnerFilingWatch:
         if "cash_distribution" in receipt and verified_cash_distribution(item["symbol"], item["published_at"], receipt["revenue"],
                                                                           receipt["cash_distribution"], _instant(self.now())) is None:
             del receipt["cash_distribution"]
+        if "guidance" in receipt and verified_broadcom_guidance(item["symbol"], item["published_at"], receipt["revenue"],
+                                                               receipt["guidance"], _instant(self.now())) is None:
+            del receipt["guidance"]
         if item.get("earnings") != receipt:
             item["earnings"] = receipt
             self._save(state)
@@ -567,7 +572,7 @@ class OwnerFilingWatch:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
         earnings = item.get("earnings")
         if isinstance(earnings, dict) and {"expires_at", "revenue"} <= earnings.keys() <= {
-            "expires_at", "revenue", "eps", "outlook", "cash_distribution",
+            "expires_at", "revenue", "eps", "outlook", "guidance", "cash_distribution",
         }:
             policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
             if policy is not None:
@@ -585,6 +590,9 @@ class OwnerFilingWatch:
                         if distribution := verified_cash_distribution(item["symbol"], item["published_at"], earnings["revenue"],
                                                                       earnings.get("cash_distribution"), read_at):
                             figures["reported_cash_distribution"] = distribution
+                        if guidance := verified_broadcom_guidance(item["symbol"], item["published_at"], earnings["revenue"],
+                                                                  earnings.get("guidance"), read_at):
+                            figures["reported_guidance"] = guidance
                 except (TypeError, ValueError):
                     pass
         if archived is not None and all(item[key] == archived[key] for key in ("symbol", "form", "published_at", "source_url")):
@@ -601,6 +609,9 @@ class OwnerFilingWatch:
             if has_same_periods and "reported_cash_distribution" not in figures and (distribution := verified_cash_distribution(
                     item["symbol"], item["published_at"], figures["reported_revenue"], archived.get("reported_cash_distribution"), read_at)):
                 figures["reported_cash_distribution"] = distribution
+            if has_same_periods and "reported_guidance" not in figures and (guidance := verified_broadcom_guidance(
+                    item["symbol"], item["published_at"], figures["reported_revenue"], archived.get("reported_guidance"), read_at)):
+                figures["reported_guidance"] = guidance
         return figures
 
     def _visible_items(self, assistant, state, monthly, read_at):
@@ -627,7 +638,7 @@ class OwnerFilingWatch:
             is_ready = version is not None and not found_ready
             if index < VISIBLE_ITEMS or is_ready or has_figure:
                 projected = {key: value for key, value in item.items()
-                             if key not in {"earnings", "reported_eps", "reported_outlook", "reported_cash_distribution"}}
+                             if key not in {"earnings", "reported_eps", "reported_outlook", "reported_guidance", "reported_cash_distribution"}}
                 projected.update(figures, version_id=version)
                 if index < VISIBLE_ITEMS:
                     recent.append(projected)

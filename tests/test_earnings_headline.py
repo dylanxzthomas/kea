@@ -8,7 +8,9 @@ from pathlib import Path
 import unittest
 
 from backend.documents import FetchResponse
-from backend.earnings_headline import earnings_figures, extract_earnings_headline, verified_cash_distribution, verified_outlook
+from backend.earnings_headline import (
+    earnings_figures, extract_earnings_headline, verified_broadcom_guidance, verified_cash_distribution, verified_outlook,
+)
 from backend.planned_source_acquisition import _unique_exhibit
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp, bind_exhibit
 
@@ -163,6 +165,30 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_broadcom_point_guidance_keeps_target_period_and_non_gaap_basis(self):
+        source = _source(_BROADCOM, published_at="2026-09-02T20:15:00Z")
+        section = ("<p>Fourth Quarter Fiscal Year 2026 Business Outlook</p>"
+                   "<p>Based on current business trends and conditions, the outlook for the fourth quarter of fiscal year 2026, "
+                   "ending November 1, 2026, is expected to be as follows:</p>"
+                   "<p>•Fourth quarter revenue guidance of approximately $21.3 billion;</p>"
+                   "<p>•Fourth quarter non-GAAP operating income guidance of approximately 65 percent of projected revenue.</p>"
+                   "<p>The guidance provided above is only an estimate.</p>")
+
+        def figures(content):
+            return earnings_figures(extract_earnings_headline(source, _response(source, content + _peer_statement(amd=False)), retrieved_at=_ACQUIRED))
+
+        encoded = figures(section)
+        guidance = encoded["guidance"]
+        self.assertEqual((guidance["target_period_end"], guidance["approximate_revenue_millions"], guidance["non_gaap_operating_margin"]),
+                         ("2026-11-01", "21300.0", "65"))
+        self.assertEqual(verified_broadcom_guidance("AVGO", source.filing.published_at, encoded["revenue"], guidance, _stamp(_ACQUIRED)), guidance)
+        self.assertIsNone(verified_broadcom_guidance("AVGO", source.filing.published_at, encoded["revenue"],
+                                                    guidance | {"target_period_end": "2026-12-15"}, _stamp(_ACQUIRED)))
+        self.assertIsNone(verified_broadcom_guidance("NVDA", source.filing.published_at, encoded["revenue"], guidance, _stamp(_ACQUIRED)))
+        self.assertIsNone(figures(section.replace("non-GAAP operating", "GAAP operating"))["guidance"]["non_gaap_operating_margin"])
+        for content in (section * 2, section.replace("November 1", "December 1"), section.replace("approximately $21.3", "roughly $21.3")):
+            self.assertNotIn("guidance", figures(content))
+
     def test_peer_consolidated_statements_bind_year_ago_and_diluted_not_sequential_or_adjusted(self):
         for cik, amd, prior in ((_AMD, True, "0.75"), (_BROADCOM, False, "0.76")):
             with self.subTest(cik=cik):

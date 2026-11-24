@@ -102,6 +102,15 @@ class CashDistribution:
 
 
 @dataclass(frozen=True)
+class BroadcomGuidance:
+    fiscal_year: int
+    fiscal_quarter: int
+    target_period_end: date
+    approximate_revenue_millions: Decimal
+    non_gaap_operating_margin: Decimal | None
+
+
+@dataclass(frozen=True)
 class EarningsHeadline:
     source: IndexedDocument
     retrieved_at: str
@@ -116,6 +125,7 @@ class EarningsHeadline:
     diluted_eps: ReportedDilutedEPS | None = None
     outlook: NVIDIAOutlook | None = None
     cash_distribution: CashDistribution | None = None
+    broadcom_guidance: BroadcomGuidance | None = None
 
 
 _QUARTER_ORDER = ("first", "second", "third", "fourth")
@@ -132,6 +142,14 @@ _NVIDIA_MARGIN_GUIDANCE = re.compile(
     r"GAAP and non-GAAP gross margins are expected to be between ([0-9]{1,2}(?:\.[0-9]{1,3})?)%"
     r" and ([0-9]{1,2}(?:\.[0-9]{1,3})?)%\."
 )
+_BROADCOM_HEADING = re.compile(r"(First|Second|Third|Fourth) Quarter Fiscal Year ([0-9]{4}) Business Outlook\Z")
+_BROADCOM_TARGET = re.compile(r"Based on current business trends and conditions, the outlook for the (first|second|third|fourth) "
+                              r"quarter of fiscal year ([0-9]{4}), ending " + _MONTH
+                              + r" ([1-9][0-9]?), ([0-9]{4}), is expected to be as follows:\Z")
+_BROADCOM_REVENUE = re.compile(r"(First|Second|Third|Fourth) quarter revenue guidance of approximately "
+                               r"\$([0-9]{1,4}(?:\.[0-9]{1,3})?) billion(?:;|; and|\.)\Z")
+_BROADCOM_MARGIN = re.compile(r"(First|Second|Third|Fourth) quarter non-GAAP operating income guidance of approximately "
+                              r"([0-9]{1,2}(?:\.[0-9]{1,3})?) percent of projected revenue(?:;|\.)\Z")
 _DIVIDEND_AMOUNT = r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,6})?"
 _NVIDIA_DIVIDEND = re.compile(
     r"NVIDIA will pay its next quarterly cash dividend of \$(" + _DIVIDEND_AMOUNT
@@ -215,6 +233,66 @@ def _nvidia_outlook(visible, filed_year):
             low, high = lower, upper
     return NVIDIAOutlook(fiscal_year, _QUARTER_ORDER.index(heading[1]) + 1, midpoint, tolerance,
                          low, high, heading[3] is not None, revenue[3] is not None)
+
+
+def _broadcom_guidance(visible, reported_end, filed):
+    lines = visible.splitlines()
+    headings = [(i, match) for i, line in enumerate(lines) if (match := _BROADCOM_HEADING.fullmatch(line)) is not None]
+    if len(headings) != 1:
+        return None
+    position, heading = headings[0]
+    section = lines[position + 1:position + 7]
+    if not section or (target := _BROADCOM_TARGET.fullmatch(section[0])) is None:
+        return None
+    if (heading[1].lower(), heading[2]) != (target[1], target[2]):
+        return None
+    try:
+        end = date(int(target[5]), _MONTHS.index(target[3]) + 1, int(target[4]))
+    except ValueError:
+        return None
+    fiscal_year = int(heading[2])
+    if not (filed < end and 77 <= (end - reported_end).days <= 105 and end.year <= fiscal_year <= end.year + 1):
+        return None
+    guidance = []
+    for row in section[1:]:
+        if not row.startswith("•"):
+            break
+        guidance.append(row[1:].strip())
+    revenue = [_BROADCOM_REVENUE.fullmatch(row) for row in guidance if " quarter revenue guidance" in row]
+    if len(revenue) != 1 or revenue[0] is None or revenue[0][1] != heading[1] or Decimal(revenue[0][2]) <= 0:
+        return None
+    margin = [_BROADCOM_MARGIN.fullmatch(row) for row in guidance if "quarter non-GAAP operating income guidance" in row]
+    related = len(margin) == 1 and margin[0] is not None and margin[0][1] == heading[1]
+    non_gaap = Decimal(margin[0][2]) if related and 0 < Decimal(margin[0][2]) <= 100 else None
+    return BroadcomGuidance(fiscal_year, _QUARTER_ORDER.index(target[1]) + 1, end, Decimal(revenue[0][2]) * 1000, non_gaap)
+
+
+def verified_broadcom_guidance(symbol, published, revenue, guidance, now):
+    fields = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "reported_period_end",
+              "fiscal_year", "fiscal_quarter", "target_period_end", "approximate_revenue_millions", "non_gaap_operating_margin"}
+    if (symbol != "AVGO" or not isinstance(revenue, dict) or not isinstance(guidance, dict) or set(guidance) != fields
+            or guidance["schema_version"] != "sec-broadcom-quarterly-guidance-v1" or guidance["currency"] != "USD"
+            or guidance["currency"] != revenue.get("currency") or guidance["exhibit_url"] != revenue.get("exhibit_url")
+            or not isinstance(guidance["source_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", guidance["source_sha256"])
+            or not all(type(guidance[field]) is int for field in ("fiscal_year", "fiscal_quarter"))):
+        return None
+    try:
+        filed = _stamp(published, allow_date=True)
+        checked = _stamp(guidance["retrieved_at"])
+        current, end = (date.fromisoformat(guidance[field]) for field in ("reported_period_end", "target_period_end"))
+        estimate = guidance["approximate_revenue_millions"]
+        margin = guidance["non_gaap_operating_margin"]
+        if (end.isoformat() != guidance["target_period_end"] or current.isoformat() != guidance["reported_period_end"]
+                or guidance["reported_period_end"] != revenue["current"]["period_end"]
+                or not filed <= checked <= now or not filed.date() < end or not 77 <= (end - current).days <= 105
+                or not 1 <= guidance["fiscal_quarter"] <= 4 or not end.year <= guidance["fiscal_year"] <= end.year + 1
+                or not isinstance(estimate, str) or not re.fullmatch(r"[1-9][0-9]{0,6}(?:\.[0-9]{1,3})?", estimate)
+                or (margin is not None and (not isinstance(margin, str) or not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3})?", margin)
+                                           or not 0 < Decimal(margin) <= 100))):
+            return None
+    except (TypeError, KeyError, ValueError):
+        return None
+    return guidance
 
 
 def verified_outlook(symbol, published, revenue, outlook, now):
@@ -775,8 +853,9 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             return None
         outlook = _nvidia_outlook(visible, filed.year) if cik == _NVIDIA else None
         distribution = _nvidia_cash_distribution(visible, filed) if cik == _NVIDIA else None
+        guidance = _broadcom_guidance(visible, current.period_end, filed) if cik == _BROADCOM else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution)
+                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution, guidance)
     except ValueError:
         return None
 
@@ -813,4 +892,12 @@ def earnings_figures(report: EarningsHeadline) -> dict:
                                         "reported_period_end": report.current.period_end.isoformat(),
                                         "amount_per_share": format(dividend.amount, "f"), "record_date": dividend.record_date.isoformat(),
                                         "payment_date": dividend.payment_date.isoformat()}
+    if report.broadcom_guidance is not None:
+        outlook = report.broadcom_guidance
+        figures["guidance"] = {"schema_version": "sec-broadcom-quarterly-guidance-v1", **identity,
+                               "reported_period_end": report.current.period_end.isoformat(),
+                               "fiscal_year": outlook.fiscal_year, "fiscal_quarter": outlook.fiscal_quarter,
+                               "target_period_end": outlook.target_period_end.isoformat(),
+                               "approximate_revenue_millions": format(outlook.approximate_revenue_millions, "f"),
+                               "non_gaap_operating_margin": None if outlook.non_gaap_operating_margin is None else format(outlook.non_gaap_operating_margin, "f")}
     return figures
