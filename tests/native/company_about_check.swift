@@ -136,6 +136,19 @@ import Foundation
         let anthropic = CompanyAboutProfile.lookup(directory.first { $0.symbol == "ANT" }!)!
         precondition(anthropic.howItMakesMoney.contains { $0.hasPrefix("Direct:") } && anthropic.howItMakesMoney.contains { $0.hasPrefix("Cloud channel:") })
 
+        let listed = [("ADI", "0000006281", "Nasdaq", "converters"), ("MDB", "0001441816", "Nasdaq", "usage of Atlas"),
+                      ("DELL", "0001571996", "NYSE", "servers"), ("HPE", "0001645590", "NYSE", "GreenLake"),
+                      ("ZS", "0001713683", "Nasdaq", "subscriptions")]
+        for (symbol, cik, exchange, model) in listed {
+            let profile = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: exchange)!
+            let prefix = "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/"
+            precondition(profile.cik == cik && profile.filingURL.hasPrefix(prefix))
+            precondition(profile.howItMakesMoney.contains { $0.contains(model) })
+            precondition(!profile.whatItDoes.isEmpty && !profile.whoPays.isEmpty && profile.background != nil)
+            precondition(profile.currentFocus?.sourceURL.hasPrefix(prefix) == true)
+            precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Other") == nil)
+        }
+
         print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }
 }

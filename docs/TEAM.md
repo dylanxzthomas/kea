@@ -1,5 +1,11 @@
 # GPT + Claude team
 
+## November 24 work in progress
+
+Claude’s 110 Company Overview and 111 Companies Explore are integrated as `7cf93d6`, `3c97c1f` and `e418d26`. The integration fixed the Foundation market check in `e19febb`. The current branch passed all 78 checks using authored price data. The underlying task reports record the separate tests that ran on Claude’s simulator.
+
+Claude’s next assignment is the research reader in `claude/kea-reader-first-view-113` with included allowance. The separate worktree is ready. Execution is unconfirmed. Codex owns original filing acquisition, portfolio and watchlist data, and combined acceptance. Current evidence and physical release status are recorded in [BUILD-STATUS](BUILD-STATUS.md).
+
 ## November 22 Kea checkpoint
 
 Root integrates on `gpt/product-focus-08`. Separate Codex worktrees delivered SEC financial history, native navigation and Updates, private brief onboarding, and the model-free filing-watch planner. Root owns the physical iPhone update, source routing and build acceptance. The existing private HTTPS route serves the five priority companies. See [BUILD-STATUS](BUILD-STATUS.md) for verified and pending work.

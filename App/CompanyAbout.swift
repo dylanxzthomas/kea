@@ -110,9 +110,33 @@ struct CompanyAboutProfile {
                             sourceTitle: "Astera Labs IPO registration", sourceURL: "https://www.sec.gov/Archives/edgar/data/1736297/000119312524062817/d285484ds1a.htm"),
         "0001878848": .init(text: "IREN began in Australia as Iris Energy in 2018, listed on Nasdaq in 2021 and adopted the IREN name in 2024.",
                             sourceTitle: "IREN FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1878848/000187884826000052/iren-20260630.htm"),
+        "0000006281": .init(text: "Analog Devices began in Massachusetts in 1965 to build signal-processing components.",
+                            sourceTitle: "Analog Devices FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/6281/000000628125000153/adi-20251101.htm"),
+        "0001441816": .init(text: "MongoDB incorporated as 10Gen in 2007, adopted its current name in 2013 and went public in 2017.",
+                            sourceTitle: "MongoDB FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1441816/000162828026016799/mdb-20260131.htm"),
+        "0001571996": .init(text: "Dell began in 1984 selling configurable personal computers directly to customers.",
+                            sourceTitle: "Dell FY1995 annual report", sourceURL: "https://i.dell.com/sites/doccontent/corporate/financials/en/Documents/ar1995_annual.pdf"),
+        "0001645590": .init(text: "Hewlett Packard Enterprise became a separate company in 2015. It acquired Juniper Networks in July 2025.",
+                            sourceTitle: "HPE FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1645590/000164559025000130/hpe-20251031.htm"),
+        "0001713683": .init(text: "Zscaler started in 2007 as SafeChannel and adopted its current name in 2008.",
+                            sourceTitle: "Zscaler FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1713683/000171368326000157/zs-20260731.htm"),
     ]
 
     private static let listedProfiles: [String: Self] = [
+        "0000006281:ADI:Nasdaq": .init(
+            cik: "0000006281",
+            whatItDoes: "Analog Devices makes chips that sense and process real-world signals such as sound, motion and temperature, and control power in electronic devices.",
+            howItMakesMoney: ["Sells standard chips such as data converters and power controllers, as well as chips designed for specific applications.",
+                              "Sells directly and through distributors and sales representatives."],
+            operations: [.init(label: "End markets", value: "Industrial, automotive, communications and consumer")], listing: [],
+            report: "Analog Devices FY2025 annual report", source: .annual(periodEnd: "2025-11-01"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/6281/000000628125000153/adi-20251101.htm",
+            whoPays: ["Equipment manufacturers and suppliers that build components for electronic systems."],
+            currentFocus: .init(text: "Analog Devices said data center and industrial customers led its fourth-quarter revenue growth.",
+                                report: "Analog Devices Q4 FY2026 earnings release",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/6281/000000628126000087/adiq426exhibit991.htm",
+                                dated: .filed("2026-11-24"))
+        ),
         "0000723125:MU:Nasdaq": .init(
             cik: "0000723125",
             whatItDoes: "Micron designs and manufactures chips and drives that store data and feed it to processors.",
@@ -141,6 +165,20 @@ struct CompanyAboutProfile {
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm",
                                 dated: .periodEnded("2026-09-30"))
         ),
+        "0001441816:MDB:Nasdaq": .init(
+            cik: "0001441816",
+            whatItDoes: "MongoDB makes a database that lets application developers store information as flexible documents.",
+            howItMakesMoney: ["Charges for usage of Atlas, a database MongoDB runs and maintains across cloud providers.",
+                              "Sells subscriptions to Enterprise Advanced for customers who run the software themselves, plus support and professional services."],
+            operations: [.init(label: "Paid products", value: "Atlas and Enterprise Advanced")], listing: [],
+            report: "MongoDB FY2026 annual report", source: .annual(periodEnd: "2026-01-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1441816/000162828026016799/mdb-20260131.htm",
+            whoPays: ["Organizations whose software teams build and maintain applications, including customers moving existing workloads to Atlas."],
+            currentFocus: .init(text: "MongoDB added Voyage AI models to Atlas so application developers can search by meaning and improve the ordering of search results.",
+                                report: "MongoDB Q2 FY2027 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1441816/000162828026059830/mdb-20260731.htm",
+                                dated: .periodEnded("2026-07-31"))
+        ),
         "0001535527:CRWD:Nasdaq": .init(
             cik: "0001535527",
             whatItDoes: "CrowdStrike makes cloud security software that detects and responds to threats across devices, cloud workloads and employee accounts.",
@@ -153,6 +191,47 @@ struct CompanyAboutProfile {
             currentFocus: .init(text: "CrowdStrike announced an agreement to acquire Zscaler and bring its network security into Falcon. The transaction remains subject to closing conditions.",
                                 report: "CrowdStrike merger filing",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/1535527/000110465926130785/tm2630454d1_8k.htm",
+                                dated: .filed("2026-11-23"))
+        ),
+        "0001571996:DELL:NYSE": .init(
+            cik: "0001571996",
+            whatItDoes: "Dell sells personal computers and the servers, storage and networking equipment organizations use to run their technology.",
+            howItMakesMoney: ["Infrastructure Solutions Group sells storage, networking and servers, including servers built for AI workloads.",
+                              "Client Solutions Group sells computers, workstations and accessories. Dell also charges for deployment and support."],
+            operations: [.init(label: "Reported segments", value: "Infrastructure Solutions Group and Client Solutions Group")], listing: [],
+            report: "Dell FY2026 annual report", source: .annual(periodEnd: "2026-01-30"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1571996/000157199626000008/dell-20260130.htm",
+            whoPays: ["Companies and other organizations buy infrastructure and PCs. Individual customers also buy Dell computers and accessories."],
+            currentFocus: .init(text: "In its July quarter, Dell said it shipped more AI servers. It also reported buying more components and carrying more inventory to meet demand.",
+                                report: "Dell Q2 FY2027 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1571996/000157199626000046/dell-20260731.htm",
+                                dated: .periodEnded("2026-07-31"))
+        ),
+        "0001645590:HPE:NYSE": .init(
+            cik: "0001645590",
+            whatItDoes: "Hewlett Packard Enterprise provides servers, networking and cloud-management tools for organizations that run their own IT systems.",
+            howItMakesMoney: ["Sells servers, storage and network equipment, including gear for AI data centers.",
+                              "Charges for services and flexible infrastructure through GreenLake, and leases and finances technology through Financial Services."],
+            operations: [], listing: [], report: "HPE FY2025 annual report", source: .annual(periodEnd: "2025-10-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1645590/000164559025000130/hpe-20251031.htm",
+            whoPays: ["Businesses of different sizes and public-sector customers buy directly or through resellers and partners."],
+            currentFocus: .init(text: "HPE reported higher revenue in Cloud & AI and Networking for its October quarter and raised its fiscal 2027 revenue growth outlook.",
+                                report: "HPE Q4 FY2026 earnings release",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1645590/000164559026000097/ex-991x11232026x8k.htm",
+                                dated: .filed("2026-11-23"))
+        ),
+        "0001713683:ZS:Nasdaq": .init(
+            cik: "0001713683",
+            whatItDoes: "Zscaler runs a cloud security service that checks and controls how employees, devices and applications connect to company systems and the internet.",
+            howItMakesMoney: ["Charges subscriptions for access to its cloud security platform and related support.",
+                              "Sells directly and through partners that resell or implement the services."],
+            operations: [.init(label: "Platform", value: "Zero Trust Exchange")], listing: [],
+            report: "Zscaler FY2026 annual report", source: .annual(periodEnd: "2026-07-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1713683/000171368326000157/zs-20260731.htm",
+            whoPays: ["Organizations pay to protect their employees, applications and data."],
+            currentFocus: .init(text: "Zscaler agreed to be acquired by CrowdStrike in an all-stock deal. The agreement requires shareholder and regulatory approvals and other closing conditions.",
+                                report: "Zscaler merger filing",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926130801/tm2630454d2_425.htm",
                                 dated: .filed("2026-11-23"))
         ),
         "0001818874:SOFI:Nasdaq": .init(
@@ -469,9 +548,8 @@ struct CompanyAboutSection: View {
                     block("Brief history") {
                         Text(background.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Link(background.sourceTitle, destination: source)
-                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
-                            .frame(minHeight: 44, alignment: .leading)
+                        CompactSECFilingLink(title: background.sourceTitle, url: source)
+                            .accessibilityIdentifier("company.about.history.source")
                     }
                 }
                 // Qualitative and dated, with its own source inline.
@@ -481,13 +559,8 @@ struct CompanyAboutSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Text(CompanyAboutProfile.focusDate(focus)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
-                        Link(destination: source) {
-                            Label(focus.report, systemImage: "arrow.up.right")
-                                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 44, alignment: .leading)
-                        }
-                        .accessibilityHint("Opens the original filing")
+                        CompactSECFilingLink(title: focus.report, url: source)
+                            .accessibilityIdentifier("company.about.focus.source")
                     }
                     .accessibilityIdentifier("company.about.focus")
                 }
@@ -499,13 +572,8 @@ struct CompanyAboutSection: View {
                     Text(profile.attribution()).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let url = URL(string: profile.filingURL) {
-                        Link(destination: url) {
-                            Label(profile.report, systemImage: "arrow.up.right")
-                                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 44, alignment: .leading)
-                        }
-                        .accessibilityHint("Opens the original filing")
+                        CompactSECFilingLink(title: profile.report, url: url)
+                            .accessibilityIdentifier("company.about.report.source")
                     }
                 }
             }
@@ -553,29 +621,22 @@ private struct CompanyRevenueMixReader: View {
     }
 
     var body: some View {
+        let archive = included
+        let annual = connected?.annual ?? archive.annual
+        let quarterly = connected?.quarterly ?? archive.quarterly
+        let report = period == .annual ? annual ?? quarterly : quarterly ?? annual
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                    let archive = included
-                    let annual = connected?.annual ?? archive.annual
-                    let quarterly = connected?.quarterly ?? archive.quarterly
-                    let report = period == .annual ? annual ?? quarterly : quarterly ?? annual
                     if let report {
-                        if annual != nil && quarterly != nil {
-                            Picker("Revenue breakdown period", selection: $period) {
-                                ForEach(FinancialHistorySelection.Period.allCases) { period in
-                                    Text(period.rawValue).tag(period)
-                                }
-                            }.pickerStyle(.segmented)
-                        }
                         if (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
                             IncludedSECSourceLabel(retrievedAt: report.retrievedAt)
                             if owner.isConnected && listedRevenue == nil && connected == nil {
                                 ProgressView("Checking SEC reports").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
-                        RevenueMixSection(report: report).id(report.accession)
+                        RevenueMixSection(report: report).id("\(report.accession)|\(report.fiscalQuarter ?? 0)")
                     } else if owner.isConnected && connected == nil {
                         ProgressView("Reading reported figures")
                     } else {
@@ -587,6 +648,18 @@ private struct CompanyRevenueMixReader: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20).readableWidth()
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if annual != nil && quarterly != nil {
+                    Picker("Revenue breakdown period", selection: $period) {
+                        ForEach(FinancialHistorySelection.Period.allCases) { period in
+                            Text(period.rawValue).tag(period)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 20).padding(.vertical, 8).readableWidth()
+                    .background(Palette.canvas)
+                }
             }
             .canvasBackground()
             .navigationTitle("Revenue breakdown")

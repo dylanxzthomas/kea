@@ -3,10 +3,11 @@
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from hashlib import sha256
 import re
 
 from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _VisibleTextParser, _decode_html, _reject_block_page
-from .earnings_headline import _exhibit_html, apple_earnings_revenue_categories
+from .earnings_headline import _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
 from .source_documents import FilingIdentity, _stamp
@@ -104,6 +105,11 @@ _TSM_Q3_EXHIBIT = "a2026q3consolidatedreport-.htm"
 _TSM_Q3_FILING = FilingIdentity("0001046179", "0001046179-26-000801", "6-K", "tsm-fsx20261113x6k.htm", "2026-11-13")
 _TSM_Q3_PERIODS = ((2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30"))
 _TSM_PLATFORM_CONTEXT = "the company categorized the net revenue mainly based on the countries where the customers are headquartered."
+_ADI_Q4_FILING = FilingIdentity("0000006281", "0000006281-26-000087", "8-K", "adi-20261124.htm", "2026-11-24")
+_ADI_Q4_EXHIBIT = "adiq426exhibit991.htm"
+_ADI_MARKETS = (("industrial", "Industrial"), ("automotive", "Automotive"), ("communications", "Communications"), ("consumer", "Consumer"))
+_ADI_Q4_PERIODS = ((2026, "2026-08-02", "2026-10-31"), (2025, "2025-08-03", "2025-11-01"))
+_ADI_FULL_YEARS = ((2026, "2025-11-02", "2026-10-31"), (2025, "2024-11-03", "2025-11-01"))
 _TSM_PLATFORMS = (("hpc", "high performance computing"), ("smartphone", "smartphone"), ("iot", "internet of things"),
                   ("automotive", "automotive"), ("consumer_electronics", "digital consumer electronics"), ("other_platforms", "others"))
 _TSM_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,5})\Z", re.ASCII)
@@ -172,6 +178,63 @@ def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
         raise ValueError("Apple's reported quarters do not match the selected fiscal periods.")
     periods = [_period(*interval, total, figures) for interval, (total, figures) in zip(_APPLE_Q4_PERIODS, amounts)]
     return _report("products_and_services", filing, source, retrieved_at, periods, quarter=4)
+
+
+def extract_analog_devices_revenue_mix(bound, response, *, retrieved_at):
+    source = _ADI_Q4_FILING.document_url(_ADI_Q4_EXHIBIT)
+    if bound.filing != _ADI_Q4_FILING or bound.source_url != source or bound.selection.sequence != 2:
+        raise ValueError("Analog Devices' original fiscal 2026 exhibit is required.")
+    visible, ends, revenue = analog_devices_revenue_layout(bound, response, retrieved_at=retrieved_at)
+    if ends != tuple(end for _, _, end in _ADI_Q4_PERIODS):
+        raise ValueError("Analog Devices' consolidated results did not establish the selected fiscal quarter.")
+    lines = [" ".join(line.split()) for line in visible.splitlines() if line.strip()]
+    heading = "REVENUE TRENDS BY END MARKET"
+    footer = "*The sum of the individual percentages may not equal the total due to rounding."
+    if lines.count(heading) != 1 or lines.count(footer) != 1:
+        raise ValueError("The original filing must contain a unique end-market disclosure.")
+    start, finish = lines.index(heading), lines.index(footer)
+    if (start == 0 or lines[start - 1] != "ANALOG DEVICES, INC." or not 20 <= finish - start <= 35
+            or lines[start + 1:start + 3] != ["(Unaudited)", "(In thousands)"]):
+        raise ValueError("The end-market disclosure must name Analog Devices and its reported units.")
+    section = " ".join(lines[start + 3:finish])
+    intro, separate, tables = section.partition("Three Months Ended ")
+    quarter_rows, annual_label, annual_rows = tables.partition("Twelve Months Ended ")
+    if not intro.startswith("The categorization of revenue by end market ") or not separate or not annual_label:
+        raise ValueError("The end-market disclosure must separate quarter and annual amounts.")
+    reports = {}
+    for name, table, intervals, totals, fiscal_quarter in (("quarterly", quarter_rows, _ADI_Q4_PERIODS, revenue[:2], 4),
+                                                           ("annual", annual_rows, _ADI_FULL_YEARS, revenue[2:], None)):
+        periods = _analog_devices_market_periods(table.strip(), intervals, totals)
+        report = _report("analog_devices_end_markets", _ADI_Q4_FILING, source, retrieved_at, periods, quarter=fiscal_quarter)
+        reports[name] = {**report, "source_sha256": sha256(response.body).hexdigest()}
+    return reports
+
+
+def _analog_devices_market_periods(table, intervals, consolidated):
+    header = "Oct. 31, 2026 Nov. 1, 2025 Revenue % of revenue* Y/Y % Revenue % of revenue* "
+    if not table.startswith(header):
+        raise ValueError("The end-market dates or comparison columns could not be verified.")
+    remaining = table.removeprefix(header)
+    amount = r"([1-9][0-9]{0,2}(?:,[0-9]{3}){0,3}|0)"
+    parts = {}
+    for field, label in (*_ADI_MARKETS, ("total", "Total revenue")):
+        dollar = r"\$ " if field in {"industrial", "total"} else ""
+        row = re.match(re.escape(label) + " " + dollar + amount + r" ([0-9]{1,3})% (-?[0-9]{1,3})% "
+                       + dollar + amount + r" ([0-9]{1,3})%(?: |$)", remaining, flags=re.ASCII)
+        if row is None:
+            raise ValueError("An end-market row is missing or does not occupy the printed columns.")
+        current, prior = (Decimal(row[i].replace(",", "")) for i in (1, 4))
+        if (prior <= 0 or abs(current / consolidated[0] * 100 - int(row[2])) > Decimal("0.5")
+                or abs(prior / consolidated[1] * 100 - int(row[5])) > Decimal("0.5")
+                or abs((current - prior) / prior * 100 - int(row[3])) > Decimal("0.5")):
+            raise ValueError("The published end-market shares or growth do not reconcile to their reported amounts.")
+        parts[field] = (current, prior)
+        remaining = remaining[row.end():]
+    total = parts.pop("total")
+    if remaining or total != consolidated or tuple(map(sum, zip(*parts.values()))) != total:
+        raise ValueError("End-market amounts must sum to the independently reported consolidated totals.")
+    return [_period(*interval, total[column] * 1_000, {field: values[column] * 1_000 for field, values in parts.items()})
+            for column, interval in enumerate(intervals)]
 
 
 def _tsm_sales_platforms(response):

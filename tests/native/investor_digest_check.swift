@@ -320,5 +320,26 @@ import Foundation
         precondition(release.figures?.lines.map(\.label) == ["Revenue", "GAAP diluted EPS"])
         precondition(InvestorDigest.includedRelease(sourceRows, company: apple, periodFrom: nil, now: latest) == nil)
         precondition(InvestorDigest.includedRelease(sourceRows, company: zscaler, periodFrom: "2027-01-31", now: latest) == nil)
+        let exact = SECListing(symbol: "ZS", name: zscaler.name, cik: zscaler.cik, exchange: "Nasdaq")
+        let accession = "0001193125-26-470942"
+        let item = sourceRows[0]
+        let parent = SECListingDetailReceipt.Filing(form: "8-K", accession: accession, filedAt: "2026-11-23", documentUrl: item.sourceUrl)
+        var watchedFiling = parent
+        watchedFiling.noticeKind = .earningsRelease
+        watchedFiling.earningsExhibitUrl = .init(release.source!.absoluteString)
+        let watched = SECListingWatchReceipt.Entry(listing: exact, followedAt: "2026-11-24T10:00:00Z",
+            filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [watchedFiling], earningsRelease: .init(item))
+        let listingWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [watched])
+        let empty = InvestorDigest(entries: [])
+        let explicit = InvestorDigest.explicitlyFollowedFilings(listingWatch)
+        precondition(explicit.map(\.id) == ["ZS@Nasdaq"])
+        let own = HeldSECFilingReceipt.Entry(requestedSymbol: "ZS", exchange: "Nasdaq", status: .available, listing: exact,
+                                            filingsRetrievedAt: watched.filingsRetrievedAt, filings: [parent])
+        let ownedRelease = empty.addingListedFilings([own], listingWatch: listingWatch, now: latest).entries.first
+        precondition(ownedRelease?.figures == release.figures && ownedRelease?.source == release.source)
+        let audio = DigestBriefingScript.make(groups: empty.addingListedFilings(explicit, listingWatch: listingWatch, now: latest)
+            .groups(on: release.day), day: release.day, scope: "watchlist", isSample: false, locale: locale)
+        precondition(audio?.segments.contains(where: { $0.source == release.source && $0.text.contains("GAAP diluted EPS") }) == true)
+        precondition(empty.addingListedFilings([], listingWatch: listingWatch, now: latest).entries.isEmpty)
     }
 }

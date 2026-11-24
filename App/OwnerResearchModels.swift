@@ -738,8 +738,11 @@ struct SECListingDetailReceipt: Decodable {
         /// The filing's identity only. The optional exhibit enrichment never changes whether two
         /// receipts name the same report, so exact report comparison is unaffected.
         static func == (left: Filing, right: Filing) -> Bool {
-            left.form == right.form && left.accession == right.accession && left.filedAt == right.filedAt
-                && left.documentUrl == right.documentUrl && left.noticeKind == right.noticeKind
+            left.namesSameDocument(as: right) && left.noticeKind == right.noticeKind
+        }
+
+        func namesSameDocument(as other: Self) -> Bool {
+            form == other.form && accession == other.accession && filedAt == other.filedAt && documentUrl == other.documentUrl
         }
     }
 
@@ -1990,8 +1993,7 @@ struct SECListingWatchReceipt: Decodable {
             guard status != .unconfirmed, filingsRetrievedAt != nil, let item = earningsRelease?.value,
                   IncludedListedEarnings.verified([item], for: listing, now: now).count == 1,
                   let filing = filings.first(where: { item.eventId == "sec:\(listing.cik):\($0.accession)" }),
-                  requested.map({ $0.accession == filing.accession && $0.form == filing.form
-                      && $0.filedAt == filing.filedAt && $0.documentUrl == filing.documentUrl }) ?? true,
+                  requested.map({ $0.namesSameDocument(as: filing) }) ?? true,
                   filing.filedAt == item.publishedAt, filing.documentUrl == item.sourceUrl,
                   let exhibit = listing.earningsExhibitURL(for: filing),
                   exhibit.absoluteString == item.reportedRevenue?.exhibitUrl else { return nil }

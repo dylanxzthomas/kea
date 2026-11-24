@@ -414,7 +414,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
     /// Issuers whose exact 8-K item may carry a reported-revenue figure.
     static let reportedRevenueIssuers: [String: String] = [
         "AAPL": "0000320193", "GOOG": "0001652044", "NVDA": "0001045810", "AMD": "0000002488", "AVGO": "0001730168",
-        "CRWD": "0001535527", "ZS": "0001713683"
+        "ADI": "0000006281", "CRWD": "0001535527", "ZS": "0001713683"
     ]
 
     private static let forms: Set<String> = [

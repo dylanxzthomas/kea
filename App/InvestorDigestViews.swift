@@ -30,6 +30,7 @@ struct DigestReportedFigures: Equatable {
     let lines: [Line]
     /// The exact exhibit or monthly-revenue document the figures come from.
     let source: URL
+    var isEarningsExhibit = false
 
     static func release(_ revenue: OwnerFilingWatch.VerifiedRevenue, eps: OwnerFilingWatch.VerifiedEPS?,
                         locale: Locale = .current, dilutedEPSLabel: String = "Diluted EPS") -> Self {
@@ -45,7 +46,7 @@ struct DigestReportedFigures: Equatable {
                               prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale), change: "\(change) per share"))
         }
         return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
-                    lines: lines, source: revenue.exhibit)
+                    lines: lines, source: revenue.exhibit, isEarningsExhibit: true)
     }
 
     static func monthly(_ month: OwnerFilingWatch.VerifiedMonthlyRevenue, locale: Locale = .current) -> Self {
@@ -245,15 +246,28 @@ struct InvestorDigest {
         }
     }
 
-    func addingListedFilings(_ results: [HeldSECFilingReceipt.Entry]) -> Self {
+    static func explicitlyFollowedFilings(_ watch: SECListingWatchReceipt?) -> [HeldSECFilingReceipt.Entry] {
+        (watch?.results ?? []).compactMap { entry in
+            guard entry.status != .unconfirmed, let checked = entry.filingsRetrievedAt else { return nil }
+            return .init(requestedSymbol: entry.listing.symbol, exchange: entry.listing.exchange, status: .available,
+                         listing: entry.listing, filingsRetrievedAt: checked, filings: entry.filings)
+        }
+    }
+
+    func addingListedFilings(_ results: [HeldSECFilingReceipt.Entry],
+                             listingWatch: SECListingWatchReceipt? = nil, now: Date = .now) -> Self {
         var known = Set(entries.map(\.id))
         let additions = results.flatMap { result -> [Entry] in
             guard result.status == .available, let listing = result.listing else { return [] }
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let watched = listingWatch?.entry(for: listing)
             return result.filings.compactMap { filing in
                 let id = "sec:\(listing.cik):\(filing.accession)"
                 guard let url = listing.originalURL(filing.documentUrl, accession: filing.accession),
                       let day = Self.publishedDay(filing.filedAt), known.insert(id).inserted else { return nil }
+                if let release = watched?.verifiedEarningsRelease(for: filing, now: now),
+                   let reported = Self.includedRelease([release], company: company, periodFrom: nil, now: now,
+                                                       dilutedEPSLabel: "GAAP diluted EPS") { return reported }
                 let classification = Self.noticeTitle(filing.noticeKind) ?? Self.filingTitle(filing.form)
                 return Entry(id: id, day: day, company: company, title: classification.0,
                              detail: "Filed \(filing.form)", priority: classification.1, filing: nil, source: url)
@@ -1048,6 +1062,7 @@ struct InvestorDigestView: View {
     }
     @State private var listedLookup: (scope: ListedScope, results: [HeldSECFilingReceipt.Entry])?
     @State private var listedRequestID = UUID()
+    @State private var listedWatchChecked: UUID?
     private var listedScope: ListedScope? {
         guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
         return .init(session: owner.sessionID, listings: listings, expectedIssuers: portfolio?.expectedListedIssuers ?? [:])
@@ -1055,6 +1070,17 @@ struct InvestorDigestView: View {
     private var listed: [HeldSECFilingReceipt.Entry]? {
         guard let listedScope, listedLookup?.scope == listedScope else { return nil }
         return listedLookup?.results
+    }
+    private var listedWatchSession: UUID? {
+        guard !isSample, owner.isConnected, portfolio == nil || listedScope != nil else { return nil }
+        return owner.sessionID
+    }
+    private var connectedListings: [HeldSECFilingReceipt.Entry]? {
+        if portfolio != nil { return listed }
+        return owner.currentListingWatch.map { InvestorDigest.explicitlyFollowedFilings($0) }
+    }
+    private var hasSelectedCompanies: Bool {
+        !watched.isEmpty || !includedListed.isEmpty || !(connectedListings?.isEmpty ?? true)
     }
     private var marketReadScope: MarketReadScope? {
         guard !isSample, owner.isConnected, !watched.isEmpty || listedScope != nil else { return nil }
@@ -1164,14 +1190,20 @@ struct InvestorDigestView: View {
             let included = InvestorDigest.included(companies: watched, listings: includedListed, now: .now)
             return included.entries.isEmpty ? nil : included
         }
-        if watched.isEmpty { return InvestorDigest(entries: []).addingListedFilings(listed ?? []) }
+        if watched.isEmpty {
+            if portfolio == nil, let listedWatchSession, listedWatchSession != listedWatchChecked,
+               owner.currentListingWatch == nil { return nil }
+            return InvestorDigest(entries: []).addingListedFilings(connectedListings ?? [], listingWatch: owner.currentListingWatch)
+        }
         let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
         var merged = filings
         if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
             merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
         }
         if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
-        if let listed { return (merged ?? .init(entries: [])).addingListedFilings(listed) }
+        if let connectedListings {
+            return (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch)
+        }
         return merged
     }
 
@@ -1278,14 +1310,14 @@ struct InvestorDigestView: View {
                 } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
-                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : watched.isEmpty ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.kea(.headline))
+                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : !hasSelectedCompanies ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.kea(.headline))
                         if let earlier = digest.earlier(than: selectedDay) {
                             dayButton("Previous update day", earlier)
                         } else if let newest = digest.days.first, newest != selectedDay {
                             dayButton("Most recent update day", newest)
                         } else if portfolio != nil {
                             managePositions
-                        } else if !isSample && watched.isEmpty {
+                        } else if !isSample && !hasSelectedCompanies {
                             Button("Open Today watchlist") { router.today = []; router.show(.today) }
                                 .buttonStyle(SecondaryButtonStyle())
                         } else {
@@ -1327,6 +1359,7 @@ struct InvestorDigestView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await refresh()
+            if listedWatchSession != nil { _ = try? await owner.readListingWatch() }
             if let listedScope { await readListedHoldings(listedScope) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenSession { await readBriefingIdeas(screenSession) }
@@ -1344,6 +1377,11 @@ struct InvestorDigestView: View {
         .task(id: listedScope) {
             if let listedScope { await readListedHoldings(listedScope) }
             else { listedLookup = nil }
+        }
+        .task(id: listedWatchSession) {
+            guard let session = listedWatchSession, owner.currentListingWatch == nil else { return }
+            _ = try? await owner.readListingWatch()
+            if !Task.isCancelled, session == listedWatchSession { listedWatchChecked = session }
         }
         .task(id: marketReadScope) {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
@@ -1366,7 +1404,7 @@ struct InvestorDigestView: View {
 
     @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
         let title = "\(company.displayName) · \(company.symbol)"
-        if let listing = ((listed?.compactMap(\.listing) ?? []) + includedListed)
+        if let listing = ((connectedListings?.compactMap(\.listing) ?? []) + includedListed)
             .first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
            !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
             NavigationLink { SECListingView(listing: listing) } label: {
@@ -1534,7 +1572,10 @@ struct InvestorDigestView: View {
         if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
         } else if !isSample, row.filing == nil, let url = row.source {
-            if row.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
+            if row.figures?.isEarningsExhibit == true {
+                CompactSECFilingLink(title: "Original SEC earnings exhibit", url: url)
+                    .accessibilityIdentifier("digest.earnings.exhibit.\(row.id)")
+            } else if row.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
             else { Link("Read issuer update", destination: url) }
         } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.kea(.footnote, weight: .semibold))

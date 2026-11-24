@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 from backend.annual_revenue_mix import (
     EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
-    extract_quarterly_revenue_mix,
+    _ADI_Q4_PERIODS, _analog_devices_market_periods, extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
@@ -115,6 +115,22 @@ def tsm_exhibit():
 
 
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_analog_devices_market_columns_reconcile_to_the_income_statement(self):
+        table = ("Oct. 31, 2026 Nov. 1, 2025 Revenue % of revenue* Y/Y % Revenue % of revenue* "
+                 "Industrial $ 2,193,592 50% 55% $ 1,418,811 46% Automotive 1,043,711 24% 21% 864,658 28% "
+                 "Communications 706,763 16% 81% 391,438 13% Consumer 429,354 10% 7% 401,210 13% "
+                 "Total revenue $ 4,373,420 100% 42% $ 3,076,117 100%")
+        totals = (4_373_420, 3_076_117)
+        first, prior = _analog_devices_market_periods(table, _ADI_Q4_PERIODS, totals)
+        self.assertEqual(first["components"]["industrial"], "2193592000")
+        self.assertEqual(prior["total"], "3076117000")
+        for changed in (table.replace("55%", "54%"), table.replace("2,193,592", "2,193,591"),
+                        table.replace("Nov. 1, 2025", "Oct. 31, 2025"), table + " Industrial 999"):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                _analog_devices_market_periods(changed, _ADI_Q4_PERIODS, totals)
+        with self.assertRaises(ValueError):
+            _analog_devices_market_periods(table, _ADI_Q4_PERIODS, (totals[0], totals[1] + 1))
+
     def test_tsm_platforms_reconcile_to_exact_twd_statement_and_are_client_compatible(self):
         source = tsm_exhibit()
         report = extract_quarterly_revenue_mix("TSM", source, retrieved_at=NOW)

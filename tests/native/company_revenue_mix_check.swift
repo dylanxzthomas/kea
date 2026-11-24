@@ -228,6 +228,19 @@ final class RevenueMixStubProtocol: URLProtocol {
                      && request.value(forHTTPHeaderField: "Kea-Financial-History") == "2"
                      && request.url?.path == "/owner/v1/financials" && request.url?.query == "symbol=AMZN")
 
-        print("Company revenue mix: six exact reports (Amazon, Meta, Microsoft annual and quarterly), filed labels, AWS share and same-category growth, older periods, responses without the optional fields, 8 Microsoft vocabulary interchanges and 16 identity/reconciliation rejections refused, and both Financials capability headers passed.")
+        let bundled = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-revenue-mix.json"))
+        let analog = SECListing(symbol: "ADI", name: "Analog Devices", cik: "0000006281", exchange: "Nasdaq")
+        let sourceDay = ISO8601DateFormatter().date(from: "2026-11-24T16:00:00Z")!
+        let analogReports = IncludedListedRevenueMix.verified(bundled, for: analog, now: sourceDay)!
+        let quarter = analogReports.quarterly!
+        let year = analogReports.annual!
+        precondition(quarter.kind == .analogDevicesMarkets && quarter.fiscalQuarter == 4 && year.fiscalQuarter == nil)
+        precondition(quarter.sourceTitle == "Original earnings exhibit" && year.sourceTitle == quarter.sourceTitle)
+        precondition(quarter.periods.first?.revenue == 4_373_420_000 && year.periods.first?.revenue == 15_179_047_000)
+        precondition(quarter.periods.first?.value(.industrial) == 2_193_592_000)
+        precondition(quarter.growth(for: .communications, period: quarter.periods[0]).map { $0 > Decimal(80) / 100 } == true)
+        precondition(quarter.sourceSha256 == year.sourceSha256 && quarter.sourceUrl == year.sourceUrl)
+
+        print("Company revenue mix passed the verified Analog Devices end markets, six existing reports, request headers and identity rejections.")
     }
 }

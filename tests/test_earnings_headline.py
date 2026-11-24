@@ -165,6 +165,35 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_analog_devices_excludes_hidden_padding_and_uses_quarterly_gaap(self):
+        source = _source("0000006281", published_at="2026-11-20")
+        group = _row((3, 12, "Three Months Ended"), (15, 24, "Twelve Months Ended"))
+        periods = _row((3, 6, "Oct. 31, 2026"), (9, 12, "Nov. 1, 2025"),
+                       (15, 18, "Oct. 31, 2026"), (21, 24, "Nov. 1, 2025"))
+        sales = _amount_row("Revenue", ("4,373,420", "3,076,117", "15,179,047", "11,019,707"), dollars=True)
+        hidden = '<td colspan="3" style="display:none"></td>'
+        sales = sales.replace("</td>", "</td>" + hidden, 1)
+        rows = [group, periods, sales,
+                _amount_row("Cost of sales", ("1,340,700", "1,134,300", "4,954,009", "4,246,229"), dollars=False),
+                _amount_row("Gross margin", ("3,032,720", "1,941,817", "10,225,038", "6,773,478"), dollars=False),
+                _amount_row("Net income", ("1,650,159", "787,739", "4,997,425", "2,267,342"), dollars=True),
+                _amount_row("Shares used to compute earnings per common share - diluted", ("486,052", "493,242", "489,251", "496,709"), dollars=False),
+                _amount_row("Diluted earnings per common share", ("3.40", "1.60", "10.21", "4.56"), dollars=True),
+                _amount_row("Adjusted diluted earnings per share", ("4.06", "2.26", "13.05", "7.79"), dollars=True)]
+        statement = ("<div>ANALOG DEVICES, INC.</div><div>CONSOLIDATED STATEMENTS OF INCOME</div><div>(Unaudited)</div>"
+                     f"<div>(In thousands, except per share amounts)</div><table>{''.join(rows)}</table>")
+
+        def read(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        proof = read(statement)
+        self.assertEqual((proof.current.amount, proof.prior.amount), (Decimal("4373.42"), Decimal("3076.117")))
+        self.assertEqual((proof.diluted_eps.current.amount, proof.diluted_eps.prior.amount), (Decimal("3.40"), Decimal("1.60")))
+        self.assertIsNone(read(statement.replace(hidden, hidden.replace("></td>", ">4373</td>"))))
+        self.assertIsNone(read(statement.replace("3,032,720", "3,032,721")))
+        self.assertIsNone(read(statement.replace("Nov. 1, 2025", "Oct. 31, 2025", 1)))
+        self.assertIsNone(read(statement.replace(">3.40</td>", ">4.06</td>")).diluted_eps)
+
     def test_listed_thousands_convert_to_millions_and_keep_loss_per_share(self):
         source = _source("0001713683", published_at="2026-11-05")
 

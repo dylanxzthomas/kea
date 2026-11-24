@@ -594,6 +594,10 @@ private struct IncludedSECListingReader: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(listing.symbol) · \(listing.exchange)").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
+                if let profile = CompanyAboutProfile.lookup(listedSymbol: listing.symbol, cik: listing.cik, exchange: listing.exchange) {
+                    Text(profile.whatItDoes).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("company.included.businessSummary")
+                }
                 if available.count > 1 {
                     Picker("Fiscal period", selection: $selection) {
                         ForEach(available) { scope in Text(scope.label).tag(scope) }
@@ -1746,6 +1750,7 @@ private struct SECListingReader: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
     @State private var state: StateOfRead = .loading
     @State private var pass = 0
     @StateObject private var activity = CompanyOverviewActivity()
@@ -1824,6 +1829,7 @@ private struct SECListingReader: View {
                     .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
+                listedEarningsSummary
                 SECListingFollowControl(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing)
                 switch state {
@@ -1893,6 +1899,23 @@ private struct SECListingReader: View {
         }
     }
 
+    @ViewBuilder private var listedEarningsSummary: some View {
+        let now = Date()
+        let watched = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now)
+        if let report = IncludedListedEarnings.newest(for: listing, after: nil, checked: watched, now: now)?.item,
+           let figures = EarningsCalendarResult.from(report, now: now) {
+            VStack(alignment: .leading, spacing: 5) {
+                SectionHeader(title: "Reported earnings", detail: "Filed \(ResearchDate.display(report.publishedAt))")
+                Text(figures.summary(locale: locale, dilutedEPSLabel: "GAAP diluted EPS"))
+                    .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sec.listing.reportedEarnings.figures")
+                CompactSECFilingLink(title: "Original SEC earnings exhibit", url: figures.exhibit)
+                    .accessibilityIdentifier("sec.listing.reportedEarnings.exhibit")
+            }
+        }
+    }
+
     @ViewBuilder private func figures(_ receipt: SECListingDetailReceipt) -> some View {
         if receipt.financialsRetrievedAt != nil {
             SECListingFinancials(listing: listing, receipt: receipt)
@@ -1926,24 +1949,23 @@ private struct SECListingAboutContent: View {
 
     private struct OriginalSource: Identifiable { let url: URL; var id: URL { url } }
 
-    /// Official SEC company record fields only: the SEC's industry classification, former registered names
-    /// and a route to the latest original annual report. No written business summary is generated here.
+    /// The sourced business story and the SEC's separate record of industry, names and filings.
     var body: some View {
         let profile = receipt.validatedProfile(now: Date())
         let business = CompanyAboutProfile.lookup(listedSymbol: listing.symbol, cik: listing.cik, exchange: listing.exchange)
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "About", detail: "From SEC EDGAR company records")
+            if let business {
+                CompanyAboutSection(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                    listedProfile: business, listedRevenue: IncludedListedRevenueMix.reports(for: listing), showsHeading: false)
+                Hairline()
+            }
             if let profile, let checked = receipt.filingsRetrievedAt {
                 if included {
                     Text("Included SEC record · checked \(ResearchDate.display(String(checked.prefix(10))))")
                         .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 } else {
                     Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
-                if let business {
-                    CompanyAboutSection(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
-                                        listedProfile: business, listedRevenue: IncludedListedRevenueMix.reports(for: listing), showsHeading: false)
-                    Hairline()
                 }
                 aboutBlock("Business and revenue model") {
                     if let report = profile.businessReport, let url = listing.originalURL(report.documentUrl, accession: report.accession) {

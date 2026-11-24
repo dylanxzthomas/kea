@@ -1025,8 +1025,7 @@ enum PortfolioChanges {
             }.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
             guard let latest = recent.first else { return nil }
             if let watched = listingWatch?.entry(for: listing) {
-                for filing in recent where watched.filings.contains(where: { $0.accession == filing.accession && $0.form == filing.form
-                    && $0.filedAt == filing.filedAt && $0.documentUrl == filing.documentUrl }) {
+                for filing in recent where watched.filings.contains(where: { $0.namesSameDocument(as: filing) }) {
                     if let item = watched.verifiedEarningsRelease(for: filing, now: readAt), let revenue = item.verifiedRevenue(now: readAt),
                        let currency = revenue.currency {
                         var amounts: [PortfolioChange.ReportedAmount] = [.init(id: "revenue", label: "Revenue", currency: currency,

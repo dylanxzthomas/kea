@@ -877,7 +877,8 @@ struct RevenueMixSection: View {
                     Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
                 }
                 if let driver = report.largestPlatformIncrease(for: period) {
-                    Text("\(driver.component.label) added \(format(driver.value)), the largest platform increase year over year.")
+                    let group = report.kind == .salesPlatforms ? "platform" : "end-market"
+                    Text("\(driver.component.label) added \(format(driver.value)), the largest \(group) increase year over year.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if report.kind == .marketPlatforms {

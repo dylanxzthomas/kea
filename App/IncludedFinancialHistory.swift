@@ -104,7 +104,7 @@ enum IncludedListedFinancialHistory {
 }
 
 enum IncludedListedEarnings {
-    private static let listings: Set<String> = ["0001535527:CRWD:Nasdaq", "0001713683:ZS:Nasdaq"]
+    private static let listings: Set<String> = ["0000006281:ADI:Nasdaq", "0001535527:CRWD:Nasdaq", "0001713683:ZS:Nasdaq"]
     private static let entries: [String: [OwnerFilingWatch.Item]] = {
         guard let url = Bundle.main.url(forResource: "Listed-earnings", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return [:] }
@@ -118,13 +118,15 @@ enum IncludedListedEarnings {
         return receipts
     }
 
-    static func forListing(_ listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
-        verified(entries[listing.id] ?? [], for: listing, now: now)
+    static func forListing(_ listing: SECListing, checked: OwnerFilingWatch.Item? = nil, now: Date) -> [OwnerFilingWatch.Item] {
+        let bundled = verified(entries[listing.id] ?? [], for: listing, now: now)
+        guard let checked, !verified([checked], for: listing, now: now).isEmpty else { return bundled }
+        return [checked] + bundled.filter { $0.eventId != checked.eventId }
     }
 
-    static func newest(for listing: SECListing, after periodEnd: String?, now: Date)
+    static func newest(for listing: SECListing, after periodEnd: String?, checked: OwnerFilingWatch.Item? = nil, now: Date)
         -> (item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue)? {
-        forListing(listing, now: now).compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue)? in
+        forListing(listing, checked: checked, now: now).compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue)? in
             guard let revenue = item.verifiedRevenue(now: now), revenue.current.periodEnd > (periodEnd ?? "") else { return nil }
             return (item, revenue)
         }.max { ($0.1.current.periodEnd, $0.0.publishedAt) < ($1.1.current.periodEnd, $1.0.publishedAt) }

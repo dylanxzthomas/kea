@@ -53,6 +53,16 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Webcast and transcript", "news-events/ir-calendar/detail/20260804-amd-fiscal-second-quarter-2026-financial-results"),
                 ]),
             ]
+        case ("ADI", "0000006281"):
+            return [
+                .init("Fiscal 2026 Q4", date: "2026-11-24", origin: "investor.analog.com", reportedEnd: "2026-10-31", paths: [
+                    ("Issuer webcast", "events/event-details/q4-2026-analog-devices-inc-earnings-conference-call"),
+                ]),
+                .init("Fiscal 2026 Q3", date: "2026-08-19", origin: "investor.analog.com", reportedEnd: "2026-08-01", paths: [
+                    ("Earnings release", "news-releases/news-release-details/analog-devices-reports-record-fiscal-third-quarter-2026"),
+                    ("Call transcript (PDF)", "static-files/ac142f15-c3fb-44b3-9c2c-4274a48d843a"),
+                ]),
+            ]
         case ("CRWD", "0001535527"):
             return [
                 .init("Fiscal 2027 Q3", date: "2026-11-23", origin: "ir.crowdstrike.com", reportedEnd: "2026-10-31", paths: [
@@ -509,7 +519,8 @@ private struct EarningsDocumentReader: View {
     var body: some View {
         let now = Date.now
         let history = IncludedFinancialHistory.recent(for: company)
-        let listingArchive = filedListing.map { IncludedListedEarnings.forListing($0, now: now) } ?? []
+        let watchedRelease = filedListing.flatMap { owner.currentListingWatch?.entry(for: $0)?.verifiedEarningsRelease(now: now) }
+        let listingArchive = filedListing.map { IncludedListedEarnings.forListing($0, checked: watchedRelease, now: now) } ?? []
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now, listedArchive: listingArchive)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
@@ -518,6 +529,9 @@ private struct EarningsDocumentReader: View {
         let useIncluded = prefersIncluded(included, over: live)
         let displayed = useIncluded ? included : live
         let selected = displayed.first(where: { $0.id == selectedRelease }) ?? displayed.first
+        let scheduled = filedListing.map { EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [$0]) }
+            ?? EarningsCalendarEvent.issuerSchedule(companies: [company], now: now)
+        let nextCall = scheduled.first { $0.kind == .earningsCall }
         let investorPeriod: IssuerEarningsPeriod? = if let selected {
             periods.first { $0.eventDate == String(selected.item.publishedAt.prefix(10)) }
         } else {
@@ -528,8 +542,7 @@ private struct EarningsDocumentReader: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let nextCall = EarningsCalendarEvent.issuerSchedule(companies: [company], now: .now)
-                        .first(where: { $0.kind == .earningsCall }) {
+                    if let nextCall {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionHeader(title: "Next earnings call", detail: nextCall.fiscalPeriod)
                             Text(nextCall.date.formatted(date: .abbreviated, time: .shortened) + " local time")
@@ -542,7 +555,8 @@ private struct EarningsDocumentReader: View {
                         Hairline()
                     }
                     if let selected {
-                        reportedQuarter(selected, reports: displayed, included: useIncluded)
+                        let isIncluded = filedListing == nil ? useIncluded : selected.id != watchedRelease?.eventId
+                        reportedQuarter(selected, reports: displayed, included: isIncluded)
                         Hairline()
                     } else if loading {
                         ProgressView("Checking SEC releases")

@@ -16,9 +16,10 @@ _AMD = "0000002488"
 _BROADCOM = "0001730168"
 _CROWDSTRIKE = "0001535527"
 _ZSCALER = "0001713683"
+_ANALOG_DEVICES = "0000006281"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
-LISTED_EARNINGS_ISSUERS = {"CRWD": (_CROWDSTRIKE, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq")}
+LISTED_EARNINGS_ISSUERS = {"ADI": (_ANALOG_DEVICES, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq")}
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -27,6 +28,7 @@ _STATEMENTS = {
     _BROADCOM: ("BROADCOM INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS — UNAUDITED", "Net revenue"),
     _CROWDSTRIKE: ("CROWDSTRIKE HOLDINGS, INC.", "Condensed Consolidated Statements of Operations", "Total revenue"),
     _ZSCALER: ("ZSCALER, INC.", "Condensed Consolidated Statements of Operations", "Revenue"),
+    _ANALOG_DEVICES: ("ANALOG DEVICES, INC.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -385,11 +387,12 @@ class _Row:
 class _StatementParser(_VisibleTextParser):
     """Select the named consolidated statement and preserve visible cell spans."""
 
-    def __init__(self, issuer, heading, *, width=_TABLE_WIDTH, separate_audit_label=False):
+    def __init__(self, issuer, heading, *, width=_TABLE_WIDTH, audit_label_offset=0, ignore_hidden_padding=False):
         super().__init__()
         self.issuer, self.heading = issuer, heading
         self.maximum_width = width
-        self.separate_audit_label = separate_audit_label
+        self.audit_label_offset = audit_label_offset
+        self.ignore_hidden_padding = ignore_hidden_padding
         self.unit_label = None
         self.rows = []
         self.in_statement = False
@@ -406,10 +409,11 @@ class _StatementParser(_VisibleTextParser):
                 return
             if (tag == "td" and self.row is not None and self.cell is None
                     and len(attrs) == 2 and dict(attrs) == {"colspan": "3", "style": "display:none"}):
-                # The SEC HTML has trailing empty Wdesk padding in quarter-only layouts.
-                if self.width + 3 > self.maximum_width:
+                # Supported statement layouts use strictly empty Wdesk padding cells.
+                span = 0 if self.ignore_hidden_padding else 3
+                if self.width + span > self.maximum_width:
                     raise _UnprovedHeadline("The hidden padding exceeds the table width.")
-                self.cell, self.hidden_padding = (tag, 3, [], True), True
+                self.cell, self.hidden_padding = (tag, span, [], True), True
             elif tag in _TABLE_TAGS or (self.cell is not None and self.cell[3]):
                 raise _UnprovedHeadline("Hidden table structure prevents column binding.")
             return
@@ -422,10 +426,10 @@ class _StatementParser(_VisibleTextParser):
                 for line in "".join(self.parts[-100:])[-1600:].splitlines()
                 if line.strip()
             ]
-            if self.separate_audit_label:
-                if not context or context[-1].casefold() != "(unaudited)":
+            if self.audit_label_offset:
+                if len(context) < self.audit_label_offset or context[-self.audit_label_offset].casefold() != "(unaudited)":
                     return
-                context = context[:-1]
+                del context[-self.audit_label_offset]
             if len(context) >= 3 and context[-2] == self.heading:
                 if context[-3] != self.issuer or self.unit_label is not None or self.table_depth != 1:
                     raise _UnprovedHeadline("The consolidated statement is ambiguous.")
@@ -439,7 +443,8 @@ class _StatementParser(_VisibleTextParser):
             dimensions = [(name, value) for name, value in attrs if name in {"colspan", "rowspan"}]
             values = dict(dimensions)
             span = values.get("colspan", "1")
-            if (self.row is None or self.cell is not None or self.hidden_padding or len(values) != len(dimensions)
+            if (self.row is None or self.cell is not None or (self.hidden_padding and not self.ignore_hidden_padding)
+                    or len(values) != len(dimensions)
                     or values.get("rowspan", "1") != "1" or not isinstance(span, str)
                     or not re.fullmatch(r"[1-9][0-9]?", span, re.ASCII)
                     or self.width + int(span) > self.maximum_width):
@@ -469,7 +474,7 @@ class _StatementParser(_VisibleTextParser):
                     self.row[self.width, end] = text
                 self.width, self.cell = end, None
             elif self.in_statement and tag == "tr":
-                if self.row is None or self.cell is not None or not self.width:
+                if self.row is None or self.cell is not None or not (self.width or self.hidden_padding):
                     raise _UnprovedHeadline("The statement row is incomplete.")
                 self.rows.append(_Row(self.width, self.row))
                 self.row = None
@@ -1010,6 +1015,65 @@ def _extract_thousand_dollar_table(parser, *, cik):
     return label, current, prior, "USD", eps
 
 
+def _analog_devices_diluted_eps(amounts, ends):
+    try:
+        diluted = amounts("Diluted earnings per common share", dollars=True, number_pattern=_PER_SHARE_AMOUNT, accounting=True)
+        income = amounts("Net income", dollars=True, accounting=True)
+        shares = amounts("Shares used to compute earnings per common share - diluted", dollars=False)
+    except _UnprovedHeadline:
+        return None
+    return _confirmed_eps(ends, diluted[:2], income[:2], shares[:2], "USD", current_index=0)
+
+
+def _analog_devices_quarters(parser):
+    rows = [row for row in parser.rows if row.cells]
+    if (parser.in_statement or parser.table_depth or parser.unit_label != "(In thousands, except per share amounts)"
+            or len(rows) < 5):
+        raise _UnprovedHeadline("Analog Devices must provide a complete consolidated income statement.")
+    groups, periods = rows[:2]
+    label = "Three Months Ended"
+    if (groups.width != _TABLE_WIDTH or periods.width != _TABLE_WIDTH
+            or set(groups.cells) != {_QUARTER_GROUP, _TOTALS_GROUP}
+            or groups.cells[_QUARTER_GROUP] != label
+            or groups.cells[_TOTALS_GROUP] not in {"Six Months Ended", "Nine Months Ended", "Twelve Months Ended"}
+            or set(periods.cells) != set(_PERIOD_COLUMNS)):
+        raise _UnprovedHeadline("Analog Devices must separate its quarterly and cumulative statement columns.")
+    printed = [periods.cells[column] for column in _PERIOD_COLUMNS]
+    months = {month[:3]: number for number, month in enumerate(_MONTHS, 1)}
+    dates = [re.fullmatch(r"([A-Z][a-z]{2})\.? ([1-9][0-9]?), ([0-9]{4})", value, re.ASCII) for value in printed[:2]]
+    if any(match is None or match[1] not in months for match in dates) or printed[:2] != printed[2:]:
+        raise _UnprovedHeadline("The printed quarter and cumulative dates do not agree.")
+    ends = tuple(date(int(match[3]), months[match[1]], int(match[2])) for match in dates)
+
+    def amounts(label, **formatting):
+        matches = [row for row in rows[2:] if row.cells.get((0, 3)) == label]
+        if len(matches) != 1:
+            raise _UnprovedHeadline("The reported measure does not have a unique line in the consolidated statement.")
+        return _amounts(matches[0], label, 4, **formatting)
+
+    revenue = amounts("Revenue", dollars=True)
+    cost = amounts("Cost of sales", dollars=False)
+    gross = amounts("Gross margin", dollars=False)
+    if any(total <= 0 or total - expense != profit for total, expense, profit in zip(revenue, cost, gross)):
+        raise _UnprovedHeadline("Analog Devices' reported consolidated revenue, cost and gross margin do not reconcile.")
+    return label, ends, revenue, _analog_devices_diluted_eps(amounts, ends)
+
+
+def analog_devices_revenue_layout(source, response, *, retrieved_at):
+    """The bound exhibit and its independently reconciled quarterly and annual revenue columns."""
+    html = _check_exhibit(source, response, retrieved_at)
+    if source.filing.cik != _ANALOG_DEVICES:
+        raise _UnprovedHeadline("The exhibit must belong to Analog Devices.")
+    issuer, heading, _ = _STATEMENTS[_ANALOG_DEVICES]
+    statement = _StatementParser(issuer, heading, audit_label_offset=2, ignore_hidden_padding=True)
+    statement.feed(html)
+    statement.close()
+    visible = statement.visible_text()
+    _reject_block_page(html, visible)
+    _, ends, revenue, _ = _analog_devices_quarters(statement)
+    return visible, tuple(end.isoformat() for end in ends), revenue
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1017,7 +1081,9 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         issuer, heading, metric_label = _STATEMENTS[source.filing.cik]
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
-        parser = _StatementParser(issuer, heading, width=width, separate_audit_label=cik in {_NVIDIA, _CROWDSTRIKE, _ZSCALER})
+        audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
+        parser = _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
+                                  ignore_hidden_padding=cik == _ANALOG_DEVICES)
         parser.feed(html)
         parser.close()
         visible = parser.visible_text()
@@ -1029,6 +1095,10 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             eps = _nvidia_diluted_eps(parser, currency)
         elif cik in {_CROWDSTRIKE, _ZSCALER}:
             label, current, prior, currency, eps = _extract_thousand_dollar_table(parser, cik=cik)
+        elif cik == _ANALOG_DEVICES:
+            label, ends, revenue, eps = _analog_devices_quarters(parser)
+            current, prior = _quarter_pair(ends, tuple(value / 1_000 for value in revenue[:2]), current_index=0)
+            currency = "USD"
         else:
             label, current, prior, currency = _extract_table(parser, apple=cik == _APPLE, metric_label=metric_label)
             eps = _apple_diluted_eps(parser, currency) if cik == _APPLE else _alphabet_diluted_eps(parser, currency)
