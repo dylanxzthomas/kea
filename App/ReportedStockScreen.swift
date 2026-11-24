@@ -171,16 +171,22 @@ struct ReportedStockScreenView: View {
                 if let growth = row.growthRate, let margin = row.operatingMarginRate {
                     Text("\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin")
                         .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                } else if receipt.metric == .operatingMarginChange, let revenue = row.reportedRevenue,
+                          let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
+                          let priorIncome = row.priorOperatingIncome {
+                    Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
+                        .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
                 }
                 Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
                     .font(.caption).foregroundStyle(Palette.muted)
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         figure("Revenue", row.reportedRevenue, unit: row.unit)
+                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
                         if let before = row.previousEnd {
                             figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
+                            figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
                         }
-                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
                         if row.reportedOperatingCashFlow != nil {
                             figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
                             figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
@@ -219,7 +225,7 @@ struct ReportedStockScreenView: View {
     private func score(_ row: ReportedStockScreenReceipt.Result) -> some View {
         HStack(spacing: 8) {
             if let rate = row.signedRate {
-                Text(rateText(rate))
+                Text(metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate))
                     .font(.display(.title3, weight: .semibold)).monospacedDigit()
             }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
@@ -228,6 +234,11 @@ struct ReportedStockScreenView: View {
 
     private func rateText(_ value: Decimal) -> String {
         (value / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+    }
+
+    private func percentagePoints(_ value: Decimal) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+        return "\(number) pp"
     }
 
     @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {

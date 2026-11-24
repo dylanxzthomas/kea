@@ -110,6 +110,38 @@ class ReportedStockScreenTests(unittest.TestCase):
         self.assertIsNone(row["operating_income"])
         self.fetch.assert_called_once()
 
+    def test_margin_change_ranks_two_same_filing_periods_in_percentage_points(self):
+        for cik, current, prior in ((PLTR, 50, -10), (BRK, -20, 10), (ASML, 25, 10)):
+            now = observation(cik, 200)
+            before = observation(cik, 100, start="2025-07-01", end="2025-09-30")
+            # ASML has the earlier amount only in a different filing.
+            earlier_income = {**before, "val": prior}
+            if cik == ASML:
+                earlier_income["accn"] = cik + "-26-000002"
+            self._retain(cik, us_gaap={REVENUE: {"units": {"USD": [now, before]}},
+                                      OPERATING_INCOME: {"units": {"USD": [{**now, "val": current}, earlier_income]}}})
+            SECIndustryIndex(self.archive.database).retain(cik, SimpleNamespace(
+                payload={"cik": int(cik), "sic": "7372" if cik == PLTR else "6331", "sicDescription": "Authored industry"},
+                retrieved_at=NOW, acquisition="network"), now=NOW)
+
+        path = self._route("operating_margin_change")
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 5"]
+        self.assertEqual(request(self.owner, path)[0], 400)
+        self.assertEqual(request(self.owner, path, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, path + "&minimum_growth=10", headers=headers)[0], 400)
+        self.assertEqual(request(self.owner, self._route("operating_margin"), headers=headers)[0], 400)
+        status, receipt, _ = request(self.owner, path, headers=headers)
+        self.assertEqual((status, receipt["schema_version"]), (200, "sec-reported-screen-v5"))
+        self.assertEqual([(row["listing"]["symbol"], row["percent"], row["previous_operating_income"])
+                          for row in receipt["results"]], [("PLTR", "35.000000", "-10"), ("BRK-B", "-20.000000", "10")])
+        self.assertEqual(receipt["results"][0]["accession"], PLTR + "-26-000001")
+        self.assertEqual(receipt["results"][0]["previous_end"], "2025-09-30")
+        self.assertNotIn("industry_code", receipt)
+        status, scoped, _ = request(self.owner, path + "&industry=7372", headers=headers)
+        self.assertEqual((status, scoped["schema_version"], scoped["industry_code"], scoped["matched"]),
+                         (200, "sec-reported-screen-v5", "7372", 1))
+        self.assertEqual(scoped["results"][0]["industry_assignment"]["code"], "7372")
+
     def test_annual_ifrs_and_us_gaap_rank_with_exact_signs_and_currency(self):
         for cik, value, op, taxonomy, unit in [(BRK, 200, -20, "us_gaap", "USD"), (ASML, 150, 60, "ifrs", "EUR")]:
             form = "10-K" if taxonomy == "us_gaap" else "20-F"

@@ -32,7 +32,7 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_stock_screen import STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
+from .owner_stock_screen import MARGIN_CHANGE_FIELD, STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
 from .owner_trailing_financials import TRAILING_FINANCIALS_ROUTE
 from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER,
@@ -455,9 +455,10 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     return
                 if target.path == STOCK_SCREEN_ROUTE:
                     version = self.headers.get_all("Kea-Stock-Screen", [])
-                    scoped = version == ["4"]
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
-                    filtered = version == ["3"] or (scoped and ("minimum_growth" in values or "minimum_margin" in values))
+                    margin_change = version == ["5"]
+                    scoped = version == ["4"] or (margin_change and "industry" in values)
+                    filtered = version == ["3"] or (version == ["4"] and ("minimum_growth" in values or "minimum_margin" in values))
                     keys = {"metric", "period"}
                     if scoped:
                         keys.add("industry")
@@ -466,8 +467,9 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != keys or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
                     metric, period = values["metric"][0], values["period"][0]
-                    expanded = scoped or filtered or version == ["2"]
-                    if not supported_screen(metric, period, expanded=expanded) or (filtered and metric not in SCREEN_FIELDS):
+                    expanded = margin_change or scoped or filtered or version == ["2"]
+                    if (margin_change != (metric == MARGIN_CHANGE_FIELD) or not supported_screen(metric, period, expanded=expanded)
+                            or (filtered and metric not in SCREEN_FIELDS)):
                         raise ValueError()
                     criteria = GrowthAndMargin.parse(values["minimum_growth"][0], values["minimum_margin"][0]) if filtered else None
                     scope = {}

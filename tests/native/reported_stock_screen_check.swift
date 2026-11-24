@@ -41,6 +41,21 @@ import Foundation
         let negative = try read(snapshot(metric: .operatingMargin, rowChange: ["operating_income": "-90000000", "percent": "-5.000000"]), metric: .operatingMargin)
         precondition(negative.results[0].signedRate == -5)
 
+        let revised = ["schema_version": "sec-reported-screen-v5"]
+        let whenCompared: [String: Any] = ["operating_income": "450000000", "previous_operating_income": "-120000000",
+                                           "previous_revenue": "1200000000", "previous_start": "2025-07-01",
+                                           "previous_end": "2025-09-30", "percent": "35.000000"]
+        let change = try read(snapshot(metric: .operatingMarginChange, change: revised, rowChange: whenCompared), metric: .operatingMarginChange)
+        precondition(change.results[0].signedRate == 35 && change.results[0].priorOperatingIncome == -120_000_000)
+        precondition((try? read(snapshot(metric: .operatingMarginChange, rowChange: whenCompared), metric: .operatingMarginChange)) == nil)
+        precondition((try? read(snapshot(metric: .operatingMargin, change: revised), metric: .operatingMargin)) == nil)
+        for mutation in [["previous_operating_income": NSNull()], ["previous_revenue": "0"], ["percent": "350.000000"],
+                         ["previous_end": "2025-06-30"], ["operating_cash_flow": "0"]] as [[String: Any]] {
+            let invalid = snapshot(metric: .operatingMarginChange, change: revised,
+                                   rowChange: whenCompared.merging(mutation) { _, newer in newer })
+            precondition((try? read(invalid, metric: .operatingMarginChange)) == nil)
+        }
+
         let annual: [String: Any] = ["schema_version": "sec-reported-screen-v2", "period": "annual",
                                      "oldest_period_end": "2025-06-01", "archived_issuers": 390, "considered_issuers": 350]
         let cash: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "10-K",
@@ -93,7 +108,7 @@ import Foundation
             let captured = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let rows = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: captured)
             for row in rows {
-                try row.validate(metric: row.metric, period: row.period, now: Date(), criteria: row.criteria)
+                try row.validate(metric: row.metric, period: row.period, now: Date(), criteria: row.criteria, industry: row.industryCode)
                 print("\(row.metric.rawValue) \(row.period.rawValue) \(row.matched) original SEC issuer receipts")
             }
         }

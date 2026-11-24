@@ -15,6 +15,7 @@ from .research_api import COMPANIES, ResearchError
 STOCK_SCREEN_ROUTE = "/owner/v1/stock-screen"
 SCREEN_FIELDS = {"revenue_growth", "operating_margin"}
 CASH_SCREEN_FIELDS = {"cash_flow_margin", "free_cash_flow_margin"}
+MARGIN_CHANGE_FIELD = "operating_margin_change"
 SCREEN_PERIODS = {"quarterly": 185, "annual": 540}
 _ISSUER_LIMIT = 150
 _WIDE_ISSUER_LIMIT = 350
@@ -121,27 +122,35 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
     previous = None
     inputs = {}
     observed = _observation_clock(groups[key], current, current_value)
-    if metric == "revenue_growth":
+    if metric in ("revenue_growth", MARGIN_CHANGE_FIELD):
         previous = _filed_comparison(current, groups[key], period, cik, as_of)
-        if previous is None or Decimal(previous["value"]) <= 0:
+        if previous is None or (prior_revenue := Decimal(previous["value"])) <= 0:
             return None
-        denominator = Decimal(previous["value"])
-        other_clock = _observation_clock(groups[key], previous, denominator)
-        numerator = current_value
-    elif metric == "operating_margin":
+        observed = max(observed, _observation_clock(groups[key], previous, prior_revenue))
+    if metric == "revenue_growth":
+        numerator, denominator = current_value, prior_revenue
+    elif metric in ("operating_margin", MARGIN_CHANGE_FIELD):
         operating = _matching_amount(groups, key, current, _OPERATING_TAGS)
         if operating is None:
             return None
         numerator, other_rows = operating
         denominator = current_value
-        other_clock = _observation_clock(other_rows, current, numerator)
+        inputs["operating_income"] = format(numerator, "f")
+        observed = max(observed, _observation_clock(other_rows, current, numerator))
+        if previous is not None:
+            preceding = _matching_amount(groups, key, previous, _OPERATING_TAGS)
+            if preceding is None:
+                return None
+            prior_income, prior_rows = preceding
+            inputs["previous_operating_income"] = format(prior_income, "f")
+            observed = max(observed, _observation_clock(prior_rows, previous, prior_income))
     else:
         operating_cash = _matching_amount(groups, key, current, _OPERATING_CASH_TAGS)
         if operating_cash is None:
             return None
         cash, other_rows = operating_cash
         numerator, denominator = cash, current_value
-        other_clock = _observation_clock(other_rows, current, cash)
+        observed = max(observed, _observation_clock(other_rows, current, cash))
         inputs["operating_cash_flow"] = format(cash, "f")
         if metric == "free_cash_flow_margin":
             invested = _matching_amount(groups, key, current, _CAPEX_TAGS)
@@ -153,28 +162,32 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
                 numerator = cash - capex
             inputs["capital_expenditure"] = format(capex, "f")
             inputs["free_cash_flow"] = format(numerator, "f")
-            other_clock = max(other_clock, _observation_clock(capex_rows, current, capex))
+            observed = max(observed, _observation_clock(capex_rows, current, capex))
     with localcontext() as calculation:
         calculation.prec = 46
-        ratio = (numerator - denominator) / denominator if previous else numerator / denominator
+        ratio = (numerator - denominator) / denominator if metric == "revenue_growth" else numerator / denominator
+        if metric == MARGIN_CHANGE_FIELD:
+            ratio -= prior_income / prior_revenue
         score = (ratio * 100).quantize(Decimal("0.000001"))
         if score == 0:
             score = abs(score)
     return score, {
         "listing": listing, "basis": _BASIS[key[0]], "unit": key[2], "percent": format(score, "f"),
-        "revenue": current["value"], "operating_income": format(numerator, "f") if metric == "operating_margin" else None,
+        "revenue": current["value"], "operating_income": None,
         "previous_revenue": previous["value"] if previous else None,
         "previous_start": previous["period_start"] if previous else None,
         "previous_end": previous["period_end"] if previous else None,
         "period_start": current["period_start"], "period_end": current["period_end"],
         "form": current["form"], "accession": current["accession"], "filed_at": current["filed_at"],
-        "source_url": current["filing_url"], "observed_at": max(observed, other_clock),
+        "source_url": current["filing_url"], "observed_at": observed,
         **inputs,
     }
 
 
 def supported_screen(metric, period, *, expanded=False):
-    return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and period == "annual" and metric in CASH_SCREEN_FIELDS))
+    return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and (
+        metric == MARGIN_CHANGE_FIELD or (period == "annual" and metric in CASH_SCREEN_FIELDS)
+    )))
 
 
 def _filtered_signal(groups, listing, *, metric, period, as_of, cutoff, criteria):
@@ -240,7 +253,9 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
             rows.append(signal)
     rows.sort(key=lambda item: (-item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
     version = "sec-reported-screen-v1"
-    if industry_code is not None:
+    if metric == MARGIN_CHANGE_FIELD:
+        version = "sec-reported-screen-v5"
+    elif industry_code is not None:
         version = "sec-reported-screen-v4"
     elif criteria is not None:
         version = "sec-reported-screen-v3"

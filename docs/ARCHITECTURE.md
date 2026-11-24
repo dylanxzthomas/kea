@@ -63,7 +63,7 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
-    Directory --> ReportedScreen["Stock screener · reported revenue growth and operating margin"]
+    Directory --> ReportedScreen["Stock screener · growth, operating margins and year-over-year margin change"]
     ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
     GrowthAndMargin --> ScreenArchive
     ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
