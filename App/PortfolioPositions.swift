@@ -905,6 +905,61 @@ extension EarningsCalendarLinkedScope {
 }
 // END FOUNDATION LINKED CALENDAR SCOPE
 
+// BEGIN FOUNDATION BROKERAGE CHOOSER
+/// The first step of Connect a brokerage: the reader's three brokerages in priority order, then every other
+/// supported brokerage through SnapTrade's own picker. Built on root's `BrokerageConnectionOptions`; nothing about
+/// the reader's accounts or holdings is involved in choosing.
+enum BrokerageChooser {
+    static let priority: [BrokerageConnectionOptions.Broker] = [.robinhood, .schwab, .fidelity]
+
+    struct Row: Identifiable {
+        let broker: BrokerageConnectionOptions.Broker
+        let title: String
+        let available: Bool
+        /// Why the row can't be chosen, or a known freshness caveat.
+        let note: String?
+        var id: String { title }
+    }
+
+    static func title(_ broker: BrokerageConnectionOptions.Broker) -> String {
+        if broker == .robinhood { return "Robinhood" }
+        if broker == .schwab { return "Charles Schwab" }
+        return "Fidelity"
+    }
+
+    /// The three rows. A documented integration doesn't make a broker available: only `allowed` does.
+    static func rows(_ options: BrokerageConnectionOptions?) -> [Row] {
+        priority.map { broker in
+            let open = options.map { $0.status == .available && $0.allowed.contains(broker) } ?? false
+            let note: String?
+            if options?.status == .available && !open {
+                note = "Not available for this account configuration."
+            } else if broker == .fidelity {
+                note = "Fidelity holdings can be up to one day behind."
+            } else {
+                note = nil
+            }
+            return Row(broker: broker, title: title(broker), available: open, note: note)
+        }
+    }
+
+    /// The desk-level status line, or nil when the options were read and are usable.
+    static func status(_ options: BrokerageConnectionOptions?, readFailed: Bool) -> String? {
+        if readFailed { return "Kea couldn’t read which brokerages are available. Try again." }
+        guard let options else { return "This private desk can’t list brokerages yet. Use See all supported brokerages." }
+        switch options.status {
+        case .available: return options.allowed.isEmpty ? "None of these three brokerages is available for this account configuration." : nil
+        case .notConfigured: return "Brokerage access hasn’t been set up on this private desk."
+        case .unavailable: return "SnapTrade couldn’t report which brokerages are available right now. Try again."
+        }
+    }
+
+    /// See all supported brokerages keeps the existing SnapTrade picker (`broker: nil`), except on an unconfigured desk.
+    static func canSeeAll(_ options: BrokerageConnectionOptions?) -> Bool { options?.status != .notConfigured }
+    static func canRetry(_ options: BrokerageConnectionOptions?, readFailed: Bool) -> Bool { readFailed || options?.status == .unavailable }
+}
+// END FOUNDATION BROKERAGE CHOOSER
+
 /// "What changed" for the holdings in view: up to three disclosures, one per issuer. It reads the private
 /// filing watch and exact held-listing filings for this session and scope when the Portfolio root is on
 /// screen, then at most every two minutes, on its own schedule apart from price polling.
@@ -1973,6 +2028,10 @@ private struct LinkedBrokerageAccounts: View {
     @State private var snapshotPass = 0
     @State private var connect: ConnectState = .idle
     @State private var portalAttempt: UUID?
+    /// The brokerage chooser sheet, and the choice to open once it closes (nil broker: SnapTrade's own picker).
+    @State private var choosingBroker = false
+    @State private var chosen: (broker: BrokerageConnectionOptions.Broker?, picked: Bool) = (nil, false)
+    @State private var attemptBroker: BrokerageConnectionOptions.Broker?
     @State private var portalSession: UUID?
     /// The short-lived portal link, held only in memory while the browser is open.
     @State private var portal: PortalLink?
@@ -2079,7 +2138,16 @@ private struct LinkedBrokerageAccounts: View {
             connect = .returned
             snapshotPass += 1
         }) { link in SafariView(url: link.url).ignoresSafeArea() }
-        .onChange(of: owner.sessionID) { _, _ in portalAttempt = nil; portal = nil; connect = .idle }
+        .onChange(of: owner.sessionID) { _, _ in portalAttempt = nil; portal = nil; connect = .idle; choosingBroker = false; chosen = (nil, false) }
+        // Choose first; the portal opens only after the chooser has closed, so the two never overlap.
+        .sheet(isPresented: $choosingBroker, onDismiss: {
+            guard chosen.picked, owner.isConnected, portalAttempt == nil else { chosen = (nil, false); return }
+            attemptBroker = chosen.broker
+            chosen = (nil, false)
+            portalAttempt = UUID()
+        }) {
+            BrokerageChooserSheet { broker in chosen = (broker, true); choosingBroker = false }
+        }
         .onDisappear { if portal == nil { portalAttempt = nil } }
         .privacySensitive()
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)|\(snapshotPass)") { await load() }
@@ -2332,7 +2400,7 @@ private struct LinkedBrokerageAccounts: View {
             if connect == .opening {
                 ProgressView("Opening SnapTrade").frame(minHeight: 44)
             } else {
-                Button(title) { if portalAttempt == nil { portalAttempt = UUID() } }
+                Button(title) { if portalAttempt == nil { choosingBroker = true } }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(portal != nil || portalAttempt != nil)
                     .accessibilityIdentifier("brokerage.connect")
@@ -2368,7 +2436,7 @@ private struct LinkedBrokerageAccounts: View {
         let session = owner.sessionID
         connect = .opening
         do {
-            let outcome = try await owner.openBrokerageConnection()
+            let outcome = try await owner.startBrokerageConnection(broker: attemptBroker)
             guard owner.isConnected, session == owner.sessionID else { connect = .idle; return }
             switch outcome {
             case .portal(let url):
@@ -2591,6 +2659,82 @@ private struct LinkedBrokerageAccounts: View {
 
     private func displayTime(_ stamp: String) -> String {
         ResearchDate.displayWithTimeZone(stamp)
+    }
+}
+
+/// Robinhood, Charles Schwab and Fidelity first, then every supported brokerage. Choosing only opens SnapTrade's
+/// read-only flow, where the reader signs in to the broker and approves access; no account data is sent here.
+private struct BrokerageChooserSheet: View {
+    let choose: (BrokerageConnectionOptions.Broker?) -> Void
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var read: (key: String, options: BrokerageConnectionOptions?, failed: Bool)?
+    @State private var attempt = 0
+
+    private var key: String { "\(owner.sessionID)|\(owner.isConnected)|\(attempt)" }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let read, read.key == key {
+                    if let status = BrokerageChooser.status(read.options, readFailed: read.failed) {
+                        Section {
+                            Text(status).font(.subheadline).foregroundStyle(Palette.muted)
+                            if BrokerageChooser.canRetry(read.options, readFailed: read.failed) {
+                                Button("Try again") { attempt += 1 }
+                            }
+                        }
+                    }
+                    Section {
+                        ForEach(BrokerageChooser.rows(read.options)) { row in
+                            Button { choose(row.broker) } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.title).font(.body.weight(.semibold))
+                                        .foregroundStyle(row.available ? Palette.ink : Palette.muted)
+                                    if let note = row.note {
+                                        Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            .disabled(!row.available)
+                            .accessibilityIdentifier("brokerage.choose.\(row.title)")
+                        }
+                    } header: { Text("Your brokerages") }
+                    if BrokerageChooser.canSeeAll(read.options) {
+                        Section {
+                            Button("See all supported brokerages") { choose(nil) }
+                                .frame(minHeight: 44, alignment: .leading)
+                                .accessibilityIdentifier("brokerage.choose.all")
+                        } footer: {
+                            Text("Opens SnapTrade’s list of supported brokerages.")
+                        }
+                    }
+                } else {
+                    ProgressView("Checking available brokerages")
+                }
+                Section {
+                    Text("Read-only. You sign in to your brokerage in SnapTrade and approve read-only access there. Kea can read holdings and balances but can’t place trades or move money.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .navigationTitle("Connect a brokerage").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task(id: key) {
+                let requested = key
+                guard owner.isConnected else { read = (requested, nil, true); return }
+                do {
+                    let options = try await owner.readBrokerageOptions()
+                    guard !Task.isCancelled, requested == key else { return }
+                    read = (requested, options, false)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled, requested == key else { return }
+                    read = (requested, nil, true)
+                }
+            }
+        }
     }
 }
 
