@@ -44,6 +44,24 @@ final class MarketStubProtocol: URLProtocol {
         check(MarketFormat.point(nvda.points[0].time, range: .month, timeZone: chicago, locale: us) == "Close, Nov 19, 2026", "daily bar keeps its trading day")
         check(MarketFormat.point(nvda.points[1].time, range: .day, timeZone: chicago, locale: us).hasSuffix("CST"), "intraday bar keeps time and zone")
         check(MarketFormat.instant(nvda.asOf!, range: .day, timeZone: chicago, locale: us).contains("2:59"), "last-trade time kept separately")
+        let nvidia = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        let now = ISO8601DateFormatter().date(from: "2026-11-21T22:00:00Z")!
+        let earnings = try filing(suffix: "000021", published: "2026-11-20T01:00:00Z", form: "8-K", kind: "earnings_release")
+        let quarter = try filing(suffix: "000022", published: "2026-11-20", form: "10-Q")
+        let weekend = try filing(suffix: "000023", published: "2026-11-21", form: "10-K")
+        let wrongIssuer = try filing(suffix: "000024", published: "2026-11-20", form: "10-Q", issuer: "0000320193")
+        let wrongArchive = try filing(suffix: "000025", published: "2026-11-20", form: "10-Q", source: "https://www.sec.gov/Archives/edgar/data/320193/not-the-accession/test.htm")
+        let future = try filing(suffix: "000026", published: "2026-11-20T22:00:00Z", form: "10-Q")
+        let metadataOnly = try filing(suffix: "000027", published: "2026-11-20", form: "8-K")
+        let notes = MarketFilingMarker.visible(in: nvda, company: nvidia,
+            items: [earnings, quarter, weekend, wrongIssuer, wrongArchive, earnings, metadataOnly], now: now)
+        check(notes.map(\.id) == [quarter.eventId, earnings.eventId], "only unique original-issuer filings on plotted trading days")
+        check(notes.map(\.chartTime) == [nvda.points[1].time, nvda.points[0].time], "date-only uses its filing date and after-midnight UTC uses New York date")
+        check(notes.map(\.source.absoluteString) == [quarter.sourceUrl, earnings.sourceUrl], "original addresses retained exactly")
+        check(MarketFilingMarker.visible(in: nvda, company: nvidia, items: [future], now: nvda.asOf!).isEmpty, "future filing excluded")
+        let intraday = try MarketSnapshotValidator.decode(Data(available.replacingOccurrences(of: "1M", with: "1W").utf8), symbol: "NVDA", range: .week)
+        let intradayNotes = MarketFilingMarker.visible(in: intraday, company: nvidia, items: [quarter, earnings], now: now)
+        check(intradayNotes.count == 1 && intradayNotes.first?.chartTime == OwnerFilingCheckValidator.timestamp(earnings.publishedAt), "intraday marker keeps its exact timestamp and excludes a date without a time")
         let aapl = try MarketSnapshotValidator.decode(Data(notConfigured.utf8), symbol: "AAPL", range: .month)
         check(aapl.availability == .notConfigured && !aapl.hasDisplayablePrice && aapl.feed == nil, "example 2 not configured")
 
@@ -155,5 +173,16 @@ final class MarketStubProtocol: URLProtocol {
         catch OwnerResearchError.offline { check(true, "same-session error still reported") }
 
         print("Owner market checks: \(passed) passed. Authored fixtures only, no provider or network.")
+    }
+
+    private static func filing(suffix: String, published: String, form: String, kind: String? = nil,
+                               issuer: String = "0001045810", source: String? = nil) throws -> OwnerFilingWatch.Item {
+        let accession = "\(issuer)-26-\(suffix)"
+        let account = String(UInt64(issuer)!)
+        let archive = "https://www.sec.gov/Archives/edgar/data/\(account)/\(accession.replacingOccurrences(of: "-", with: ""))/filing.htm"
+        var fields = ["symbol": "NVDA", "event_id": "sec:\(issuer):\(accession)", "form": form, "published_at": published,
+                      "source_url": source ?? archive, "status": "filing_available"]
+        if let kind { fields["notice_kind"] = kind }
+        return try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 }

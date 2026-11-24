@@ -463,6 +463,57 @@ extension MarketFormat {
     }
 }
 
+struct MarketFilingMarker: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let publishedAt: String
+    let chartTime: Date
+    let source: URL
+
+    static func visible(in snapshot: MarketSnapshot, company: ResearchCompany,
+                        items: [OwnerFilingWatch.Item], now: Date = Date()) -> [Self] {
+        guard snapshot.ticker == company.symbol, let issuer = UInt64(company.cik), issuer > 0,
+              let first = snapshot.points.first?.time, let last = snapshot.points.last?.time, first < last else { return [] }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.timeZone = MarketFormat.exchangeZone
+        day.dateFormat = "yyyy-MM-dd"
+        let isIntraday = snapshot.range == .day || snapshot.range == .week
+        let tradingDays = Dictionary(snapshot.points.map { (day.string(from: $0.time), $0.time) },
+                                     uniquingKeysWith: { first, _ in first })
+        let prefix = "sec:\(company.cik):"
+        var seen = Set<String>()
+        let markers = items.compactMap { item -> Self? in
+            let accession = String(item.eventId.dropFirst(prefix.count))
+            guard item.eventId.hasPrefix(prefix),
+                  accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now,
+                  let url = URL(string: item.sourceUrl), url.scheme == "https", url.host == "www.sec.gov",
+                  url.path.hasPrefix("/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/"),
+                  let title = label(for: item), seen.insert(item.eventId).inserted else { return nil }
+            let time: Date?
+            if isIntraday {
+                time = item.publishedAt.count > 10 && first <= published && published <= last ? published : nil
+            } else {
+                let filingDay = item.publishedAt.count == 10 ? item.publishedAt : day.string(from: published)
+                time = tradingDays[filingDay]
+            }
+            guard let time else { return nil }
+            return .init(id: item.eventId, label: title, publishedAt: item.publishedAt, chartTime: time, source: url)
+        }
+        return Array(markers.sorted { ($0.chartTime, $0.publishedAt, $0.id) > ($1.chartTime, $1.publishedAt, $1.id) }.prefix(4))
+    }
+
+    private static func label(for item: OwnerFilingWatch.Item) -> String? {
+        if item.noticeKind == .earningsRelease { return "Earnings release" }
+        switch item.form {
+        case "10-Q": return "Quarterly report"
+        case "10-K", "20-F": return "Annual report"
+        default: return nil
+        }
+    }
+}
+
 enum MarketScrub {
     /// Index of the point closest in time to `date`. Points are strictly ascending.
     static func nearestIndex(to date: Date, in points: [MarketSnapshot.Point]) -> Int? {

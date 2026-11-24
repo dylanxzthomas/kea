@@ -77,6 +77,7 @@ struct CompanyMarketSection: View {
     private let isSample: Bool
     private let nextAction: MarketNextAction?
     private let route: PriceRoute
+    private let filingCompany: ResearchCompany?
 
     /// Where prices come from. A wider listing never uses the directory's ticker route.
     private enum PriceRoute {
@@ -89,6 +90,7 @@ struct CompanyMarketSection: View {
         self.isSample = isSample
         self.nextAction = nextAction
         route = .directory
+        filingCompany = company
     }
 
     /// A wider SEC listing, priced only through its own exact-identity source for the current session.
@@ -97,6 +99,7 @@ struct CompanyMarketSection: View {
         isSample = false
         nextAction = nil
         route = .listing(source)
+        filingCompany = nil
     }
 
     @Environment(\.companyMarketSource) private var directorySource
@@ -108,12 +111,14 @@ struct CompanyMarketSection: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var owner: OwnerResearchStore
     /// Kept across companies, so switching compares like with like.
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
     @State private var result: (key: String, phase: Phase)?
     @State private var attempt = 0
     @State private var comparesWithMarket = false
     @State private var benchmarkResult: (key: String, snapshot: MarketSnapshot?)?
+    @State private var filings: (session: UUID, items: [OwnerFilingWatch.Item])?
 
     private enum Phase {
         case loaded(MarketSnapshot)
@@ -139,6 +144,13 @@ struct CompanyMarketSection: View {
 
     private var benchmarkCanLoad: Bool {
         symbol != MarketBenchmark.ticker && (isSample || directorySource?.benchmark != nil)
+    }
+
+    private var filingSession: UUID? {
+        guard !isSample, let filingCompany, owner.isConnected,
+              owner.companies.contains(where: { $0.symbol == filingCompany.symbol && $0.cik == filingCompany.cik }),
+              case .loaded(let snapshot) = phase, snapshot.points.count >= 2 else { return nil }
+        return owner.sessionID
     }
 
     var body: some View {
@@ -188,6 +200,12 @@ struct CompanyMarketSection: View {
             guard scenePhase == .active, let requested = benchmarkKey else { return }
             await loadBenchmark(key: requested, range: range)
         }
+        .task(id: scenePhase == .active ? filingSession : nil) {
+            guard scenePhase == .active, let session = filingSession, filings?.session != session,
+                  let receipt = try? await owner.readFilingWatch(), !Task.isCancelled,
+                  owner.isConnected, session == owner.sessionID else { return }
+            filings = (session, receipt.items)
+        }
         // A new or ended session drops whatever was shown for the previous one.
         .onChange(of: source?.id) { _, _ in if !isSample { result = nil } }
     }
@@ -195,9 +213,13 @@ struct CompanyMarketSection: View {
     private func priceChart(_ snapshot: MarketSnapshot) -> some View {
         let receipt = benchmarkResult.flatMap { $0.key == benchmarkKey ? $0 : nil }
         let comparison = receipt?.snapshot.flatMap { MarketBenchmark(stock: snapshot, fund: $0) }
+        let markers: [MarketFilingMarker] = if comparison == nil, let filingCompany, let filings, filings.session == filingSession {
+            MarketFilingMarker.visible(in: snapshot, company: filingCompany, items: filings.items)
+        } else { [] }
         return VStack(alignment: .leading, spacing: 12) {
-            MarketPriceChart(snapshot: snapshot, comparison: comparison)
+            MarketPriceChart(snapshot: snapshot, comparison: comparison, filingMarkers: markers)
             rangePicker
+            if !markers.isEmpty { filingLinks(markers) }
             if benchmarkCanLoad, snapshot.points.count >= 2 {
                 Button {
                     comparesWithMarket.toggle()
@@ -221,6 +243,21 @@ struct CompanyMarketSection: View {
                 }
             }
         }
+    }
+
+    private func filingLinks(_ markers: [MarketFilingMarker]) -> some View {
+        DisclosureGroup("Filings on this chart") {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(markers) { marker in
+                    CompactSECFilingLink(title: "\(marker.label) · \(ResearchDate.display(String(marker.publishedAt.prefix(10))))",
+                                         url: marker.source)
+                        .accessibilityIdentifier("company.market.filing.\(marker.id)")
+                }
+            }
+        }
+        .font(.kea(.footnote, weight: .semibold))
+        .tint(Palette.focus)
+        .accessibilityIdentifier("company.market.filings")
     }
 
     private func loadBenchmark(key: String, range: MarketRange) async {
@@ -338,6 +375,7 @@ private struct MarketPriceChart: View {
 
     let snapshot: MarketSnapshot
     let comparison: MarketBenchmark?
+    let filingMarkers: [MarketFilingMarker]
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var priceSize: CGFloat = 46
     @State private var scrubDate: Date?
@@ -457,6 +495,11 @@ private struct MarketPriceChart: View {
                 AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))
                     .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.22), MarketTint.line.opacity(0)],
                                                     startPoint: .top, endPoint: .bottom))
+            }
+            ForEach(filingMarkers) { marker in
+                RuleMark(x: .value("Filing", marker.chartTime))
+                    .foregroundStyle(Palette.focus.opacity(0.42))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
             }
             // While scrubbing, time after the selected moment steps back, so the line reads
             // "up to here". Two series share the selected point, so the line stays continuous.

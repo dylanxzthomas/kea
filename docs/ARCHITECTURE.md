@@ -138,6 +138,8 @@ flowchart TD
     Financials --> Compare
     Hub --> Quotes["Market chart · selected bars, their price change and latest trade time"]
     Quotes --> Benchmark["SPY price comparison · matched bar times and common start"]
+    Quotes --> QuoteFilings["Filing dates in the visible range · exact issuer and SEC archives"]
+    QuoteFilings --> Evidence
     Portfolio --> HoldingChanges["Recent SEC developments scoped to the selected accounts"]
     HoldingChanges --> FilingUpdate
     HoldingChanges --> ReportedChanges
