@@ -1053,9 +1053,7 @@ struct ANTQuarterReading {
 
     /// The same quarter one year earlier, only when this filing reports it.
     func priorYear(of quarter: OwnerProspectusFinancials.Quarter) -> OwnerProspectusFinancials.Quarter? {
-        guard let year = Int(quarter.periodEnd.prefix(4)) else { return nil }
-        let earlier = String(year - 1) + quarter.periodEnd.dropFirst(4)
-        return quarters.first { $0.periodEnd == earlier }
+        quarter.priorYear(in: quarters)
     }
 
     /// Reported operating results, then the financing revaluation kept apart from them.

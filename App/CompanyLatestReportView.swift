@@ -77,6 +77,7 @@ struct CompanyLatestReportSection: View {
             "\($0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year"
         }
         let periodLabel = report.quarterly ? "Fiscal quarter" : "Fiscal year"
+        let basis = "\(report.currency) · \(report.basis)" + (report.isUnaudited ? " · Unaudited" : "")
         return VStack(alignment: .leading, spacing: 7) {
             Button {
                 openFinancials(report.quarterly)
@@ -87,7 +88,7 @@ struct CompanyLatestReportSection: View {
                         FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
                             .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
-                        Text("\(report.currency) · \(report.basis)").font(.caption).foregroundStyle(Palette.muted)
+                        Text(basis).font(.caption).foregroundStyle(Palette.muted)
                         if let changeText {
                             Text(changeText)
                                 .font(.footnote.weight(.medium))
@@ -105,7 +106,8 @@ struct CompanyLatestReportSection: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text("Reported revenue, \(amount) \(report.currency)"))
-            .accessibilityValue(Text(["\(periodLabel) ended \(ResearchDate.display(report.current.end))", changeText].compactMap { $0 }.joined(separator: ". ")))
+            .accessibilityValue(Text(["\(periodLabel) ended \(ResearchDate.display(report.current.end))", changeText,
+                                      report.isUnaudited ? "Unaudited" : nil].compactMap { $0 }.joined(separator: ". ")))
             .accessibilityHint("Opens Financials for \(company.symbol)")
             .accessibilityIdentifier("company.reported-revenue.financials")
 
@@ -185,7 +187,7 @@ struct CompanyLatestReportSection: View {
         guard current == request else { return }
         async let history: Void = loadHistory(current, for: company)
         async let earnings: Void = loadEarnings(current, for: company)
-        if let report = await owner.supplementalReport(for: company) {
+        if let report = await owner.latestSupplementalReport(for: company) {
             show(report, for: current, exact: true)
         }
         _ = await (history, earnings)
@@ -215,6 +217,15 @@ struct CompanyLatestReportSection: View {
 }
 
 extension OwnerResearchStore {
+    func latestSupplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
+        if company.symbol == "ANT", company.cik == "0002130357",
+           let receipt = try? await readANTQuarterlyProspectus(),
+           let quarter = CompanyLatestReport.from(receipt, for: company) {
+            return quarter
+        }
+        return await supplementalReport(for: company)
+    }
+
     func supplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
         switch (company.symbol, company.cik) {
         case ("TSM", "0001046179"):

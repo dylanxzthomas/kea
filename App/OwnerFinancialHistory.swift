@@ -1277,6 +1277,12 @@ struct OwnerProspectusFinancials: Decodable {
         let netIncome: String
         var id: String { periodEnd }
 
+        func priorYear(in quarters: [Self]) -> Self? {
+            guard let year = Int(periodEnd.prefix(4)) else { return nil }
+            let earlier = String(year - 1) + periodEnd.dropFirst(4)
+            return quarters.first { $0.periodEnd == earlier }
+        }
+
         func validate() throws {
             guard let sales = Self.dollars(revenue), sales > 0,
                   let compute = Self.dollars(computeAndInfrastructure), compute >= 0,

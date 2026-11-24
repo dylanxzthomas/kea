@@ -53,6 +53,18 @@ import Foundation
         // No same quarter a year earlier in this filing.
         precondition(reading.priorYear(of: reading.quarter("2025-12-31")) == nil && reading.lines(for: reading.quarter("2025-12-31"))!.results.allSatisfy { $0.change == nil })
         precondition(reading.priorYear(of: reading.quarter("2025-03-31")) == nil)
+
+        let company = ResearchCompany.initial.first { $0.symbol == "ANT" }!
+        let latest = CompanyLatestReport.from(financials, for: company)
+        precondition(latest?.quarterly == true && latest?.isUnaudited == true && latest?.current.end == reading.latest.id)
+        precondition(latest?.current.amount == 16_956_000_000 && latest?.prior?.amount == 1_382_000_000)
+        precondition(latest?.current.filingURL == latest?.prior?.filingURL && latest?.current.filingURL.lastPathComponent == "anthropicpbc-424b4.htm")
+        precondition(latest?.operatingMargin?.current == Decimal(-567) / Decimal(16_956))
+        precondition(latest?.operatingMargin?.prior == Decimal(-3_089) / Decimal(1_382))
+        let watch = WatchlistRevenue.latest(for: company, filed: latest, watch: nil, now: .now)
+        precondition(watch?.isUnaudited == true && watch?.period == .quarter && watch?.end == reading.latest.id)
+        let wrongIssuer = ResearchCompany(symbol: "ANT", name: "Another company", cik: "0000320193")
+        precondition(CompanyLatestReport.from(financials, for: wrongIssuer) == nil)
     }
 
     static func main() throws {
@@ -69,6 +81,7 @@ import Foundation
         // Older or unavailable server: no quarterly reading; the audited annual path remains.
         let unavailable = try fixture(status: "unavailable")
         precondition(ANTQuarterReading(nil) == nil && ANTQuarterReading(unavailable) == nil)
+        precondition(CompanyLatestReport.from(unavailable, for: ResearchCompany.initial.first { $0.symbol == "ANT" }!) == nil)
 
         print("ANT quarterly financials: latest-first selection, quarter labels and dates, same-quarter prior only when filed, Sep 2026 and June 2026 figures, separate financing revaluation, signed USD formatting and older-server fallback passed\(CommandLine.arguments.count > 1 ? " (with the read-only capture)" : "").")
     }

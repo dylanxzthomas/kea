@@ -27,6 +27,7 @@ struct CompanyLatestReport: Equatable {
     var accession: String? = nil
     var dilutedEPS: OwnerFilingWatch.VerifiedEPS? = nil
     var operatingMargin: OperatingMargin? = nil
+    var isUnaudited = false
 
     static func from(_ history: OwnerFinancialHistory, for company: ResearchCompany) -> Self? {
         guard history.symbol == company.symbol, history.cik == company.cik else { return nil }
@@ -69,6 +70,25 @@ struct CompanyLatestReport: Equatable {
         return filed(current: report.current, prior: report.prior, quarterly: false, currency: report.currency,
                      basis: report.accountingBasis, form: "424B4", filedAt: report.filedAt, url: report.originalUrl,
                      accession: report.accession)
+    }
+
+    static func from(_ receipt: OwnerProspectusFinancials, for company: ResearchCompany) -> Self? {
+        guard receipt.symbol == company.symbol, receipt.cik == company.cik, let report = receipt.report,
+              let current = report.quarterly.last, let prior = current.priorYear(in: report.quarterly) else { return nil }
+        func revenue(_ quarter: OwnerProspectusFinancials.Quarter) -> OwnerReportedRevenuePeriod {
+            .init(periodStart: quarter.periodStart, periodEnd: quarter.periodEnd, value: quarter.revenue)
+        }
+        func margin(_ quarter: OwnerProspectusFinancials.Quarter) -> Decimal? {
+            guard let sales = OwnerProspectusFinancials.Quarter.dollars(quarter.revenue), sales > 0,
+                  let income = OwnerProspectusFinancials.Quarter.dollars(quarter.operatingIncome) else { return nil }
+            return Decimal(income) / Decimal(sales)
+        }
+        var latest = filed(current: revenue(current), prior: revenue(prior), quarterly: true, currency: report.currency,
+                           basis: report.accountingBasis, form: "424B4", filedAt: report.filedAt, url: report.originalUrl,
+                           accession: report.accession)
+        latest?.isUnaudited = true
+        latest?.operatingMargin = margin(current).map { OperatingMargin(current: $0, prior: margin(prior)) }
+        return latest
     }
 
     /// At the same dates and duration, prefer the verified issuer-specific report.
@@ -121,12 +141,13 @@ struct WatchlistRevenue: Equatable {
     let currency: String?
     let change: Decimal?
     let source: URL
+    var isUnaudited = false
 
     static func latest(for company: ResearchCompany, filed: CompanyLatestReport?,
                        watch: OwnerFilingWatch?, now: Date) -> Self? {
         var latest = filed.map {
             Self(period: $0.quarterly ? .quarter : .year, end: $0.current.end, amount: $0.current.amount,
-                 currency: $0.currency, change: $0.change, source: $0.current.filingURL)
+                 currency: $0.currency, change: $0.change, source: $0.current.filingURL, isUnaudited: $0.isUnaudited)
         }
         if let watch, let earnings = CompanyLatestReport.latestEarningsRevenue(in: watch, for: company, now: now),
            earnings.current.periodEnd > (latest?.end ?? "") {

@@ -415,7 +415,7 @@ private struct TodayRevenueRow: View {
                             let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                             Text("\(percent) year over year").font(.footnote).monospacedDigit()
                         }
-                        Text("\(revenue.period.rawValue) \(ResearchDate.display(revenue.end))")
+                        Text("\(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
                             .font(.caption).foregroundStyle(Palette.muted)
                     } else if attempted {
                         Text("Revenue unavailable").font(.footnote).foregroundStyle(Palette.muted)
@@ -437,7 +437,7 @@ private struct TodayRevenueRow: View {
         .task(id: refresh) {
             let session = owner.sessionID
             async let history = try? owner.readFinancialHistory(for: company)
-            let supplemental = await owner.supplementalReport(for: company)
+            let supplemental = await owner.latestSupplementalReport(for: company)
             let reported = await history.flatMap { CompanyLatestReport.from($0, for: company) }
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             if let supplemental, reported.map({ supplemental.supersedes($0) }) ?? true {

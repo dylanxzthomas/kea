@@ -27,7 +27,8 @@ def main() -> int:
         source.write_text("import Foundation\n" + block("App/OwnerFinancialHistoryView.swift", "ANT QUARTERS")
                           + (ROOT / "tests/native/ant_quarterly_financials_check.swift").read_text())
         binary = temporary / "check"
-        subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, str(source), "-o", str(binary)],
+        subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
+                        "App/CompanyLatestReport.swift", str(source), "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)
         subprocess.run([str(binary), *sys.argv[1:2]], cwd=ROOT, check=True, timeout=60)
     return 0
