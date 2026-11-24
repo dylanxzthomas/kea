@@ -897,6 +897,27 @@ enum PortfolioChanges {
     /// A wider listing's original filing counts as recent for this many days.
     static let listingWindowDays = 30
 
+    /// Full scope coverage ends at the oldest successful source check for any held issuer.
+    static func checkedThrough(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
+                               listed: [HeldSECFilingReceipt.Entry]) -> Date? {
+        var checks: [Date] = []
+        if !scope.companies.isEmpty {
+            guard let watch, watch.status == .active else { return nil }
+            for cik in Set(scope.companies.map(\.cik)) {
+                guard let issuer = watch.issuers.first(where: { $0.cik == cik }),
+                      let stamp = issuer.checkedAt, let date = OwnerFilingCheckValidator.timestamp(stamp) else { return nil }
+                checks.append(date)
+            }
+        }
+        for holding in scope.listings {
+            guard let entry = listed.first(where: { $0.requested == holding }), entry.status == .available,
+                  let listing = entry.listing, scope.expectedIssuers[holding.id].map({ $0 == listing.cik }) ?? true,
+                  let stamp = entry.filingsRetrievedAt, let date = OwnerFilingCheckValidator.timestamp(stamp) else { return nil }
+            checks.append(date)
+        }
+        return checks.min()
+    }
+
     /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
     /// Verified changes and ready briefs lead, then original notices from either source, newest first.
     static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
@@ -1153,7 +1174,7 @@ struct PortfolioChangesSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
-    @State private var result: (key: Key, changes: [PortfolioChange], partial: Bool)?
+    @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool)?
     @State private var policy = TodayFilingReadPolicy()
 
     private struct Key: Equatable, Hashable {
@@ -1175,7 +1196,8 @@ struct PortfolioChangesSection: View {
                 SectionHeader(title: "What changed")
                 if let result, result.key == key {
                     if result.changes.isEmpty {
-                        Text(result.partial ? "Complete filing coverage is unavailable." : "No recent filings from these holdings.")
+                        Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
+                                                                                     : "No recent filings from these holdings.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.quiet")
                     } else {
@@ -1188,7 +1210,13 @@ struct PortfolioChangesSection: View {
                                                      : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included.")
                             .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
-                    if result.partial && !result.changes.isEmpty {
+                    if result.checkingWider {
+                        ProgressView("Checking other holdings").font(.caption)
+                    } else if let checked = result.checkedThrough, unreadableAccounts == 0 {
+                        Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("portfolio.changes.checkedThrough")
+                    } else if result.checkedThrough == nil && !result.changes.isEmpty {
                         Text("Some filing checks couldn’t be read, so this may be incomplete.")
                             .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
@@ -1244,32 +1272,32 @@ struct PortfolioChangesSection: View {
         let requested = key
         guard visible, owner.isConnected, !scope.isEmpty else { return }
         let newScope = result?.key != requested
-        guard newScope || policy.shouldRead(visible: true, connected: true, session: requested.session, now: Date()) else { return }
+        guard newScope || result?.checkingWider == true
+                || policy.shouldRead(visible: true, connected: true, session: requested.session, now: Date()) else { return }
         policy.began(session: requested.session, at: Date())
         var watch: OwnerFilingWatch?
         var listed: [HeldSECFilingReceipt.Entry] = []
         var listingWatch: SECListingWatchReceipt?
-        var partial = false
         if !requested.scope.companies.isEmpty {
             do {
                 watch = try await owner.readFilingWatch()
-                let checked = Set((watch?.issuers ?? []).filter { $0.checkedAt != nil }.map(\.cik))
-                partial = watch?.status != .active || !Set(requested.scope.companies.map(\.cik)).isSubset(of: checked)
             }
             catch is CancellationError { return }
-            catch { partial = true }
+            catch { }
+        }
+        if newScope, !requested.scope.listings.isEmpty, let watch, !Task.isCancelled, visible, requested == key {
+            let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
+                                                  listed: [], session: requested.session, readAt: Date())
+            if !changes.isEmpty { result = (requested, changes, nil, true) }
         }
         for batch in LinkedAccountPricing.batches(requested.scope.listings) {
             do {
                 if let receipt = try await owner.readHeldSECFilings(batch) {
                     listed += receipt.results
-                    partial = partial || receipt.results.contains(where: { $0.status != .available })
-                } else {
-                    partial = true
                 }
             }
             catch is CancellationError { return }
-            catch { partial = true }
+            catch { }
         }
         if !listed.isEmpty {
             listingWatch = try? await owner.readListingWatch()
@@ -1277,7 +1305,8 @@ struct PortfolioChangesSection: View {
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, listingWatch: listingWatch, session: requested.session, readAt: Date())
-        result = (requested, changes, partial)
+        let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed)
+        result = (requested, changes, coverage, false)
     }
 }
 
@@ -1528,7 +1557,8 @@ struct PortfolioHomeView: View {
         Group {
             switch source {
             case .linked:
-                LinkedBrokerageAccounts(embedded: true, openCompany: openCompany).id(owner.sessionID)
+                LinkedBrokerageAccounts(embedded: true, openCompany: openCompany, openManual: { savedSource = Source.manual.rawValue })
+                    .id(owner.sessionID)
             case .manual:
                 PortfolioPositionsView(embedded: true, openCompany: openCompany)
             }
@@ -1672,10 +1702,12 @@ struct PortfolioPositionsView: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Picker("Portfolio", selection: $isSample) {
-                    Text("My positions").tag(false)
-                    Text("Sample").tag(true)
-                }.pickerStyle(.segmented)
+                if !embedded || isSample {
+                    Picker("Portfolio", selection: $isSample) {
+                        Text("My positions").tag(false)
+                        Text("Sample").tag(true)
+                    }.pickerStyle(.segmented)
+                }
                 if isSample { SampleBanner(text: "Fictional holdings and prices. Changes here last until you close Portfolio.") }
                 if !embedded && !isSample && store.mode != .demo {
                     NavigationLink {
@@ -1691,6 +1723,7 @@ struct PortfolioPositionsView: View {
                     Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                 } else {
                     if !isSample { portfolioSelector }
+                    if !positions.isEmpty { portfolioHeadline }
                     if !isSample && owner.isConnected {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
                         PortfolioChangesSection(scope: .init(companies: owner.companies.filter { quoteSymbols.contains($0.symbol) },
@@ -1715,7 +1748,7 @@ struct PortfolioPositionsView: View {
                     if showsAll {
                         combinedPositions
                     } else if !positions.isEmpty {
-                        totals
+                        allocationLinks
                         ForEach(positions) { position in
                             positionRow(position)
                             Hairline()
@@ -1729,6 +1762,12 @@ struct PortfolioPositionsView: View {
                         Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
                             .accessibilityIdentifier("portfolio.add")
                     }
+                    if embedded && !isSample {
+                        Button("Try sample portfolio") { isSample = true }
+                            .font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .accessibilityIdentifier("portfolio.openSample")
+                    }
                 }
                 if let transferMessage, !isSample { Text(transferMessage).font(.footnote).foregroundStyle(Palette.muted) }
                 if let error {
@@ -1736,7 +1775,9 @@ struct PortfolioPositionsView: View {
                     Button("Reload portfolios") { book = PositionBook(); self.error = nil }
                 }
             }.padding(20).readableWidth()
-        }.canvasBackground()
+        }
+        .id(isSample)
+        .canvasBackground()
         .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !embedded { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -1954,21 +1995,6 @@ struct PortfolioPositionsView: View {
 
     private var combinedPositions: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if !positions.isEmpty {
-                let costs = PortfolioPosition.costs(positions)
-                let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
-                ForEach(costs.keys.sorted(), id: \.self) { currency in
-                    let cost = costs[currency, default: 0]
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let gain = gains[currency] {
-                            Text("Market value").font(.subheadline).foregroundStyle(Palette.muted)
-                            Text(money(cost + gain, currency)).font(.title2.bold()).monospacedDigit()
-                            Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline).monospacedDigit()
-                        }
-                        Text("Cost basis  \(money(cost, currency))").font(.subheadline).monospacedDigit()
-                    }
-                }
-            }
             ForEach(book.portfolios) { portfolio in
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: portfolio.name)
@@ -2008,13 +2034,41 @@ struct PortfolioPositionsView: View {
         }
     }
 
-    private var totals: some View {
+    private var portfolioHeadline: some View {
+        let costs = PortfolioPosition.costs(positions)
+        let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
+        let context = isSample ? "sample" : (showsAll ? "all" : book.activeID)
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(costs.keys.sorted(), id: \.self) { currency in
+                let cost = costs[currency, default: 0]
+                VStack(alignment: .leading, spacing: 4) {
+                    if let gain = gains[currency] {
+                        PortfolioHeadlineValue(label: "Market value", text: money(cost + gain, currency), value: cost + gain,
+                                               context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")")
+                        Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline).monospacedDigit()
+                        Text("Cost basis  \(money(cost, currency))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    } else if showsAll {
+                        FinancialNumberText(text: "Cost basis  \(money(cost, currency))", value: cost,
+                                            contextID: "manual|\(context)|\(currency)|cost")
+                            .font(.display(.title2, weight: .regular)).monospacedDigit()
+                    } else {
+                        PortfolioHeadlineValue(label: "Total cost basis", text: money(cost, currency), value: cost,
+                                               context: "manual|\(context)|\(currency)|cost")
+                    }
+                }
+            }
+            if !isSample && gains.count < costs.count {
+                Text("Market value needs checked prices for all holdings in a currency.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+        }
+        .accessibilityIdentifier("portfolio.headline")
+    }
+
+    private var allocationLinks: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Total cost basis").font(.subheadline).foregroundStyle(Palette.muted)
-            let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
             ForEach(PortfolioPosition.allocations(positions)) { allocation in
                 let currency = allocation.currency
-                Text(money(allocation.total, currency)).font(.title2.bold()).monospacedDigit()
                 NavigationLink {
                     allocationDetail(allocation)
                 } label: {
@@ -2032,11 +2086,6 @@ struct PortfolioPositionsView: View {
                 }
                 .accessibilityLabel("View \(currency) allocation by cost basis")
                 .accessibilityIdentifier("portfolio.allocation.\(currency)")
-                if let gain = gains[currency] {
-                    Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline)
-                } else {
-                    Text("Gain/loss awaits quotes for every \(currency) holding.").font(.caption).foregroundStyle(Palette.muted)
-                }
             }
         }
     }
@@ -2389,6 +2438,21 @@ private struct PositionEditor: View {
     }
 }
 
+private struct PortfolioHeadlineValue: View {
+    let label: String
+    let text: String
+    let value: Decimal
+    let context: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.subheadline).foregroundStyle(Palette.muted)
+            FinancialNumberText(text: text, value: value, contextID: context)
+                .font(.display(.largeTitle, weight: .regular)).monospacedDigit()
+        }
+    }
+}
+
 private struct PortfolioPriceChangesOverview: View {
     let change: PortfolioPriceChanges
     let reportedCount: Int
@@ -2438,6 +2502,7 @@ private struct LinkedBrokerageAccounts: View {
     @Environment(\.scenePhase) private var scenePhase
     var embedded = false
     let openCompany: ((String) -> Void)?
+    var openManual: (() -> Void)? = nil
     /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
     var sample: BrokerageSample? = nil
     @Environment(\.dismiss) private var dismiss
@@ -2515,6 +2580,7 @@ private struct LinkedBrokerageAccounts: View {
                 if sample == nil && !owner.isConnected {
                     Text("Connect Kea to read linked accounts.")
                     Button("Connect Kea") { showConnection = true }
+                    manualEntry
                     sampleEntry
                 } else {
                     switch state {
@@ -2522,6 +2588,7 @@ private struct LinkedBrokerageAccounts: View {
                         ProgressView(sample == nil ? "Reading linked accounts" : "Opening sample accounts")
                     case .notConfigured:
                         Text("No brokerage connection has been set up.")
+                        manualEntry
                         setupHelp
                         watchlistRoute
                         sampleEntry
@@ -2710,6 +2777,7 @@ private struct LinkedBrokerageAccounts: View {
         }
         if receipt.accounts.isEmpty {
             Text("No brokerage accounts are linked.")
+            manualEntry
             connectSection(title: "Connect a brokerage", dashboard: false)
             setupHelp
             watchlistRoute
@@ -2729,6 +2797,12 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            marketSummary(selected)
+            // Keep verified disclosure context with the selected account's headline.
+            if sample == nil {
+                let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
+                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
+            }
             if sample == nil, !selected.isEmpty {
                 NavigationLink {
                     EarningsCalendarView(linked: .linked(selected, title: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
@@ -2738,7 +2812,6 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 .accessibilityIdentifier("brokerage.calendar")
             }
-            marketSummary(selected)
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
             if let exposure = LinkedStockExposure.make(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
@@ -2746,10 +2819,8 @@ private struct LinkedBrokerageAccounts: View {
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(stockPositions)
             }
-            // Only the selected accounts' issuers, read on its own schedule apart from prices. Never for the sample.
             if sample == nil {
                 let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
-                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
                 PortfolioFilingFollowEntry(scope: changesScope,
                                            holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
@@ -2819,6 +2890,14 @@ private struct LinkedBrokerageAccounts: View {
                 Hairline()
             }
             if sample == nil { connectSection(title: "Link another brokerage", dashboard: true) }
+        }
+    }
+
+    @ViewBuilder private var manualEntry: some View {
+        if let openManual {
+            Button("Track holdings manually", action: openManual)
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("portfolio.openManual")
         }
     }
 
@@ -2896,8 +2975,8 @@ private struct LinkedBrokerageAccounts: View {
         if !holdings.isEmpty || unsupported > 0 {
             if let summary = LinkedAccountPricing.summary(positions: holdings, unsupported: unsupported, mark: mark) {
                 if !summary.total.isNaN {
-                    SectionHeader(title: "Net market value", detail: "USD · priced positions")
-                    Text(markAmount(summary.total)).font(.display(.title2)).monospacedDigit()
+                    PortfolioHeadlineValue(label: "Net market value", text: markAmount(summary.total), value: summary.total,
+                                           context: "linked|\(scope)|\(owner.sessionID)|\(sample != nil)|USD|market")
                     Text("\(summary.priced) of \(summary.reported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }

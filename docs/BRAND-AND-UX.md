@@ -8,6 +8,8 @@ Current direction, November 21, 2026. **Kea** uses the approved ultramarine fiel
 
 Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected the collection and the first Ozenua element https://www.cosmos.so/e/1218246292 in this refinement. Its dominant patterns are restrained black/white surfaces, clean sans-serif text, compact financial hierarchy and selective accents. The white metric composition and dark stock-list examples informed spacing and contrast; price charts and portfolio balances do not justify inventing data in this research app. No reference artwork/assets were copied.
 
+Use the finance board to guide new native Kea screens. In Portfolio, carry its large anchored numerals and quiet secondary text into the selected account’s value, then place the first actionable disclosure close to it. Keep the same Kea surfaces, typography and motion policy as the reader. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
+
 ## Visual system
 
 | Role | Light | Dark |

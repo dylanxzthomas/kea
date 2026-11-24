@@ -32,9 +32,9 @@
             ["cik": goog.cik, "symbols": ["GOOG", "GOOGL"], "state": "watching", "checked_at": NSNull()],
             ["cik": company("TSLA").cik, "symbols": ["TSLA"], "state": "watching", "checked_at": NSNull()],
         ]
-        func watch(_ items: [[String: Any]]) throws -> OwnerFilingWatch {
+        func watch(_ items: [[String: Any]], checks: [[String: Any]]? = nil) throws -> OwnerFilingWatch {
             let object: [String: Any] = ["schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-01T11:00:00Z", "next_check_at": NSNull(),
-                                         "status": "active", "budget_status": NSNull(), "issuers": issuers, "items": items]
+                                         "status": "active", "budget_status": NSNull(), "issuers": checks ?? issuers, "items": items]
             let value = try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: object))
             try value.validate(companies: directory, now: now)
             return value
@@ -108,6 +108,20 @@
             return try ResearchJSON.decoder.decode(HeldSECFilingReceipt.Entry.self, from: JSONSerialization.data(withJSONObject: object))
         }
         let listedChanges = select(firstOnly, listed: [try entry(pltr)])
+        let checked = try watch([release, ready, googNotice], checks: issuers.map { issuer in
+            issuer.merging(["checked_at": "2026-11-01T10:00:00Z"]) { _, latest in latest }
+        })
+        let partialDate = OwnerFilingCheckValidator.timestamp("2026-11-01T09:00:00Z")
+        let sharedDate = OwnerFilingCheckValidator.timestamp("2026-11-01T10:00:00Z")
+        let available = try entry(pltr)
+        check(PortfolioChanges.checkedThrough(watch: checked, scope: firstOnly, listed: [available]) == partialDate,
+              "mixed coverage uses the oldest check, even if the curated issuer was checked later")
+        check(PortfolioChanges.checkedThrough(watch: checked, scope: secondOnly, listed: [available]) == sharedDate,
+              "a different account's older lookup does not affect current scope")
+        check(PortfolioChanges.checkedThrough(watch: receipt, scope: firstOnly, listed: [available]) == nil,
+              "a watched issuer without a successful check cannot establish full coverage")
+        check(PortfolioChanges.checkedThrough(watch: checked, scope: firstOnly, listed: []) == nil,
+              "a missing wider listing cannot establish full coverage")
         check(symbols(listedChanges) == ["AAPL", "GOOG", "PLTR"], "verified first, then notices newest first across both sources")
         if case .listing(let listing, let filing)? = listedChanges.last?.source {
             check(listing == pltr && listing.originalURL(filing.documentUrl, accession: filing.accession) != nil, "exact ticker, issuer, venue and original source")
@@ -147,6 +161,8 @@
         let manual = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")],
                                            expectedIssuers: ["PLTR@Nasdaq": "0000000001"])
         check(select(manual, watch: nil, listed: [try entry(pltr)]).isEmpty, "a manual holding's saved issuer must match")
+        check(PortfolioChanges.checkedThrough(watch: nil, scope: manual, listed: [available]) == nil,
+              "another issuer's check cannot mark a saved holding as current")
         let brkA = SECListing(symbol: "BRK-A", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let brkB = SECListing(symbol: "BRK-B", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let berkshire = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "BRK-A", exchange: "NYSE"), HeldSECListing(symbol: "BRK-B", exchange: "NYSE")], expectedIssuers: [:])
