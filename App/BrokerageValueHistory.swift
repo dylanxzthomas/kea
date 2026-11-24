@@ -305,10 +305,15 @@ struct ValueHistoryChart: View {
         .chartXSelection(value: $picked)
         .chartXScale(range: .plotDimension(padding: 14))
         .chartXAxis {
-            AxisMarks(values: axisDates) {
+            AxisMarks(values: axisDates) { mark in
                 AxisGridLine()
+                let date = mark.as(Date.self)
+                let anchor: UnitPoint = axisDates.count < 2 ? .top
+                    : date == axisDates.first ? .topLeading
+                    : date == axisDates.last ? .topTrailing : .top
                 AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
-                                                      calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day())
+                                                      calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day(),
+                               centered: false, anchor: anchor)
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
