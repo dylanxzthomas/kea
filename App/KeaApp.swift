@@ -140,6 +140,7 @@ enum Route: Hashable, Codable {
     case companyNotebook(symbol: String)
     case notebook
     case reportedStockScreen
+    case reportedIndustryScreen(code: String)
     case secListing(SECListing)
     case company(String)
     case companySection(symbol: String, section: HubTab)
@@ -323,6 +324,7 @@ extension View {
             case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)
             case .notebook: CompanyNotebookIndexView()
             case .reportedStockScreen: ReportedStockScreenView(originTab: tab)
+            case .reportedIndustryScreen(let code): ReportedStockScreenView(originTab: tab, startingIndustry: code).id(code)
             case .secListing(let listing): SECListingView(listing: listing).id(listing)
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .companySection(let symbol, let section):

@@ -105,6 +105,8 @@ flowchart TD
     ListingFinancials --> DCF
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
     ComparisonSEC --> IndustryPeers["Suggested peers · same verified SEC industry code"]
+    Hub --> IndustryPeers
+    IndustryPeers --> ReportedScreen
     Compare --> ComparisonSEC
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio

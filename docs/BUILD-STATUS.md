@@ -12,6 +12,8 @@ The public issuer calendar check verified NVIDIA’s December 1 investor confere
 
 The development app now shows NVIDIA’s latest GAAP gross margin from the same SEC-filed earnings release as its revenue. The simulator read 74.8% against 73.4% a year earlier from the included source, then opened the original exhibit. The attached quarterly statement series remains based on SEC financial statements. [NVIDIA earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
 
+The private service now runs `44b5bd6`. Authenticated checks returned the 13-company directory, the active seven-issuer filing watch, four retained NVIDIA releases, two TSMC reporting dates and NVIDIA’s December 1 event. The existing private address, authorization and open-ended AI allowance settings were preserved. The installed iPhone app remains build 19. The read-only brokerage connection still requires provider configuration.
+
 ## November 23 stock research development
 
 Kea 0.1.0 build 19 was installed in place on the paired iPhone at `3b96213`. Xcode identified build 15 before the update, identified build 19 afterward, and launched the updated app. The signed copy uses the existing development profile through November 27. The phone check verified installation and launch. The feature walkthroughs below include separate simulator and live-service evidence.

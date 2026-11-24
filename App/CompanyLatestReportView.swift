@@ -29,27 +29,37 @@ struct CompanyLatestReportSection: View {
 
     var body: some View {
         let current = request
-        let latest = result?.request == current ? result?.report : nil
+        let liveReport = result?.request == current ? result?.report : nil
+        let liveRelease = release?.request == current ? release?.figure : nil
+        let bundled = includedReport
+        let bundledReleases = IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? []
+        let bundledRelease = CompanyLatestReport.latestEarningsRevenue(in: bundledReleases, for: company, now: Date())
+        let useBundledReport = (bundled?.current.end ?? "") > (liveReport?.current.end ?? "")
+        let useBundledRelease = prefersBundledRelease(bundledRelease, over: liveRelease)
+        let report = useBundledReport ? bundled : liveReport
+        let figure = useBundledRelease ? bundledRelease : liveRelease
         VStack(alignment: .leading, spacing: 0) {
-            if let release, release.request == current, release.figure.current.periodEnd > (latest?.current.end ?? "") {
-                earningsRelease(release.figure)
-            } else if let latest {
-                content(latest)
-            } else if current == nil {
-                let included = includedReport
-                let releases = IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? []
-                if let figure = CompanyLatestReport.latestEarningsRevenue(in: releases, for: company, now: Date()),
-                   figure.current.periodEnd > (included?.current.end ?? "") {
-                    earningsRelease(figure, included: true)
-                } else if let included {
-                    content(included, included: true)
-                }
+            if let figure, figure.current.periodEnd > (report?.current.end ?? "") {
+                earningsRelease(figure, included: useBundledRelease)
+            } else if let report {
+                content(report, included: useBundledReport)
             }
         }
         .task(id: current) {
             guard let current else { return }
             await load(current, for: company)
         }
+    }
+
+    private func prefersBundledRelease(_ bundled: OwnerFilingWatch.VerifiedRevenue?,
+                                       over live: OwnerFilingWatch.VerifiedRevenue?) -> Bool {
+        guard let bundled else { return false }
+        guard let live else { return true }
+        if bundled.current.periodEnd > live.current.periodEnd { return true }
+        // Render the complete included receipt when the live archive has the same original
+        // exhibit and revenue periods but hasn't acquired the gross-margin fields yet.
+        return bundled.grossMargin != nil && live.grossMargin == nil && bundled.exhibit == live.exhibit
+            && bundled.current == live.current && bundled.prior == live.prior && bundled.currency == live.currency
     }
 
     private var figureFont: Font { lead ? .display(size: leadSize, weight: .light) : .display(.title3, weight: .regular) }

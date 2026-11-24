@@ -410,10 +410,12 @@ private struct OverviewInsiderPreview: View {
 private struct OverviewPeerRail: View {
     let rail: CompanyOverviewPreview.PeerRail
     let openCompany: (String) -> Void
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Same industry", detail: "\(rail.industry) · SIC \(rail.code). Companies Kea covers.")
+            SectionHeader(title: "Same industry", detail: "\(rail.industry) · SIC \(rail.code). Companies Kea covers.",
+                          trailing: ("Screen industry", { router.push(.reportedIndustryScreen(code: rail.code)) }))
             ScrollView(.horizontal, showsIndicators: false) {
                 // Equal-height cards, text from the top, however many lines a name takes.
                 HStack(alignment: .top, spacing: 10) {

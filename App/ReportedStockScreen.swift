@@ -15,6 +15,12 @@ struct ReportedStockScreenView: View {
     @State private var shown: (Request, Phase)?
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
     @State private var industryPicker = false
+    @State private var scopedIndustry: String?
+
+    init(originTab: AppTab, startingIndustry: String? = nil) {
+        self.originTab = originTab
+        _scopedIndustry = State(initialValue: startingIndustry)
+    }
 
     private struct Request: Equatable {
         let session: UUID
@@ -23,6 +29,7 @@ struct ReportedStockScreenView: View {
         let period: ReportedScreenPeriod
         let criteria: ReportedScreenCriteria?
         let industry: String?
+        let industryReady: Bool
         let retry: Int
     }
 
@@ -60,15 +67,18 @@ struct ReportedStockScreenView: View {
 
     private var request: Request {
         .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
-              criteria: criteria, industry: selectedIndustry?.code, retry: retry)
+              criteria: criteria, industry: selectedIndustry?.code,
+              industryReady: !resolvingIndustry && !missingScopedIndustry, retry: retry)
     }
 
     private var industryOptions: [ReportedScreenIndustries.Option] {
         guard industries?.session == owner.sessionID else { return [] }
         return industries?.value?.industries ?? []
     }
-    private var selectedIndustry: ReportedScreenIndustries.Option? { industryOptions.first { $0.code == savedIndustry } }
-    private var resolvingSavedIndustry: Bool { !savedIndustry.isEmpty && industries?.session != owner.sessionID }
+    private var industryCode: String { scopedIndustry ?? savedIndustry }
+    private var selectedIndustry: ReportedScreenIndustries.Option? { industryOptions.first { $0.code == industryCode } }
+    private var resolvingIndustry: Bool { !industryCode.isEmpty && industries?.session != owner.sessionID }
+    private var missingScopedIndustry: Bool { scopedIndustry?.isEmpty == false && !resolvingIndustry && selectedIndustry == nil }
     private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
     private var criteria: ReportedScreenCriteria? {
         guard useCriteria, metric.supportsGrowthAndMargin else { return nil }
@@ -129,15 +139,18 @@ struct ReportedStockScreenView: View {
                 if !owner.isConnected {
                     SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
                     Button("Open connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
-                } else if resolvingSavedIndustry {
-                    ProgressView("Loading saved industry…")
+                } else if resolvingIndustry {
+                    ProgressView("Checking industry coverage…")
+                } else if missingScopedIndustry {
+                    SectionHeader(title: "Industry screen unavailable", detail: "This connection has no screen for SEC industry \(industryCode).")
+                    Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
                 } else if let shown, shown.0 == request {
                     switch shown.1 {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
                         SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                         if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
-                        if selectedIndustry != nil { Button("Show all industries") { savedIndustry = "" }.buttonStyle(SecondaryButtonStyle()) }
+                        if selectedIndustry != nil { Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle()) }
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -160,7 +173,7 @@ struct ReportedStockScreenView: View {
         .task(id: request) { await fetch(request) }
         .sheet(isPresented: $industryPicker) {
             StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code) { code in
-                savedIndustry = code ?? ""
+                selectIndustry(code)
                 industryPicker = false
             }
         }
@@ -175,6 +188,11 @@ struct ReportedStockScreenView: View {
             minimumGrowth = criteria.minimumGrowth
             minimumMargin = criteria.minimumMargin
         }
+    }
+
+    private func selectIndustry(_ code: String?) {
+        if scopedIndustry == nil { savedIndustry = code ?? "" }
+        else { scopedIndustry = code ?? "" }
     }
 
     private func threshold(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
@@ -301,7 +319,7 @@ struct ReportedStockScreenView: View {
     }
 
     private func fetch(_ key: Request) async {
-        guard key.connected, key == request else { return }
+        guard key.connected, key.industryReady, key == request else { return }
         do {
             let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period, criteria: key.criteria, industry: key.industry)
             guard !Task.isCancelled, key == request else { return }
