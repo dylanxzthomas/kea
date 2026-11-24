@@ -15,6 +15,7 @@ struct OwnerResearchLoaders {
     var trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)?
     var tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)?
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
+    var antQuarterlyProspectus: (() async throws -> OwnerProspectusFinancials?)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
     var marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)?
     var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
@@ -56,6 +57,7 @@ struct OwnerResearchLoaders {
         trailingFinancials = { try await client.trailingFinancials(for: $0, listing: $1) }
         tsmQuarterReport = { try await client.tsmQuarterReport() }
         antAnnualReport = { try await client.antAnnualReport() }
+        antQuarterlyProspectus = { try await client.antQuarterlyProspectus() }
         market = { try await client.market(symbol: $0, range: $1) }
         marketBenchmark = { try await client.marketBenchmark(range: $0) }
         marketQuotes = { try await client.marketQuotes(symbols: $0) }
@@ -99,6 +101,7 @@ struct OwnerResearchLoaders {
          trailingFinancials: ((ResearchCompany, SECListing?) async throws -> SECTrailingFinancials?)? = nil,
          tsmQuarterReport: (() async throws -> OwnerTSMQuarterReport)? = nil,
          antAnnualReport: (() async throws -> OwnerANTAnnualReport)? = nil,
+         antQuarterlyProspectus: (() async throws -> OwnerProspectusFinancials?)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
          marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)? = nil,
@@ -158,6 +161,7 @@ struct OwnerResearchLoaders {
         self.trailingFinancials = trailingFinancials
         self.tsmQuarterReport = tsmQuarterReport
         self.antAnnualReport = antAnnualReport
+        self.antQuarterlyProspectus = antQuarterlyProspectus
         self.filingWatch = filingWatch
     }
 }
@@ -594,6 +598,18 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try response.validate(now: now())
+        return response
+    }
+
+    func readANTQuarterlyProspectus() async throws -> OwnerProspectusFinancials? {
+        try Task.checkCancellation()
+        guard isConnected, companies.contains(where: { $0.symbol == "ANT" && $0.cik == "0002130357" }),
+              let read = loaders?.antQuarterlyProspectus else { return nil }
+        let session = sessionID
+        let response = try await read()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        try response?.validate(now: now())
         return response
     }
 

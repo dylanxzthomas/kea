@@ -2,6 +2,10 @@
 
 ## November 23 stock research development
 
+Private service `719e6b6` uses retained SEC industry classifications to suggest peers with archived financials. The authenticated route returned AMD and Broadcom among six suggestions for the exact NVIDIA listing and rejected an incorrect venue. The native comparison retains a search box. Company About now uses the same five-part structure for the user's priority companies and links recent issuer disclosures with their filing dates. [SEC industry code list](https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list)
+
+The iPhone simulator verified that the read-only brokerage chooser shows only enabled options as selectable, presents the authored portal after an explicit choice, and refreshes accounts on return. It also verified the separate calendar and spoken-briefing scope for two authored brokerage accounts using the captured issuer dates. In a dedicated DCF check, the official Treasury observation and date opened without editing the discount rate. The live brokerage connection is pending. [Brokerage connection](BROKERAGE-CONNECTION.md) · [Federal Reserve reference](https://fred.stlouisfed.org/series/DGS10)
+
 The simulator imported a fictional brokerage holdings export through Files. It required one of the export’s two accounts, verified the per-share conversion of total cost, previewed one replacement and one addition, preserved the original book on Cancel, and reopened both confirmed positions after relaunch. The linked-account provider was outside this file-import check. [Claude’s mapped import](../tasks/CLAUDE-94-BROKERAGE-CSV-MAPPING-RESULT.md)
 
 NVIDIA’s original earnings exhibit confirms USD 0.25 per common share, a December 2 record date and a December 23 scheduled payment. Private Financials and Updates return that same declaration. The simulator reached it through Financials and opened the original exhibit. [NVIDIA announcement](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)

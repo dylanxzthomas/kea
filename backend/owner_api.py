@@ -264,6 +264,11 @@ class OwnerResearchService:
             raise AnnualReportError()
         return self.annual_report_reader.report()
 
+    def quarterly_prospectus(self):
+        if self.annual_report_reader is None:
+            raise AnnualReportError()
+        return self.annual_report_reader.quarterly_prospectus()
+
 
 def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0, extra_post_paths=()):
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
@@ -520,7 +525,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     return
                 if target.path not in {"/owner/v1/companies", "/owner/v1/drafts", "/owner/v1/draft",
                                        "/owner/v1/filings", "/owner/v1/financials", "/owner/v1/quarter-report",
-                                       "/owner/v1/annual-report", "/owner/v1/issuer-news", "/owner/v1/reporting-calendar"}:
+                                       "/owner/v1/annual-report", "/owner/v1/prospectus-financials", "/owner/v1/issuer-news", "/owner/v1/reporting-calendar"}:
                     self.send_json(404, {"error": "Endpoint not found."})
                     return
                 if target.path == "/owner/v1/companies":
@@ -603,6 +608,14 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(200, service.annual_report())
                     except Exception:
                         self.send_json(503, {"error": "The SEC annual prospectus report could not be verified."})
+                    return
+                if target.path == "/owner/v1/prospectus-financials":
+                    if values != {"symbol": ["ANT"]}:
+                        raise ValueError()
+                    try:
+                        self.send_json(200, service.quarterly_prospectus())
+                    except (OSError, ValueError, TypeError):
+                        self.send_json(503, {"error": "The SEC quarterly prospectus report could not be verified."})
                     return
                 required = {"symbol"} if target.path.endswith("/drafts") else {"symbol", "version_id"}
                 if set(values) != required or any(len(value) != 1 for value in values.values()) or values["symbol"][0] not in COMPANY_BY_SYMBOL:

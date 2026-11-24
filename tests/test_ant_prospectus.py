@@ -3,11 +3,14 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal, localcontext
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 import unittest
 
-from backend.ant_prospectus import ANTProspectusError, acquire_ant_annual_revenue, extract_ant_annual_revenue
+from backend.ant_prospectus import ANTProspectusError, acquire_ant_annual_revenue, extract_ant_annual_revenue, extract_ant_quarterly_financials
 from backend.documents import DocumentClient, FetchResponse, MAX_DOCUMENT_BYTES
+from backend.owner_annual_report import AnnualReportError, OwnerAnnualReport, retain_quarterly_prospectus
 from backend.research_api import SubmissionsSnapshot
 
 
@@ -60,6 +63,62 @@ def extract(snapshot=None, response=None, *, filing_id=FILING_ID, retrieved_at=R
     return extract_ant_annual_revenue(
         snapshot or metadata(), filing_id=filing_id, response=response or report(), retrieved_at=retrieved_at,
     )
+
+
+def quarter_report():
+    dates = ["March 31,2025", "June 30,2025", "September 30,2025", "December 31,2025",
+             "March 31,2026", "June 30,2026", "September 30,2026"]
+
+    def cells(name, values):
+        return f"<tr><td>{name}</td><td>" + "</td><td></td><td>".join(map(str, values)) + "</td></tr>"
+
+    revenue = list(range(100, 451, 50))[:7]
+    costs = [value - 20 if index == 5 else value + 20 for index, value in enumerate(revenue)]
+    rows = [cells("(in millions)", dates), cells("Revenue", [f"${value}" for value in revenue]),
+            cells("Compute and infrastructure", [60] * 7), cells("Total operating expenses", costs),
+            cells("Operating income (loss)", ["(20)"] * 5 + ["20", "(20)"]),
+            cells("Change in fair value of convertible notes, derivative liabilities, and SAFEs", ["(60)"] * 7),
+            cells("Total other income (expense), net", ["(55)"] * 7), cells("Provision for income taxes", ["—"] * 7),
+            cells("Net loss", ["$(75)"] * 5 + ["$(35)", "$(75)"])]
+    table = "<table><tr><td></td><td colspan='13'>Three Months Ended</td></tr>" + "".join(rows) + "</table>"
+    text = ("<p>The following table sets forth our unaudited quarterly consolidated statements of operations data for each "
+            "of the quarterly periods indicated.</p><p>Quarterly Consolidated Statements of Operations</p>")
+    return report(header=text, table=table, audit="")
+
+
+class ANTQuarterlyTests(unittest.TestCase):
+    def test_actual_period_geometry_and_separate_signed_statement_lines(self):
+        source = quarter_report()
+        result = extract_ant_quarterly_financials(metadata(), filing_id=FILING_ID, response=source, retrieved_at=REPORT_AT)
+        self.assertEqual((result["audit_status"], result["source_sha256"]), ("unaudited", sha256(source.body).hexdigest()))
+        self.assertEqual(len(result["quarterly"]), 7)
+        self.assertEqual(result["quarterly"][5]["operating_income"], "20000000")
+        latest = result["quarterly"][-1]
+        self.assertEqual((latest["period_start"], latest["period_end"], latest["revenue"], latest["net_income"]),
+                         ("2026-07-01", "2026-09-30", "400000000", "-75000000"))
+
+    def test_unaudited_scope_alignment_and_arithmetic_are_required(self):
+        source = quarter_report()
+        for before, after in ((b"unaudited quarterly", b"audited quarterly"), (b"Three Months Ended", b"Nine Months Ended"),
+                              (b"September 30,2026", b"September 30,2027"), (b"$400", b"$401"),
+                              (b"$(75)", b"$(74)"), (b"(in millions)", b"(in billions)")):
+            with self.subTest(change=before), self.assertRaises(ANTProspectusError):
+                extract_ant_quarterly_financials(metadata(), filing_id=FILING_ID,
+                    response=replace(source, body=source.body.replace(before, after, 1)), retrieved_at=REPORT_AT)
+
+    def test_reads_once_preserves_annual_and_reports_missing_quarterly(self):
+        with TemporaryDirectory() as private:
+            directory = Path(private).resolve()
+            reader = OwnerAnnualReport(directory, now=lambda: REPORT_AT)
+            self.assertEqual(reader.quarterly_prospectus()["status"], "unavailable")
+            def retain():
+                return retain_quarterly_prospectus(directory, snapshot=metadata(), filing_id=FILING_ID,
+                                                   response=quarter_report(), retrieved_at=REPORT_AT, now=lambda: REPORT_AT)
+            first = retain()
+            self.assertEqual(reader.quarterly_prospectus()["report"], first)
+            self.assertEqual(reader.report()["status"], "unavailable")
+            with self.assertRaises(AnnualReportError):
+                retain()
 
 
 class ANTProspectusTests(unittest.TestCase):

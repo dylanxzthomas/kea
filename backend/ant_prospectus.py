@@ -18,12 +18,34 @@ from .source_selection import select_recent
 _COMPANY = COMPANY_BY_SYMBOL["ANT"]
 _HEADING = ("anthropic, pbc consolidated statements of operations "
             "(in millions, except share amounts which are in thousands, and per share data)")
+_QUARTERLY_HEADING = "quarterly consolidated statements of operations"
 _TABLE_TAGS = {"table", "tbody", "thead", "tfoot", "tr", "td", "th"}
 _AUDITOR_HEADING = "report of independent registered public accounting firm"
 _AUDIT = re.compile(r"opinion on the financial statements (.{1,2000}?) basis for opinion")
 _USD_WITNESS = "report our results of operations and revenue in u.s. dollars"
 _AMOUNT = re.compile(r"\$?([1-9][0-9]{0,2}(?:,[0-9]{3}){0,5})\Z", re.ASCII)
 _CURRENT_YEAR, _PRIOR_YEAR = 2025, 2024
+_QUARTERLY_AUDIT_NOTICE = "unaudited quarterly consolidated statements of operations data for each of the quarterly periods indicated"
+_QUARTERLY_DATES = (
+    ("march 31,2025", date(2025, 1, 1), date(2025, 3, 31)),
+    ("june 30,2025", date(2025, 4, 1), date(2025, 6, 30)),
+    ("september 30,2025", date(2025, 7, 1), date(2025, 9, 30)),
+    ("december 31,2025", date(2025, 10, 1), date(2025, 12, 31)),
+    ("march 31,2026", date(2026, 1, 1), date(2026, 3, 31)),
+    ("june 30,2026", date(2026, 4, 1), date(2026, 6, 30)),
+    ("september 30,2026", date(2026, 7, 1), date(2026, 9, 30)),
+)
+_QUARTERLY_LINES = {
+    "revenue": "revenue",
+    "compute and infrastructure": "compute_and_infrastructure",
+    "total operating expenses": "operating_expenses",
+    "operating income (loss)": "operating_income",
+    "change in fair value of convertible notes, derivative liabilities, and safes": "convertible_fair_value_change",
+    "total other income (expense), net": "other_income_expense",
+    "provision for income taxes": "income_tax",
+    "net loss": "net_income",
+}
+_SIGNED_MILLIONS = re.compile(r"(0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,2})\Z", re.ASCII)
 
 
 class ANTProspectusError(ValueError):
@@ -70,8 +92,9 @@ def _compact(text):
 
 class _OperationsTable(_VisibleTextParser):
     """Preserve visible cell coordinates for the one operations statement."""
-    def __init__(self):
+    def __init__(self, heading=_HEADING):
         super().__init__()
+        self.heading = heading
         self.rows = None
         self.statement = None
         self.row = None
@@ -88,7 +111,7 @@ class _OperationsTable(_VisibleTextParser):
         if tag == "table":
             if self.rows is not None:
                 raise ANTProspectusError("The operations statement has a nested table.")
-            if _compact("".join(self.parts[-80:])[-2048:]).endswith(_HEADING):
+            if _compact("".join(self.parts[-80:])[-2048:]).endswith(self.heading):
                 if self.statement is not None:
                     raise ANTProspectusError("The prospectus has competing operations statements.")
                 self.rows = []
@@ -186,9 +209,9 @@ def _reported_pair(rows):
     return values[2], values[1]
 
 
-def _annual_values(response):
+def _statement(response, heading):
     html = _decode_html(response.body, response.content_type)
-    parser = _OperationsTable()
+    parser = _OperationsTable(heading)
     parser.feed(html)
     parser.close()
     text = parser.visible_text()
@@ -199,11 +222,67 @@ def _annual_values(response):
     cover = compact[:3000]
     if "filed pursuant to rule 424(b)(4)" not in cover or "subject to completion" in cover:
         raise ANTProspectusError("The source does not establish a final Rule 424(b)(4) prospectus.")
+    return compact, parser.statement
+
+
+def _annual_values(response):
+    compact, statement = _statement(response, _HEADING)
     before, _, _ = compact.partition(_HEADING)
     if _USD_WITNESS not in before:
         raise ANTProspectusError("The prospectus does not establish a U.S. dollar reporting currency.")
     _audit_periods(before)
-    return _reported_pair(parser.statement)
+    return _reported_pair(statement)
+
+
+def _millions(cell):
+    cell = cell.removeprefix("$")
+    if cell == "—":
+        return 0
+    negative = cell.startswith("(") and cell.endswith(")")
+    digits = cell[1:-1] if negative else cell
+    if not _SIGNED_MILLIONS.fullmatch(digits):
+        raise ANTProspectusError("A quarterly cell has unsupported precision or formatting.")
+    return (-1 if negative else 1) * int(digits.replace(",", "")) * 1_000_000
+
+
+def validate_quarter_amounts(metrics):
+    return (set(metrics) == set(_QUARTERLY_LINES.values())
+            and all(type(value) is int and abs(value) <= 999_999_999_000_000 and value % 1_000_000 == 0 for value in metrics.values())
+            and 0 < metrics["revenue"] and 0 <= metrics["compute_and_infrastructure"] <= metrics["operating_expenses"]
+            and 0 <= metrics["income_tax"] and metrics["net_income"] < 0
+            and metrics["revenue"] - metrics["operating_expenses"] == metrics["operating_income"]
+            and metrics["operating_income"] + metrics["other_income_expense"] - metrics["income_tax"] == metrics["net_income"])
+
+
+def _quarterly_values(response):
+    text, statement = _statement(response, _QUARTERLY_HEADING)
+    audit = text.find(_QUARTERLY_AUDIT_NOTICE)
+    heading = text.find(_QUARTERLY_HEADING + " three months ended", max(audit, 0))
+    if (_USD_WITNESS not in text or audit < 0 or not audit < heading < audit + 2_000
+            or set(width for width, _ in statement) != {14} or len(statement) < 10):
+        raise ANTProspectusError("USD and an explicit unaudited quarter table must be established.")
+    (_, periods), (_, headings), *rows = statement
+    coordinates = ((0, 1), *((index, index + 1) for index in range(1, 14, 2)))
+    if (periods != ((1, 14, "three months ended"),) or tuple(cell[:2] for cell in headings) != coordinates
+            or headings[0][2] != "(in millions)"
+            or tuple(cell[2].replace(", ", ",") for cell in headings[1:]) != tuple(label for label, _, _ in _QUARTERLY_DATES)):
+        raise ANTProspectusError("The exact standalone quarter dates and table units could not be established.")
+    columns = {}
+    for _, row in rows:
+        key = _QUARTERLY_LINES.get(row[0][2])
+        if key is None:
+            continue
+        if key in columns or tuple(cell[:2] for cell in row) != coordinates:
+            raise ANTProspectusError("Quarterly statement operands are duplicated or misaligned.")
+        columns[key] = tuple(_millions(cell[2]) for cell in row[1:])
+    financials = []
+    for index, (_, start, end) in enumerate(_QUARTERLY_DATES):
+        metrics = {name: column[index] for name, column in columns.items()}
+        if not validate_quarter_amounts(metrics):
+            raise ANTProspectusError("The standalone quarter amounts do not reconcile.")
+        financials.append({"period_start": start.isoformat(), "period_end": end.isoformat(),
+                           **{key: str(amount) for key, amount in metrics.items()}})
+    return financials
 
 
 def _filing(snapshot, filing_id):
@@ -224,7 +303,7 @@ def _filing(snapshot, filing_id):
     return parent, filed_at
 
 
-def _comparison(filing, filed_at, metadata_at, response, retrieved_at):
+def _validate_response(filing, metadata_at, response, retrieved_at):
     if (not isinstance(response, FetchResponse) or type(response.status) is not int or response.status != 200
             or response.final_url != filing.document_url(filing.primary_filename)
             or type(response.body) is not bytes or not 0 < len(response.body) <= MAX_DOCUMENT_BYTES
@@ -232,10 +311,29 @@ def _comparison(filing, filed_at, metadata_at, response, retrieved_at):
             or response.content_encoding.strip().lower() not in {"", "identity"}
             or _stamp(retrieved_at) < _stamp(metadata_at)):
         raise ANTProspectusError("The verified primary response or acquisition clock could not be established.")
+
+
+def _comparison(filing, filed_at, metadata_at, response, retrieved_at):
+    _validate_response(filing, metadata_at, response, retrieved_at)
     amounts = _annual_values(response)
     current, prior = (AnnualRevenue(date(year, 1, 1), date(year, 12, 31), value)
                       for year, value in zip((_CURRENT_YEAR, _PRIOR_YEAR), amounts))
     return ANTAnnualComparison(filing, filed_at, retrieved_at, sha256(response.body).hexdigest(), current, prior)
+
+
+def extract_ant_quarterly_financials(snapshot, *, filing_id, response, retrieved_at):
+    """Verify original unaudited earnings rows independently from the audited annual export."""
+    try:
+        filing, filed = _filing(snapshot, filing_id)
+        _validate_response(filing, snapshot.retrieved_at, response, retrieved_at)
+        return {"accession": filing.accession, "original_url": filing.document_url(filing.primary_filename),
+                "filed_at": filed.isoformat(), "retrieved_at": retrieved_at, "source_sha256": sha256(response.body).hexdigest(),
+                "currency": "USD", "accounting_basis": "US GAAP", "scope": "consolidated",
+                "audit_status": "unaudited", "quarterly": _quarterly_values(response)}
+    except ANTProspectusError:
+        raise
+    except (ResearchError, ValueError, RecursionError) as exc:
+        raise ANTProspectusError("The original standalone quarterly statements could not be verified.") from exc
 
 
 def extract_ant_annual_revenue(snapshot: SubmissionsSnapshot, *, filing_id: str, response: FetchResponse,

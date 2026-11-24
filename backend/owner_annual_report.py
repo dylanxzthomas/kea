@@ -12,7 +12,7 @@ import secrets
 import stat
 import tempfile
 
-from .ant_prospectus import acquire_ant_annual_revenue
+from .ant_prospectus import _QUARTERLY_DATES, acquire_ant_annual_revenue, extract_ant_quarterly_financials, validate_quarter_amounts
 from .documents import DocumentClient, validate_filing_url
 from .research_api import COMPANY_BY_SYMBOL, SECClient, utc_now, validate_user_agent
 from .source_documents import FilingIdentity, _stamp
@@ -20,11 +20,14 @@ from .source_documents import FilingIdentity, _stamp
 
 SCHEMA = "ant-prospectus-annual-v1"
 RECEIPT_NAME = SCHEMA + ".json"
+QUARTERLY_SCHEMA = "sec-prospectus-financials-v1"
+_QUARTERLY_NAME = QUARTERLY_SCHEMA + ".json"
 _RECEIPT_TYPE = "ant-prospectus-source-receipt-v1"
 _ANT = COMPANY_BY_SYMBOL["ANT"]
 _MAX_RECEIPT_BYTES = 4096
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _VALUE = re.compile(r"[1-9][0-9]{0,17}000000\Z")
+_SIGNED_DOLLARS = re.compile(r"(?:0|-?[1-9][0-9]{0,8}000000)\Z")
 _FIELDS = {"accession", "original_url", "filed_at", "retrieved_at", "currency", "accounting_basis", "current", "prior"}
 
 
@@ -82,6 +85,35 @@ def _verified_report(data, *, now):
     return report
 
 
+def _verified_quarterly_report(data, *, now):
+    stored = json.loads(data, object_pairs_hook=_pairs)
+    if (type(stored) is not dict or set(stored) != {"report", "sha256"} or not _valid_hash(stored["sha256"])
+            or not hmac.compare_digest(stored["sha256"], sha256(_json(stored["report"])).hexdigest())):
+        raise AnnualReportError("The prospectus quarterly receipt failed its checksum.")
+    report = stored["report"]
+    if (type(report) is not dict or set(report) != {"accession", "original_url", "filed_at", "retrieved_at", "source_sha256",
+                                                    "currency", "accounting_basis", "scope", "audit_status", "quarterly"}
+            or (report["currency"], report["accounting_basis"], report["scope"], report["audit_status"])
+            != ("USD", "US GAAP", "consolidated", "unaudited") or not _valid_hash(report["source_sha256"]) or type(report["quarterly"]) is not list
+            or len(report["quarterly"]) != len(_QUARTERLY_DATES)):
+        raise AnnualReportError("The prospectus quarterly receipt has an unsupported presentation.")
+    url = validate_filing_url(report["original_url"])
+    issued = date.fromisoformat(report["filed_at"])
+    filing = FilingIdentity(_ANT["cik"], report["accession"], "424B4", url.rsplit("/", 1)[-1], report["filed_at"])
+    if (report["filed_at"] != issued.isoformat() or not _QUARTERLY_DATES[-1][2] < issued
+            or url != filing.document_url(filing.primary_filename)
+            or not _stamp(report["filed_at"], allow_date=True) <= _stamp(report["retrieved_at"]) <= _stamp(now)):
+        raise AnnualReportError("The original quarterly prospectus identity or clocks are inconsistent.")
+    for point, (_, start, end) in zip(report["quarterly"], _QUARTERLY_DATES):
+        if (type(point) is not dict or point.get("period_start") != start.isoformat() or point.get("period_end") != end.isoformat()):
+            raise AnnualReportError("The retained standalone quarter dates could not be verified.")
+        numbers = {key: amount for key, amount in point.items() if key not in {"period_start", "period_end"}}
+        if (any(not isinstance(amount, str) or not _SIGNED_DOLLARS.fullmatch(amount) for amount in numbers.values())
+                or not validate_quarter_amounts({key: int(amount) for key, amount in numbers.items()})):
+            raise AnnualReportError("The retained standalone quarter amounts do not reconcile.")
+    return report
+
+
 def _point(period):
     return {"period_start": period.period_start.isoformat(), "period_end": period.period_end.isoformat(),
             "value": format(period.value_usd, "f")}
@@ -115,9 +147,9 @@ def _private_directory(path):
         os.close(descriptor)
 
 
-def _read_receipt(directory):
+def _read_receipt(directory, name=RECEIPT_NAME):
     with _private_directory(directory) as descriptor:
-        source = os.open(RECEIPT_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+        source = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
         with os.fdopen(source, "rb") as stream:
             before = os.fstat(stream.fileno())
             if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_nlink != 1
@@ -130,20 +162,20 @@ def _read_receipt(directory):
     return data
 
 
-def _unused_slot(descriptor):
+def _unused_slot(descriptor, name=RECEIPT_NAME):
     try:
-        os.stat(RECEIPT_NAME, dir_fd=descriptor, follow_symlinks=False)
+        os.stat(name, dir_fd=descriptor, follow_symlinks=False)
     except FileNotFoundError:
         return
     raise AnnualReportError("An existing immutable annual source receipt must not be overwritten.")
 
 
-def _publish(directory, data, *, now):
+def _publish(directory, data, *, now, name=RECEIPT_NAME, validate=_verified_report):
     if not 0 < len(data) <= _MAX_RECEIPT_BYTES:
         raise AnnualReportError("The source receipt exceeds its supported size.")
-    _verified_report(data, now=now)
+    validate(data, now=now)
     with _private_directory(directory) as descriptor:
-        _unused_slot(descriptor)
+        _unused_slot(descriptor, name)
         stage = ".ant-annual-" + secrets.token_hex(12)
         file = os.open(stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=descriptor)
         try:
@@ -152,7 +184,7 @@ def _publish(directory, data, *, now):
                 stream.flush()
                 os.fchmod(stream.fileno(), 0o400)
                 os.fsync(stream.fileno())
-            os.link(stage, RECEIPT_NAME, src_dir_fd=descriptor, dst_dir_fd=descriptor, follow_symlinks=False)
+            os.link(stage, name, src_dir_fd=descriptor, dst_dir_fd=descriptor, follow_symlinks=False)
         finally:
             os.unlink(stage, dir_fd=descriptor)
         os.fsync(descriptor)
@@ -173,6 +205,24 @@ class OwnerAnnualReport:
             report = _verified_report(data, now=self.now())
         return {"schema_version": SCHEMA, "symbol": _ANT["symbol"], "cik": _ANT["cik"],
                 "status": "available" if report is not None else "unavailable", "report": report}
+
+    def quarterly_prospectus(self):
+        try:
+            data = _read_receipt(self.directory, _QUARTERLY_NAME)
+        except FileNotFoundError:
+            report = None
+        else:
+            report = _verified_quarterly_report(data, now=self.now())
+        return {"schema_version": QUARTERLY_SCHEMA, "symbol": _ANT["symbol"], "cik": _ANT["cik"],
+                "status": "available" if report is not None else "unavailable", "report": report}
+
+
+def retain_quarterly_prospectus(directory, *, snapshot, filing_id, response, retrieved_at, now=utc_now):
+    """Replay explicitly captured, issuer-bound SEC bytes before preserving a read-only receipt."""
+    report = extract_ant_quarterly_financials(snapshot, filing_id=filing_id, response=response, retrieved_at=retrieved_at)
+    data = _json({"report": report, "sha256": sha256(_json(report)).hexdigest()})
+    _publish(directory, data, now=now(), name=_QUARTERLY_NAME, validate=_verified_quarterly_report)
+    return report
 
 
 def prepare_annual_report(directory: Path, *, filing_id: str, sec_client: SECClient, document_client: DocumentClient):

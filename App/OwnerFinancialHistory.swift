@@ -1246,3 +1246,77 @@ struct OwnerANTAnnualReport: Decodable {
         return Int(period.periodEnd.prefix(4))
     }
 }
+
+/// Standalone, unaudited quarters from the final SEC prospectus.
+struct OwnerProspectusFinancials: Decodable {
+    struct Quarter: Decodable, Identifiable {
+        let periodStart: String
+        let periodEnd: String
+        let revenue: String
+        let computeAndInfrastructure: String
+        let operatingExpenses: String
+        let operatingIncome: String
+        let convertibleFairValueChange: String
+        let otherIncomeExpense: String
+        let incomeTax: String
+        let netIncome: String
+        var id: String { periodEnd }
+
+        func validate() throws {
+            guard let sales = Self.dollars(revenue), sales > 0,
+                  let compute = Self.dollars(computeAndInfrastructure), compute >= 0,
+                  let expenses = Self.dollars(operatingExpenses), expenses >= compute,
+                  let operations = Self.dollars(operatingIncome), operations == sales - expenses,
+                  Self.dollars(convertibleFairValueChange) != nil,
+                  let other = Self.dollars(otherIncomeExpense), let tax = Self.dollars(incomeTax), tax >= 0,
+                  let profit = Self.dollars(netIncome), profit < 0, profit == operations + other - tax else {
+                throw OwnerResearchError.invalidResponse
+            }
+        }
+
+        static func dollars(_ text: String) -> Int64? {
+            guard text.range(of: #"\A(?:0|-?[1-9][0-9]{0,8}000000)\z"#, options: .regularExpression) != nil else { return nil }
+            return Int64(text)
+        }
+    }
+
+    struct Report: Decodable {
+        let accession: String
+        let originalUrl: String
+        let filedAt: String
+        let retrievedAt: String
+        let sourceSha256: String
+        let currency: String
+        let accountingBasis: String
+        let scope: String
+        let auditStatus: String
+        let quarterly: [Quarter]
+    }
+
+    let schemaVersion: String
+    let symbol: String
+    let cik: String
+    let status: OwnerFinancialHistory.Availability
+    let report: Report?
+
+    func validate(now: Date = .now) throws {
+        guard schemaVersion == "sec-prospectus-financials-v1", symbol == "ANT", cik == "0002130357",
+              (status == .available) == (report != nil) else { throw OwnerResearchError.invalidResponse }
+        guard let report else { return }
+        let root = "https://www.sec.gov/Archives/edgar/data/2130357/\(report.accession.replacingOccurrences(of: "-", with: ""))/"
+        let filename = report.originalUrl.dropFirst(root.count)
+        let dates = ["2025-01-01", "2025-04-01", "2025-07-01", "2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01"]
+        let ends = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"]
+        guard report.accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
+              report.originalUrl.hasPrefix(root), !filename.contains(".."),
+              filename.range(of: #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,195}\.html?\z"#, options: .regularExpression) != nil,
+              report.sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+              report.currency == "USD", report.accountingBasis == "US GAAP", report.scope == "consolidated",
+              report.auditStatus == "unaudited", report.quarterly.map(\.periodStart) == dates,
+              report.quarterly.map(\.periodEnd) == ends, report.filedAt > "2026-09-30",
+              let filed = OwnerFinancialHistory.calendarDay(report.filedAt),
+              let retrieved = OwnerFilingCheckValidator.timestamp(report.retrievedAt), filed <= retrieved,
+              retrieved <= now.addingTimeInterval(60) else { throw OwnerResearchError.invalidResponse }
+        for quarter in report.quarterly { try quarter.validate() }
+    }
+}

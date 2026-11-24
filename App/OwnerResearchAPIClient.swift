@@ -407,6 +407,13 @@ final class OwnerResearchAPIClient {
         return value
     }
 
+    func antQuarterlyProspectus() async throws -> OwnerProspectusFinancials? {
+        let value: OwnerProspectusFinancials? = try await optionalOwnerRead(
+            path: "owner/v1/prospectus-financials", query: [.init(name: "symbol", value: "ANT")])
+        try value?.validate()
+        return value
+    }
+
     // MARK: Optional private assistant (docs/PRIVATE-ASSISTANT-API.md)
     //
     // Same memory-only session, authority, no-redirect transport and byte bound as the reads.
