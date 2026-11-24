@@ -2446,7 +2446,7 @@ struct SegmentFigure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(ResearchNumber.format(segment.share, digits: 0))%")
-                .font(.system(size: size, weight: .light)).monospacedDigit().foregroundStyle(Palette.ink)
+                .font(.display(size: size, weight: .light)).monospacedDigit().foregroundStyle(Palette.ink)
                 .lineLimit(1).minimumScaleFactor(0.6)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -2478,7 +2478,7 @@ struct HeadlineFigure: View {
                 // Grows with Dynamic Type up to a cap and wraps rather than shrinking the figure.
                 FinancialNumberText(text: metric.isPercent ? "\(ResearchNumber.format(metric.current))%" : ResearchNumber.format(metric.current, digits: 0),
                                     value: metric.current, contextID: "\(numberContext)|current")
-                    .font(.system(size: min(size, 96), weight: .thin)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(size, 96), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 2) {
                     FinancialNumberText(text: changeText, value: metric.isPercent ? metric.pointChange : metric.change, contextID: "\(numberContext)|change")

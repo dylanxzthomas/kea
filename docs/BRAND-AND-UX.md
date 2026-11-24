@@ -1,6 +1,6 @@
 # Kea: brand and UX
 
-Current direction, November 21, 2026. **Kea** uses the approved ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos-led product interface uses the reading and interaction system below.
+Current direction, November 24, 2026. **Kea** uses the ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos finance board guides the native interface, typography and motion. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
 
 ## Reference translation
 
@@ -10,7 +10,7 @@ Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected
 
 Use the finance board to guide new native Kea screens. In Portfolio, carry its large anchored numerals and quiet secondary text into the selected account’s value, then place the first actionable disclosure close to it. Keep the same Kea surfaces, typography and motion policy as the reader. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
 
-Portfolio and Company Overview use an ultramarine field with an ice-blue edge that blends into the reading canvas below the first screen. The two layers drift slowly behind stable figures and controls. The field holds still with Reduce Motion and stops updating outside the active screen. Detailed company tabs and original-source readers use the solid reading canvas. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
+Featured surfaces use the shared fluid ultramarine-to-cyan field and one large, light-weight figure with its period, unit or source close at hand. Portfolio and Company Overview blend the field into the reading canvas. Updates concentrates it behind the lead filing or next confirmed report. The layers drift behind stable figures and controls, hold still with Reduce Motion, and stop updating outside the active screen. Detailed company tabs and original-source readers use the solid reading canvas. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
 
 ## Visual system
 
@@ -25,7 +25,9 @@ Portfolio and Company Overview use an ultramarine field with an ice-blue edge th
 
 The native launch screen fills the display with the ultramarine field and centers the ice-white mark while iOS starts Kea. Welcome uses the same artwork and leads to private research. Today shows a progress indicator when its feed is checking. Sources and figures use flat light or dark reading surfaces.
 
-Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available. Geist Sans gives company names, section headings, tabs and key figures a consistent typeface. Large balances and chart prices use the Light cut, and headings use SemiBold or Bold. Display text scales with Dynamic Type, body text uses the native system font, and financial figures use tabular digits. Kea embeds four upright faces and their license. [Geist release](https://github.com/vercel/geist-font/releases/tag/v1.9.2)
+Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
+
+Geist Sans is Kea’s typeface for body copy, controls, headings and navigation. Use `.font(.kea(...))` for text styles, `.display(...)` for display headings and the Light cut for large figures. Use `.mono(...)` in Geist Mono for tickers, CIKs, accessions and short labels. Text scales with Dynamic Type, and financial values retain tabular digits. Kea bundles four upright Geist Sans faces, the Geist Mono variable font and both licenses. Use `.keaFluidField()` for new featured surfaces. [Geist Sans release](https://github.com/vercel/geist-font/releases/tag/v1.9.2) · [Geist Mono font source](https://github.com/google/fonts/tree/main/ofl/geistmono)
 
 ## First-use and reading flow
 
@@ -37,7 +39,7 @@ Empty/failure states offer a next action such as retry, Saved, Companies or orig
 
 ## Validation state
 
-Actual Claude's COSMOS-02 redesign was simulator-reviewed and integrated. Its CLAUDE-03 pass is now running against the combined first-read/local-data/accessibility slice; the branch/report must establish which final states were actually tested. Earlier CLAUDE-01 screenshots show the superseded palette and are historical evidence only. Compilation and contrast checks do not establish physical-device/VoiceOver behavior or better retention/comprehension; user tasks remain necessary.
+Claude Opus’s full Geist pass is integrated. The iPhone simulator registered the four Geist Sans faces and the Light, Regular, Medium, SemiBold and Bold instances of Geist Mono. The Portfolio and Company walkthrough passed in light and dark appearance, and the Updates walkthrough opened the same original TSMC filing from Now and Upcoming. The current typography is awaiting a physical iPhone check. Retention and comprehension require user testing.
 
 
 ## Native interaction refinement, November 18

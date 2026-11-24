@@ -452,7 +452,7 @@ struct OwnerDeskRow: View {
         VStack(alignment: alignment, spacing: 1) {
             FinancialNumberText(text: "\(figure.comparison.signedResult)%", value: Decimal(string: figure.comparison.result),
                                 contextID: "\(figure.context)|\(figure.comparison.id)|result")
-                .font(.system(size: min(figureSize, 44), weight: .light)).foregroundStyle(Palette.ink)
+                .font(.display(size: min(figureSize, 44), weight: .light)).foregroundStyle(Palette.ink)
             Text("\(figure.comparison.current.metricLabel) · YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1038,7 +1038,7 @@ struct OwnerLeadFigure: View {
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(context)|\(comparison.id)|result")
-                    .font(.system(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {

@@ -178,13 +178,13 @@ enum KeaChrome {
     }
 }
 
-/// Small sentence-case label (replaces letterspaced mono kickers).
+/// Compact Geist Mono label for section context and source metadata.
 struct Kicker: View {
     let text: String
     var tint: Color = Palette.muted
     var body: some View {
         Text(text)
-            .font(.kea(.footnote, weight: .medium))
+            .font(.mono(.caption, weight: .medium))
             .foregroundStyle(tint)
     }
 }
@@ -893,7 +893,7 @@ struct FinancialNumberMotionPreview: View {
                     .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 Text(period).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 FinancialNumberText(text: text, value: value, contextID: "debug-\(alternateContext)")
-                    .font(.system(.largeTitle, weight: .light))
+                    .font(.display(.largeTitle, weight: .light))
                     .foregroundStyle(Palette.ink)
                     .environment(\.financialNumberReduceMotionOverride, localReduceMotion)
                 Text("Illustrative units").font(.kea(.caption)).foregroundStyle(Palette.muted)

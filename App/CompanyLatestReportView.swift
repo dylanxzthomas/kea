@@ -63,7 +63,7 @@ struct CompanyLatestReportSection: View {
             if included { IncludedSECSourceLabel() }
             Text("Earnings release revenue").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
-                .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount), \(units)"))
+                .font(.display(.title, weight: .light)).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("\(change) year over year").font(.kea(.footnote, weight: .medium))
@@ -102,7 +102,7 @@ struct CompanyLatestReportSection: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
                         FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
-                            .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount) \(report.currency)"))
+                            .font(.display(.title, weight: .light)).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
                         Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         if let changeText {

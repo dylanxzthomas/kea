@@ -879,7 +879,7 @@ struct OwnerDraftReader: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|compact")
-                    .font(.system(size: min(compactFigureSize, 48), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(compactFigureSize, 48), weight: .light)).foregroundStyle(Palette.ink)
                 Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .padding(.vertical, 12)

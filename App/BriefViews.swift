@@ -501,7 +501,7 @@ struct ComparisonRow: View {
                 // The supplied string, whole and exact; it wraps at large sizes rather than shrinking.
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(numberContext)|result|\(comparison.resultUnit)")
-                    .font(.system(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if collapsesInputs {
                     Text("Fiscal \(comparison.current.fiscalPeriod) · \(period(comparison.current))")
@@ -603,7 +603,7 @@ struct ComparisonRow: View {
     private func figureValue(_ figure: ResearchComparisonFigure) -> some View {
         FinancialNumberText(text: figure.value, value: Decimal(string: figure.value),
                             contextID: "\(numberContext)|figure|\(figure.id)")
-            .font(.system(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
+            .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
     }
