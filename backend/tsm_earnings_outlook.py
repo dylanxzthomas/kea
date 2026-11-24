@@ -35,6 +35,12 @@ class Release:
 
 
 TSM_EARNINGS_RELEASES = {
+    "tsm-earnings-2025-q4": Release("2025-12-31", 4,
+        FilingIdentity("0001046179", "0001046179-26-000008", "6-K", "tsm-20260115x6k.htm", "2026-01-15"),
+        ExhibitSelection("a4q25e_withguidancexfinal.htm", 2)),
+    "tsm-earnings-2026-q1": Release("2026-03-31", 1,
+        FilingIdentity("0001046179", "0001046179-26-000199", "6-K", "tsm-20260416x6k.htm", "2026-04-16"),
+        ExhibitSelection("a1q26e_withguidancexfinal.htm", 2)),
     "tsm-earnings-2026-q2": Release("2026-06-30", 2,
         FilingIdentity("0001046179", "0001046179-26-000451", "6-K", "tsm-20260716x6k.htm", "2026-07-16"),
         ExhibitSelection("a2q26e_withguidancexfinal.htm", 2)),

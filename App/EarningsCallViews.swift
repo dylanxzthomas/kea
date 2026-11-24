@@ -89,6 +89,12 @@ struct IssuerEarningsPeriod: Identifiable {
                 .init("2026 Q2", date: "2026-07-16", origin: "investor.tsmc.com", paths: [
                     ("Quarterly results, transcript and replay", "english/quarterly-results/2026/q2"),
                 ]),
+                .init("2026 Q1", date: "2026-04-16", origin: "investor.tsmc.com", paths: [
+                    ("Quarterly results and transcript", "english/quarterly-results/2026/q1"),
+                ]),
+                .init("2025 Q4", date: "2026-01-15", origin: "investor.tsmc.com", paths: [
+                    ("Quarterly results, transcript and replay", "english/quarterly-results/2025/q4"),
+                ]),
             ]
         case ("ANT", "0002130357"):
             return [.init("IPO prospectus", date: "2026-11-19", origin: "www.sec.gov", isFiling: true, paths: [
@@ -391,8 +397,8 @@ private struct EarningsDocumentReader: View {
         } else {
             periods.first(where: { $0.id == selection }) ?? periods.first
         }
-        let useIncludedTSM = includedTSM.count > liveTSM.count
-        let displayedTSM = useIncludedTSM ? includedTSM : liveTSM
+        let liveTSMQuarters = Set(liveTSM.map(\.id))
+        let displayedTSM = liveTSM + includedTSM.filter { !liveTSMQuarters.contains($0.id) }
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -426,7 +432,7 @@ private struct EarningsDocumentReader: View {
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         if let report = displayedTSM.first(where: { $0.filedAt == period.eventDate }) {
-                            if useIncludedTSM {
+                            if !liveTSMQuarters.contains(report.id) {
                                 Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                             }
                             TSMEarningsSummary(report: report, earlier: report.earlierGuidance(in: displayedTSM))

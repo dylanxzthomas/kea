@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+TSMC’s earnings reader now covers four consecutive filed quarters. The iPhone simulator compared the March 2026 result of USD 35.9 billion with management’s USD 34.6–35.8 billion range and opened the original earlier statement. It switched to June and the December 2025 quarter and checked the matched documents. The quarter-level investor pages link to TSMC’s call materials. [March SEC release](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000199/a1q26e_withguidancexfinal.htm) · [December SEC release](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000008/a4q25e_withguidancexfinal.htm)
+
 Updates now shows recent filing notifications with the exact issuer and document. The simulator received one scheduled notification for an authored new Palantir filing, verified its document address from the banner and history, and kept the baseline filing out of the history. The app registers for possible iOS background refresh. Timing and delivery with the app closed remain unverified on a physical iPhone.
 
 Kea’s on-device briefing keeps a playback bar across tabs. The simulator played a dated briefing with controlled filing and screening receipts, paused it, switched to Companies, reopened the same cited transcript and stopped playback. The transcript labels sample content whenever the selected brief uses it. Physical playback, headphone controls and lock-screen use remain unverified in this pass.

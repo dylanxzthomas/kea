@@ -845,7 +845,7 @@ struct TSMEarningsArchive: Decodable {
 
     init(from decoder: Decoder) throws {
         let entries = (try? decoder.singleValueContainer().decode([Wire].self)) ?? []
-        releases = entries.count <= 2 ? entries : []
+        releases = entries.count <= 4 ? entries : []
     }
 
     static func reports(in history: OwnerFinancialHistory?, now: Date) -> [Report] {
@@ -915,11 +915,13 @@ struct TSMEarningsArchive: Decodable {
             let quarter = Quarter(year: fiscalYear, quarter: fiscalQuarter)
             let release: (end: String, filed: String, accession: String)
             switch (fiscalYear, fiscalQuarter) {
+            case (2025, 4): release = ("2025-12-31", "2026-01-15", "000104617926000008")
+            case (2026, 1): release = ("2026-03-31", "2026-04-16", "000104617926000199")
             case (2026, 2): release = ("2026-06-30", "2026-07-16", "000104617926000451")
             case (2026, 3): release = ("2026-09-30", "2026-10-15", "000104617926000726")
             default: return nil
             }
-            let expectedURL = "https://www.sec.gov/Archives/edgar/data/1046179/\(release.accession)/a\(fiscalQuarter)q26e_withguidancexfinal.htm"
+            let expectedURL = "https://www.sec.gov/Archives/edgar/data/1046179/\(release.accession)/a\(fiscalQuarter)q\(fiscalYear % 100)e_withguidancexfinal.htm"
             guard schemaVersion == "sec-tsm-quarterly-earnings-v1", currency == "USD", accountingBasis == "TIFRS",
                   periodEnd == release.end, filedAt == release.filed, sourceUrl == expectedURL,
                   let source = URL(string: expectedURL),

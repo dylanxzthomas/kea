@@ -46,6 +46,22 @@ class TSMEarningsOutlookTests(unittest.TestCase):
                          "operating_margin_low": "46.5", "operating_margin_high": "49", "twd_per_usd": "30"})
         self.assertEqual(result["source_sha256"], sha256(doc.body).hexdigest())
 
+    def test_fourth_quarter_outlook_crosses_into_the_next_year(self):
+        slot = "tsm-earnings-2025-q4"
+        release = TSM_EARNINGS_RELEASES[slot]
+        body = (authored_exhibit().body
+                .replace(RELEASE.selection.filename.encode(), release.selection.filename.encode())
+                .replace(b"third quarter ended September 30, 2026", b"fourth quarter ended December 31, 2025")
+                .replace(b"third quarter revenue", b"fourth quarter revenue")
+                .replace(b"fourth quarter 2026 to be", b"first quarter 2026 to be"))
+        response = FetchResponse(200, body, release.source_url)
+        result = extract_tsm_earnings(slot, response, retrieved_at=NOW)
+        self.assertEqual((result["fiscal_year"], result["fiscal_quarter"]), (2025, 4))
+        self.assertEqual((result["outlook"]["fiscal_year"], result["outlook"]["fiscal_quarter"]), (2026, 1))
+        with self.assertRaises(ValueError):
+            extract_tsm_earnings(slot, replace(response, body=body.replace(b"first quarter 2026", b"first quarter 2025")),
+                                 retrieved_at=NOW)
+
     def test_different_exhibit_period_currency_and_invalid_ranges_are_rejected(self):
         doc = authored_exhibit()
         for old, new in (
@@ -78,7 +94,7 @@ class TSMEarningsOutlookTests(unittest.TestCase):
 
     def test_background_refresh_retries_only_missing_releases(self):
         doc = authored_exhibit()
-        other_slot = "tsm-earnings-2026-q2"
+        older_slots = ["tsm-earnings-2026-q2", "tsm-earnings-2026-q1", "tsm-earnings-2025-q4"]
         throttle = object()
         attempts = []
 
@@ -95,4 +111,4 @@ class TSMEarningsOutlookTests(unittest.TestCase):
                 service.prewarm_tsm_earnings(SimpleNamespace(throttle=object()))
                 service.prewarm_tsm_earnings(configured)
                 service.prewarm_tsm_earnings(configured)
-            self.assertEqual(attempts, [SLOT, other_slot, other_slot])
+            self.assertEqual(attempts, [SLOT, *older_slots, *older_slots])
