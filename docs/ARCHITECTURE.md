@@ -55,6 +55,7 @@ flowchart TD
     Root --> Saved["Saved"]
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
+    Watch --> IncludedFacts["Included SEC figures · available before connecting"]
     Today --> MarketMoves["Watchlist market moves · latest common trading day"]
     Today --> Highlights["What changed · up to three followed issuers"]
     Highlights --> FilingUpdate["Exact filing event in Updates"]
@@ -63,7 +64,8 @@ flowchart TD
     Today --> Article["Research brief"]
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
-    Directory --> ReportedScreen["Stock screener · growth, operating margins and year-over-year margin change"]
+    Directory --> ReportedScreen["Stock screener · growth, margins and cash flow"]
+    ReportedScreen --> ScreenPreset["Starter screens · editable metrics and thresholds"]
     ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
     GrowthAndMargin --> ScreenArchive
     ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
@@ -112,6 +114,9 @@ flowchart TD
     Audio --> AudioCalendar["Optional upcoming reports · selected holdings and original calendars"]
     Digest --> Audio
     Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
+    PositionFiles --> ListingReview["Map columns · select account · match stock listings"]
+    ListingReview --> SearchSEC
+    ListingReview --> Portfolio
     Watch --> Hub
     Compare --> Financials["Company Financials · metric, period and history range"]
     Compare --> CSV["Comparison CSV · exact values and source links"]

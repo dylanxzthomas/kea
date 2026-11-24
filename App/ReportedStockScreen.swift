@@ -26,6 +26,32 @@ struct ReportedStockScreenView: View {
         let retry: Int
     }
 
+    private enum Preset: String, CaseIterable, Identifiable {
+        case profitableGrowth = "Profitable growth"
+        case expandingMargins = "Improving margins"
+        case cashGeneration = "Cash generation"
+
+        var id: Self { self }
+        var metric: ReportedScreenMetric {
+            switch self {
+            case .profitableGrowth: .revenueGrowth
+            case .expandingMargins: .operatingMarginChange
+            case .cashGeneration: .freeCashFlowMargin
+            }
+        }
+        var period: ReportedScreenPeriod { self == .cashGeneration ? .annual : .quarterly }
+        var criteria: ReportedScreenCriteria? {
+            self == .profitableGrowth ? .init(minimumGrowth: 10, minimumMargin: 10) : nil
+        }
+        var summary: String {
+            switch self {
+            case .profitableGrowth: "At least 10% revenue growth and 10% operating margin"
+            case .expandingMargins: "Quarterly operating margin change in percentage points"
+            case .cashGeneration: "Annual free cash flow as a share of revenue"
+            }
+        }
+    }
+
     private enum Phase {
         case available(ReportedStockScreenReceipt)
         case unsupported
@@ -52,6 +78,22 @@ struct ReportedStockScreenView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
+                Menu {
+                    ForEach(Preset.allCases) { preset in
+                        Button {
+                            apply(preset)
+                        } label: {
+                            Text(preset.rawValue)
+                            Text(preset.summary)
+                        }
+                        .accessibilityIdentifier("screen.preset.\(preset.metric.rawValue)")
+                    }
+                } label: {
+                    Label("Start with a screen", systemImage: "slider.horizontal.3")
+                        .font(.kea(.subheadline, weight: .semibold))
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .accessibilityIdentifier("screen.presets")
                 Picker("Rank by", selection: $metric) {
                     ForEach(ReportedScreenMetric.allCases) { item in Text(item.label).tag(item) }
                 }
@@ -123,6 +165,16 @@ struct ReportedStockScreenView: View {
             }
         }
         .onChange(of: owner.sessionID) { _, _ in industryPicker = false }
+    }
+
+    private func apply(_ preset: Preset) {
+        metric = preset.metric
+        period = preset.period
+        useCriteria = preset.criteria != nil
+        if let criteria = preset.criteria {
+            minimumGrowth = criteria.minimumGrowth
+            minimumMargin = criteria.minimumMargin
+        }
     }
 
     private func threshold(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
