@@ -18,16 +18,21 @@ _CROWDSTRIKE = "0001535527"
 _ZSCALER = "0001713683"
 _ANALOG_DEVICES = "0000006281"
 _HPE = "0001645590"
+_DELL = "0001571996"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
     "ADI": (_ANALOG_DEVICES, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
-    "HPE": (_HPE, "NYSE"), "ZS": (_ZSCALER, "Nasdaq"),
+    "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
 _HPE_HEADING = "Condensed Consolidated Statements of Earnings"
 _HPE_QUARTER = "For the three months ended"
 _HPE_UNITS = "In millions, except per share amounts"
+_DELL_COMPANY = "DELL TECHNOLOGIES INC."
+_DELL_HEADING = "Condensed Consolidated Statements of Income and Related Financial Highlights"
+_DELL_UNITS = "(in millions, except per share amounts and percentages; unaudited)"
+_DELL_PERIOD = "Three Months Ended"
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -38,6 +43,7 @@ _STATEMENTS = {
     _ZSCALER: ("ZSCALER, INC.", "Condensed Consolidated Statements of Operations", "Revenue"),
     _ANALOG_DEVICES: ("ANALOG DEVICES, INC.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
     _HPE: (_HPE_COMPANY, _HPE_HEADING, "Net revenue"),
+    _DELL: (_DELL_COMPANY, _DELL_HEADING, "Total net revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1172,6 +1178,75 @@ def _hpe_headline(visible):
     return _HPE_QUARTER, current, prior, "USD", _hpe_reported_eps(all_rows, ends, income_statement)
 
 
+def _dell_row(rows, label, *, periods, dollars=False, pattern=_AMOUNT, signed=False):
+    matched = [row[1:] for row in rows if row and row[0] == label]
+    width = 5 if dollars else 3
+    if len(matched) != 1 or len(matched[0]) != periods * width:
+        raise _UnprovedHeadline("Dell's exact statement row does not match the printed periods.")
+    grid = matched[0]
+    values = []
+    for offset in range(0, len(grid), width):
+        group = grid[offset:offset + width]
+        if not re.fullmatch(r"(?:[0-9,]+|\([0-9,]+\)|[—–-])%", group[-1]):
+            raise _UnprovedHeadline("A Dell comparison column is missing its percentage.")
+        if dollars and (group[0] != "$" or group[2] != "$"):
+            raise _UnprovedHeadline("Dell's original amount lacks its printed currency.")
+        for text in (group[1:4:2] if dollars else group[:2]):
+            negative = signed and text.startswith("(") and text.endswith(")")
+            digits = text[1:-1] if negative else text
+            if not pattern.fullmatch(digits):
+                raise _UnprovedHeadline("A Dell statement value has an unexpected number format.")
+            value = Decimal(digits.replace(",", ""))
+            values.append(-value if negative else value)
+    return tuple(values[:2])
+
+
+def _dell_headline(visible):
+    lines = visible.splitlines()
+    start = [index for index in range(len(lines) - 3)
+             if lines[index:index + 3] == [_DELL_COMPANY, _DELL_HEADING, _DELL_UNITS]]
+    if len(start) != 1:
+        raise _UnprovedHeadline("One original Dell income statement with its printed units is required.")
+    rows = [tuple(cell.strip() for cell in row.split("\t") if cell.strip()) for row in lines[start[0] + 3:]]
+    first = next((index for index, row in enumerate(rows) if row), None)
+    groups = rows[first] if first is not None else ()
+    if groups not in {(_DELL_PERIOD,), (_DELL_PERIOD, "Six Months Ended"),
+                      (_DELL_PERIOD, "Nine Months Ended"), (_DELL_PERIOD, "Fiscal Year Ended")}:
+        raise _UnprovedHeadline("Dell's reported periods are ambiguous.")
+    dates = next((row for row in rows[(first + 1):] if row), ())
+    if len(dates) != len(groups) * 3 or any(dates[i] != "Change" for i in range(2, len(dates), 3)):
+        raise _UnprovedHeadline("Dell's current and prior quarter ends must be in named columns.")
+    matches = [_FULL_DATE.fullmatch(value) for value in dates[:2]]
+    if not all(matches):
+        raise _UnprovedHeadline("Dell's two original quarter ends must be printed as dates.")
+    ends = tuple(date(int(match[3]), _MONTHS.index(match[1]) + 1, int(match[2])) for match in matches)
+    try:
+        first = rows.index(("Net revenue:",))
+        cost = rows.index(("Cost of net revenue:",), first + 1)
+        expenses = rows.index(("Operating expenses:",), cost + 1)
+        eps = rows.index(("Earnings per share:",), expenses + 1)
+        shares = rows.index(("Weighted average shares:",), eps + 1)
+        margins = rows.index(("Percentage of Total Net Revenue:",), shares + 1)
+    except ValueError:
+        raise _UnprovedHeadline("Statements and per-share metrics must appear in their original sections.") from None
+    periods = len(groups)
+    product = _dell_row(rows[first:cost], "Products", periods=periods, dollars=True)
+    service = _dell_row(rows[first:cost], "Services", periods=periods)
+    revenue = _dell_row(rows[first:cost], "Total net revenue", periods=periods)
+    gross = _dell_row(rows[cost:expenses], "Gross margin", periods=periods, signed=True)
+    cost_labels = [row[0] for row in rows[cost:expenses] if row and row[0] in {"Total cost of revenue", "Total cost of net revenue"}]
+    if len(cost_labels) != 1:
+        raise _UnprovedHeadline("Dell's total cost of revenue must appear once in the original statement.")
+    cost_total = _dell_row(rows[cost:expenses], cost_labels[0], periods=periods)
+    if any(p + s != r or r - c != g for p, s, r, c, g in zip(product, service, revenue, cost_total, gross, strict=True)):
+        raise _UnprovedHeadline("Dell's published revenue detail and gross margin did not reconcile.")
+    current, prior = _quarter_pair(ends, revenue, current_index=0)
+    net = _dell_row(rows[expenses:eps], "Net income", periods=periods, dollars=True, signed=True)
+    diluted = _dell_row(rows[eps:shares], "Diluted", periods=periods, dollars=True, pattern=_PER_SHARE_AMOUNT, signed=True)
+    counts = _dell_row(rows[shares:margins], "Diluted", periods=periods)
+    return _DELL_PERIOD, current, prior, "USD", _confirmed_eps(ends, diluted, net, counts, "USD", current_index=0)
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1180,7 +1255,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik == _HPE else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1189,6 +1264,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         _reject_block_page(html, visible)
         if cik == _HPE:
             label, current, prior, currency, eps = _hpe_headline(visible)
+        elif cik == _DELL:
+            label, current, prior, currency, eps = _dell_headline(visible)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1211,7 +1288,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         guidance = _broadcom_guidance(visible, current.period_end, filed) if cik == _BROADCOM else None
         income = _alphabet_operating_income(parser) if cik == _ALPHABET else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, _HPE_UNITS if cik == _HPE else parser.unit_label,
+                                label, current, prior, 1_000_000, currency,
+                                {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:
         return None

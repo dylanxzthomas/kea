@@ -384,6 +384,23 @@ import Foundation
         precondition(HPEPublishedOutlook.comparison(for: revenueOnly)?.eps == nil)
         precondition(HPEPublishedOutlook.comparison(for: revenueOnly)?.actualMillions == 14_547)
 
+        let dell = histories["0001571996:DELL:NYSE"]!.listing
+        let dellCompany = ResearchCompany(symbol: dell.symbol, name: dell.name, cik: dell.cik)
+        let dellItems = IncludedListedEarnings.verified(earnings[dell.id]!, for: dell, now: now)
+        let dellReports = IssuerEarningsRelease.recent(for: dellCompany, history: nil, watch: nil, now: now, listedArchive: dellItems)
+        precondition(dellReports.count == 2)
+        let q2 = dellReports[0]
+        precondition(q2.revenue.current.amountMillions == 46_971 && q2.revenue.prior.amountMillions == 29_776)
+        precondition(q2.eps?.current.amount == Decimal(634) / 100)
+        let comparison = DellPublishedOutlook.comparison(for: q2)!
+        precondition(comparison.differenceFromRange == 1_971 && comparison.eps?.position == "Above")
+        precondition(comparison.eps?.range == (Decimal(448) / 100)...(Decimal(448) / 100))
+        precondition(comparison.exhibit.lastPathComponent == "exhibit991earnings8kq1fy27.htm")
+        let nextDell = DellPublishedOutlook.next(for: q2)!
+        precondition(nextDell.target.revenueMillions == 49_000...49_000 && nextDell.annual?.revenueMillions == 192_000...192_000)
+        precondition(nextDell.target.dilutedEPS == (Decimal(610) / 100)...(Decimal(610) / 100))
+        precondition(IssuerEarningsPeriod.forCompany(dellCompany).first?.documents.first?.url.lastPathComponent == "Q2_FY27_Transcript.pdf")
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)

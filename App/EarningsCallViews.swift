@@ -78,6 +78,19 @@ struct IssuerEarningsPeriod: Identifiable {
                 ("Earnings release", "news-releases/news-release-details/zscaler-announces-first-quarter-fiscal-year-2027-financial"),
             ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript",
                                       url: URL(string: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926131045/tm2630454d4_425.htm")!)])]
+        case ("DELL", "0001571996"):
+            let origin = "investors.delltechnologies.com"
+            let transcripts = "_assets/_2d115b668eb9569931e94aa91d9c5fb3/delltechnologies/db/3595"
+            return [
+                .init("Fiscal 2027 Q2", date: "2026-09-01", origin: origin, reportedEnd: "2026-07-31", paths: [
+                    ("Call transcript (PDF)", "\(transcripts)/34748/webcast_transcript/Q2_FY27_Transcript.pdf"),
+                ], filedDocuments: [.init(title: "Issuer webcast replay",
+                    url: URL(string: "https://event.webcasts.com/starthere.jsp?ei=1747682&tp_key=d94d9a0909")!)]),
+                .init("Fiscal 2027 Q1", date: "2026-05-28", origin: origin, reportedEnd: "2026-05-01", paths: [
+                    ("Call transcript (PDF)", "\(transcripts)/34521/webcast_transcript/Q1_FY27_Transcript.pdf"),
+                ], filedDocuments: [.init(title: "Issuer webcast replay",
+                    url: URL(string: "https://event.webcasts.com/starthere.jsp?ei=1747660&tp_key=82c5169428")!)]),
+            ]
         case ("HPE", "0001645590"):
             return [
                 .init("Fiscal 2026 Q4", date: "2026-11-23", origin: "www.hpe.com", reportedEnd: "2026-10-31", paths: [
@@ -179,7 +192,7 @@ struct IssuerEarningsRelease: Identifiable {
             var position: String {
                 if actual > range.upperBound { return "Above" }
                 if actual < range.lowerBound { return "Below" }
-                return "Within"
+                return range.lowerBound == range.upperBound ? "At" : "Within"
             }
         }
 
@@ -420,12 +433,7 @@ struct CrowdStrikeRevenueOutlook {
     }
 }
 
-struct HPEPublishedOutlook {
-    let issuedAt: String
-    let exhibit: URL
-    let target: Period
-    let annual: Period?
-
+struct PublishedManagementOutlook {
     struct Period {
         let label: String
         let revenueMillions: ClosedRange<Decimal>
@@ -438,53 +446,43 @@ struct HPEPublishedOutlook {
         }
     }
 
-    private struct Source {
-        let accession: String
-        let reportedEnd: String
-        let targetEnd: String
-        let sha256: String
-        let outlook: HPEPublishedOutlook
+    let issuedAt: String
+    let exhibit: URL
+    let target: Period
+    let annual: Period?
+}
 
-        init(_ accession: String, filename: String, issued: String, reportedEnd: String,
-             targetEnd: String, sha256: String, target: Period, annual: Period? = nil) {
-            self.accession = accession
-            self.reportedEnd = reportedEnd
-            self.targetEnd = targetEnd
-            self.sha256 = sha256
-            let folder = accession.replacingOccurrences(of: "-", with: "")
-            let exhibit = URL(string: "https://www.sec.gov/Archives/edgar/data/1645590/\(folder)/\(filename)")!
-            outlook = .init(issuedAt: issued, exhibit: exhibit, target: target, annual: annual)
-        }
+struct PublishedManagementOutlookSource {
+    let symbol: String
+    let cik: String
+    let accession: String
+    let reportedEnd: String
+    let targetEnd: String
+    let sha256: String
+    let outlook: PublishedManagementOutlook
 
-        func matches(_ release: IssuerEarningsRelease) -> Bool {
-            release.item.symbol == "HPE" && release.id == "sec:0001645590:\(accession)"
-                && release.item.publishedAt.prefix(10) == outlook.issuedAt
-                && release.revenue.currency == "USD" && release.revenue.current.periodEnd == reportedEnd
-                && release.revenue.exhibit == outlook.exhibit && release.revenue.sourceSHA256 == sha256
-        }
+    init(symbol: String, cik: String, _ accession: String, filename: String, issued: String, reportedEnd: String,
+         targetEnd: String, sha256: String, target: PublishedManagementOutlook.Period,
+         annual: PublishedManagementOutlook.Period? = nil) {
+        self.symbol = symbol
+        self.cik = cik
+        self.accession = accession
+        self.reportedEnd = reportedEnd
+        self.targetEnd = targetEnd
+        self.sha256 = sha256
+        let folder = accession.replacingOccurrences(of: "-", with: "")
+        let exhibit = URL(string: "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(folder)/\(filename)")!
+        outlook = .init(issuedAt: issued, exhibit: exhibit, target: target, annual: annual)
     }
 
-    private static let sources = [
-        Source("0001645590-26-000052", filename: "ex-991x612026x8k.htm", issued: "2026-06-01",
-               reportedEnd: "2026-04-30", targetEnd: "2026-07-31",
-               sha256: "ca395ff6ecedca7802c17215baa6e1812e47f054bed0d014f3c45790171f0066",
-               target: .init("Fiscal 2026 Q3", revenue: 11_500...12_100, epsCents: 84...89)),
-        Source("0001645590-26-000078", filename: "ex-991x922026x8k.htm", issued: "2026-09-02",
-               reportedEnd: "2026-07-31", targetEnd: "2026-10-31",
-               sha256: "f680a995727dd7155dd9648e28354e2563ed1b86cb7fd1819a964ed21a5de8fe",
-               target: .init("Fiscal 2026 Q4", revenue: 13_900...14_800, epsCents: 112...122)),
-        Source("0001645590-26-000097", filename: "ex-991x11232026x8k.htm", issued: "2026-11-23",
-               reportedEnd: "2026-10-31", targetEnd: "2027-01-31",
-               sha256: "0af20af0b49b37054a1fa92f93678502ed2a465b8c38047f0786608626462c90",
-               target: .init("Fiscal 2027 Q1", revenue: 14_000...14_600, epsCents: 88...98),
-               annual: .init("Fiscal 2027 full year", revenue: 59_400...63_100, epsCents: 368...398)),
-    ]
-
-    static func next(for release: IssuerEarningsRelease) -> Self? {
-        sources.first { $0.matches(release) }?.outlook
+    func matches(_ release: IssuerEarningsRelease) -> Bool {
+        release.item.symbol == symbol && release.id == "sec:\(cik):\(accession)"
+            && release.item.publishedAt.prefix(10) == outlook.issuedAt
+            && release.revenue.currency == "USD" && release.revenue.current.periodEnd == reportedEnd
+            && release.revenue.exhibit == outlook.exhibit && release.revenue.sourceSHA256 == sha256
     }
 
-    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+    static func comparison(for release: IssuerEarningsRelease, sources: [Self]) -> IssuerEarningsRelease.OutlookComparison? {
         guard let selected = sources.first(where: { $0.matches(release) }),
               let prior = sources.first(where: { $0.targetEnd == selected.reportedEnd }),
               prior.outlook.issuedAt < selected.reportedEnd else { return nil }
@@ -496,6 +494,55 @@ struct HPEPublishedOutlook {
         return .init(actualMillions: release.revenue.current.amountMillions, forecastMillions: quote.target.revenueMillions,
                      periodEnd: selected.reportedEnd, currency: "USD", issuedAt: quote.issuedAt, exhibit: quote.exhibit,
                      eps: eps.map { .init(actual: $0, range: quote.target.dilutedEPS) })
+    }
+}
+
+enum HPEPublishedOutlook {
+    private static let sources = [
+        PublishedManagementOutlookSource(symbol: "HPE", cik: "0001645590", "0001645590-26-000052", filename: "ex-991x612026x8k.htm", issued: "2026-06-01",
+               reportedEnd: "2026-04-30", targetEnd: "2026-07-31",
+               sha256: "ca395ff6ecedca7802c17215baa6e1812e47f054bed0d014f3c45790171f0066",
+               target: .init("Fiscal 2026 Q3", revenue: 11_500...12_100, epsCents: 84...89)),
+        PublishedManagementOutlookSource(symbol: "HPE", cik: "0001645590", "0001645590-26-000078", filename: "ex-991x922026x8k.htm", issued: "2026-09-02",
+               reportedEnd: "2026-07-31", targetEnd: "2026-10-31",
+               sha256: "f680a995727dd7155dd9648e28354e2563ed1b86cb7fd1819a964ed21a5de8fe",
+               target: .init("Fiscal 2026 Q4", revenue: 13_900...14_800, epsCents: 112...122)),
+        PublishedManagementOutlookSource(symbol: "HPE", cik: "0001645590", "0001645590-26-000097", filename: "ex-991x11232026x8k.htm", issued: "2026-11-23",
+               reportedEnd: "2026-10-31", targetEnd: "2027-01-31",
+               sha256: "0af20af0b49b37054a1fa92f93678502ed2a465b8c38047f0786608626462c90",
+               target: .init("Fiscal 2027 Q1", revenue: 14_000...14_600, epsCents: 88...98),
+               annual: .init("Fiscal 2027 full year", revenue: 59_400...63_100, epsCents: 368...398)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
+    }
+}
+
+enum DellPublishedOutlook {
+    private static let sources = [
+        PublishedManagementOutlookSource(symbol: "DELL", cik: "0001571996", "0001571996-26-000021", filename: "exhibit991earnings8kq1fy27.htm",
+            issued: "2026-05-28", reportedEnd: "2026-05-01", targetEnd: "2026-07-31",
+            sha256: "43323b473d42aad31ba15159169e3a0b49282b34a52cf9583977298b4d59a61a",
+            target: .init("Fiscal 2027 Q2", revenue: 44_000...45_000, epsCents: 448...448),
+            annual: .init("Fiscal 2027 full year", revenue: 165_000...169_000, epsCents: 1_731...1_731)),
+        PublishedManagementOutlookSource(symbol: "DELL", cik: "0001571996", "0001571996-26-000039", filename: "exhibit991earnings8kq2fy27.htm",
+            issued: "2026-09-01", reportedEnd: "2026-07-31", targetEnd: "2026-10-30",
+            sha256: "9ef630c41bd4b8aeae804b7a38a161a4e7f1af546fe65869f2229b1cd9fda707",
+            target: .init("Fiscal 2027 Q3", revenue: 49_000...49_000, epsCents: 610...610),
+            annual: .init("Fiscal 2027 full year", revenue: 192_000...192_000, epsCents: 2_437...2_437)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
     }
 }
 
@@ -836,7 +883,7 @@ private struct EarningsDocumentReader: View {
                     actualRevenueUSD: revenue.current.amountMillions * 1_000_000) : nil
             }
             if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
-                ?? HPEPublishedOutlook.comparison(for: selected) ?? listedComparison {
+                ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected) ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
@@ -846,7 +893,9 @@ private struct EarningsDocumentReader: View {
             } else if let outlook = AMDPublishedOutlook.next(for: selected) {
                 AMDOutlookSection(outlook: outlook)
             } else if let outlook = HPEPublishedOutlook.next(for: selected) {
-                HPEOutlookSection(outlook: outlook)
+                ManagementOutlookSection(outlook: outlook, company: "HPE", accessibilityID: "company.earnings.hpeOutlook")
+            } else if let outlook = DellPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: "Dell", accessibilityID: "company.earnings.dellOutlook")
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
@@ -1036,6 +1085,7 @@ private struct RevenueOutlookComparisonSection: View {
     var body: some View {
         let excess = comparison.differenceFromRange
         let range = comparison.forecastMillions
+        let hasRange = range.lowerBound != range.upperBound
         let units = comparison.currency ?? "reported dollars"
         let difference = comparison.currency == "USD" ? IssuerEarningsRelease.usd(abs(excess), locale: locale)
             : "\(billions(abs(excess))) billion \(units)"
@@ -1045,18 +1095,19 @@ private struct RevenueOutlookComparisonSection: View {
                           detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
             LabeledContent("Actual revenue", value: "\(billions(comparison.actualMillions)) billion \(units)").monospacedDigit()
             LabeledContent("Forecast on \(ResearchDate.display(comparison.issuedAt))",
-                           value: "\(billions(range.lowerBound))–\(billions(range.upperBound)) billion \(units)").monospacedDigit()
-            Text(excess == 0 ? "Within management’s range."
-                 : "\(difference) \(excess > 0 ? "above" : "below") management’s range.")
+                           value: "\(billions(range.lowerBound))\(hasRange ? "–\(billions(range.upperBound))" : "") billion \(units)").monospacedDigit()
+            Text(excess == 0 ? (hasRange ? "Within management’s range." : "At management’s outlook.")
+                 : "\(difference) \(excess > 0 ? "above" : "below") management’s \(hasRange ? "range" : "outlook").")
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             if let eps = comparison.eps {
                 let format = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
                 let range = eps.range
+                let hasRange = range.lowerBound != range.upperBound
                 Hairline()
                 LabeledContent("GAAP diluted EPS", value: "USD \(eps.actual.formatted(format))").monospacedDigit()
                 LabeledContent("Earlier EPS outlook",
-                               value: "USD \(range.lowerBound.formatted(format))–\(range.upperBound.formatted(format))").monospacedDigit()
-                Text("\(eps.position) management’s EPS range.")
+                               value: "USD \(range.lowerBound.formatted(format))\(hasRange ? "–\(range.upperBound.formatted(format))" : "")").monospacedDigit()
+                Text("\(eps.position) management’s EPS \(hasRange ? "range" : "outlook").")
                     .font(.kea(.subheadline, weight: .semibold))
                     .accessibilityIdentifier("company.earnings.outlookEPSResult")
             }
@@ -1072,8 +1123,10 @@ private struct RevenueOutlookComparisonSection: View {
     }
 }
 
-private struct HPEOutlookSection: View {
-    let outlook: HPEPublishedOutlook
+private struct ManagementOutlookSection: View {
+    let outlook: PublishedManagementOutlook
+    let company: String
+    let accessibilityID: String
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -1085,21 +1138,23 @@ private struct HPEOutlookSection: View {
                 Hairline()
                 range(annual)
             }
-            CompactSECFilingLink(title: "Open the original HPE earnings release", url: outlook.exhibit)
+            CompactSECFilingLink(title: "Open the original \(company) earnings release", url: outlook.exhibit)
         }
         .font(.kea(.subheadline))
-        .accessibilityIdentifier("company.earnings.hpeOutlook")
+        .accessibilityIdentifier(accessibilityID)
     }
 
-    private func range(_ period: HPEPublishedOutlook.Period) -> some View {
+    private func range(_ period: PublishedManagementOutlook.Period) -> some View {
         let billions = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(1))
         let eps = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
         let low = (period.revenueMillions.lowerBound / 1_000).formatted(billions)
         let high = (period.revenueMillions.upperBound / 1_000).formatted(billions)
+        let lowEPS = period.dilutedEPS.lowerBound.formatted(eps)
+        let highEPS = period.dilutedEPS.upperBound.formatted(eps)
         return VStack(alignment: .leading, spacing: 4) {
             Text(period.label).font(.kea(.subheadline, weight: .semibold))
-            LabeledContent("Revenue", value: "USD \(low)–\(high) billion").monospacedDigit()
-            LabeledContent("GAAP diluted EPS", value: "USD \(period.dilutedEPS.lowerBound.formatted(eps))–\(period.dilutedEPS.upperBound.formatted(eps))")
+            LabeledContent("Revenue", value: "USD \(low == high ? low : "\(low)–\(high)") billion").monospacedDigit()
+            LabeledContent("GAAP diluted EPS", value: "USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
                 .monospacedDigit()
         }
     }
