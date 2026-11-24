@@ -143,6 +143,9 @@ flowchart TD
     Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]
     Financials --> RevenueMix
     Financials --> IncludedSEC["Included SEC history · dated filing figures available without a connection"]
+    Financials --> FinancialChart["Historical chart · fiscal period selection and reported figure"]
+    IncludedSEC --> FinancialChart
+    FinancialChart --> Evidence
     IncludedSEC --> Evidence
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Statements --> StatementSearch["Exact ticker and statement search · opens the same focused reader"]

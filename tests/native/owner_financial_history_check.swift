@@ -94,13 +94,20 @@ import Foundation
     private static func verifyIncludedFinancials() throws {
         let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
         let now = ISO8601DateFormatter().date(from: "2026-11-25T06:00:00Z")!
-        let coverage = ["AAPL", "GOOG", "GOOGL", "NVDA", "TSM"]
-        for symbol in coverage {
+        let coverage = ["AAPL": 27, "GOOG": 26, "GOOGL": 26, "MSFT": 28, "NVDA": 40, "TSM": 0]
+        for (symbol, quarters) in coverage {
             let company = ResearchCompany.initial.first { $0.symbol == symbol }!
             let bytes = try Data(contentsOf: root.appendingPathComponent("\(symbol).json"))
             let history = IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: now)
-            precondition(history?.metrics.first?.annual.count == 5, symbol)
-            precondition(history?.metrics.first?.quarterly.count == (symbol == "TSM" ? 0 : 8), symbol)
+            precondition(history?.metrics.first?.annual.count == 10, symbol)
+            precondition(history?.metrics.first?.quarterly.count == quarters, symbol)
+            if let history, let revenue = history.metrics.first {
+                let displayedYears = history.chartMetric(revenue, depth: .recent, period: .annual).annual.count
+                // TSM's original 20-F uses a separate IFRS revenue concept with a shorter series.
+                precondition(symbol == "TSM" ? (1...5).contains(displayedYears) : displayedYears == 5, symbol)
+                precondition(history.chartMetric(revenue, depth: .recent, period: .quarterly).quarterly.count == min(8, quarters), symbol)
+            }
+
             if symbol == "NVDA" {
                 precondition(history?.earningsReleases?.first?.verifiedRevenue(now: now)?.current.periodEnd == "2026-10-25")
             }

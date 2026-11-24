@@ -603,16 +603,20 @@ struct OwnerFinancialHistory: Decodable {
     /// The chart and statement share the original filing's annual series. Distinct IFRS concepts retain separate series.
     func chartMetric(_ metric: Metric, depth: FinancialHistoryDepth,
                      period: FinancialHistorySelection.Period = .annual) -> Metric {
-        guard period == .annual, let originals = filedCashFlowStatements, !originals.isEmpty else { return metric }
+        let limited = Metric(id: metric.id, label: metric.label, status: metric.status, accountingBasis: metric.accountingBasis,
+                             taxonomy: metric.taxonomy, concept: metric.concept, unit: metric.unit,
+                             annual: Array(metric.annual.prefix(depth.limit(quarterly: false))),
+                             quarterly: Array(metric.quarterly.prefix(depth.limit(quarterly: true))))
+        guard period == .annual, let originals = filedCashFlowStatements, !originals.isEmpty else { return limited }
         let concept: String
         switch metric.id {
         case .revenue: concept = Self.auditedRevenueConcept
         case .cashFlow: concept = "CashFlowsFromUsedInOperatingActivities"
-        default: return metric
+        default: return limited
         }
         let sameConcept = metric.unit == "TWD" && metric.accountingBasis == "IFRS"
             && metric.taxonomy == "ifrs-full" && metric.concept == concept
-        guard metric.id == .revenue || sameConcept || metric.status == .unavailable else { return metric }
+        guard metric.id == .revenue || sameConcept || metric.status == .unavailable else { return limited }
         var annual = sameConcept ? metric.annual : []
         var usedOriginal = false
         for report in originals {
@@ -629,11 +633,11 @@ struct OwnerFinancialHistory: Decodable {
             }
             usedOriginal = true
         }
-        guard usedOriginal else { return metric }
+        guard usedOriginal else { return limited }
         annual.sort { $0.periodEnd > $1.periodEnd }
         return Metric(id: metric.id, label: metric.label, status: .available, accountingBasis: "IFRS", taxonomy: "ifrs-full",
                       concept: concept, unit: "TWD", annual: Array(annual.prefix(depth.limit(quarterly: false))),
-                      quarterly: sameConcept ? metric.quarterly : [])
+                      quarterly: sameConcept ? limited.quarterly : [])
     }
 
     func earlierCompanyFactsRevenue(before audited: Metric, depth: FinancialHistoryDepth) -> Metric? {

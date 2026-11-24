@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The signed-out Financials reader now offers a longer dated SEC archive. The iPhone simulator switched Apple’s recent periods, selected Microsoft’s June 2017 period on the ten-year chart and opened the 2019 filing that reports its USD 96.57 billion revenue. It also displayed forty filed NVIDIA quarters. The native receipt and connected history range checks passed. [Microsoft original filing](https://www.sec.gov/Archives/edgar/data/789019/000156459019027952/0001564590-19-027952-index.html)
+
 The iPhone simulator opened Today’s watchlist briefing before connecting, read NVIDIA’s reported 115,844 million quarterly revenue and opened its exact SEC exhibit from the playback transcript. The connected briefing playback regression also passed. [NVIDIA earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
 
 A complete holdings CSV can now replace one manual portfolio after a separate confirmation names the positions it will remove. The simulator replaced an authored snapshot, updated Apple and removed only NVIDIA from the selected test portfolio. The native store checks also kept a separate portfolio unchanged and rejected a replacement from an unresolved or stale review.

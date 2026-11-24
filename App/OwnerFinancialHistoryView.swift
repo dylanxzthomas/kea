@@ -106,6 +106,7 @@ struct OwnerFinancialHistorySection: View {
             }
             if !owner.isConnected {
                 if let included {
+                    if supportsLongTerm(included) { historyDepthPicker }
                     includedContent(included)
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else if let includedAnthropic {
@@ -128,16 +129,19 @@ struct OwnerFinancialHistorySection: View {
                     OwnerANTQuarterlyView().id(owner.sessionID)
                     OwnerANTFiledAnnualView().id(owner.sessionID)
                 }
-                Picker("History range", selection: Binding(get: { depth }, set: { depthRaw = $0.rawValue })) {
-                    ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
-                }
-                .pickerStyle(.segmented)
+                historyDepthPicker
                 if selection.statement == nil { CompanyTrailingFinancialsLink(company: company) }
                 switch phase {
                 case .loading:
-                    ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
-                    SkeletonCard()
-                    originalLink
+                    if let included {
+                        ProgressView("Checking for newer SEC financials")
+                            .tint(Palette.accent).foregroundStyle(Palette.muted).font(.kea(.footnote))
+                        includedContent(included)
+                    } else {
+                        ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
+                        SkeletonCard()
+                        originalLink
+                    }
                 case .failed:
                     if let included {
                         includedContent(included)
@@ -152,7 +156,7 @@ struct OwnerFinancialHistorySection: View {
                         Text("The connected service returned recent history.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
-                    if history.status == .unavailable, let included {
+                    if let included, history.status == .unavailable || (recentOnly && depth == .extended && supportsLongTerm(included)) {
                         includedContent(included)
                     } else {
                         content(history, depth: recentOnly ? .recent : depth)
@@ -166,10 +170,25 @@ struct OwnerFinancialHistorySection: View {
         .task(id: request) { if let request { await load(request) } }
     }
 
+    private var historyDepthPicker: some View {
+        Picker("History range", selection: Binding(get: { depth }, set: { depthRaw = $0.rawValue })) {
+            ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("financials.historyDepth")
+    }
+
+    private func supportsLongTerm(_ history: OwnerFinancialHistory) -> Bool {
+        history.allMetrics.contains {
+            $0.annual.count > FinancialHistoryDepth.recent.limit(quarterly: false)
+                || $0.quarterly.count > FinancialHistoryDepth.recent.limit(quarterly: true)
+        }
+    }
+
     private func includedContent(_ history: OwnerFinancialHistory) -> some View {
         Group {
             IncludedSECSourceLabel(retrievedAt: history.retrievedAt)
-            content(history, depth: .recent, isIncluded: true)
+            content(history, depth: supportsLongTerm(history) ? depth : .recent, isIncluded: true)
         }
     }
 
@@ -464,6 +483,7 @@ struct OwnerFinancialHistorySection: View {
                 }
                 if !typeSize.isAccessibilitySize {
                     ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, quarterly: period == .quarterly)
+                        .id("\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
                 }
                 Text("Tap a period to see the SEC filing that reported its figure.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.bottom, 8)
@@ -950,6 +970,8 @@ struct RevenueMixSection: View {
 
 private struct ReportedHistoryChart: View {
     @Environment(\.locale) private var locale
+    @State private var scrubDate: Date?
+    @State private var selectedPeriod: String?
     let points: [OwnerFinancialHistory.Point]
     let metricLabel: String
     let currency: String
@@ -967,11 +989,12 @@ private struct ReportedHistoryChart: View {
             let minimum = min(0, samples.map(\.amount).min() ?? 0)
             let maximum = max(0, samples.map(\.amount).max() ?? 0)
             let margin = last.date.timeIntervalSince(first.date) * 0.06
+            let selected = samples.first { $0.point.periodEnd == selectedPeriod } ?? last
             Chart(samples) { sample in
                 BarMark(x: .value("Fiscal period ended", sample.date),
                         y: .value("\(metricLabel) in \(currency)", sample.amount),
                         width: .fixed(samples.count > 12 ? 8 : 16))
-                    .foregroundStyle(Palette.focus)
+                    .foregroundStyle(sample.point.periodEnd == selected.point.periodEnd ? Palette.accent : Palette.focus.opacity(0.62))
             }
             .chartXScale(domain: first.date.addingTimeInterval(-margin)...last.date.addingTimeInterval(margin))
             .chartYScale(domain: minimum...maximum)
@@ -1002,16 +1025,42 @@ private struct ReportedHistoryChart: View {
                     .foregroundStyle(Palette.muted)
                 }
             }
-            .frame(height: 104)
-            .padding(.bottom, 30)
-            // The rows below provide exact values and original filings for each bar.
+            .chartXSelection(value: $scrubDate)
+            .onChange(of: scrubDate) { _, date in
+                guard let date else { return }
+                selectedPeriod = samples.min {
+                    abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+                }?.point.periodEnd
+            }
+            .frame(height: 124)
+            .padding(.bottom, 25)
             .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Chart period", selection: Binding(get: { selected.point.periodEnd }, set: { selectedPeriod = $0 })) {
+                    ForEach(points) { point in Text(ResearchDate.display(point.periodEnd)).tag(point.periodEnd) }
+                }
+                .pickerStyle(.menu)
+                .tint(Palette.focus)
+                .accessibilityIdentifier("financials.chartPeriod")
+
+                if let amount = selected.point.decimal {
+                    let value = amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+                    Text("\(metricLabel) · \(currency) \(value)").font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                }
+                if let source = URL(string: selected.point.filingUrl) {
+                    CompactSECFilingLink(title: "Open selected SEC filing", url: source)
+                        .accessibilityIdentifier("financials.chartSource")
+                }
+            }
+            .padding(.bottom, 10)
         }
     }
 
     private struct ReportedHistoryBar: Identifiable {
         let date: Date
         let amount: Double
+        let point: OwnerFinancialHistory.Point
         var id: Date { date }
 
         init?(_ point: OwnerFinancialHistory.Point) {
@@ -1021,6 +1070,7 @@ private struct ReportedHistoryChart: View {
             guard amount.isFinite else { return nil }
             self.date = date
             self.amount = amount
+            self.point = point
         }
     }
 

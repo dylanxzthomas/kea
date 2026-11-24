@@ -2,7 +2,7 @@ import Foundation
 
 /// A dated collection of public SEC figures included with the app, available before connecting.
 enum IncludedFinancialHistory {
-    private static let symbols: Set<String> = ["AAPL", "GOOG", "GOOGL", "NVDA", "TSM"]
+    private static let symbols: Set<String> = ["AAPL", "GOOG", "GOOGL", "MSFT", "NVDA", "TSM"]
 
     private static let histories: [String: OwnerFinancialHistory] = {
         let entries = ResearchCompany.initial.filter { symbols.contains($0.symbol) }.compactMap { company in
@@ -48,7 +48,7 @@ enum IncludedFinancialHistory {
 
     static func validatedHistory(for company: ResearchCompany, data: Data?, now: Date = Date()) -> OwnerFinancialHistory? {
         guard let history: OwnerFinancialHistory = decode(data),
-              (try? history.validate(for: company, now: now)) != nil, history.status == .available else { return nil }
+              (try? history.validate(for: company, now: now, depth: .extended)) != nil, history.status == .available else { return nil }
         return history
     }
 

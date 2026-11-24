@@ -4,7 +4,9 @@
 
 ## Included SEC history
 
-`App/IncludedFinancials` packages a dated copy of public SEC figures for the signed-out app. The Company Facts projections for Apple, NVIDIA, Alphabet and TSMC were checked November 24, 2026 UTC. The bundle also includes NVIDIA’s retained earnings exhibits, TSMC’s original quarterly reports and Anthropic’s unaudited prospectus quarters with their own source dates. The app validates the exact issuer, reporting intervals, source links and units using the same checks as a connected read. It labels bundled figures explicitly and shows the acquisition date in Financials. With a working connection the reader uses the connected response.
+`App/IncludedFinancials` packages a dated copy of public SEC figures for the signed-out app. The Company Facts projections for Apple, NVIDIA, Alphabet, Microsoft and TSMC were checked November 24, 2026 UTC. The included archive retains ten fiscal-year revenue figures for each issuer and separately validates both Alphabet listings. It includes 27 Apple, 40 NVIDIA, 26 Alphabet and 28 Microsoft quarterly revenue observations. The quarterly series can have gaps. TSMC’s original quarterly reports, NVIDIA’s retained earnings exhibits and Anthropic’s unaudited prospectus quarters carry their own dates and source links. The app validates the exact issuer, reporting intervals and units, displays the acquisition date, and can show included figures during a connected refresh.
+
+Financials offers Recent and Long term where the archive supports them. Select a chart bar or date to see that exact period’s figure and open the filing that reported it. The filing date can follow the fiscal period by multiple years when the issuer reports the figure in a later comparative statement. [Microsoft FY2019 filing with FY2017 comparatives](https://www.sec.gov/Archives/edgar/data/789019/000156459019027952/0001564590-19-027952-index.html)
 
 ## Response
 

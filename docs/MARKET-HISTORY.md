@@ -29,6 +29,8 @@ The next November 23 backfill retained 494,965 reported observations across 215 
 
 A further November 23 pass expanded health care, energy, utilities, industrials and financials. The same archive now contains **579,330 reported observations across 250 issuers**. This pass acquired original receipts for companies including CVS, Moderna, Shell, Exelon and Johnson Controls. Coverage varies by issuer and metric. Four selected issuers did not return usable receipts in this pass. [SEC Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
 
+The November 24 read verified **251 original issuer snapshots**, of which 250 supplied eligible indexed observations. The archive contains periods ending September 24, 2006 through November 1, 2026. The included iPhone reader uses a bounded extract from these verified originals and opens the exact filing for the selected financial chart period. [Financial History API](FINANCIAL-HISTORY-API.md#included-sec-history)
+
 Trailing financials use the original annual amount plus the current year-to-date amount less the same prior-year interval. The two interim values must come from the same filing and concept. This preserves the fiscal basis, avoids combining standalone quarters with year-to-date figures, and allows the reader to verify each value against the original filings. Alphabet's September 2026 report provided USD 357.269 billion in current and USD 289.007 billion in prior-year revenue through September. Combined with the FY2025 annual revenue of USD 402.836 billion, the trailing 12-month figure is USD 471.098 billion. [Alphabet 2025 annual filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm) · [Alphabet September 2026 quarterly filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm)
 
 ```mermaid
@@ -43,6 +45,7 @@ flowchart LR
     Archive --> Current
     Archive --> Facts["As-filed, indexed observations"]
     Current --> History["Extended Financials and peer comparison"]
+    History --> IncludedHistory["Included historical chart · selected period and SEC evidence"]
     Facts --> Screen["Reported stock screener · matched growth and operating margins"]
     Facts -. planned .-> Research["Watchlist brief and cited answers"]
 ```
