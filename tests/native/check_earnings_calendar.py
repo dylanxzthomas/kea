@@ -17,7 +17,7 @@ def main():
                         "App/MacroCalendar.swift",
                         "tests/native/earnings_calendar_check.swift", "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)
-        subprocess.run([str(binary)], check=True, timeout=30)
+        subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=30)
 
 
 if __name__ == "__main__":

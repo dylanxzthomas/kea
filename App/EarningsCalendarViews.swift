@@ -292,6 +292,7 @@ struct EarningsCalendarEvent: Identifiable {
     /// Two records of this filing carried different verified figures, so none are shown.
     var resultWithheld = false
     var includedReport = false
+    var filedFigures: FiledFigures? = nil
 
     private static let broadcomCIK = "0001730168"
 
@@ -480,6 +481,94 @@ struct EarningsCalendarEvent: Identifiable {
             var snapshot = event
             snapshot.includedReport = true
             return snapshot
+        }
+    }
+
+    private static let includedFiledResults: [Self] = {
+        let now = Date()
+        return IncludedListedFinancialHistory.listings.compactMap { listing in
+            guard let receipt = IncludedListedFinancialHistory.history(for: listing) else { return nil }
+            return latestFiledResult(receipt, now: now) { period in
+                IncludedReportedScreens.facts(for: listing, period: period)
+                    .first(where: { $0.metric == .revenueGrowth })?.result
+            }
+        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }()
+
+    /// One latest included period per exact listing, dated by the original SEC filing.
+    static func widerIncludedReports(now: Date, for listings: [SECListing] = IncludedListedFinancialHistory.listings,
+                                     excluding companies: [ResearchCompany] = []) -> [Self] {
+        guard !listings.isEmpty else { return [] }
+        let covered = Set(companies.map { "\($0.cik):\($0.symbol)" })
+        let selected = Set(listings.map(\.id))
+        let day = exchangeDay(now)
+        return includedFiledResults.filter { event in
+            guard let listing = event.exactListing, let filing = event.filedFigures else { return false }
+            return selected.contains(listing.id) && !covered.contains("\(listing.cik):\(listing.symbol)") && filing.filedAt <= day
+        }
+    }
+
+    private static func exchangeDay(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York")!)
+            .year().month().day().dateSeparator(.dash))
+    }
+
+    static func latestFiledResult(_ receipt: SECListingDetailReceipt, now: Date,
+                                  growth: (ReportedScreenPeriod) -> ReportedStockScreenReceipt.Result?) -> Self? {
+        let listing = receipt.listing
+        guard (try? receipt.validate(expected: listing, now: now)) != nil else { return nil }
+        let exchangeDay = exchangeDay(now)
+        let levels: [(ReportedScreenPeriod, [SECListingDetailReceipt.Metric])] = [
+            (.quarterly, receipt.validatedQuarterlyMetrics(now: now)), (.annual, receipt.annualMetrics),
+        ]
+        let events = levels.compactMap { period, metrics -> Self? in
+            guard let revenue = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue }),
+                  let point = revenue.points.filter({ $0.filedAt <= exchangeDay && !$0.form.hasSuffix("/A") }).max(by: {
+                      ($0.periodEnd, $0.filedAt, $0.accession) < ($1.periodEnd, $1.filedAt, $1.accession)
+                  }), let amount = Decimal(string: point.value, locale: Locale(identifier: "en_US_POSIX")),
+                  amount > 0, let date = ResearchDate.parse(point.filedAt) else { return nil }
+            let filing = receipt.filings.first { $0.accession == point.accession && $0.filedAt == point.filedAt && $0.form == point.form }
+            guard let source = listing.originalURL(filing?.documentUrl ?? point.filingUrl, accession: point.accession) else { return nil }
+            let change = growth(period).flatMap { candidate -> Decimal? in
+                guard candidate.listing.id == listing.id, candidate.accession == point.accession,
+                      candidate.filedAt == point.filedAt, candidate.form == point.form,
+                      candidate.periodStart == point.periodStart, candidate.periodEnd == point.periodEnd,
+                      candidate.unit == revenue.unit, candidate.basis == revenue.accountingBasis,
+                      candidate.revenueConcept == revenue.revenueConcept, candidate.reportedRevenue == amount else { return nil }
+                return candidate.signedRate
+            }
+            let eps = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue
+                && $0.unit == "\(revenue.unit)/shares" && $0.accountingBasis == revenue.accountingBasis })?
+                .points.first { $0.accession == point.accession && $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd }
+                .flatMap { Decimal(string: $0.value, locale: Locale(identifier: "en_US_POSIX")) }
+            return Self(id: "filed:\(listing.id):\(point.accession)", symbol: listing.symbol, date: date, kind: .filing,
+                        periodEnd: point.periodEnd, source: source, fiscalPeriod: period == .quarterly ? "Fiscal quarter" : "Fiscal year",
+                        exactListing: listing, includedReport: true,
+                        filedFigures: .init(filedAt: point.filedAt, label: revenue.displayLabel, revenue: amount, currency: revenue.unit,
+                                            changePercent: change, dilutedEPS: eps, basis: revenue.accountingBasis))
+        }
+        return events.max { ($0.periodEnd ?? "", $0.date) < ($1.periodEnd ?? "", $1.date) }
+    }
+
+    struct FiledFigures {
+        let filedAt: String
+        let label: String
+        let revenue: Decimal
+        let currency: String
+        let changePercent: Decimal?
+        let dilutedEPS: Decimal?
+        let basis: String
+
+        func summary(locale: Locale) -> String {
+            var items = ["\(label) \(EarningsCalendarResult.revenueText(revenue / 1_000_000, currency: currency, locale: locale))"]
+            if let changePercent {
+                items.append("\(EarningsCalendarResult.percentText(changePercent, locale: locale)) YoY")
+            }
+            if let dilutedEPS {
+                let amount = dilutedEPS.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
+                items.append("\(basis) diluted EPS \(amount) \(currency)")
+            }
+            return items.joined(separator: " · ")
         }
     }
 
@@ -704,7 +793,7 @@ struct EarningsCalendarView: View {
         }
         let loading: Bool = { if case .loading = portfolioRead { return true } else { return false } }()
         return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies,
-                        sample: sample, exactCoverage: upcoming ? widerCompanies : [])
+                        sample: sample, exactCoverage: widerCompanies)
     }
     private var scopedCompanies: [ResearchCompany] {
         if let linked { return sample ? [] : linked.companies(covered: companies) }
@@ -712,11 +801,11 @@ struct EarningsCalendarView: View {
     }
     private var scopedEvents: [EarningsCalendarEvent] {
         let covered = EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies)
-        return covered + scopedWiderSchedule
+        return covered + scopedWiderEvents
     }
 
-    private var scopedWiderSchedule: [EarningsCalendarEvent] {
-        widerSchedule.filter { event in
+    private var scopedWiderEvents: [EarningsCalendarEvent] {
+        widerEvents.filter { event in
             guard let listing = event.exactListing else { return false }
             if let linked { return linked.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } }
             if let id = page.portfolioID {
@@ -727,10 +816,15 @@ struct EarningsCalendarView: View {
         }
     }
 
-    private var widerSchedule: [EarningsCalendarEvent] { sample ? [] : EarningsCalendarEvent.widerIncludedSchedule(now: today) }
+    private var widerEvents: [EarningsCalendarEvent] {
+        guard !sample else { return [] }
+        return upcoming ? EarningsCalendarEvent.widerIncludedSchedule(now: today)
+            : EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
+    }
     private var widerCompanies: [SECListing] {
         var seen = Set<String>()
-        return widerSchedule.compactMap(\.exactListing).filter { seen.insert($0.id).inserted }
+        return widerEvents.compactMap(\.exactListing).filter { seen.insert($0.id).inserted }
+            .sorted { ($0.symbol, $0.id) < ($1.symbol, $1.id) }
     }
 
     /// Reads the locally saved portfolios once; held tickers only.
@@ -789,7 +883,7 @@ struct EarningsCalendarView: View {
                     if preview && store.mode != .demo { Button("Return to reported dates") { preview = false } }
                 } else if !dividendsShown && !owner.isConnected {
                     Text(upcoming ? "Published issuer schedules included with Kea. Connect to check for changes."
-                         : "Reported dates and figures from the SEC releases included with Kea.")
+                         : "Reported dates and figures from SEC filings and releases included with Kea.")
                         .foregroundStyle(Palette.muted)
                 }
                 if !dividendsShown {
@@ -845,6 +939,7 @@ struct EarningsCalendarView: View {
                     ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
                     ForEach(widerCompanies) { listing in Text(listing.symbol).tag(listing.id) }
                 }.pickerStyle(.menu)
+                .accessibilityIdentifier("earnings.company.scope")
                 }
                 if dividendsShown, let linked {
                     dividends(linked)
@@ -1021,7 +1116,7 @@ struct EarningsCalendarView: View {
             Text("This company is outside calendar coverage.").foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
         } else if page.filter == "following" && page.companies(covered: companies, following: followed).isEmpty
-                    && scopedWiderSchedule.isEmpty {
+                    && scopedWiderEvents.isEmpty {
             Text(followed.isEmpty ? "Your following list is empty." : "No covered companies in your following list.")
                 .foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
@@ -1080,7 +1175,13 @@ struct EarningsCalendarView: View {
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityHint("Opens the original investor relations announcement")
                 } else {
-                    CompactSECFilingLink(title: "Original SEC document", url: source)
+                    Button { selectedSource = SourceLink(url: source) } label: {
+                        Label("Original SEC document", systemImage: "arrow.up.right")
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the original SEC document")
                 }
             }
             if let result = event.result { resultDetail(event, result) }
@@ -1117,6 +1218,10 @@ struct EarningsCalendarView: View {
             }
             if let result = event.result {
                 Text(result.summary(locale: locale))
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let figures = event.filedFigures {
+                Text(figures.summary(locale: locale))
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if event.resultWithheld {

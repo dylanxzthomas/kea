@@ -51,6 +51,7 @@ import Foundation
         precondition(wider.allSatisfy { $0.exactListing?.id == "0000723125:MU:Nasdaq" && $0.source?.host == "investors.micron.com" })
         precondition(wider.allSatisfy { $0.includedScheduleDay == "2026-11-24" && !$0.scheduleIsCurrent })
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: wider[1].date.addingTimeInterval(1)).isEmpty)
+        try checkFiledResults()
         let exact = EarningsCalendarEvent.micron
         let wrong = SECListing(symbol: exact.symbol, name: exact.name, cik: exact.cik, exchange: "NYSE")
         let portfolios = [CalendarPortfolio(id: "correct", name: "Exact", symbols: ["MU"], exactListings: [exact]),
@@ -291,5 +292,36 @@ import Foundation
         let doubled = directory + [ResearchCompany(symbol: "TSM", name: "Impostor", cik: "0000000001")]
         let ambiguous = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: books, directory: doubled, covered: covered, sample: false)
         precondition(!ambiguous.companies.contains(tsm) && ambiguous.unknown.contains("TSM"))
+    }
+
+    private static func checkFiledResults() throws {
+        let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
+        let data = try Data(contentsOf: root.appendingPathComponent("Listed-histories.json"))
+        let histories = IncludedListedFinancialHistory.decode(data)
+        let screens = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self,
+            from: Data(contentsOf: root.appendingPathComponent("Stock-screens.json")))
+        let now = ResearchDate.parse("2026-11-24T18:00:00Z")!
+        let crowdStrike = histories["0001535527:CRWD:Nasdaq"]!
+        let soFi = histories["0001818874:SOFI:Nasdaq"]!
+        let iren = histories["0001878848:IREN:Nasdaq"]!
+        func growth(_ company: SECListingDetailReceipt, _ period: ReportedScreenPeriod) -> ReportedStockScreenReceipt.Result? {
+            screens.first { $0.period == period && $0.metric == .revenueGrowth && $0.criteria == nil }?
+                .results.first { $0.listing.id == company.listing.id }
+        }
+        let result = EarningsCalendarEvent.latestFiledResult(crowdStrike, now: now) { growth(crowdStrike, $0) }!
+        precondition(result.kind == .filing && result.periodEnd == "2026-10-31" && result.filedFigures?.filedAt == "2026-11-23")
+        precondition(result.exactListing == crowdStrike.listing && result.includedReport && result.result == nil)
+        precondition(result.source?.absoluteString == "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm")
+        precondition(result.filedFigures?.revenue == 1_583_419_000 && result.filedFigures?.dilutedEPS == Decimal(string: "0.02"))
+        precondition(result.filedFigures?.changePercent == Decimal(string: "28.290597"))
+        precondition(result.filedFigures?.summary(locale: Locale(identifier: "en_US")) == "Revenue USD 1.58B · +28.3% YoY · US GAAP diluted EPS 0.02 USD")
+        let unmatched = EarningsCalendarEvent.latestFiledResult(crowdStrike, now: now) { growth(soFi, $0) }
+        precondition(unmatched?.filedFigures?.changePercent == nil && unmatched?.source == result.source)
+        let netRevenue = EarningsCalendarEvent.latestFiledResult(soFi, now: now) { growth(soFi, $0) }
+        precondition(netRevenue?.filedFigures?.label == "Net revenue" && netRevenue?.filedFigures?.revenue == 1_385_099_000)
+        let loss = EarningsCalendarEvent.latestFiledResult(iren, now: now) { growth(iren, $0) }
+        precondition(loss?.filedFigures?.changePercent == -5 && loss?.filedFigures?.dilutedEPS == Decimal(string: "-0.66"))
+        let earlier = ResearchDate.parse("2026-11-23T03:59:00Z")!
+        precondition(EarningsCalendarEvent.latestFiledResult(crowdStrike, now: earlier) { growth(crowdStrike, $0) }?.periodEnd != "2026-10-31")
     }
 }

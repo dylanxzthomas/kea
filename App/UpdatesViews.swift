@@ -908,7 +908,9 @@ struct UpdatesUpcomingSection: View {
                 Hairline()
             }
         }
-        let reports = EarningsCalendarEvent.includedReports(companies: followed, now: now)
+        let reports = EarningsCalendarEvent.merge(
+            releases: EarningsCalendarEvent.includedReports(companies: followed, now: now),
+            filings: EarningsCalendarEvent.widerIncludedReports(now: now, for: exactListings, excluding: followed))
         var seen = Set<String>()
         let latest = reports.filter { seen.insert($0.symbol).inserted }
         lastReported(Array(latest.prefix(5)), detail: "Latest included SEC figures for your followed companies.")
@@ -966,7 +968,7 @@ struct UpdatesUpcomingSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.upcoming")
-        lastReported(plan.latest.compactMap { byID[$0.id] }, detail: "The latest earnings releases and monthly sales in the filings Kea checked.")
+        lastReported(plan.latest.compactMap { byID[$0.id] }, detail: "Latest SEC financial results and monthly sales for your followed companies.")
     }
 
     @ViewBuilder private func lastReported(_ events: [EarningsCalendarEvent], detail: String) -> some View {
@@ -1100,7 +1102,7 @@ struct UpdatesUpcomingSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
-                    Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text("\(event.symbol) · \(event.title)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                     if event.includedReport {
                         Text("Included SEC figures").font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
                     }
@@ -1112,6 +1114,13 @@ struct UpdatesUpcomingSection: View {
                     } else if let result = event.result {
                         Text(result.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
+                    } else if let figures = event.filedFigures {
+                        Text(figures.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                            .monospacedDigit()
+                        if let end = event.periodEnd {
+                            Text("\(event.fiscalPeriod ?? "Period") ended \(ResearchDate.display(end))")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
                     } else if event.resultWithheld {
                         Text("The available records for this filing report different figures.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
@@ -1201,7 +1210,8 @@ struct UpdatesUpcomingSection: View {
         let includedReports = EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
         let releases = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
         let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
-        let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports)
+        let wider = EarningsCalendarEvent.widerIncludedReports(now: now, for: requested.exactListings, excluding: requested.followed)
+        let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports + wider)
         read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }

@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+Updates and the earnings calendar now show the latest filed revenue and available diluted EPS for listings in the included long-term history. The signed-out simulator followed CrowdStrike, read USD 1.58 billion revenue, 28.3% year-over-year growth and USD 0.02 GAAP diluted EPS, opened its listing, then scoped the calendar and opened its exact 10-Q. The existing Micron call route and the native filing, revenue-basis and earnings-calendar checks also passed. [CrowdStrike 10-Q](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm)
+
 The stock screener now opens an annual financial comparison for two selected results. The signed-out simulator filtered semiconductors by gross margin, selected Astera Labs and NVIDIA, checked that the comparison identified their different fiscal closes, and returned to the same results and selections.
 
 The screener now ranks reported gross and net margins for annual and quarterly periods, with industry filters and the exact original inputs. The signed-out simulator selected Astera Labs’ 72.3% gross margin, inspected USD 422.75 million gross profit and opened its filing. It also showed IREN’s 115.4% negative net margin with the USD 263 million net loss from the same quarter. The full backend suite passed 1,022 tests with four optional skips. [Astera Labs 10-Q](https://www.sec.gov/Archives/edgar/data/1736297/000173629726000045/alab-20260930.htm) · [IREN 10-Q](https://www.sec.gov/ixviewer/ix.html?doc=%2FArchives%2Fedgar%2Fdata%2F1878848%2F000187884826000066%2Firen-20260930.htm)

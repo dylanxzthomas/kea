@@ -83,6 +83,8 @@ enum IncludedListedFinancialHistory {
         available[listing.id]?.listing == listing
     }
 
+    static let listings = available.values.map(\.listing).sorted { $0.id < $1.id }
+
     static func history(for listing: SECListing) -> SECListingDetailReceipt? {
         guard let receipt = available[listing.id], receipt.listing == listing else { return nil }
         lock.lock()

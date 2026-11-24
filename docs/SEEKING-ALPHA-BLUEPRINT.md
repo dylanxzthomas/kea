@@ -33,6 +33,10 @@ On November 24 a signed-out REA capture opened TradingView's Apple Earnings page
 
 TradingView earnings REA receipt `ev_e753e6bef11d8c8cb783060751f623e700e59d74176d76b20fce1e1057bc8939`.
 
+On November 24 REA selected Monday, November 23 in Seeking Alpha’s public calendar. The URL kept the selected date and the list put CrowdStrike on that date, with a separate link to company earnings. REA read TradingView’s public earnings calendar and Robinhood’s Earnings Hub guide during the same pass. TradingView separates reported and estimated figures. Robinhood documents access from a holding, Search and the stock page. The Robinhood observation was limited to the public guide and the supplied mobile screenshots. The Seeking Alpha and TradingView observations were signed out. Kea puts the latest original SEC filing in the dated calendar and the followed-company Updates feed. Keep the fiscal period and verified accounting basis beside the figure. [Seeking Alpha November 23 calendar](https://seekingalpha.com/earnings/earnings-calendar/2026-11-23) · [TradingView calendar](https://www.tradingview.com/earnings-calendar/) · [Robinhood Earnings Hub](https://robinhood.com/us/en/support/articles/earnings-hub/)
+
+REA receipts for the date selection and the two public references were `ev_ac521d99ed50817c7ebdb0a4a4fb29967cff38e321ebdcf3547cd8171a7c2930`, `ev_4254b0a29b08f84eed196a819f4b7d3dcf452935f256792f1adbb43f9426f41f` and `ev_80a53ee138d8ce364eceb97e647b19245467fa51e42375c1f9230a8688e0ea42`.
+
 ## 1. The useful starting architecture
 
 Seeking Alpha connects several systems which are easy to mistake for one giant analyst:
