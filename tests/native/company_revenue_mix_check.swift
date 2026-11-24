@@ -241,6 +241,21 @@ final class RevenueMixStubProtocol: URLProtocol {
         precondition(quarter.growth(for: .communications, period: quarter.periods[0]).map { $0 > Decimal(80) / 100 } == true)
         precondition(quarter.sourceSha256 == year.sourceSha256 && quarter.sourceUrl == year.sourceUrl)
 
-        print("Company revenue mix passed the verified Analog Devices end markets, six existing reports, request headers and identity rejections.")
+        let hpe = SECListing(symbol: "HPE", name: "Hewlett Packard Enterprise", cik: "0001645590", exchange: "NYSE")
+        let hpeReports = IncludedListedRevenueMix.verified(bundled, for: hpe, now: sourceDay)!
+        let hpeQuarter = hpeReports.quarterly!
+        let hpeYear = hpeReports.annual!
+        precondition(hpeQuarter.kind == .hpeSegments && hpeQuarter.fiscalQuarter == 4 && hpeYear.fiscalQuarter == nil)
+        precondition(hpeQuarter.periods.map(\.revenue) == [14_547_000_000, 9_679_000_000])
+        precondition(hpeYear.periods.map(\.revenue) == [46_739_000_000, 34_296_000_000])
+        precondition(hpeQuarter.largestPlatformIncrease(for: hpeQuarter.periods[0])?.component == .cloudAndAI)
+        precondition(hpeQuarter.largestPlatformIncrease(for: hpeQuarter.periods[0])?.value == 4_581_000_000)
+        precondition(hpeYear.sourceSha256 == hpeQuarter.sourceSha256 && hpeQuarter.sourceTitle == "Original earnings exhibit")
+        let wrongListing = SECListing(symbol: hpe.symbol, name: hpe.name, cik: hpe.cik, exchange: "Nasdaq")
+        precondition(IncludedListedRevenueMix.verified(bundled, for: wrongListing, now: sourceDay) == nil)
+        let wrongAmount = Data(String(decoding: bundled, as: UTF8.self).replacingOccurrences(of: "11257000000", with: "11257000001").utf8)
+        precondition(IncludedListedRevenueMix.verified(wrongAmount, for: hpe, now: sourceDay)?.quarterly == nil)
+
+        print("Company revenue mix passed the verified HPE segments, Analog Devices end markets, request headers and identity rejections.")
     }
 }

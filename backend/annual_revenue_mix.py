@@ -7,7 +7,7 @@ from hashlib import sha256
 import re
 
 from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _VisibleTextParser, _decode_html, _reject_block_page
-from .earnings_headline import _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories
+from .earnings_headline import _check_exhibit, _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
 from .source_documents import FilingIdentity, _stamp
@@ -110,6 +110,14 @@ _ADI_Q4_EXHIBIT = "adiq426exhibit991.htm"
 _ADI_MARKETS = (("industrial", "Industrial"), ("automotive", "Automotive"), ("communications", "Communications"), ("consumer", "Consumer"))
 _ADI_Q4_PERIODS = ((2026, "2026-08-02", "2026-10-31"), (2025, "2025-08-03", "2025-11-01"))
 _ADI_FULL_YEARS = ((2026, "2025-11-02", "2026-10-31"), (2025, "2024-11-03", "2025-11-01"))
+_HPE_Q4_FILING = FilingIdentity("0001645590", "0001645590-26-000097", "8-K", "hpe-20261123.htm", "2026-11-23")
+_HPE_Q4_EXHIBIT = "ex-991x11232026x8k.htm"
+_HPE_Q4_PERIODS = ((2026, "2026-08-01", "2026-10-31"), (2025, "2025-08-01", "2025-10-31"))
+_HPE_FULL_YEARS = ((2026, "2025-11-01", "2026-10-31"), (2025, "2024-11-01", "2025-10-31"))
+_HPE_SEGMENTS = (("networking", "Networking"), ("cloud_and_ai", "Cloud & AI"),
+                 ("corporate_investments_and_other", "Corporate Investments and Other"))
+_HPE_ISSUER = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
+_HPE_DOLLARS_IN_MILLIONS = r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4}|0)"
 _TSM_PLATFORMS = (("hpc", "high performance computing"), ("smartphone", "smartphone"), ("iot", "internet of things"),
                   ("automotive", "automotive"), ("consumer_electronics", "digital consumer electronics"), ("other_platforms", "others"))
 _TSM_AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,5})\Z", re.ASCII)
@@ -235,6 +243,60 @@ def _analog_devices_market_periods(table, intervals, consolidated):
         raise ValueError("End-market amounts must sum to the independently reported consolidated totals.")
     return [_period(*interval, total[column] * 1_000, {field: values[column] * 1_000 for field, values in parts.items()})
             for column, interval in enumerate(intervals)]
+
+
+def extract_hpe_revenue_mix(bound, response, *, retrieved_at):
+    source = _HPE_Q4_FILING.document_url(_HPE_Q4_EXHIBIT)
+    if bound.filing != _HPE_Q4_FILING or bound.source_url != source or bound.selection.sequence != 2:
+        raise ValueError("HPE’s original fourth-quarter exhibit is required.")
+    html = _check_exhibit(bound, response, retrieved_at)
+    parser = _VisibleTextParser()
+    parser.feed(html)
+    parser.close()
+    visible = parser.visible_text()
+    _reject_block_page(html, visible)
+    rows = [" ".join(line.split()) for line in visible.splitlines() if line.strip()]
+    reports = {}
+    for name, heading, printed_dates, intervals, columns, fiscal_quarter in (
+        ("quarterly", "For the three months ended", "October 31, 2026 July 31, 2026 October 31, 2025",
+         _HPE_Q4_PERIODS, (0, 2), 4),
+        ("annual", "Year Ended", "October 31, 2026 October 31, 2025", _HPE_FULL_YEARS, (0, 1), None),
+    ):
+        dates = ("(Unaudited)", heading, printed_dates)
+        breakdown = _hpe_mix_rows(rows, (_HPE_ISSUER, "Segment Information", *dates, "In millions", "Net Revenue(5):"), 6)
+        statement = _hpe_mix_rows(rows, (_HPE_ISSUER, "Condensed Consolidated Statements of Earnings", *dates,
+                                        "In millions, except per share amounts"), 2)
+        net_revenue, costs = statement
+        if costs != "Costs and Expenses:" or breakdown[0] != "Networking" or breakdown[-1] != "Earnings Before Taxes(5):":
+            raise ValueError("HPE’s net revenue or segment table is missing its printed boundaries.")
+        count = columns[-1] + 1
+        consolidated = _hpe_mix_amounts(net_revenue, "Net revenue ", count, dollar=True)
+        total = _hpe_mix_amounts(breakdown[-2], "Total segment net revenue ", count)
+        parts = {field: _hpe_mix_amounts(line, "" if index == 0 else label + " ", count, dollar=index == 0)
+                 for index, ((field, label), line) in enumerate(zip(_HPE_SEGMENTS, breakdown[1:4]))}
+        if total != consolidated or tuple(map(sum, zip(*parts.values()))) != total:
+            raise ValueError("HPE’s reported segments did not reconcile to consolidated net revenue.")
+        periods = [_period(*interval, total[column] * 1_000_000,
+                           {field: amounts[column] * 1_000_000 for field, amounts in parts.items()})
+                   for interval, column in zip(intervals, columns)]
+        report = _report("hpe_segments", _HPE_Q4_FILING, source, retrieved_at, periods, quarter=fiscal_quarter)
+        reports[name] = {**report, "source_sha256": sha256(response.body).hexdigest()}
+    return reports
+
+
+def _hpe_mix_rows(rows, heading, count):
+    starts = [index + len(heading) for index in range(len(rows)) if tuple(rows[index:index + len(heading)]) == heading]
+    if len(starts) != 1 or len(rows) < starts[0] + count:
+        raise ValueError("HPE’s issuer, period and printed table heading must match exactly once.")
+    return rows[starts[0]:starts[0] + count]
+
+
+def _hpe_mix_amounts(row, label, count, *, dollar=False):
+    amount = (r"\$ " if dollar else "") + f"({_HPE_DOLLARS_IN_MILLIONS})"
+    match = re.fullmatch(re.escape(label) + " ".join([amount] * count), row)
+    if match is None:
+        raise ValueError("HPE’s reported dollar amounts must occupy the expected columns.")
+    return tuple(Decimal(value.replace(",", "")) for value in match.groups())
 
 
 def _tsm_sales_platforms(response):

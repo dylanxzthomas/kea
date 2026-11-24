@@ -877,7 +877,11 @@ struct RevenueMixSection: View {
                     Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
                 }
                 if let driver = report.largestPlatformIncrease(for: period) {
-                    let group = report.kind == .salesPlatforms ? "platform" : "end-market"
+                    let group = switch report.kind {
+                    case .salesPlatforms: "platform"
+                    case .hpeSegments: "segment"
+                    default: "end-market"
+                    }
                     Text("\(driver.component.label) added \(format(driver.value)), the largest \(group) increase year over year.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }

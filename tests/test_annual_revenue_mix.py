@@ -8,7 +8,8 @@ from unittest.mock import Mock
 
 from backend.annual_revenue_mix import (
     EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
-    _ADI_Q4_PERIODS, _analog_devices_market_periods, extract_quarterly_revenue_mix,
+    _ADI_Q4_PERIODS, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _analog_devices_market_periods,
+    extract_hpe_revenue_mix, extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
@@ -115,6 +116,36 @@ def tsm_exhibit():
 
 
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_hpe_reconciles_quarterly_and_annual_segments_independently(self):
+        filing = _HPE_Q4_FILING
+        exhibit = ExhibitSelection(_HPE_Q4_EXHIBIT, 2)
+        bound = IndexedDocument(filing, exhibit, filing.document_url(exhibit.filename), filing.index_url, "a" * 64, NOW, 100)
+        issuer = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
+
+        def tables(heading, dates, consolidated, networking, cloud, corporate, total):
+            period = ("(Unaudited)", heading, dates)
+            return [issuer, "Condensed Consolidated Statements of Earnings", *period, "In millions, except per share amounts",
+                    "Net revenue " + consolidated, "Costs and Expenses:",
+                    issuer, "Segment Information", *period, "In millions", "Net Revenue(5):",
+                    "Networking", networking, "Cloud & AI " + cloud, "Corporate Investments and Other " + corporate,
+                    "Total segment net revenue " + total, "Earnings Before Taxes(5):"]
+
+        lines = tables("For the three months ended", "October 31, 2026 July 31, 2026 October 31, 2025", "$ 14,547 $ 12,213 $ 9,679",
+                       "$ 3,056 $ 2,893 $ 2,722", "11,257 9,042 6,676", "234 278 281", "14,547 12,213 9,679")
+        lines += tables("Year Ended", "October 31, 2026 October 31, 2025", "$ 46,739 $ 34,296", "$ 11,345 $ 6,536",
+                        "34,340 26,670", "1,054 1,090", "46,739 34,296")
+        original = "".join(f"<p>{escape(line)}</p>" for line in lines)
+        result = extract_hpe_revenue_mix(bound, _response(bound, original), retrieved_at=NOW)
+        self.assertEqual([row["total"] for row in result["quarterly"]["periods"]], ["14547000000", "9679000000"])
+        self.assertEqual([row["total"] for row in result["annual"]["periods"]], ["46739000000", "34296000000"])
+        self.assertEqual(result["quarterly"]["periods"][0]["components"]["cloud_and_ai"], "11257000000")
+        self.assertEqual(result["annual"]["periods"][1]["components"]["networking"], "6536000000")
+        self.assertEqual(result["quarterly"]["source_sha256"], result["annual"]["source_sha256"])
+        for old, new in (("9,042", "9,043"), ("34,296", "34,297"), ("July 31, 2026", "June 30, 2026"),
+                         ("<p>In millions</p>", "<p>In thousands</p>"), (">Networking<", ">Unverified<")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                extract_hpe_revenue_mix(bound, _response(bound, original.replace(old, new, 1)), retrieved_at=NOW)
+
     def test_analog_devices_market_columns_reconcile_to_the_income_statement(self):
         table = ("Oct. 31, 2026 Nov. 1, 2025 Revenue % of revenue* Y/Y % Revenue % of revenue* "
                  "Industrial $ 2,193,592 50% 55% $ 1,418,811 46% Automotive 1,043,711 24% 21% 864,658 28% "
