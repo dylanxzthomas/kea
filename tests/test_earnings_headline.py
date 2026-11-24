@@ -274,6 +274,11 @@ class EarningsHeadlineTests(unittest.TestCase):
                 self.assertEqual((proof.prior.period_end, proof.prior.amount), (prior, Decimal("10000")))
                 self.assertEqual(proof.scale, 1_000_000)
                 self.assertIsNone(proof.diluted_eps)
+                if cik == _NVIDIA:
+                    self.assertEqual((proof.current.gross_profit, proof.current.cost_of_revenue), (Decimal(9000), Decimal(3000)))
+                    self.assertEqual((proof.prior.gross_profit, proof.prior.cost_of_revenue), (Decimal(8000), Decimal(2000)))
+                else:
+                    self.assertIsNone(proof.current.gross_profit)
 
                 self.assertIsNone(proof.currency, "A dollar symbol alone does not prove USD.")
 

@@ -77,14 +77,22 @@ def _valid_item(item, cik, now):
     if not published <= _stamp(revenue["retrieved_at"]) <= now:
         return False
     ends = []
+    profit_periods = 0
     for key in ("current", "prior"):
         point = revenue[key]
         amount = point["amount_millions"]
         day = point["period_end"]
         if len(day) != 10 or not _MILLIONS.fullmatch(amount) or Decimal(amount) <= 0:
             return False
+        gross, cost = point.get("gross_profit_millions"), point.get("cost_of_revenue_millions")
+        if gross is not None or cost is not None:
+            if (cik != "0001045810" or any(not isinstance(value, str) or not _MILLIONS.fullmatch(value) for value in (gross, cost))
+                    or Decimal(gross) + Decimal(cost) != Decimal(amount)):
+                return False
+            profit_periods += 1
         ends.append(_stamp(day, allow_date=True).date())
-    if not 0 <= (published.date() - ends[0]).days <= 90 or not 357 <= (ends[0] - ends[1]).days <= 372:
+    if (profit_periods not in (0, 2) or not 0 <= (published.date() - ends[0]).days <= 90
+            or not 357 <= (ends[0] - ends[1]).days <= 372):
         return False
     eps = item.get("reported_eps")
     outlook = item.get("reported_outlook")
@@ -207,7 +215,13 @@ class OwnerEarningsArchive:
                             and "reported_eps" not in existing and "reported_eps" in item):
                         additions["reported_eps"] = item["reported_eps"]
                     old_revenue, new_revenue = existing["reported_revenue"], item["reported_revenue"]
-                    same_amounts = all(old_revenue[key] == new_revenue[key] for key in ("current", "prior"))
+                    same_amounts = all(old_revenue[period][field] == new_revenue[period][field]
+                                       for period in ("current", "prior") for field in ("period_end", "amount_millions"))
+                    if (same_amounts and "gross_profit_millions" not in old_revenue["current"]
+                            and "gross_profit_millions" in new_revenue["current"]
+                            and all(old_revenue[field] == new_revenue[field] for field in ("exhibit_url", "source_sha256", "currency"))):
+                        # Same original SEC bytes. Keep the established acquisition receipt.
+                        additions["reported_revenue"] = {**old_revenue, "current": new_revenue["current"], "prior": new_revenue["prior"]}
                     outlook = verified_outlook(item["symbol"], item["published_at"], old_revenue, item.get("reported_outlook"), now)
                     if same_amounts and outlook and (enriched := _enrich_outlook(existing.get("reported_outlook"), outlook)):
                         # Independently acquired bytes can differ while the reported amounts and the exhibit are unchanged.

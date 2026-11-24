@@ -73,6 +73,17 @@ struct CompanyLatestReportSection: View {
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("\(change) year over year").font(.kea(.footnote, weight: .medium))
+            if let margin = figure.grossMargin {
+                let current = margin.current.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+                let previous = margin.prior.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+                let points = margin.changePoints.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("GAAP gross margin \(current)").font(.kea(.subheadline, weight: .semibold))
+                    Text("\(previous) a year earlier · \(points) pts").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("company.earnings.grossMargin")
+            }
             DisclosureGroup("Prior-year quarter") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Quarter ended \(ResearchDate.display(figure.prior.periodEnd))").font(.kea(.caption)).foregroundStyle(Palette.muted)

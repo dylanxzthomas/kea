@@ -6,6 +6,12 @@ The integrated iPhone simulator completed four workflows in one run. Today opene
 
 Claude’s Companies redesign adds a compact Explore rail and same-market-day changes on followed stocks when quotes are available. The preview uses authored quotes. Market-data and brokerage connectors require separate configuration. The paired iPhone still has build 19.
 
+Claude’s Company Overview design leads with one checked price or a verified report, keeps the chart ranges under the plot and offers direct paths to Financials and other company tools. The integrated simulator scrolled from inside the chart, opened the exact NVIDIA 8-K from its filing marker and removed the marker when the selected range excluded it. It also opened Apple’s cash flow statement from search and preserved that search on return.
+
+The public issuer calendar check verified NVIDIA’s December 1 investor conference and TSMC’s two sales dates. The iPhone simulator opened the NVIDIA source from Upcoming and verified that TSMC’s schedule still loads through a server without the NVIDIA extension. It also saved a holding with unknown average cost and added that cost later. The consolidated arm64 Release compiled at `e19febb` for the generic iPhone target. This was an unsigned verification build.
+
+The development app now shows NVIDIA’s latest GAAP gross margin from the same SEC-filed earnings release as its revenue. The simulator read 74.8% against 73.4% a year earlier from the included source, then opened the original exhibit. The attached quarterly statement series remains based on SEC financial statements. [NVIDIA earnings exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
 ## November 23 stock research development
 
 Kea 0.1.0 build 19 was installed in place on the paired iPhone at `3b96213`. Xcode identified build 15 before the update, identified build 19 afterward, and launched the updated app. The signed copy uses the existing development profile through November 27. The phone check verified installation and launch. The feature walkthroughs below include separate simulator and live-service evidence.

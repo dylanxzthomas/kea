@@ -207,6 +207,8 @@ struct OwnerFilingWatch: Decodable, Equatable {
         struct Period: Decodable, Equatable {
             let periodEnd: String
             let amountMillions: String
+            var grossProfitMillions: String? = nil
+            var costOfRevenueMillions: String? = nil
         }
         let schemaVersion: String
         let exhibitUrl: String
@@ -223,6 +225,11 @@ struct OwnerFilingWatch: Decodable, Equatable {
             let periodEnd: String
             let amountMillions: Decimal
         }
+        struct GrossMargin: Equatable {
+            let current: Decimal
+            let prior: Decimal
+            var changePoints: Decimal { (current - prior) * 100 }
+        }
         let current: Period
         let prior: Period
         /// Year over year in percent, computed from the exact Decimal amounts.
@@ -231,6 +238,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let currency: String?
         let exhibit: URL
         let sourceSHA256: String
+        var grossMargin: GrossMargin? = nil
     }
 
     struct MonthlyRevenueWire: Decodable, Equatable {
@@ -466,8 +474,16 @@ extension OwnerFilingWatch.Item {
         guard (350...380).contains(days) else { return nil }
         let change = (current.amountMillions - prior.amountMillions) / prior.amountMillions * 100
         guard !change.isNaN else { return nil }
+        let margin: OwnerFilingWatch.VerifiedRevenue.GrossMargin?
+        if symbol == "NVDA",
+           let currentProfit = Self.grossProfit(wire.current, revenue: current.amountMillions),
+           let priorProfit = Self.grossProfit(wire.prior, revenue: prior.amountMillions) {
+            margin = .init(current: currentProfit / current.amountMillions, prior: priorProfit / prior.amountMillions)
+        } else {
+            margin = nil
+        }
         return .init(current: current, prior: prior, changePercent: change, currency: wire.currency,
-                     exhibit: exhibit, sourceSHA256: wire.sourceSha256)
+                     exhibit: exhibit, sourceSHA256: wire.sourceSha256, grossMargin: margin)
     }
 
     /// Binds EPS to the exact already-verified exhibit and quarter columns.
@@ -577,10 +593,20 @@ extension OwnerFilingWatch.Item {
     /// An ISO calendar date and a positive decimal: 1–14 digits, no leading zero, up to 4 decimals.
     private static func period(_ wire: OwnerFilingWatch.ReportedRevenueWire.Period) -> OwnerFilingWatch.VerifiedRevenue.Period? {
         guard matches(wire.periodEnd, #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#),
-              matches(wire.amountMillions, #"\A(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\z"#),
-              let amount = Decimal(string: wire.amountMillions, locale: Locale(identifier: "en_US_POSIX")),
+              let amount = millions(wire.amountMillions),
               amount > 0 else { return nil }
         return .init(periodEnd: wire.periodEnd, amountMillions: amount)
+    }
+
+    private static func grossProfit(_ wire: OwnerFilingWatch.ReportedRevenueWire.Period, revenue: Decimal) -> Decimal? {
+        guard let gross = wire.grossProfitMillions.flatMap(millions),
+              let cost = wire.costOfRevenueMillions.flatMap(millions), gross + cost == revenue else { return nil }
+        return gross
+    }
+
+    private static func millions(_ raw: String) -> Decimal? {
+        guard matches(raw, #"\A(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\z"#) else { return nil }
+        return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
     }
 
     private static func matches(_ value: String, _ pattern: String) -> Bool {

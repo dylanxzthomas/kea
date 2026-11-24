@@ -84,6 +84,22 @@ import Foundation
         let nvda = try verified(try receipt(item: revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000077/exhibit991.htm", "currency": NSNull()]),
                                             symbol: "NVDA", cik: "0001045810", eventAcc: "0001045810-26-000077"))
         check(nvda != nil && nvda?.currency == nil, "NVDA exact 8-K allowed without inferring currency")
+        let grossOptions: [String: Any] = [
+            "exhibit_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000077/exhibit991.htm",
+            "currency": NSNull(),
+            "current": ["period_end": "2026-09-27", "amount_millions": "100", "gross_profit_millions": "70", "cost_of_revenue_millions": "30"],
+            "prior": ["period_end": "2025-09-27", "amount_millions": "80", "gross_profit_millions": "48", "cost_of_revenue_millions": "32"],
+        ]
+        func nvidiaRevenue(_ options: [String: Any]) throws -> OwnerFilingWatch.VerifiedRevenue? {
+            try verified(try receipt(item: revenue(options), symbol: "NVDA", cik: "0001045810", eventAcc: "0001045810-26-000077"))
+        }
+        let provenMargin = try nvidiaRevenue(grossOptions)?.grossMargin
+        check(provenMargin?.current == Decimal(string: "0.7") && provenMargin?.prior == Decimal(string: "0.6")
+              && provenMargin?.changePoints == 10, "only reconciled same-release periods produce gross margins")
+        var mismatchedGross = grossOptions
+        mismatchedGross["prior"] = ["period_end": "2025-09-27", "amount_millions": "80", "gross_profit_millions": "48", "cost_of_revenue_millions": "31"]
+        let mismatch = try nvidiaRevenue(mismatchedGross)
+        check(mismatch?.prior.amountMillions == 80 && mismatch?.grossMargin == nil, "bad optional margin leaves revenue intact")
 
         // Invalid nested data loses only the figure; the item and receipt remain.
         func dropsOnly(_ extra: Any, _ name: String, symbol: String = "AAPL", cik: String = "0000320193", eventAcc: String = acc,

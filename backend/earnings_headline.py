@@ -1,5 +1,5 @@
 """Extract directly reported quarterly figures from supported SEC earnings exhibits."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -66,6 +66,8 @@ class _UnprovedHeadline(ValueError):
 class ReportedQuarterRevenue:
     period_end: date
     amount: Decimal
+    gross_profit: Decimal | None = None
+    cost_of_revenue: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -662,6 +664,8 @@ def _extract_nvidia_table(parser):
     if any(revenue - cost != profit for revenue, cost, profit in zip(amounts, costs, profits)):
         raise _UnprovedHeadline("NVIDIA's reported revenue, cost and gross profit do not reconcile.")
     current, prior = _quarter_pair(ends, amounts, current_index=0)
+    current = replace(current, gross_profit=profits[0], cost_of_revenue=costs[0])
+    prior = replace(prior, gross_profit=profits[1], cost_of_revenue=costs[1])
     return label, current, prior, "USD" if units["usd"] is not None else None
 
 
@@ -896,6 +900,9 @@ def earnings_figures(report: EarningsHeadline) -> dict:
     revenue = {"schema_version": "sec-earnings-revenue-v1", **identity}
     for label, point in (("current", report.current), ("prior", report.prior)):
         revenue[label] = {"period_end": point.period_end.isoformat(), "amount_millions": format(point.amount, "f")}
+        if point.gross_profit is not None and point.cost_of_revenue is not None:
+            revenue[label].update(gross_profit_millions=format(point.gross_profit, "f"),
+                                  cost_of_revenue_millions=format(point.cost_of_revenue, "f"))
     figures = {"revenue": revenue}
     if report.diluted_eps is not None:
         eps = report.diluted_eps

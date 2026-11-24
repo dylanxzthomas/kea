@@ -96,7 +96,8 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         old, = archive.retain_verified(replace(original, outlook=None))
         different = extract_earnings_headline(source, _response(source, _nvidia_statement() + _OUTLOOK.replace("120.0", "121.0")),
                                              retrieved_at=NOW)
-        changed_result = replace(different, current=replace(different.current, amount=different.current.amount + 1))
+        changed_result = replace(different, current=replace(different.current, amount=different.current.amount + 1,
+                                                            cost_of_revenue=different.current.cost_of_revenue + 1))
         self.assertEqual(archive.retain_verified(changed_result), [old])
         row, = archive.retain_verified(different)
         self.assertEqual(row["reported_revenue"], old["reported_revenue"])
@@ -110,13 +111,32 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         source = _source(_NVIDIA)
         first, = archive.retain_verified(report())
         later = extract_earnings_headline(source, _response(source, _nvidia_statement() + _DISTRIBUTION), retrieved_at=NOW)
-        mismatch = replace(later, prior=replace(later.prior, amount=later.prior.amount + 1))
+        mismatch = replace(later, prior=replace(later.prior, amount=later.prior.amount + 1,
+                                               cost_of_revenue=later.prior.cost_of_revenue + 1))
         self.assertEqual(archive.retain_verified(mismatch), [first])
         updated, = archive.retain_verified(later)
         self.assertEqual(updated["reported_revenue"], first["reported_revenue"])
         self.assertEqual(updated["reported_cash_distribution"]["record_date"], "2026-12-03")
         self.assertEqual(updated["reported_cash_distribution"]["source_sha256"], later.raw_sha256)
         self.assertEqual(archive.releases(_NVIDIA), [updated])
+
+    def test_gross_profit_enriches_only_the_same_original_bytes(self):
+        archive = OwnerEarningsArchive(self.directory(), now=lambda: NOW)
+        original = report()
+        legacy = replace(original,
+                         current=replace(original.current, gross_profit=None, cost_of_revenue=None),
+                         prior=replace(original.prior, gross_profit=None, cost_of_revenue=None))
+        first, = archive.retain_verified(legacy)
+        different = replace(original, raw_sha256="f"*64)
+        self.assertEqual(archive.retain_verified(different), [first])
+        row, = archive.retain_verified(replace(original, retrieved_at=NOW))
+        self.assertEqual(row["reported_revenue"]["retrieved_at"], first["reported_revenue"]["retrieved_at"])
+        self.assertEqual(row["reported_revenue"]["current"]["gross_profit_millions"], "9000")
+        self.assertEqual(row["reported_revenue"]["prior"]["cost_of_revenue_millions"], "2000")
+        invalid = replace(original, current=replace(original.current, gross_profit=original.current.gross_profit + 1))
+        with self.assertRaises(ValueError):
+            archive.retain_verified(invalid)
+        self.assertEqual(archive.releases(_NVIDIA), [row])
 
     def test_financial_history_scope_includes_the_same_issuer_only_and_does_not_change_facts(self):
         root = self.directory()
