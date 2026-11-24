@@ -15,6 +15,11 @@ struct IssuerEarningsPeriod: Identifiable {
     let isFiling: Bool
     var id: String { name }
 
+    func matches(_ release: IssuerEarningsRelease) -> Bool {
+        if let reportedEnd { return reportedEnd == release.revenue.current.periodEnd }
+        return eventDate == String(release.item.publishedAt.prefix(10))
+    }
+
     private init(_ name: String, date: String, origin: String, isFiling: Bool = false, reportedEnd: String? = nil,
                  paths: [(String, String)], filedDocuments: [Document] = []) {
         self.name = name
@@ -76,6 +81,14 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Issuer webcast", "events/event-details/astera-labs-third-quarter-2026-earnings-call"),
                 ]),
             ]
+        case ("ANET", "0001596532"):
+            return [.init("Fiscal 2026 Q3", date: "2026-11-03", origin: "investors.arista.com", reportedEnd: "2026-09-30", paths: [
+                ("Earnings release and call details", "Communications/Press-Releases-and-Events/Press-Release-Detail/2026/Arista-Networks-Inc--Reports-Third-Quarter-2026-Financial-Results/default.aspx"),
+            ])]
+        case ("CLS", "0001030894"):
+            return [.init("Fiscal 2026 Q3", date: "2026-10-27", origin: "corporate.celestica.com", reportedEnd: "2026-09-30", paths: [
+                ("Issuer webcast, replay and presentations", "events/event-details/q3-2026-financial-results-2026-investor-and-analyst-day"),
+            ])]
         case ("CRWD", "0001535527"):
             return [
                 .init("Fiscal 2027 Q3", date: "2026-11-23", origin: "ir.crowdstrike.com", reportedEnd: "2026-10-31", paths: [
@@ -225,6 +238,7 @@ struct IssuerEarningsRelease: Identifiable {
         let issuedAt: String
         let exhibit: URL
         var eps: EPS? = nil
+        var approximateForecast = false
 
         var differenceFromRange: Decimal {
             if actualMillions > forecastMillions.upperBound { return actualMillions - forecastMillions.upperBound }
@@ -460,14 +474,19 @@ struct PublishedManagementOutlook {
         enum EPSBasis { case gaap, nonGAAP }
         let label: String
         let revenueMillions: ClosedRange<Decimal>
-        let dilutedEPS: ClosedRange<Decimal>
+        let dilutedEPS: ClosedRange<Decimal>?
         let epsBasis: EPSBasis
+        let approximateRevenue: Bool
+        let approximateEPS: Bool
 
-        init(_ label: String, revenue: ClosedRange<Decimal>, epsCents: ClosedRange<Int>, epsBasis: EPSBasis = .gaap) {
+        init(_ label: String, revenue: ClosedRange<Decimal>, epsCents: ClosedRange<Int>? = nil, epsBasis: EPSBasis = .gaap,
+             approximateRevenue: Bool = false, approximateEPS: Bool = false) {
             self.label = label
             revenueMillions = revenue
-            dilutedEPS = (Decimal(epsCents.lowerBound) / 100)...(Decimal(epsCents.upperBound) / 100)
+            dilutedEPS = epsCents.map { (Decimal($0.lowerBound) / 100)...(Decimal($0.upperBound) / 100) }
             self.epsBasis = epsBasis
+            self.approximateRevenue = approximateRevenue
+            self.approximateEPS = approximateEPS
         }
     }
 
@@ -512,13 +531,14 @@ struct PublishedManagementOutlookSource {
               let prior = sources.first(where: { $0.targetEnd == selected.reportedEnd }),
               prior.outlook.issuedAt < selected.reportedEnd else { return nil }
         let quote = prior.outlook
-        let eps = release.eps.flatMap { eps in
-            quote.target.epsBasis == .gaap && eps.currency == "USD" && eps.exhibit == selected.outlook.exhibit && eps.current.end == selected.reportedEnd
-                ? eps.current.amount : nil
+        let eps = release.eps.flatMap { eps -> IssuerEarningsRelease.OutlookComparison.EPS? in
+            guard quote.target.epsBasis == .gaap, let range = quote.target.dilutedEPS,
+                  eps.currency == "USD", eps.exhibit == selected.outlook.exhibit, eps.current.end == selected.reportedEnd else { return nil }
+            return .init(actual: eps.current.amount, range: range)
         }
         return .init(actualMillions: release.revenue.current.amountMillions, forecastMillions: quote.target.revenueMillions,
                      periodEnd: selected.reportedEnd, currency: "USD", issuedAt: quote.issuedAt, exhibit: quote.exhibit,
-                     eps: eps.map { .init(actual: $0, range: quote.target.dilutedEPS) })
+                     eps: eps, approximateForecast: quote.target.approximateRevenue)
     }
 }
 
@@ -658,6 +678,63 @@ enum AsteraLabsPublishedOutlook {
     }
 }
 
+enum AristaAndCelesticaPublishedOutlook {
+    private static let arista = [
+        PublishedManagementOutlookSource(symbol: "ANET", cik: "0001596532", "0001596532-26-000010", filename: "ex991q425-earningsrelease.htm",
+            issued: "2026-02-12", reportedEnd: "2025-12-31", targetEnd: "2026-03-31",
+            sha256: "091c0e4aa1fc206d00d88784fe828cb50ea8e04dd4b169ac5a5609d85eb3e8d5",
+            target: .init("Fiscal 2026 Q1", revenue: 2_600...2_600, approximateRevenue: true)),
+        PublishedManagementOutlookSource(symbol: "ANET", cik: "0001596532", "0001596532-26-000074", filename: "ex991q126-earningsrelease.htm",
+            issued: "2026-05-05", reportedEnd: "2026-03-31", targetEnd: "2026-06-30",
+            sha256: "795f83bf8322d792f84b690c73b182110446522c0a00a91e7ad1478a404d3902",
+            target: .init("Fiscal 2026 Q2", revenue: 2_800...2_800, epsCents: 88...88, epsBasis: .nonGAAP,
+                          approximateRevenue: true, approximateEPS: true)),
+        PublishedManagementOutlookSource(symbol: "ANET", cik: "0001596532", "0001596532-26-000174", filename: "ex991q226-earningsrelease.htm",
+            issued: "2026-08-04", reportedEnd: "2026-06-30", targetEnd: "2026-09-30",
+            sha256: "f572668da5c19a86681f9b4a673c83832d8ccde39c24e38bd11dcfe6305d6145",
+            target: .init("Fiscal 2026 Q3", revenue: 3_300...3_300, epsCents: 106...108, epsBasis: .nonGAAP, approximateRevenue: true)),
+        PublishedManagementOutlookSource(symbol: "ANET", cik: "0001596532", "0001596532-26-000252", filename: "ex991q326-earningsrelease.htm",
+            issued: "2026-11-03", reportedEnd: "2026-09-30", targetEnd: nil,
+            sha256: "cfd41ce6fa03c0b2f2df138ebe64a601a1362b057f2baf1bc511939014e967e9",
+            target: .init("Fiscal 2026 Q4", revenue: 3_900...4_000, epsCents: 126...130, epsBasis: .nonGAAP)),
+    ]
+    private static let celestica = [
+        PublishedManagementOutlookSource(symbol: "CLS", cik: "0001030894", "0001030894-26-000006", filename: "cls-20251231prcondensedfs.htm",
+            issued: "2026-01-28", reportedEnd: "2025-12-31", targetEnd: "2026-03-31",
+            sha256: "ee60a0f1355e46ca6c43e78991bf47b42f70e1e3c255753c80df196f69443d31",
+            target: .init("Fiscal 2026 Q1", revenue: 3_850...4_150, epsCents: 195...215, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "CLS", cik: "0001030894", "0001030894-26-000030", filename: "cls-20260331prcondensedfs.htm",
+            issued: "2026-04-27", reportedEnd: "2026-03-31", targetEnd: "2026-06-30",
+            sha256: "24b42b50a93cdec0b48bada1777094905c24309b89049650f48f969ed17a168a",
+            target: .init("Fiscal 2026 Q2", revenue: 4_150...4_450, epsCents: 214...234, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "CLS", cik: "0001030894", "0001030894-26-000043", filename: "cls-20260630prcondensedfs.htm",
+            issued: "2026-07-27", reportedEnd: "2026-06-30", targetEnd: "2026-09-30",
+            sha256: "f22641b23fb0b7cfa9d645a7406794ef9a339d062b5cb7d26256239d27eb5644",
+            target: .init("Fiscal 2026 Q3", revenue: 5_250...5_550, epsCents: 288...308, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "CLS", cik: "0001030894", "0001030894-26-000049", filename: "cls-20260930prcondensedfs.htm",
+            issued: "2026-10-26", reportedEnd: "2026-09-30", targetEnd: nil,
+            sha256: "9b08d8132328fd7af74104fc83e50dac990cf6a8026f907a5ebac1701d43c93a",
+            target: .init("Fiscal 2026 Q4", revenue: 6_275...6_575, epsCents: 337...357, epsBasis: .nonGAAP),
+            annual: .init("Fiscal 2027", revenue: 40_000...40_000, epsCents: 2_150...2_150, epsBasis: .nonGAAP)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources(for: release.item.symbol).first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources(for: release.item.symbol))
+    }
+
+    private static func sources(for symbol: String) -> [PublishedManagementOutlookSource] {
+        switch symbol {
+        case "ANET": arista
+        case "CLS": celestica
+        default: []
+        }
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -793,7 +870,7 @@ private struct EarningsDocumentReader: View {
             ?? EarningsCalendarEvent.issuerSchedule(companies: [company], now: now)
         let nextCall = scheduled.first { $0.kind == .earningsCall }
         let investorPeriod: IssuerEarningsPeriod? = if let selected {
-            periods.first { $0.eventDate == String(selected.item.publishedAt.prefix(10)) }
+            periods.first { $0.matches(selected) }
         } else {
             periods.first(where: { $0.id == selection }) ?? periods.first
         }
@@ -997,7 +1074,7 @@ private struct EarningsDocumentReader: View {
             if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
                 ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
                 ?? LamResearchPublishedOutlook.comparison(for: selected) ?? AppliedMaterialsPublishedOutlook.comparison(for: selected)
-                ?? AsteraLabsPublishedOutlook.comparison(for: selected)
+                ?? AsteraLabsPublishedOutlook.comparison(for: selected) ?? AristaAndCelesticaPublishedOutlook.comparison(for: selected)
                 ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
@@ -1017,6 +1094,8 @@ private struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "Applied Materials", accessibilityID: "company.earnings.appliedMaterialsOutlook")
             } else if let outlook = AsteraLabsPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Astera Labs", accessibilityID: "company.earnings.asteraLabsOutlook")
+            } else if let outlook = AristaAndCelesticaPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: company.displayName, accessibilityID: "company.earnings.peerOutlook")
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
@@ -1210,15 +1289,16 @@ private struct RevenueOutlookComparisonSection: View {
         let units = comparison.currency ?? "reported dollars"
         let difference = comparison.currency == "USD" ? IssuerEarningsRelease.usd(abs(excess), locale: locale)
             : "\(billions(abs(excess))) billion \(units)"
+        let approximation = comparison.approximateForecast ? "About " : ""
         VStack(alignment: .leading, spacing: 6) {
             Hairline()
             SectionHeader(title: comparison.eps == nil ? "Revenue vs. earlier outlook" : "Results vs. earlier outlook",
                           detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
             LabeledContent("Actual revenue", value: "\(billions(comparison.actualMillions)) billion \(units)").monospacedDigit()
             LabeledContent("Forecast on \(ResearchDate.display(comparison.issuedAt))",
-                           value: "\(billions(range.lowerBound))\(hasRange ? "–\(billions(range.upperBound))" : "") billion \(units)").monospacedDigit()
+                           value: "\(approximation)\(billions(range.lowerBound))\(hasRange ? "–\(billions(range.upperBound))" : "") billion \(units)").monospacedDigit()
             Text(excess == 0 ? (hasRange ? "Within management’s range." : "At management’s outlook.")
-                 : "\(difference) \(excess > 0 ? "above" : "below") management’s \(hasRange ? "range" : "outlook").")
+                 : "\(approximation)\(difference) \(excess > 0 ? "above" : "below") management’s \(hasRange ? "range" : "outlook").")
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             if let eps = comparison.eps {
                 let format = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
@@ -1273,14 +1353,18 @@ private struct ManagementOutlookSection: View {
         let eps = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
         let low = (period.revenueMillions.lowerBound / scale).formatted(revenue)
         let high = (period.revenueMillions.upperBound / scale).formatted(revenue)
-        let lowEPS = period.dilutedEPS.lowerBound.formatted(eps)
-        let highEPS = period.dilutedEPS.upperBound.formatted(eps)
         let epsLabel = period.epsBasis == .gaap ? "GAAP diluted EPS" : "Non-GAAP diluted EPS"
+        let approximation = period.approximateRevenue ? "About " : ""
         return VStack(alignment: .leading, spacing: 4) {
             Text(period.label).font(.kea(.subheadline, weight: .semibold))
-            LabeledContent("Revenue", value: "USD \(low == high ? low : "\(low)–\(high)") \(unit)").monospacedDigit()
-            LabeledContent(epsLabel, value: "USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
-                .monospacedDigit()
+            LabeledContent("Revenue", value: "\(approximation)USD \(low == high ? low : "\(low)–\(high)") \(unit)").monospacedDigit()
+            if let range = period.dilutedEPS {
+                let lowEPS = range.lowerBound.formatted(eps)
+                let highEPS = range.upperBound.formatted(eps)
+                let approximation = period.approximateEPS ? "About " : ""
+                LabeledContent(epsLabel, value: "\(approximation)USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
+                    .monospacedDigit()
+            }
         }
     }
 }

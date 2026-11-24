@@ -9,7 +9,8 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    earnings_figures, extract_earnings_headline, verified_broadcom_guidance, verified_cash_distribution, verified_operating_income, verified_outlook,
+    _calendar_peer_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
+    verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from backend.planned_source_acquisition import _unique_exhibit
 from backend.source_documents import ExhibitSelection, FilingIdentity, IndexedDocument, _stamp, bind_exhibit
@@ -165,6 +166,46 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_calendar_peers_use_quarter_columns_and_confirm_gaap_eps(self):
+        def row(*fields):
+            return "\t".join(fields)
+
+        arista = "\n".join((
+            "ARISTA NETWORKS, INC.", "Condensed Consolidated Income Statements",
+            "(Unaudited, in millions, except per share amounts)",
+            row("Three Months Ended September 30,", "Nine Months Ended September 30,"),
+            row("2026", "2025", "2026", "2025"),
+            row("Total revenue", "1,000.0", "800.0", "2,500.0", "2,000.0"),
+            row("Total cost of revenue", "700.0", "500.0", "1,500.0", "1,000.0"),
+            row("Gross profit", "300.0", "300.0", "1,000.0", "1,000.0"),
+            row("Net income", "$", "120.0", "$", "100.0", "$", "300.0", "$", "200.0"),
+            "Net income per share:", row("Diluted", "$", "1.20", "$", "1.00", "$", "3.00", "$", "2.00"),
+            "Weighted-average shares used in computing net income per share:",
+            row("Diluted", "100.0", "100.0", "100.0", "100.0"), "ARISTA NETWORKS, INC.",
+        ))
+        celestica = (arista.replace("ARISTA NETWORKS, INC.", "CELESTICA INC.")
+                     .replace("Condensed Consolidated Income Statements", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS")
+                     .replace("(Unaudited, in millions, except per share amounts)",
+                              "(in millions of U.S. dollars, except per share amounts)\n(unaudited)")
+                     .replace(row("Three Months Ended September 30,", "Nine Months Ended September 30,"),
+                              row("Three months ended", "Nine months ended") + "\n" + row("September 30", "September 30"))
+                     .replace(row("Total revenue", "1,000.0", "800.0", "2,500.0", "2,000.0"),
+                              row("Revenue", "$", "1,000.0", "$", "800.0", "$", "2,500.0", "$", "2,000.0"))
+                     .replace("Total cost of revenue", "Cost of sales").replace("Net income\t", "Net earnings\t")
+                     .replace("Net income per share:", "Earnings per share:")
+                     .replace("Weighted-average shares used in computing net income per share:",
+                              "Weighted-average shares used in computing per share amounts (in millions):"))
+        for original, is_arista in ((arista, True), (celestica, False)):
+            _, current, prior, currency, eps = _calendar_peer_headline(original, arista=is_arista)
+            self.assertEqual((current.period_end, prior.period_end, current.amount, prior.amount, currency),
+                             (date(2026, 9, 30), date(2025, 9, 30), Decimal(1000), Decimal(800), "USD"))
+            self.assertEqual((eps.current.amount, eps.prior.amount), (Decimal("1.20"), Decimal("1.00")))
+            bad_eps = original.replace("$\t1.20", "$\t1.50")
+            self.assertIsNone(_calendar_peer_headline(bad_eps, arista=is_arista)[-1])
+            for invalid in (original.replace(row("2026", "2025", "2026", "2025"), row("2026", "2025", "2024", "2023")),
+                            original.replace("300.0\t300.0", "300.0\t301.0")):
+                with self.subTest(arista=is_arista), self.assertRaises(ValueError):
+                    _calendar_peer_headline(invalid, arista=is_arista)
     def test_astera_labs_matches_the_year_ago_quarter_without_importing_annual_eps(self):
         source = _source("0001736297", published_at="2026-02-10")
 

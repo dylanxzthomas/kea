@@ -448,6 +448,40 @@ import Foundation
         precondition(IssuerEarningsPeriod.forCompany(asteraCompany).first?.documents.first?.url.lastPathComponent ==
                      "astera-labs-third-quarter-2026-earnings-call")
 
+        let peerCheckTime = ResearchDate.parse("2026-11-24T21:20:00Z")!
+        func peerEarnings(_ id: String) -> (ResearchCompany, [IssuerEarningsRelease]) {
+            let listing = histories[id]!.listing
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let items = IncludedListedEarnings.verified(earnings[id]!, for: listing, now: peerCheckTime)
+            let releases = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: peerCheckTime, listedArchive: items)
+            precondition(releases.map(\.revenue.current.periodEnd) == ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31"])
+            return (company, releases)
+        }
+        let (arista, aristaReports) = peerEarnings("0001596532:ANET:NYSE")
+        let aristaLatest = aristaReports[0]
+        precondition(aristaLatest.revenue.current.amountMillions == Decimal(string: "3657.6") && aristaLatest.eps?.current.amount == Decimal(string: "1.22"))
+        let aristaPrior = AristaAndCelesticaPublishedOutlook.comparison(for: aristaLatest)!
+        precondition(aristaPrior.approximateForecast && aristaPrior.forecastMillions == 3_300...3_300 && aristaPrior.eps == nil)
+        precondition(aristaPrior.differenceFromRange == Decimal(string: "357.6"))
+        precondition(AristaAndCelesticaPublishedOutlook.next(for: aristaReports[3])?.target.dilutedEPS == nil)
+        precondition(AristaAndCelesticaPublishedOutlook.next(for: aristaReports[2])?.target.approximateEPS == true)
+        let aristaNext = AristaAndCelesticaPublishedOutlook.next(for: aristaLatest)!
+        precondition(aristaNext.target.revenueMillions == 3_900...4_000 && aristaNext.target.epsBasis == .nonGAAP)
+        precondition(IssuerEarningsPeriod.forCompany(arista).first?.documents.first?.url.host == "investors.arista.com")
+
+        let (celestica, celesticaReports) = peerEarnings("0001030894:CLS:NYSE")
+        let celesticaLatest = celesticaReports[0]
+        precondition(celesticaLatest.revenue.current.amountMillions == Decimal(string: "5829.7") && celesticaLatest.eps?.current.amount == Decimal(string: "3.26"))
+        let celesticaPrior = AristaAndCelesticaPublishedOutlook.comparison(for: celesticaLatest)!
+        precondition(!celesticaPrior.approximateForecast && celesticaPrior.forecastMillions == 5_250...5_550 && celesticaPrior.eps == nil)
+        precondition(celesticaPrior.exhibit.lastPathComponent == "cls-20260630prcondensedfs.htm")
+        let celesticaNext = AristaAndCelesticaPublishedOutlook.next(for: celesticaLatest)!
+        precondition(celesticaNext.target.revenueMillions == 6_275...6_575 && celesticaNext.annual?.revenueMillions == 40_000...40_000)
+        let celesticaCall = IssuerEarningsPeriod.forCompany(celestica).first!
+        precondition(celesticaCall.documents.first?.url.host == "corporate.celestica.com")
+        precondition(celesticaCall.eventDate == "2026-10-27" && celesticaLatest.item.publishedAt == "2026-10-26")
+        precondition(celesticaCall.matches(celesticaLatest) && !celesticaCall.matches(celesticaReports[1]))
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)

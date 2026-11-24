@@ -22,11 +22,14 @@ _DELL = "0001571996"
 _LAM_RESEARCH = "0000707549"
 _APPLIED_MATERIALS = "0000006951"
 _ASTERA_LABS = "0001736297"
+_ARISTA = "0001596532"
+_CELESTICA = "0001030894"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
     "ADI": (_ANALOG_DEVICES, "Nasdaq"), "ALAB": (_ASTERA_LABS, "Nasdaq"),
-    "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
+    "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "ANET": (_ARISTA, "NYSE"),
+    "CLS": (_CELESTICA, "NYSE"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
     "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
@@ -47,6 +50,11 @@ _APPLIED_UNITS = "(In millions, except per share amounts)"
 _ASTERA_COMPANY = "ASTERA LABS, INC."
 _ASTERA_HEADING = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)"
 _ASTERA_UNITS = "(In thousands, except per share amounts)"
+_ARISTA_COMPANY = "ARISTA NETWORKS, INC."
+_ARISTA_UNITS = "(Unaudited, in millions, except per share amounts)"
+_CELESTICA_COMPANY = "CELESTICA INC."
+_CELESTICA_HEADING = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
+_CELESTICA_UNITS = "(in millions of U.S. dollars, except per share amounts)"
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -61,6 +69,8 @@ _STATEMENTS = {
     _LAM_RESEARCH: (_LAM_COMPANY, _LAM_HEADING, "Revenue"),
     _APPLIED_MATERIALS: (_APPLIED_COMPANY, _APPLIED_HEADING, "Revenue"),
     _ASTERA_LABS: (_ASTERA_COMPANY, _ASTERA_HEADING, "Revenue"),
+    _ARISTA: (_ARISTA_COMPANY, "Condensed Consolidated Income Statements", "Total revenue"),
+    _CELESTICA: (_CELESTICA_COMPANY, _CELESTICA_HEADING, "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -82,6 +92,7 @@ _MONTH_DAY = re.compile(_MONTH + r" ([1-9][0-9]?),\Z", re.ASCII)
 _QUARTER_END = re.compile(r"Quarter Ended " + _MONTH + r" ([1-9][0-9]?),\Z", re.ASCII)
 _YEAR = re.compile(r"[0-9]{4}\Z", re.ASCII)
 _AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\Z", re.ASCII)
+_TENTH_OF_A_MILLION = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\.[0-9]\Z", re.ASCII)
 _UNITS = re.compile(
     r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, "
     r"(?P<exception>except number of shares, which are reflected in thousands, and per-share amounts"
@@ -1432,6 +1443,83 @@ def _astera_labs_headline(visible):
     return quarter, current, prior, "USD", diluted
 
 
+def _calendar_peer_headline(visible, *, arista):
+    rows = [tuple(cell.strip() for cell in line.split("\t") if cell.strip()) for line in visible.splitlines()]
+    rows = [row for row in rows if row]
+    if arista:
+        company = _ARISTA_COMPANY
+        titles = ("Condensed Consolidated Income Statements", "Condensed Consolidated Statements of Income")
+        units = (_ARISTA_UNITS,)
+    else:
+        company = _CELESTICA_COMPANY
+        titles = (_CELESTICA_HEADING,)
+        units = (_CELESTICA_UNITS, "(unaudited)")
+    prefixes = {((company,), (title,), *((unit,) for unit in units)) for title in titles}
+    length = 2 + len(units)
+    starts = [index + length for index in range(len(rows)) if tuple(rows[index:index + length]) in prefixes]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("A unique original consolidated income statement is required.")
+    start = starts[0]
+    try:
+        statement = rows[start:rows.index((company,), start)]
+        revenue_label = "Total revenue" if arista else "Revenue"
+        revenue_start = next(i for i, row in enumerate(statement) if row[0] == revenue_label)
+    except (StopIteration, ValueError):
+        raise _UnprovedHeadline("The original statement and its revenue figures are required.") from None
+
+    periods = {
+        "March 31": (3, 31, None), "June 30": (6, 30, "Six"),
+        "September 30": (9, 30, "Nine"), "December 31": (12, 31, "Twelve"),
+    }
+    for end, (month, day, cumulative) in periods.items():
+        if arista:
+            labels = (f"Three Months Ended {end},",) + ((f"{cumulative} Months Ended {end},",) if cumulative else ())
+            header = [labels]
+        else:
+            other = {None: (), "Six": ("Six months ended",), "Nine": ("Nine months ended",), "Twelve": ("Year ended",)}[cumulative]
+            labels = ("Three months ended",) + other
+            header = [labels, (end,) * len(labels)]
+        if statement[:len(header)] == header:
+            break
+    else:
+        raise _UnprovedHeadline("The statement must identify its quarterly and cumulative columns.")
+    names = statement[len(header)] if len(statement) > len(header) else ()
+    count = len(labels) * 2
+    if (len(names) != count or not all(_YEAR.fullmatch(value) for value in names)
+            or int(names[0]) != int(names[1]) + 1 or names != names[:2] * len(labels)):
+        raise _UnprovedHeadline("The statement must separate the quarter from the cumulative periods.")
+    ends = tuple(date(int(year), month, day) for year in names[:2])
+
+    cost_label = "Total cost of revenue" if arista else "Cost of sales"
+    gross_label = "Total gross profit" if arista and month == 12 else "Gross profit"
+    net_label = "Net income" if arista else "Net earnings"
+    eps_label = "Net income per share:" if arista and month != 12 else "Earnings per share:"
+    shares_label = ("Weighted-average common shares outstanding:" if month == 12
+                    else "Weighted-average shares used in computing net income per share:") if arista else (
+                        "Weighted-average shares used in computing per share amounts (in millions):")
+    try:
+        eps_section = statement.index((eps_label,))
+        shares_section = statement.index((shares_label,))
+    except ValueError:
+        raise _UnprovedHeadline("The original per-share figures must be present.") from None
+    if not len(header) < revenue_start < eps_section < shares_section:
+        raise _UnprovedHeadline("The original statement rows are not in their expected sections.")
+
+    operating = statement[revenue_start:eps_section]
+    amounts = _printed_statement_amounts(operating, revenue_label, count, dollars=not arista, pattern=_TENTH_OF_A_MILLION)
+    costs = _printed_statement_amounts(operating, cost_label, count, pattern=_TENTH_OF_A_MILLION)
+    gross = _printed_statement_amounts(operating, gross_label, count, pattern=_TENTH_OF_A_MILLION, signed=True)
+    if any(total <= 0 or total - expense != profit for total, expense, profit in zip(amounts, costs, gross, strict=True)):
+        raise _UnprovedHeadline("The original consolidated revenue and cost must reconcile to gross profit.")
+    net = _printed_statement_amounts(operating, net_label, count, dollars=True, pattern=_TENTH_OF_A_MILLION, signed=True)
+    eps = _printed_statement_amounts(statement[eps_section:shares_section], "Diluted", count, dollars=True,
+                                     pattern=_PER_SHARE_AMOUNT, signed=True)
+    shares = _printed_statement_amounts(statement[shares_section:], "Diluted", count, pattern=_TENTH_OF_A_MILLION)
+    current, prior = _quarter_pair(ends, amounts[:2], current_index=0)
+    diluted = _confirmed_eps(ends, eps[:2], net[:2], shares[:2], "USD", current_index=0)
+    return f"Three months ended {end}", current, prior, "USD", diluted
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1440,7 +1528,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1457,6 +1545,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _applied_materials_headline(visible)
         elif cik == _ASTERA_LABS:
             label, current, prior, currency, eps = _astera_labs_headline(visible)
+        elif cik in {_ARISTA, _CELESTICA}:
+            label, current, prior, currency, eps = _calendar_peer_headline(visible, arista=cik == _ARISTA)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1481,7 +1571,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
                                 label, current, prior, 1_000_000, currency,
                                 {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS,
-                                 _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS}.get(cik) or parser.unit_label,
+                                 _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS,
+                                 _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:
         return None
