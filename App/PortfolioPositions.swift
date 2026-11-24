@@ -159,6 +159,236 @@ enum PositionsCSV {
     }
 }
 
+/// A holdings export in another header layout, mapped to Kea's columns by the reader. Kea's own
+/// `symbol,shares,average_cost,currency` files keep the strict `PositionsCSV` path. Everything stays on the
+/// device: names, accounts and quantities are only previewed, and nothing is saved until Confirm import.
+enum HoldingsCSVMapping {
+    typealias Issue = PositionsCSV.Issue
+
+    /// Parsed CSV: the header row and the data rows after it, with their 1-based line numbers.
+    struct Table: Equatable {
+        let header: [String]
+        let rows: [[String]]
+        let lines: [Int]
+    }
+
+    enum CostMode: String, CaseIterable, Identifiable, Equatable {
+        case perShare = "Average cost per share", totalBasis = "Total cost basis"
+        var id: Self { self }
+    }
+
+    struct Mapping: Equatable {
+        var symbol: Int?
+        var quantity: Int?
+        var cost: Int?
+        var costMode: CostMode = .perShare
+        var currency: Int?
+        /// Required when there's no currency column; applied to every row of this file.
+        var defaultCurrency: String?
+        var account: Int?
+        /// The one source account to import when the file has several.
+        var accountFilter: String?
+    }
+
+    struct Result: Equatable {
+        let positions: [PortfolioPosition]
+        /// Recognized ticker shapes that aren't in Kea's company list (or the portfolio's saved SEC listings).
+        let unknown: [String]
+        /// Blank, total, cash and other non-holding rows that were left out.
+        let skipped: Int
+        /// Rows from other accounts in the file, left out by the account choice.
+        let otherAccounts: Int
+    }
+
+    // MARK: Parsing
+
+    /// Standard CSV: UTF-8 with an optional BOM, CRLF or LF, quoted fields with commas and doubled quotes.
+    /// Statement preamble lines before the header row are skipped.
+    static func parse(_ data: Data) throws -> Table {
+        guard data.count <= PositionsCSV.limit else { throw Issue(message: "Choose a CSV file no larger than 128 KB.") }
+        guard var text = String(data: data, encoding: .utf8) else { throw Issue(message: "Save the CSV as UTF-8 text.") }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        var records: [[String]] = [], field = "", record: [String] = [], quoted = false, line = 1, lines: [Int] = [], start = 1
+        var characters = Array(text.unicodeScalars)
+        if characters.last != "\n" && characters.last != "\r" { characters.append("\n") }
+        var index = 0
+        while index < characters.count {
+            let c = characters[index]
+            if quoted {
+                if c == "\"" {
+                    if index + 1 < characters.count && characters[index + 1] == "\"" { field.unicodeScalars.append("\""); index += 1 }
+                    else { quoted = false }
+                } else {
+                    if c == "\n" { line += 1 }
+                    field.unicodeScalars.append(c)
+                }
+            } else if c == "\"" && field.isEmpty {
+                quoted = true
+            } else if c == "," {
+                record.append(field); field = ""
+            } else if c == "\r" || c == "\n" {
+                if c == "\r" && index + 1 < characters.count && characters[index + 1] == "\n" { index += 1 }
+                record.append(field); field = ""
+                records.append(record); lines.append(start)
+                record = []; line += 1; start = line
+            } else {
+                field.unicodeScalars.append(c)
+            }
+            index += 1
+        }
+        guard !quoted else { throw Issue(message: "A quoted field isn’t closed. Export the file again as CSV.") }
+        let trimmed = records.map { $0.map { $0.trimmingCharacters(in: .whitespaces) } }
+        // The header is the first row naming both a ticker and a quantity column; earlier rows are preamble.
+        guard let headerIndex = trimmed.firstIndex(where: { row in
+            let mapping = suggest(row)
+            return mapping.symbol != nil && mapping.quantity != nil
+        }) ?? trimmed.firstIndex(where: { $0.contains { !$0.isEmpty } }) else {
+            throw Issue(message: "The file has no rows.")
+        }
+        let header = trimmed[headerIndex]
+        let named = header.filter { !$0.isEmpty }.map { $0.lowercased() }
+        guard header.count >= 2, Set(named).count == named.count else {
+            throw Issue(message: "The header row repeats a column name.")
+        }
+        let body = Array(trimmed[(headerIndex + 1)...]), bodyLines = Array(lines[(headerIndex + 1)...])
+        guard !body.isEmpty else { throw Issue(message: "Add at least one holding below the header.") }
+        return Table(header: header, rows: body, lines: bodyLines)
+    }
+
+    // MARK: Suggested columns
+
+    private static func normalized(_ name: String) -> String {
+        name.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+    }
+
+    /// Exact recognizable column names only. A price or market value column is never suggested as cost.
+    static func suggest(_ header: [String]) -> Mapping {
+        func column(_ names: [String]) -> Int? {
+            let wanted = Set(names.map(normalized))
+            return header.firstIndex { wanted.contains(normalized($0)) }
+        }
+        var mapping = Mapping()
+        mapping.symbol = column(["Symbol", "Ticker", "Ticker Symbol"])
+        mapping.quantity = column(["Quantity", "Shares", "Share Quantity", "Qty"])
+        if let average = column(["Average Cost", "Average Cost Basis", "Avg Cost", "Cost Basis Per Share", "Average Cost Per Share", "Cost Per Share"]) {
+            mapping.cost = average; mapping.costMode = .perShare
+        } else if let total = column(["Total Cost Basis", "Cost Basis Total", "Cost Basis"]) {
+            mapping.cost = total; mapping.costMode = .totalBasis
+        }
+        mapping.currency = column(["Currency", "Currency Code"])
+        mapping.account = column(["Account", "Account Name", "Account Number", "Account Name/Number"])
+        return mapping
+    }
+
+    /// Headers that describe a transaction history rather than holdings.
+    private static let transactionHeaders: Set<String> = ["action", "transactiontype", "transcode", "activitytype", "activity",
+                                                         "transaction", "tradedate", "settledate", "settlementdate"]
+    /// Headers that must never be read as a cost basis.
+    private static let priceHeaders = ["lastprice", "currentprice", "price", "marketvalue", "currentvalue", "lastpricechange", "todaysgainlossdollar"]
+
+    /// Distinct source accounts in the mapped account column, in file order.
+    static func accounts(_ table: Table, mapping: Mapping) -> [String] {
+        guard let column = mapping.account else { return [] }
+        var seen = Set<String>()
+        return table.rows.compactMap { row in
+            guard column < row.count, !row[column].isEmpty, seen.insert(row[column]).inserted else { return nil }
+            return row[column]
+        }
+    }
+
+    // MARK: Values
+
+    private static let posix = Locale(identifier: "en_US_POSIX")
+
+    /// A plain decimal, optionally with a leading "$" and comma thousands groups ("1,234.5"). A decimal comma,
+    /// spaces inside digits, a sign or parentheses are ambiguous or impossible here and are refused.
+    static func amount(_ raw: String) -> Decimal? {
+        var text = raw.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("$") { text.removeFirst() }
+        guard text.range(of: #"\A(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,12})?\z"#, options: .regularExpression) != nil else { return nil }
+        return Decimal(string: text.replacingOccurrences(of: ",", with: ""), locale: posix)
+    }
+
+    /// A row that is a subtotal, cash sweep, pending activity or other non-holding line.
+    private static func nonHolding(_ symbol: String) -> Bool {
+        let value = symbol.lowercased()
+        return value.isEmpty || value.contains("total") || value.contains("pending") || value.contains("cash")
+            || value.hasSuffix("**") || value.contains(" ")
+    }
+
+    // MARK: Decode
+
+    static func decode(_ table: Table, mapping: Mapping, directory: [ResearchCompany]) throws -> Result {
+        let names = table.header.map(normalized)
+        if names.contains(where: transactionHeaders.contains) {
+            throw Issue(message: "This looks like a transaction history, not a holdings list. Export your current positions instead.")
+        }
+        guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity, let costColumn = mapping.cost else {
+            throw Issue(message: "Choose the ticker, quantity and cost columns.")
+        }
+        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account].compactMap { $0 }
+        guard used.allSatisfy({ $0 >= 0 && $0 < table.header.count }), Set(used).count == used.count else {
+            throw Issue(message: "Each Kea field needs a different column.")
+        }
+        guard !priceHeaders.contains(names[costColumn]) else {
+            throw Issue(message: "\(table.header[costColumn]) is a price or value, not what you paid. Choose a cost basis column.")
+        }
+        if mapping.currency == nil {
+            guard let fallback = mapping.defaultCurrency, PortfolioPosition.currencies.contains(fallback) else {
+                throw Issue(message: "Choose the currency for this file, since it has no currency column.")
+            }
+        }
+        let accounts = accounts(table, mapping: mapping)
+        if accounts.count > 1 && !(mapping.accountFilter.map(accounts.contains) ?? false) {
+            throw Issue(message: "This file has \(accounts.count) accounts. Choose one account to import.")
+        }
+        let valid = Set(directory.map(\.symbol))
+        var positions: [PortfolioPosition] = [], unknown: [String] = [], seen = Set<String>(), skipped = 0, otherAccounts = 0
+        for (offset, row) in table.rows.enumerated() {
+            let line = table.lines[offset]
+            if row.allSatisfy(\.isEmpty) { skipped += 1; continue }
+            if let column = mapping.account, let filter = mapping.accountFilter, accounts.count > 1 {
+                guard column < row.count, row[column] == filter else { otherAccounts += 1; continue }
+            }
+            let symbol = symbolColumn < row.count ? row[symbolColumn].uppercased() : ""
+            if nonHolding(symbol) || !PositionsCSV.safeSymbol(symbol) { skipped += 1; continue }
+            guard row.count == table.header.count else { throw Issue(message: "Line \(line) has \(row.count) columns; the header has \(table.header.count).") }
+            guard valid.contains(symbol) else { unknown.append(symbol); continue }
+            guard seen.insert(symbol).inserted else {
+                throw Issue(message: "Line \(line) repeats \(symbol). Choose one account, or keep one row per ticker.")
+            }
+            guard let shares = amount(row[quantityColumn]), shares > 0, shares <= 1_000_000_000 else {
+                throw Issue(message: "Line \(line) needs a positive share count up to one billion, written with a decimal point.")
+            }
+            guard let rawCost = amount(row[costColumn]) else {
+                throw Issue(message: "Line \(line) needs a cost written with a decimal point, such as 1,234.56.")
+            }
+            var cost = rawCost
+            if mapping.costMode == .totalBasis {
+                var quotient = Decimal(), total = rawCost, units = shares
+                guard NSDecimalDivide(&quotient, &total, &units, .bankers) == .noError else { throw Issue(message: "Line \(line) has a cost that can’t be divided by its shares.") }
+                var rounded = Decimal()
+                NSDecimalRound(&rounded, &quotient, 8, .bankers)
+                cost = rounded
+            }
+            guard cost <= 1_000_000_000 else { throw Issue(message: "Line \(line) needs an average cost from zero to one billion.") }
+            let currency = mapping.currency.map { row[$0].uppercased() } ?? mapping.defaultCurrency ?? ""
+            guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
+            positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency))
+        }
+        guard !positions.isEmpty || !unknown.isEmpty else { throw Issue(message: "No holdings were found in the chosen columns.") }
+        return Result(positions: positions, unknown: Array(Set(unknown)).sorted(), skipped: skipped, otherAccounts: otherAccounts)
+    }
+
+    /// True when the file uses Kea's own header, which keeps the strict `PositionsCSV` round trip.
+    static func isKeaFormat(_ data: Data) -> Bool {
+        guard var text = String(data: data.prefix(256), encoding: .utf8) ?? String(data: data, encoding: .utf8) else { return false }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        let first = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).first.map(String.init) ?? ""
+        return first.replacingOccurrences(of: "\"", with: "") == PositionsCSV.header
+    }
+}
+
 struct NamedPortfolio: Codable, Equatable, Identifiable {
     let id: String
     var name: String
@@ -257,6 +487,11 @@ struct PositionBook {
         fileprivate let revision: Data?
         let rows: [PortfolioPosition]
         let previous: [String: PortfolioPosition]
+        /// Mapped files only: unsupported tickers, left-out non-holding rows, other accounts, the chosen account.
+        var unknown: [String] = []
+        var skipped = 0
+        var otherAccounts = 0
+        var account: String? = nil
         var adds: Int { rows.filter { previous[$0.symbol] == nil }.count }
     }
     func review(_ bytes: Data, directory: [ResearchCompany]) throws -> ImportReview {
@@ -271,6 +506,24 @@ struct PositionBook {
         return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
                             previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }))
     }
+    /// The same review for a holdings export mapped to Kea's columns. Supported tickers and saved SEC listings only;
+    /// unknown holdings are counted, never invented. Opening or rejecting a file changes nothing.
+    func review(mapped table: HoldingsCSVMapping.Table, mapping: HoldingsCSVMapping.Mapping, directory: [ResearchCompany]) throws -> ImportReview {
+        guard !loadError, let portfolio = portfolios.first(where: { $0.id == activeID }) else { throw Failure.invalid }
+        let retained = Dictionary(uniqueKeysWithValues: portfolio.positions.compactMap { row in row.listing.map { (row.symbol, $0) } })
+        let known = directory + retained.values.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
+        let result = try HoldingsCSVMapping.decode(table, mapping: mapping, directory: known)
+        let rows = result.positions.map { row -> PortfolioPosition in
+            var value = row
+            value.listing = retained[row.symbol]
+            return value
+        }
+        return ImportReview(portfolioID: activeID, portfolioName: portfolio.name, revision: revision, rows: rows,
+                            previous: Dictionary(uniqueKeysWithValues: portfolio.positions.map { ($0.symbol, $0) }),
+                            unknown: result.unknown, skipped: result.skipped, otherAccounts: result.otherAccounts,
+                            account: HoldingsCSVMapping.accounts(table, mapping: mapping).count > 1 ? mapping.accountFilter : nil)
+    }
+
     mutating func confirm(_ review: ImportReview) throws {
         guard activeID == review.portfolioID, revision == review.revision else { throw Failure.changed }
         let incoming = Set(review.rows.map(\.symbol))
@@ -831,6 +1084,14 @@ struct PortfolioPositionsView: View {
     @State private var exporting = false
     @State private var exportDocument: PositionsCSVDocument?
     @State private var importReview: PositionBook.ImportReview?
+    /// A holdings export in another layout, waiting for the reader's column choices. Nothing is saved meanwhile.
+    @State private var mappingDraft: MappingDraft?
+
+    private struct MappingDraft: Identifiable {
+        let id = UUID()
+        let table: HoldingsCSVMapping.Table
+        let book: PositionBook
+    }
     @State private var formatVisible = false
     @State private var transferMessage: String?
     @State private var deleting: PortfolioPosition?
@@ -1001,7 +1262,12 @@ struct PortfolioPositionsView: View {
             do {
                 let url = try response.get()
                 let bytes = try readCSV(url)
-                importReview = try csvTarget.review(bytes, directory: store.companies)
+                if HoldingsCSVMapping.isKeaFormat(bytes) {
+                    importReview = try csvTarget.review(bytes, directory: store.companies)
+                } else {
+                    // Another layout: map its columns first. The strict Kea round trip is unchanged.
+                    mappingDraft = MappingDraft(table: try HoldingsCSVMapping.parse(bytes), book: csvTarget)
+                }
                 transferMessage = nil
             } catch let failure as PositionsCSV.Issue { transferMessage = failure.message }
             catch let failure as CocoaError where failure.code == .userCancelled { }
@@ -1014,12 +1280,33 @@ struct PortfolioPositionsView: View {
                 transferMessage = "Couldn’t export positions. Choose another location in Files."
             }
         }
+        .sheet(item: $mappingDraft) { draft in
+            HoldingsMappingSheet(table: draft.table, book: draft.book, directory: store.companies) { review in
+                mappingDraft = nil
+                importReview = review
+            }
+        }
         .sheet(item: $importReview) { review in
             NavigationStack {
                 List {
                     Section {
                         Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
                         Text("Other positions stay in this portfolio.").font(.footnote).foregroundStyle(Palette.muted)
+                        if let account = review.account {
+                            Text("From account \(account) only.").font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        if !review.unknown.isEmpty {
+                            Text("\(review.unknown.count == 1 ? "1 holding isn’t" : "\(review.unknown.count) holdings aren’t") in Kea’s company list and won’t be imported: \(review.unknown.joined(separator: ", ")). Add each from Companies → SEC search, then import again.")
+                                .font(.footnote).foregroundStyle(Palette.caution)
+                        }
+                        if review.skipped > 0 {
+                            Text("\(review.skipped) total, cash or blank \(review.skipped == 1 ? "row was" : "rows were") left out.")
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        if review.otherAccounts > 0 {
+                            Text("\(review.otherAccounts) \(review.otherAccounts == 1 ? "row" : "rows") from other accounts \(review.otherAccounts == 1 ? "was" : "were") left out.")
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
                     } header: { Text(review.portfolioName) }
                     ForEach(review.rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
@@ -1035,7 +1322,7 @@ struct PortfolioPositionsView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { importReview = nil } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Confirm import") {
-                            guard !isSample else { importReview = nil; return }
+                            guard !isSample, !review.rows.isEmpty else { importReview = nil; return }
                             do {
                                 try book.confirm(review)
                                 transferMessage = "Imported \(review.rows.count) positions into \(review.portfolioName)."
@@ -1397,6 +1684,88 @@ struct PortfolioPositionsView: View {
         }
         let holdings = matches.values.map { HeldSECListing(symbol: $0.symbol, exchange: $0.exchange) }.sorted { $0.id < $1.id }
         return (holdings, matches.mapValues(\.cik))
+    }
+}
+
+/// Map another holdings export's columns to Kea's ticker, quantity, cost and currency. Suggestions come only from
+/// exact recognizable names; every choice is editable. Cancel commits nothing.
+private struct HoldingsMappingSheet: View {
+    let table: HoldingsCSVMapping.Table
+    let book: PositionBook
+    let directory: [ResearchCompany]
+    let onReview: (PositionBook.ImportReview) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var mapping: HoldingsCSVMapping.Mapping
+    @State private var issue: String?
+
+    init(table: HoldingsCSVMapping.Table, book: PositionBook, directory: [ResearchCompany], onReview: @escaping (PositionBook.ImportReview) -> Void) {
+        self.table = table
+        self.book = book
+        self.directory = directory
+        self.onReview = onReview
+        _mapping = State(initialValue: HoldingsCSVMapping.suggest(table.header))
+    }
+
+    var body: some View {
+        let accounts = HoldingsCSVMapping.accounts(table, mapping: mapping)
+        NavigationStack {
+            Form {
+                Section {
+                    column("Ticker", selection: $mapping.symbol, optional: false)
+                    column("Quantity", selection: $mapping.quantity, optional: false)
+                    column("Cost", selection: $mapping.cost, optional: false)
+                    Picker("Cost means", selection: $mapping.costMode) {
+                        ForEach(HoldingsCSVMapping.CostMode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    column("Currency", selection: $mapping.currency, optional: true)
+                    column("Account", selection: $mapping.account, optional: true)
+                } header: { Text("Columns in this file") } footer: {
+                    Text("Kea reads the ticker, quantity and what you paid. Prices and market values in the file are ignored. Holdings must already be in Kea’s company list.")
+                }
+                if mapping.currency == nil {
+                    Section("Currency for this file") {
+                        Picker("Currency", selection: $mapping.defaultCurrency) {
+                            Text("Choose").tag(String?.none)
+                            ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag(String?.some($0)) }
+                        }
+                    }
+                }
+                if accounts.count > 1 {
+                    Section("Account to import") {
+                        Picker("Account", selection: $mapping.accountFilter) {
+                            Text("Choose one").tag(String?.none)
+                            ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
+                        }
+                        Text("One account per import, so the same stock in two accounts isn’t combined.").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                if let issue {
+                    Section { Text(issue).foregroundStyle(Palette.caution) }
+                }
+            }
+            .navigationTitle("Map columns").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Review") {
+                        do { onReview(try book.review(mapped: table, mapping: mapping, directory: directory)) }
+                        catch let failure as PositionsCSV.Issue { issue = failure.message }
+                        catch { issue = "The portfolio couldn’t be read. Reopen Portfolio and try again." }
+                    }
+                    .accessibilityIdentifier("portfolio.csv.mapping.review")
+                }
+            }
+            .onChange(of: mapping) { _, _ in issue = nil }
+        }
+    }
+
+    private func column(_ title: String, selection: Binding<Int?>, optional: Bool) -> some View {
+        Picker(title, selection: selection) {
+            Text(optional ? "None" : "Choose").tag(Int?.none)
+            ForEach(Array(table.header.enumerated()), id: \.offset) { index, name in
+                Text(name.isEmpty ? "Column \(index + 1)" : name).tag(Int?.some(index))
+            }
+        }
     }
 }
 
