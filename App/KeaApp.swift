@@ -263,6 +263,18 @@ final class AppRouter: ObservableObject {
         }
     }
 
+    func switchListing(to listing: SECListing, from current: SECListing, in tab: AppTab) {
+        guard listing.valid, current.id != listing.id else { return }
+        let path = path(for: tab)
+        switch self[keyPath: path].last {
+        case .secListing(let shown)?, .includedSECListing(let shown)?:
+            guard shown.id == current.id else { return }
+            self[keyPath: path][self[keyPath: path].count - 1] = .secListing(listing)
+        default:
+            return
+        }
+    }
+
     private func path(for tab: AppTab) -> ReferenceWritableKeyPath<AppRouter, [Route]> {
         switch tab {
         case .portfolio: \.portfolio
@@ -417,8 +429,8 @@ extension View {
             case .notebook: CompanyNotebookIndexView()
             case .reportedStockScreen: ReportedStockScreenView(originTab: tab)
             case .reportedIndustryScreen(let code): ReportedStockScreenView(originTab: tab, startingIndustry: code).id(code)
-            case .secListing(let listing): SECListingView(listing: listing).id(listing)
-            case .includedSECListing(let listing): SECListingView(listing: listing, prefersIncluded: true).id(listing)
+            case .secListing(let listing): SECListingView(listing: listing, originTab: tab).id(listing)
+            case .includedSECListing(let listing): SECListingView(listing: listing, prefersIncluded: true, originTab: tab).id(listing)
             case .includedSECComparison(let listing): IncludedSECComparisonPage(listing: listing).id(listing.id)
             case .includedSECComparisonPair(let first, let second):
                 IncludedSECComparisonPage(listing: first, suggestedPeer: second).id(first.id + "|" + second.id)

@@ -47,6 +47,32 @@ No code from the old analyst is imported. Small provenance or deterministic-math
 The iPhone app opens to Portfolio by default, followed by Today, Companies, Updates and Saved. Each keeps its own navigation history. Company routes carry the ticker, and a Financials link can also select the metric and period. A brief opened from Saved resolves the version the reader kept.
 
 ```mermaid
+flowchart LR
+    App["Kea iPhone app"] --> Portfolio["Portfolio · accounts, holdings and value"]
+    App --> Today["Today · followed stocks and digest"]
+    App --> Companies["Companies · search, screen and compare"]
+    App --> Updates["Updates · filings, earnings and alerts"]
+    App --> Saved["Saved · exact brief versions"]
+    Portfolio --> Company["Company · overview, financials, earnings, valuation"]
+    Today --> Company
+    Companies --> Company
+    Updates --> Evidence["Source reader · exact report and cited figures"]
+    Company --> Evidence
+    Saved --> Evidence
+    Portfolio --> Local["On-device · portfolio CSVs, preferences and saves"]
+    Saved --> Local
+    Company --> Included["Included archive · dated SEC filings and financials"]
+    Companies --> Included
+    Portfolio --> Server["Private HTTPS · brokerage, prices and scoped filings"]
+    Company --> Server
+    Updates --> Server
+    Server --> Sources["SEC and issuer materials · optional brokerage and market adapters"]
+    Server --> Assistant["OpenAI · cited answers and private briefs"]
+```
+
+### Detailed route map
+
+```mermaid
 flowchart TD
     Root["ResearchRootView · AppRouter"] --> Today["Today"]
     Root --> PortfolioHome["Portfolio · default tab"]
@@ -87,6 +113,9 @@ flowchart TD
     ScreenSnapshot --> Evidence
     ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
     Directory --> IncludedStock
+    Directory --> SearchSEC["Search · immediate included matches and connected SEC listings"]
+    SearchSEC --> IncludedStock
+    SearchSEC --> SECCompany
     Directory --> ETFResearch["ETF research · fund objective, expenses and dated holdings"]
     ETFResearch --> FundSources["Original SEC prospectus and N-PORT · issuer’s newer holding weights"]
     ETFResearch --> IncludedStock
@@ -114,6 +143,9 @@ flowchart TD
     FiledCalendar --> Evidence
     Updates --> FiledCalendar
     IncludedStock --> IncludedPeer["Compare financials · independent annual and quarterly views"]
+    IncludedStock --> SwitchListing["Switch company · peer, followed listing or search"]
+    SECCompany --> SwitchListing
+    SwitchListing --> SearchSEC
     IncludedPeer --> ComparisonGroups["Industry peers · equipment and data-center connectivity groups"]
     ListedHistory --> IncludedPeer
     IncludedPeer --> ScreenIndustry
@@ -163,7 +195,7 @@ flowchart TD
     LinkedPositions --> HoldingDetails
     LinkedPositions --> Hub
     LinkedAccounts --> Hub
-    LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
+    LinkedAccounts --> SearchSEC
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter

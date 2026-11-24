@@ -213,6 +213,8 @@ private struct SECListingSearchSection: View {
     let query: String
     let curated: [ResearchCompany]
     let included: Bool
+    var excluding: String? = nil
+    var choose: ((SECListing) -> Void)? = nil
     @State private var state: SearchState = .searching
     @State private var attempt = 0
 
@@ -226,30 +228,22 @@ private struct SECListingSearchSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if SECListing.validQuery(query) {
-                let funds = FundResearch.localMatches(query)
+                let funds = FundResearch.localMatches(query).filter { $0.id != excluding }
                 let archived = IncludedReportedScreens.listings(matching: query)
                 let listings = visibleListings(archived: archived, funds: funds)
                 let hasMatch = !listings.isEmpty || !funds.isEmpty || curated.contains { $0.matchesDirectoryQuery(query) }
                 if !funds.isEmpty {
                     SectionHeader(title: "Funds")
                     ForEach(funds) { fund in
-                        Button { router.push(.includedSECListing(fund), in: .companies) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(fund.symbol).font(.mono(.headline, weight: .semibold))
-                                    Text(fund.name).font(.kea(.subheadline))
-                                    Text("\(fund.exchange) · ETF").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(RowPressStyle()).accessibilityIdentifier("companies.fund." + fund.id)
+                        ListingNavigationRow(listing: fund, venue: "\(fund.exchange) · ETF") { open(fund) }
+                            .accessibilityIdentifier("companies.fund." + fund.id)
                     }
                 }
                 if !listings.isEmpty {
                     SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
                     ForEach(listings) { listing in
-                        stockRow(listing)
+                        ListingNavigationRow(listing: listing) { open(listing) }
+                            .accessibilityIdentifier("companies.sec." + listing.id)
                         Hairline()
                     }
                 }
@@ -279,36 +273,25 @@ private struct SECListingSearchSection: View {
         // Keep already rendered rows stable while the connected directory adds new matches.
         var seen = Set(funds.map(\.id))
         let combined = (archived + connectedMatches).filter { listing in
-            !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
+            listing.id != excluding
+                && !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
                 && seen.insert(listing.id).inserted
         }
         let exact = query.uppercased()
         return combined.filter { $0.symbol == exact } + combined.filter { $0.symbol != exact }
     }
 
-    private func stockRow(_ listing: SECListing) -> some View {
-        Button {
+    private func open(_ listing: SECListing) {
+        if let choose {
+            choose(listing)
+        } else if FundResearch.matches(listing) != nil {
+            router.push(.includedSECListing(listing), in: .companies)
+        } else if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
             // The official legal name may match a search when the display name does not.
-            if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
-                router.push(.company(local.symbol), in: .companies)
-            } else {
-                router.push(.secListing(listing), in: .companies)
-            }
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(listing.symbol).font(.mono(.headline, weight: .semibold))
-                    Text(listing.name).font(.kea(.subheadline))
-                    Text(listing.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            router.push(.company(local.symbol), in: .companies)
+        } else {
+            router.push(.secListing(listing), in: .companies)
         }
-        .buttonStyle(RowPressStyle())
-        .accessibilityIdentifier("companies.sec." + listing.id)
     }
 
     @ViewBuilder private func listingStatus(hasMatch: Bool) -> some View {
@@ -329,6 +312,29 @@ private struct SECListingSearchSection: View {
         case .found:
             EmptyView()
         }
+    }
+}
+
+private struct ListingNavigationRow: View {
+    let listing: SECListing
+    var venue: String? = nil
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(listing.symbol).font(.mono(.headline, weight: .semibold))
+                    Text(listing.name).font(.kea(.subheadline))
+                    Text(venue ?? listing.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
     }
 }
 
@@ -694,22 +700,120 @@ enum SECListingStatementText {
 struct SECListingView: View {
     let listing: SECListing
     var prefersIncluded = false
+    var originTab: AppTab? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var switcherShown = false
+    @State private var selected: SECListing?
+    @State private var embeddedListing: SECListing?
 
     var body: some View {
+        let current = embeddedListing ?? listing
+        Group {
+            stockPage(current)
+        }
+        .toolbar {
+            if current.valid && store.mode != .demo {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { switcherShown = true } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Switch company")
+                    .accessibilityHint("Current company: \(current.name)")
+                    .accessibilityIdentifier("company.listing.switch")
+                }
+            }
+        }
+        .sheet(isPresented: $switcherShown, onDismiss: switchCompany) {
+            ListingSwitchPicker(current: current) { next in
+                selected = next
+                switcherShown = false
+            }
+        }
+    }
+
+    @ViewBuilder private func stockPage(_ listing: SECListing) -> some View {
         if store.mode != .demo, let fund = FundResearch.matches(listing) {
-            FundResearchView(fund: fund)
-        } else if listing.valid && store.mode != .demo && owner.isConnected && !prefersIncluded {
-            SECListingReader(listing: listing).id(owner.sessionID)
+            FundResearchView(fund: fund).id(listing.id)
+        } else if listing.valid && store.mode != .demo && owner.isConnected && (!prefersIncluded || embeddedListing != nil) {
+            SECListingReader(listing: listing).id("\(owner.sessionID)|\(listing.id)")
         } else if listing.valid && store.mode != .demo,
                   IncludedListedFinancialHistory.history(for: listing) != nil
                     || !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
                     || !IncludedReportedScreens.facts(for: listing, period: .annual).isEmpty {
-            IncludedSECListingReader(listing: listing)
+            IncludedSECListingReader(listing: listing).id(listing.id)
         } else {
             RouteUnavailableView(title: "SEC listing unavailable",
                                  message: "Return to Companies to find a listing on your connected private desk.")
+        }
+    }
+
+    private func switchCompany() {
+        guard let selected else { return }
+        self.selected = nil
+        if let originTab { router.switchListing(to: selected, from: listing, in: originTab) }
+        else { embeddedListing = selected }
+    }
+}
+
+private struct ListingSwitchPicker: View {
+    let current: SECListing
+    let choose: (SECListing) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @AppStorage(IncludedListingWatchlist.storageKey) private var includedFollows = Data()
+    @State private var search = ""
+    private var following = CompanyFollowing()
+
+    var body: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if query.isEmpty {
+                        suggestions
+                    } else {
+                        SECListingSearchSection(query: query, curated: [], included: !following.usesPrivateDesk,
+                                                excluding: current.id, choose: choose)
+                            .id(SECListingSearchSection.Key(session: owner.sessionID, query: query))
+                    }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 8).readableWidth()
+            }
+            .canvasBackground()
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Ticker or company name")
+            .navigationTitle("Switch company").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    @ViewBuilder private var suggestions: some View {
+        let related = SECPeerComparison.suggestedPeers(for: current, in: IncludedListedFinancialHistory.listings)
+        let curated = following.directory.filter { following.followedSymbols.contains($0.symbol) }.flatMap { company in
+            IncludedReportedScreens.exactListings(symbol: company.symbol).filter { $0.cik == company.cik }
+        }
+        var seen = Set([current.id] + (related?.listings.map(\.id) ?? []))
+        let confirmed = (owner.currentListingWatch?.results.map(\.listing) ?? []) + IncludedListingWatchlist.listings(from: includedFollows) + curated
+        let watched = Array(confirmed.filter { $0.valid && seen.insert($0.id).inserted }.prefix(8))
+        if let related { section(related.title, listings: related.listings) }
+        if !watched.isEmpty { section("Following", listings: watched) }
+        if related == nil && watched.isEmpty {
+            Text("Search by ticker or company name to open another listing.")
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func section(_ title: String, listings: [SECListing]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(title: title)
+            ForEach(listings) { listing in
+                ListingNavigationRow(listing: listing) { choose(listing) }
+                    .accessibilityIdentifier("company.switch.pick.\(listing.id)")
+                Hairline()
+            }
         }
     }
 }
