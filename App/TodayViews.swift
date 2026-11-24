@@ -80,7 +80,10 @@ struct TodayView: View {
                     }
                     if showsWatchedCompanies { watchedCompanies }
                     else if store.mode != .demo { includedWatchlist }
-                    if store.mode != .demo { IncludedListingWatchlistSection() }
+                    if store.mode != .demo {
+                        let shown = showsWatchedCompanies ? quotedWatchlist : includedWatchlistReports.map(\.0)
+                        FollowedListingWatchlistSection(known: shown, refresh: filingRefresh)
+                    }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
@@ -270,11 +273,15 @@ struct TodayView: View {
         .padding(.top, 12)
     }
 
-    @ViewBuilder private var includedWatchlist: some View {
+    private var includedWatchlistReports: [(ResearchCompany, WatchlistRevenue)] {
         let now = Date()
-        let reported = store.companies.filter { store.isFollowing($0.symbol) }.compactMap { company in
+        return store.companies.filter { store.isFollowing($0.symbol) }.compactMap { company in
             WatchlistRevenue.included(for: company, now: now).map { (company, $0) }
         }
+    }
+
+    @ViewBuilder private var includedWatchlist: some View {
+        let reported = includedWatchlistReports
         if !reported.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHeader(title: "Followed companies")
@@ -308,53 +315,131 @@ struct TodayView: View {
     }
 }
 
-private struct IncludedListingWatchlistSection: View {
+private struct FollowedListingWatchlistSection: View {
+    let known: [ResearchCompany]
+    let refresh: Int
     @AppStorage(IncludedListingWatchlist.storageKey) private var data = Data()
     @Environment(\.locale) private var locale
+    @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @State private var lastRefresh = 0
+    @State private var removing: Set<String> = []
+    @State private var failure: String?
+
+    private struct Request: Equatable {
+        let session: UUID
+        let refresh: Int
+    }
+
+    private var request: Request? {
+        owner.isConnected ? .init(session: owner.sessionID, refresh: refresh) : nil
+    }
 
     var body: some View {
-        let listings = IncludedListingWatchlist.listings(from: data)
-        if !listings.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                SectionHeader(title: "Followed on this iPhone", detail: "Financials from Kea’s dated SEC archive")
-                ForEach(listings) { listing in
-                    HStack {
-                        Button { router.push(.secListing(listing), in: .today) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(listing.symbol) · \(listing.exchange)")
-                                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                                    Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                                    if let fact = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
-                                        ?? IncludedReportedScreens.latestFact(for: listing, period: .annual),
-                                       let revenue = fact.result.reportedRevenue {
-                                        let amount = revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
-                                        Text("\(fact.result.unit) \(amount) revenue · \(ResearchDate.display(fact.result.periodEnd))")
-                                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 48, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .buttonStyle(RowPressStyle())
-                        .accessibilityIdentifier("today.includedWatch.\(listing.id)")
-                        Menu {
-                            Button("Remove from watchlist", role: .destructive) {
-                                if let next = IncludedListingWatchlist.setting(listing, followed: false, in: data) { data = next }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Manage \(listing.symbol)")
+        let receipt = owner.currentListingWatch
+        let primary = Set(known.map { "\($0.cik):\($0.symbol)" })
+        let connected = (receipt?.results ?? []).map(\.listing)
+        var seen = Set<String>()
+        let listings = (IncludedListingWatchlist.listings(from: data) + connected).filter {
+            !primary.contains("\($0.cik):\($0.symbol)") && seen.insert($0.id).inserted
+        }
+        Group {
+            if !listings.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeader(title: "Followed stocks")
+                    ForEach(listings) { listing in
+                        row(listing, watched: receipt?.entry(for: listing))
+                        Hairline()
                     }
-                    Hairline()
+                    if let failure {
+                        Text(failure).font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .padding(.top, 12)
             }
-            .padding(.top, 12)
+        }
+        .task(id: request) {
+            guard let request, lastRefresh != request.refresh || (receipt == nil && !owner.listingWatchUnsupported) else { return }
+            lastRefresh = request.refresh
+            _ = try? await owner.readListingWatch()
+        }
+        .onChange(of: owner.sessionID) { _, _ in failure = nil }
+    }
+
+    private func row(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?) -> some View {
+        HStack {
+            Button { router.push(.secListing(listing), in: .today) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(listing.symbol) · \(listing.exchange)")
+                            .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                        Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                        if let report = financialLine(listing, watched: watched) {
+                            Text(report).font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 48, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier(watched == nil ? "today.includedWatch.\(listing.id)" : "today.followedStock.\(listing.id)")
+            Menu {
+                Button("Remove from watchlist", role: .destructive) {
+                    Task { await remove(listing, remote: watched != nil) }
+                }
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(removing.contains(listing.id))
+            .accessibilityLabel("Manage \(listing.symbol)")
+        }
+    }
+
+    private func financialLine(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?) -> String? {
+        let now = Date()
+        let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
+        if let newest = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd,
+                                                      checked: watched?.verifiedEarningsRelease(now: now), now: now) {
+            let revenue = newest.revenue
+            let value = revenue.current.amountMillions * 1_000_000
+            return reported(value, currency: revenue.currency, periodEnd: revenue.current.periodEnd)
+        }
+        if let fact = quarterly ?? IncludedReportedScreens.latestFact(for: listing, period: .annual),
+           let revenue = fact.result.reportedRevenue {
+            return reported(revenue, currency: fact.result.unit, periodEnd: fact.result.periodEnd)
+        }
+        return watched?.filings.max(by: { ($0.filedAt, $0.accession) < ($1.filedAt, $1.accession) }).map {
+            "\($0.form) filed \(ResearchDate.display($0.filedAt))"
+        }
+    }
+
+    private func reported(_ value: Decimal, currency: String?, periodEnd: String) -> String {
+        let amount = value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+        let unit = currency.map { "\($0) " } ?? ""
+        return "\(unit)\(amount) revenue · \(ResearchDate.display(periodEnd))"
+    }
+
+    @MainActor private func remove(_ listing: SECListing, remote: Bool) async {
+        guard removing.insert(listing.id).inserted else { return }
+        defer { removing.remove(listing.id) }
+        failure = nil
+        if remote {
+            do {
+                _ = try await owner.setListingFollowed(listing, followed: false)
+            } catch is CancellationError {
+                return
+            } catch {
+                failure = "Couldn’t remove \(listing.symbol). Try again."
+                return
+            }
+        }
+        if let next = IncludedListingWatchlist.setting(listing, followed: false, in: data) {
+            data = next
         }
     }
 }
