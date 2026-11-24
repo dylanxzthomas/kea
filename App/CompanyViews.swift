@@ -1703,6 +1703,10 @@ struct CompanyHub: View {
     @State private var comparedFinancials: (ticker: String, period: FinancialHistorySelection.Period)?
     @State private var portfolioShown = false
     @State private var portfolioCompany: String?
+    /// Whether this company's market section is showing a price, so it can lead the Overview.
+    @State private var marketPriced: (symbol: String, priced: Bool)?
+    /// Bumped by the identity's "How it makes money" link; the scroll reader moves to About.
+    @State private var aboutRequest = 0
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
@@ -1759,6 +1763,9 @@ struct CompanyHub: View {
             }
             .onChange(of: tab) { _, _ in
                 proxy.scrollTo(ScrollTarget.identity, anchor: .top)
+            }
+            .onChange(of: aboutRequest) { _, _ in
+                withMotion(reduceMotion: reduceMotion) { proxy.scrollTo(ScrollTarget.about, anchor: UnitPoint(x: 0, y: 0.12)) }
             }
         }
         .overviewBackground(tab == .overview)
@@ -1818,6 +1825,23 @@ struct CompanyHub: View {
                 }
                 if isDemo {
                     SampleModeLabel(title: "Sample · fictional", detail: "The business profile, figures and readings here describe an imaginary company placed under \(company.symbol) to show what full coverage will look like. Nothing here is about \(company.name).")
+                }
+            }
+            // What this company is, before any number: the profile's one sentence, with its business model a tap away.
+            if tab == .overview, !isDemo, let profile = CompanyAboutProfile.lookup(company) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.whatItDoes)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.ink.opacity(0.86))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        withMotion(reduceMotion: reduceMotion) { aboutRequest &+= 1 }
+                    } label: {
+                        Label("How it makes money", systemImage: "arrow.down")
+                            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("company.overview.about")
                 }
             }
         }
@@ -1991,46 +2015,14 @@ struct CompanyHub: View {
     }
 
     @ViewBuilder private func overview(openAbout: @escaping () -> Void) -> some View {
-        // The verified reported figure leads when there is one; it renders nothing otherwise.
-        if !isDemo {
-            CompanyLatestReportSection(company: company) { quarterly in
-                financialSelection = FinancialHistorySelection(period: quarterly ? .quarterly : .annual, metric: .revenue)
-                withMotion(reduceMotion: reduceMotion) { tab = .financials }
-            }
-            if company.symbol == "TSM", company.cik == "0001046179" {
-                CompanyMonthlyReportSection()
-            }
-        }
-        CompanyMarketSection(company: company, isSample: isDemo,
-                             nextAction: isDemo || company.cik.isEmpty ? nil
-                                : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
-                                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
-                                })
-        if !isDemo, let profile = CompanyAboutProfile.lookup(company) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(profile.whatItDoes)
-                    .font(.kea(.subheadline))
-                    .foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: openAbout) {
-                    Label("How it makes money", systemImage: "arrow.down")
-                        .font(.kea(.subheadline, weight: .semibold))
-                        .foregroundStyle(Palette.focus)
-                        .frame(minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("company.overview.about")
-            }
-        }
-        Button("\(company.symbol) price alerts") {
-            router.push(.priceAlerts(symbol: company.symbol), in: originTab)
-        }.buttonStyle(SecondaryButtonStyle())
-        if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-            Button("Add to portfolio") { portfolioShown = true }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("company.addToPortfolio")
-        }
+        // One lead. A live price chart leads when there is one, with the verified report as a compact
+        // card beneath it; without a price the verified report leads on the brand field.
+        // The market section keeps one position, so a price that arrives never rebuilds it; only the report moves.
+        let priceLeads = marketPriced?.symbol == company.symbol && marketPriced?.priced == true
+        if !priceLeads { latestReport(lead: true) }
+        market
+        if priceLeads { latestReport(lead: false) }
+        overviewActions
         if isDemo {
             business
             latestPreview
@@ -2058,6 +2050,52 @@ struct CompanyHub: View {
             if !briefs.isEmpty { readings }
         }
         coverageLine
+    }
+
+    @ViewBuilder private func latestReport(lead: Bool) -> some View {
+        if !isDemo {
+            CompanyLatestReportSection(company: company, lead: lead) { quarterly in
+                financialSelection = FinancialHistorySelection(period: quarterly ? .quarterly : .annual, metric: .revenue)
+                withMotion(reduceMotion: reduceMotion) { tab = .financials }
+            }
+            if company.symbol == "TSM", company.cik == "0001046179" {
+                CompanyMonthlyReportSection()
+            }
+        }
+    }
+
+    private var market: some View {
+        CompanyMarketSection(company: company, isSample: isDemo,
+                             nextAction: isDemo || company.cik.isEmpty ? nil
+                                : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
+                                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
+                                },
+                             onPriced: { priced in
+                                 guard marketPriced?.symbol != company.symbol || marketPriced?.priced != priced else { return }
+                                 withMotion(reduceMotion: reduceMotion) { marketPriced = (company.symbol, priced) }
+                             })
+    }
+
+    /// Next steps as compact cards: the same destinations as before, one swipe instead of stacked buttons.
+    private var overviewActions: some View {
+        KeaGlanceRail {
+            if !isDemo && !company.cik.isEmpty {
+                KeaGlanceCard(title: "Financials", detail: "Reported statements by period", symbol: "chart.bar.xaxis") {
+                    withMotion(reduceMotion: reduceMotion) { tab = .financials }
+                }
+                .accessibilityIdentifier("company.overview.financials")
+            }
+            KeaGlanceCard(title: "Price alerts", detail: "Targets for \(company.symbol)", symbol: "bell") {
+                router.push(.priceAlerts(symbol: company.symbol), in: originTab)
+            }
+            .accessibilityIdentifier("company.priceAlerts")
+            if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
+                KeaGlanceCard(title: "Add to portfolio", detail: "Track shares you own", symbol: "plus.circle") { portfolioShown = true }
+                    .accessibilityIdentifier("company.addToPortfolio")
+            }
+            KeaGlanceCard(title: "Compare", detail: "Reported figures side by side", symbol: "square.split.2x1") { comparisonShown = true }
+                .accessibilityIdentifier("company.overview.compare")
+        }
     }
 
     private func openPortfolioCompany() {

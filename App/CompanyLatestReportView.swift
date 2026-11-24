@@ -7,7 +7,11 @@ struct CompanyLatestReportSection: View {
     @Environment(\.locale) private var locale
 
     let company: ResearchCompany
+    /// The Overview's lead when no price leads: the brand field and one large Light figure.
+    /// Otherwise a compact card under the price, so the screen keeps one focal figure.
+    var lead = true
     let openFinancials: (_ quarterly: Bool) -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var leadSize: CGFloat = 48
 
     private struct Request: Equatable {
         let symbol: String
@@ -48,6 +52,8 @@ struct CompanyLatestReportSection: View {
         }
     }
 
+    private var figureFont: Font { lead ? .display(size: leadSize, weight: .light) : .display(.title3, weight: .regular) }
+
     private var includedReport: CompanyLatestReport? {
         CompanyLatestReport.includedSupplemental(for: company)
             ?? IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
@@ -63,7 +69,7 @@ struct CompanyLatestReportSection: View {
             if included { IncludedSECSourceLabel() }
             Text("Earnings release revenue").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
-                .font(.display(.title, weight: .light)).accessibilityLabel(Text("\(amount), \(units)"))
+                .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("\(change) year over year").font(.kea(.footnote, weight: .medium))
@@ -82,7 +88,7 @@ struct CompanyLatestReportSection: View {
             CompactSECFilingLink(title: "SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
-        .padding(14).background { FilingPreviewSurface(featured: true) }
+        .modifier(ReportSurface(lead: lead))
     }
 
     private func content(_ report: CompanyLatestReport, included: Bool = false) -> some View {
@@ -102,7 +108,7 @@ struct CompanyLatestReportSection: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
                         FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
-                            .font(.display(.title, weight: .light)).accessibilityLabel(Text("\(amount) \(report.currency)"))
+                            .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
                         Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         if let changeText {
@@ -152,7 +158,7 @@ struct CompanyLatestReportSection: View {
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
             CompactSECFilingLink(title: title, url: report.current.filingURL)
         }
-        .padding(14).background { FilingPreviewSurface(featured: true) }
+        .modifier(ReportSurface(lead: lead))
     }
 
     private func operatingMargin(_ margin: CompanyLatestReport.OperatingMargin, context: String) -> some View {
@@ -257,6 +263,18 @@ extension OwnerResearchStore {
 }
 
 /// A separate company Overview section for the issuer's same-month sales release.
+/// The lead sits on the shared brand field; the compact card on the quiet filing surface.
+private struct ReportSurface: ViewModifier {
+    let lead: Bool
+    func body(content: Content) -> some View {
+        if lead {
+            content.padding(20).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+        } else {
+            content.padding(14).background { FilingPreviewSurface(featured: false) }
+        }
+    }
+}
+
 struct CompanyMonthlyReportSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var result: (session: UUID, latest: OwnerFilingWatch.VerifiedMonthlyRevenue, history: [OwnerFilingWatch.VerifiedMonthlyRevenue])?

@@ -85,12 +85,17 @@ struct CompanyMarketSection: View {
         case listing(CompanyMarketSource?)
     }
 
-    init(company: ResearchCompany, isSample: Bool = false, nextAction: MarketNextAction? = nil) {
+    /// Told whether a price chart is showing, so the page can let the price lead or step aside.
+    private var onPriced: ((Bool) -> Void)?
+
+    init(company: ResearchCompany, isSample: Bool = false, nextAction: MarketNextAction? = nil,
+         onPriced: ((Bool) -> Void)? = nil) {
         symbol = company.symbol
         self.isSample = isSample
         self.nextAction = nextAction
         route = .directory
         filingCompany = company
+        self.onPriced = onPriced
     }
 
     /// A wider SEC listing, priced only through its own exact-identity source for the current session.
@@ -208,6 +213,19 @@ struct CompanyMarketSection: View {
         }
         // A new or ended session drops whatever was shown for the previous one.
         .onChange(of: source?.id) { _, _ in if !isSample { result = nil } }
+        .onChange(of: priced, initial: true) { _, value in if let value { onPriced?(value) } }
+    }
+
+    /// Whether a genuine price is showing; nil while the answer isn't known yet, so loading never
+    /// moves the page. Without a feed the answer is a definite no.
+    private var priced: Bool? {
+        if isSample { return phase.map { if case .loaded = $0 { true } else { false } } }
+        guard source != nil else { return false }
+        switch phase {
+        case nil: return nil
+        case .loaded(let snapshot)?: return snapshot.points.count >= 2 || snapshot.price != nil
+        default: return false
+        }
     }
 
     private func priceChart(_ snapshot: MarketSnapshot) -> some View {
@@ -217,8 +235,8 @@ struct CompanyMarketSection: View {
             MarketFilingMarker.visible(in: snapshot, company: filingCompany, items: filings.items)
         } else { [] }
         return VStack(alignment: .leading, spacing: 12) {
-            MarketPriceChart(snapshot: snapshot, comparison: comparison, filingMarkers: markers)
-            rangePicker
+            // The range sits directly under the line it changes.
+            MarketPriceChart(snapshot: snapshot, comparison: comparison, filingMarkers: markers, ranges: AnyView(rangePicker))
             if !markers.isEmpty { filingLinks(markers) }
             if benchmarkCanLoad, snapshot.points.count >= 2 {
                 Button {
@@ -376,6 +394,7 @@ private struct MarketPriceChart: View {
     let snapshot: MarketSnapshot
     let comparison: MarketBenchmark?
     let filingMarkers: [MarketFilingMarker]
+    var ranges: AnyView? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var priceSize: CGFloat = 46
     @State private var scrubDate: Date?
@@ -398,13 +417,16 @@ private struct MarketPriceChart: View {
             if let comparison {
                 MarketBenchmarkChart(comparison: comparison, ticker: snapshot.ticker, range: snapshot.range)
                     .id(snapshot.ticker + snapshot.range.rawValue)
+                ranges
             } else if points.count >= 2 {
                 chart
+                ranges
                 if let change = snapshot.chartChangePercent, let first = points.first, let last = points.last {
                     chartChange(change, from: first.time, through: last.time)
                 }
             } else {
                 Text("No \(snapshot.range.spoken) chart from this feed.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                ranges
             }
         }
         .onChange(of: comparison != nil) { _, _ in
@@ -493,7 +515,7 @@ private struct MarketPriceChart: View {
         return Chart {
             ForEach(points) { point in
                 AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))
-                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.22), MarketTint.line.opacity(0)],
+                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.32), MarketTint.line.opacity(0.06), MarketTint.line.opacity(0)],
                                                     startPoint: .top, endPoint: .bottom))
             }
             ForEach(filingMarkers) { marker in
@@ -505,6 +527,10 @@ private struct MarketPriceChart: View {
             // "up to here". Two series share the selected point, so the line stays continuous.
             ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                 if split.map({ index <= $0 }) ?? true {
+                    // A soft halo under the line (the Cosmos board's glowing charts); decoration only.
+                    LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "glow"))
+                        .foregroundStyle(MarketTint.line.opacity(0.16))
+                        .lineStyle(StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "through"))
                         .foregroundStyle(MarketTint.line)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
