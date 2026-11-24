@@ -1,5 +1,65 @@
 import SwiftUI
 
+// BEGIN FOUNDATION READER LEAD
+/// What the reader's first view puts on the brand field. Selection only: the title, finding,
+/// figures and evidence are shown exactly as supplied, never rewritten or recomputed.
+enum BriefReaderLead: Equatable {
+    /// A reviewed comparison calculated from cited source figures leads with its exact result.
+    case figure(ResearchComparison)
+    /// Without one, the brief's plain-language finding leads.
+    case finding
+
+    static func lead(_ brief: ResearchBrief) -> BriefReaderLead {
+        guard !brief.isMetadataOnly, let first = brief.comparisons.first else { return .finding }
+        return .figure(first)
+    }
+
+    /// What the finding is, so it is never mistaken for a quotation or for AI interpretation.
+    static func findingLabel(_ brief: ResearchBrief) -> String {
+        if brief.isDemo { return "Fictional finding" }
+        if brief.facts.contains(where: { $0.text == brief.summary }) {
+            return brief.isMetadataOnly ? "Filing field" : "Source statement"
+        }
+        return "Summary"
+    }
+
+    /// Evidence the finding itself cites: listed sources in brief order, then any cited ID the
+    /// brief carries no source record for (the evidence sheet says so when it is opened).
+    static func citedIDs(_ brief: ResearchBrief) -> [String] {
+        let cited = Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))
+        let listed = brief.sources.map(\.id)
+        return listed.filter(cited.contains) + cited.subtracting(listed).sorted()
+    }
+
+    /// The one route beside the finding: the first source it cites, otherwise the brief's first source.
+    static func firstSourceID(_ brief: ResearchBrief) -> String? {
+        citedIDs(brief).first ?? brief.sources.first?.id
+    }
+
+    static func kicker(_ brief: ResearchBrief) -> String {
+        "\(brief.isDemo ? "Fictional sample" : brief.kindLabel) · \(brief.symbol)"
+    }
+
+    /// Counts of what is supplied, never a judgment: "4 source statements · 3 sources".
+    static func evidenceLine(_ brief: ResearchBrief) -> String? {
+        guard !brief.sources.isEmpty else { return nil }
+        let noun = brief.isDemo ? "fictional statement" : (brief.isMetadataOnly ? "filing field" : "source statement")
+        let parts = [brief.facts.isEmpty ? nil : count(brief.facts.count, noun),
+                     count(brief.sources.count, brief.isDemo ? "fictional source" : "source")]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "+12.00" is read as "plus 12.00 percent", not "12.00".
+    static func spokenPercent(_ signed: String) -> String {
+        if signed.hasPrefix("+") { return "plus \(signed.dropFirst()) percent" }
+        if signed.hasPrefix("-") { return "minus \(signed.dropFirst()) percent" }
+        return "\(signed) percent"
+    }
+
+    private static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+}
+// END FOUNDATION READER LEAD
+
 /// Resolves `brief(id)` / `savedBrief(id)` independently of Today's filters.
 struct BriefRouteView: View {
     @EnvironmentObject private var store: ResearchStore
@@ -48,6 +108,8 @@ struct BriefReader: View {
     @State private var showCoverage = false
     /// Watch-next number column grows with Dynamic Type, matching ClaimRow.
     @ScaledMetric(relativeTo: .footnote) private var questionIndexWidth: CGFloat = 16
+    /// The note's one focal figure: Light, anchored, growing with Dynamic Type up to a cap.
+    @ScaledMetric(relativeTo: .largeTitle) private var leadFigureSize: CGFloat = 52
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let factLimit = 4
@@ -57,12 +119,14 @@ struct BriefReader: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 30) {
-                    header.id("top")
-                    if case .saved(let snapshot) = context { savedNote(snapshot).id("saved") }
+                    // First view: the note on the brand field, then its provenance on the canvas.
+                    // A synthetic fixture says so before anything is read.
                     if case .preview(let description) = context {
                         NoticeView(text: "Synthetic contract fixture. \(description)", symbol: "testtube.2", tone: .sample).id("preview")
                     }
-                    lead.id("lead")
+                    note(proxy).id("top")
+                    provenance.id("lead")
+                    if case .saved(let snapshot) = context { savedNote(snapshot).id("saved") }
                     factsSection
                     // Only reviewed, typed comparisons; legacy and metadata briefs carry none, so no empty section.
                     if !brief.comparisons.isEmpty && !brief.isMetadataOnly { comparisonSection.id("comparisons") }
@@ -165,40 +229,167 @@ struct BriefReader: View {
 
     private var viewed: Set<String> { context.isPreview ? [] : store.viewedEvidence(brief.id) }
 
-    // MARK: Header
+    // MARK: First view
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button { router.push(.company(brief.symbol)) } label: {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(brief.companyName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                        Text(brief.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+    /// The morning-note card: company and disclosure date, the headline, the material change
+    /// (an exact calculated figure when the brief has one, otherwise its plain finding), and one
+    /// route to the first source beside it. It sits on the brand field; the reading follows on the canvas.
+    private func note(_ proxy: ScrollViewProxy) -> some View {
+        let lead = BriefReaderLead.lead(brief)
+        return VStack(alignment: .leading, spacing: 14) {
+            // Side by side when it fits; stacked at large text sizes rather than squeezed.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(BriefReaderLead.kicker(brief)).fixedSize()
+                    Spacer(minLength: 8)
+                    Text(ResearchDate.display(brief.publishedAt)).monospacedDigit().fixedSize()
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(BriefReaderLead.kicker(brief))
+                    Text(ResearchDate.display(brief.publishedAt)).monospacedDigit()
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(context.isPreview)
-            .accessibilityLabel("Open \(brief.companyName), \(brief.symbol)")
+            .font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
+            .foregroundStyle(Self.fieldSecondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(brief.isDemo ? "Fictional sample" : brief.kindLabel), \(brief.symbol), published \(ResearchDate.display(brief.publishedAt))")
 
-            Text(brief.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
+            companyLink
+
+            Text(brief.title).font(.display(.title3)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(brief.kindLabel) · Published \(ResearchDate.displayWithTime(brief.publishedAt)) · Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
-                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+            if case .figure(let comparison) = lead { leadFigure(comparison, proxy) }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(BriefReaderLead.findingLabel(brief))
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Self.fieldSecondary)
+                    .accessibilityHidden(true)
+                Text(brief.summary)
+                    .font(lead == .finding ? .display(.title2, weight: .regular) : .kea(.body))
+                    .foregroundStyle(Palette.ink).lineSpacing(lead == .finding ? 4 : 2)
                     .fixedSize(horizontal: false, vertical: true)
-                if !brief.isDemo { CoverageBadge(brief: brief) }
+                    .textSelection(.enabled)
+                    .accessibilityLabel("\(BriefReaderLead.findingLabel(brief)): \(brief.summary)")
             }
 
+            sourceRoute
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+        // A group, so the controls inside keep their own identifiers.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reader.note")
+    }
+
+    private var companyLink: some View {
+        Button { router.push(.company(brief.symbol)) } label: {
+            HStack(spacing: 6) {
+                Text(brief.companyName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Self.fieldSecondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(context.isPreview)
+        .accessibilityLabel("Open \(brief.companyName), \(brief.symbol)")
+    }
+
+    /// One light focal figure: the supplied result string, whole and exact. Inputs, periods and the
+    /// method stay in the comparison section, one tap away.
+    private func leadFigure(_ comparison: ResearchComparison, _ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(comparison.current.metricLabel) · year over year")
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Self.fieldSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                    contextID: "\(numberVersionContext)|lead|\(comparison.id)|\(comparison.result)")
+                    .font(.display(size: min(leadFigureSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Fiscal \(comparison.current.fiscalPeriod) · ended \(ResearchDate.display(comparison.current.periodEnd)) against \(ResearchDate.display(comparison.previous.periodEnd)) · calculated from cited figures")
+                    .font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(comparison.current.metricLabel): \(BriefReaderLead.spokenPercent(comparison.signedResult)) year over year, fiscal \(comparison.current.fiscalPeriod) ended \(ResearchDate.display(comparison.current.periodEnd)) against \(ResearchDate.display(comparison.previous.periodEnd)). Calculated from cited source figures.")
+            Button {
+                withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("comparisons", anchor: .top) }
+            } label: {
+                Label("Source figures and method", systemImage: "arrow.down")
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(KeaField.onField)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Scrolls to both source figures, their periods and the calculation")
+        }
+    }
+
+    /// One compact route to the first source, beside the finding; any other source the finding
+    /// cites keeps its own token. Opens the same evidence sheet as every citation in the brief.
+    @ViewBuilder private var sourceRoute: some View {
+        let cited = BriefReaderLead.citedIDs(brief)
+        if let first = BriefReaderLead.firstSourceID(brief) {
+            let label = brief.evidenceLabels[first] ?? "Source"
+            let title = brief.evidence(first)?.title ?? "Source not included in this brief"
+            let seen = viewed.contains(first)
+            VStack(alignment: .leading, spacing: 8) {
+                Button { evidence = .init(evidenceID: first) } label: {
+                    HStack(spacing: 10) {
+                        Text(label).font(.mono(.footnote, weight: .semibold))
+                        Text(title).font(.kea(.footnote, weight: .semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: seen ? "checkmark" : "arrow.up.right").font(.kea(.caption, weight: .bold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Self.pillInk)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(KeaField.onField, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityLabel("Open source \(label), \(title)\(seen ? ", viewed" : "")")
+                .accessibilityHint("Opens the supporting evidence")
+                .accessibilityIdentifier("reader.firstSource")
+
+                let others = cited.filter { $0 != first }
+                if !others.isEmpty || BriefReaderLead.evidenceLine(brief) != nil {
+                    FlowLayout(spacing: 8) {
+                        ForEach(others, id: \.self) { id in
+                            EvidenceToken(id: id, viewed: viewed.contains(id)) { evidence = .init(evidenceID: id) }
+                        }
+                        if let line = BriefReaderLead.evidenceLine(brief) {
+                            Text(line).font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Secondary text on the field: light ink that stays legible over the ice-cyan corner,
+    /// where the gray reading-canvas tone washes out.
+    private static let fieldSecondary = KeaField.onField.opacity(0.78)
+    /// Ink on the light route pill; the field keeps its own dark palette.
+    private static let pillInk = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
+
+    /// Publication, retrieval and coverage, directly under the note.
+    private var provenance: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(brief.kindLabel) · Published \(ResearchDate.displayWithTime(brief.publishedAt)) · Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
             if brief.isDemo {
                 SampleBanner(text: "This scenario describes an imaginary company, not \(brief.companyName). It isn't a report on actual performance, and no real document is cited.")
             } else {
+                CoverageBadge(brief: brief)
                 coverageDisclosure
             }
         }
@@ -244,40 +435,6 @@ struct BriefReader: View {
     }
 
     // MARK: Body
-
-    private var lead: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // A lead that quotes a cited fact is labeled as such. A paraphrased lead (legacy
-            // payloads) is labeled "Summary" so it is never mistaken for a quotation or for
-            // AI interpretation. Samples already carry the Sample banner directly above.
-            if brief.facts.contains(where: { $0.text == brief.summary }) {
-                Text(brief.isMetadataOnly ? "Filing field" : "Source statement")
-                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-            } else if !brief.isDemo {
-                Text("Summary").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                    .accessibilityHint("Summary of this brief. Source statements are listed below with their citations.")
-            }
-            Text(brief.summary).font(.kea(.title3)).foregroundStyle(Palette.ink).lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-            let cited = Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))
-            let sourceIDs = brief.sources.map(\.id).filter(cited.contains) + cited.subtracting(brief.sources.map(\.id)).sorted()
-            if !sourceIDs.isEmpty {
-                FlowLayout(spacing: 8) {
-                    ForEach(sourceIDs, id: \.self) { id in
-                        EvidenceToken(id: id, viewed: viewed.contains(id)) { evidence = .init(evidenceID: id) }
-                    }
-                }
-            } else if let firstSource = brief.sources.first {
-                Button { evidence = .init(evidenceID: firstSource.id) } label: {
-                    Label("Sources in this brief", systemImage: "doc.text.magnifyingglass")
-                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the source material included with this brief")
-            }
-        }
-    }
 
     private var factsSection: some View {
         VStack(alignment: .leading, spacing: 6) { factsContent }
