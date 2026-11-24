@@ -6,17 +6,18 @@ import SwiftUI
 struct PortfolioPosition: Codable, Equatable, Identifiable {
     let symbol: String
     let shares: Decimal
-    let averageCost: Decimal
+    let averageCost: Decimal?
     let currency: String
     var listing: SECListing? = nil
     var id: String { symbol }
     var quoteID: String { listing?.id ?? symbol }
-    var cost: Decimal { shares * averageCost }
+    var cost: Decimal? { averageCost.map { shares * $0 } }
 
     var valid: Bool {
         !symbol.isEmpty && symbol.count <= (listing == nil ? 15 : 20) && symbol == symbol.uppercased()
             && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
-            && shares > 0 && shares <= 1_000_000_000 && averageCost >= 0 && averageCost <= 1_000_000_000
+            && shares > 0 && shares <= 1_000_000_000
+            && (averageCost.map { $0 >= 0 && $0 <= 1_000_000_000 } ?? true)
             && Self.currencies.contains(currency)
     }
 
@@ -26,15 +27,18 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         .init(symbol: "AAPL", shares: 2.5, averageCost: 120, currency: "USD")
     ]
 
-    func valuation(price: Decimal, currency quoteCurrency: String) -> (market: Decimal, change: Decimal)? {
+    func valuation(price: Decimal, currency quoteCurrency: String) -> (market: Decimal, change: Decimal?)? {
         guard quoteCurrency == currency, price > 0 else { return nil }
         let value = shares * price
         guard !value.isNaN else { return nil }
-        return (value, value - cost)
+        return (value, cost.map { value - $0 })
     }
 
     static func costs(_ positions: [Self]) -> [String: Decimal] {
-        positions.reduce(into: [:]) { totals, position in totals[position.currency, default: 0] += position.cost }
+        Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
+            let costs = group.compactMap(\.cost)
+            return costs.count == group.count ? costs.reduce(0, +) : nil
+        }
     }
 
     struct CostAllocation: Identifiable {
@@ -44,30 +48,30 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         var id: String { currency }
 
         func weight(of holding: PortfolioPosition) -> Decimal? {
-            guard holding.currency == currency, total > 0 else { return nil }
-            return holding.cost / total
+            guard holding.currency == currency, total > 0, let cost = holding.cost else { return nil }
+            return cost / total
         }
     }
 
     static func allocations(_ positions: [Self]) -> [CostAllocation] {
         let totals = costs(positions)
         let groups = Dictionary(grouping: positions, by: \.currency)
-        return groups.keys.sorted().map { currency in
+        return totals.keys.sorted().map { currency in
             let holdings = groups[currency, default: []].sorted { lhs, rhs in
-                lhs.cost == rhs.cost ? lhs.symbol < rhs.symbol : lhs.cost > rhs.cost
+                let left = lhs.cost ?? 0, right = rhs.cost ?? 0
+                return left == right ? lhs.symbol < rhs.symbol : left > right
             }
             return CostAllocation(currency: currency, total: totals[currency, default: 0], holdings: holdings)
         }
     }
 
-    /// A portfolio gain is meaningful per currency only once every holding in that
-    /// currency has a usable quote. An unknown return must never become zero.
-    static func gains(_ positions: [Self], quotes: [String: (price: Decimal, currency: String)]) -> [String: Decimal] {
+    /// A complete market value requires a usable quote for every holding in the currency.
+    static func marketValues(_ positions: [Self], quotes: [String: (price: Decimal, currency: String)]) -> [String: Decimal] {
         Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
             var total: Decimal = 0
             for position in group {
                 guard let quote = quotes[position.quoteID], let result = position.valuation(price: quote.price, currency: quote.currency) else { return nil }
-                total += result.change
+                total += result.market
             }
             return total
         }
@@ -107,7 +111,7 @@ enum PositionsCSV {
             guard position.valid, safeSymbol(position.symbol) else {
                 throw Issue(message: "A saved position has an unsupported ticker or value.")
             }
-            var fields = [position.symbol, canonical(position.shares), canonical(position.averageCost), position.currency]
+            var fields = [position.symbol, canonical(position.shares), position.averageCost.map(canonical) ?? "", position.currency]
             if includesListings {
                 fields += [position.listing?.exchange ?? "", position.listing?.cik ?? ""]
             }
@@ -156,7 +160,8 @@ enum PositionsCSV {
             guard let shares = number(cells[1]), shares > 0, shares <= 1_000_000_000 else {
                 throw Issue(message: "Row \(row) needs a positive share count up to one billion. Use a decimal point.")
             }
-            guard let cost = number(cells[2]), cost <= 1_000_000_000 else {
+            let cost = number(cells[2])
+            guard cells[2].isEmpty || cost.map({ $0 <= 1_000_000_000 }) == true else {
                 throw Issue(message: "Row \(row) needs an average cost from zero to one billion. Use a decimal point.")
             }
             guard PortfolioPosition.currencies.contains(cells[3]) else { throw Issue(message: "Row \(row) needs a supported currency code.") }
@@ -354,15 +359,15 @@ enum HoldingsCSVMapping {
         if names.contains(where: transactionHeaders.contains) {
             throw Issue(message: "This looks like a transaction history, not a holdings list. Export your current positions instead.")
         }
-        guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity, let costColumn = mapping.cost else {
-            throw Issue(message: "Choose the ticker, quantity and cost columns.")
+        guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity else {
+            throw Issue(message: "Choose the ticker and quantity columns.")
         }
-        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account, mapping.exchange, mapping.issuer].compactMap { $0 }
+        let used = [symbolColumn, quantityColumn] + [mapping.cost, mapping.currency, mapping.account, mapping.exchange, mapping.issuer].compactMap { $0 }
         guard used.allSatisfy({ $0 >= 0 && $0 < table.header.count }), Set(used).count == used.count else {
             throw Issue(message: "Each Kea field needs a different column.")
         }
-        guard !priceHeaders.contains(names[costColumn]) else {
-            throw Issue(message: "\(table.header[costColumn]) is a price or value, not what you paid. Choose a cost basis column.")
+        if let costColumn = mapping.cost, priceHeaders.contains(names[costColumn]) {
+            throw Issue(message: "\(table.header[costColumn]) is a price or value column. Choose a cost basis column or leave Cost unset.")
         }
         if mapping.currency == nil {
             guard let fallback = mapping.defaultCurrency, PortfolioPosition.currencies.contains(fallback) else {
@@ -425,11 +430,13 @@ enum HoldingsCSVMapping {
             guard let shares = numericField(row[quantityColumn]), shares > 0, shares <= 1_000_000_000 else {
                 throw Issue(message: "Line \(line) needs a positive share count up to one billion, written with a decimal point.")
             }
-            guard let rawCost = numericField(row[costColumn]) else {
+            let costField = mapping.cost.map { row[$0] } ?? ""
+            let rawCost = numericField(costField)
+            guard costField.isEmpty || rawCost != nil else {
                 throw Issue(message: "Line \(line) needs a cost written with a decimal point, such as 1,234.56.")
             }
             var cost = rawCost
-            if mapping.costMode == .totalBasis {
+            if mapping.costMode == .totalBasis, let rawCost {
                 var quotient = Decimal(), total = rawCost, units = shares
                 let division = NSDecimalDivide(&quotient, &total, &units, .bankers)
                 guard division == .noError || division == .lossOfPrecision else {
@@ -439,7 +446,7 @@ enum HoldingsCSVMapping {
                 NSDecimalRound(&rounded, &quotient, 8, .bankers)
                 cost = rounded
             }
-            guard cost <= 1_000_000_000 else { throw Issue(message: "Line \(line) needs an average cost from zero to one billion.") }
+            guard cost.map({ $0 <= 1_000_000_000 }) ?? true else { throw Issue(message: "Line \(line) needs an average cost from zero to one billion.") }
             let currency = mapping.currency.map { row[$0].uppercased() } ?? mapping.defaultCurrency ?? ""
             guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
             positions.append(PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing))
@@ -1768,7 +1775,12 @@ struct PortfolioPositionsView: View {
         quickAddMessage = nil
         let name = book.portfolios.first { $0.id == portfolioID }?.name ?? "Portfolio"
         let verb = replacing == nil ? "Added" : "Updated"
-        transferMessage = "\(verb) \(position.symbol) in \(name): \(position.shares.formatted()) shares at \(money(position.averageCost, position.currency)) average cost, \(money(position.cost, position.currency)) cost basis."
+        let shares = "\(position.shares.formatted()) shares"
+        if let average = position.averageCost, let cost = position.cost {
+            transferMessage = "\(verb) \(position.symbol) in \(name): \(shares) at \(money(average, position.currency)) average cost, \(money(cost, position.currency)) cost basis."
+        } else {
+            transferMessage = "\(verb) \(position.symbol) in \(name): \(shares). Average cost is unknown."
+        }
         editor = nil
     }
 
@@ -1946,9 +1958,9 @@ struct PortfolioPositionsView: View {
                                 Text("\(listing.name) · \(listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                             if let old = review.previous[row.symbol] {
-                                Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.kea(.footnote))
+                                Text("Current · \(importSummary(old))").font(.kea(.footnote))
                             }
-                            Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.kea(.footnote))
+                            Text("Import · \(importSummary(row))").font(.kea(.footnote))
                         }
                     }
                 }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
@@ -2134,29 +2146,39 @@ struct PortfolioPositionsView: View {
     }
 
     private var portfolioHeadline: some View {
+        let holdings = Dictionary(grouping: positions, by: \.currency)
         let costs = PortfolioPosition.costs(positions)
-        let gains = PortfolioPosition.gains(positions, quotes: quotedPrices)
+        let values = PortfolioPosition.marketValues(positions, quotes: quotedPrices)
         let context = isSample ? "sample" : (showsAll ? "all" : book.activeID)
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(costs.keys.sorted(), id: \.self) { currency in
-                let cost = costs[currency, default: 0]
+            ForEach(holdings.keys.sorted(), id: \.self) { currency in
                 VStack(alignment: .leading, spacing: 4) {
-                    if let gain = gains[currency] {
-                        PortfolioHeadlineValue(label: "Market value", text: money(cost + gain, currency), value: cost + gain,
+                    let cost = costs[currency]
+                    if let value = values[currency] {
+                        PortfolioHeadlineValue(label: "Market value", text: money(value, currency), value: value,
                                                context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")")
-                        Text("Unrealized gain/loss  \(money(gain, currency))").font(.kea(.subheadline)).monospacedDigit()
-                        Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
-                    } else if showsAll {
+                        if let cost {
+                            Text("Unrealized gain/loss  \(money(value - cost, currency))").font(.kea(.subheadline)).monospacedDigit()
+                            Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                        }
+                    } else if let cost, showsAll {
                         FinancialNumberText(text: "Cost basis  \(money(cost, currency))", value: cost,
                                             contextID: "manual|\(context)|\(currency)|cost")
                             .font(.display(.title2, weight: .regular)).monospacedDigit()
-                    } else {
+                    } else if let cost {
                         PortfolioHeadlineValue(label: "Total cost basis", text: money(cost, currency), value: cost,
                                                context: "manual|\(context)|\(currency)|cost")
+                    } else if let count = holdings[currency]?.count {
+                        Text("\(count) \(currency) \(count == 1 ? "holding" : "holdings")")
+                            .font(.display(.title2, weight: .regular))
+                    }
+                    if cost == nil {
+                        Text("Add the missing average costs to see \(currency) cost basis and gains.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
             }
-            if !isSample && gains.count < costs.count {
+            if !isSample && values.count < holdings.count {
                 Text("Market value needs checked prices for all holdings in a currency.")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
@@ -2220,7 +2242,9 @@ struct PortfolioPositionsView: View {
                             ProgressView(value: NSDecimalNumber(decimal: weight).doubleValue)
                                 .tint(Palette.focus).accessibilityHidden(true)
                         }
-                        Text(money(holding.cost, holding.currency)).font(.kea(.subheadline)).monospacedDigit()
+                        if let cost = holding.cost {
+                            Text(money(cost, holding.currency)).font(.kea(.subheadline)).monospacedDigit()
+                        }
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -2233,6 +2257,12 @@ struct PortfolioPositionsView: View {
 
     private func money(_ value: Decimal, _ currency: String) -> String {
         "\(currency) \(value.formatted(.number.precision(.fractionLength(2...4))))"
+    }
+
+    private func importSummary(_ position: PortfolioPosition) -> String {
+        let shares = "\(PositionsCSV.canonical(position.shares)) shares"
+        guard let average = position.averageCost else { return "\(shares) · \(position.currency) · cost unknown" }
+        return "\(shares) at \(position.currency) \(PositionsCSV.canonical(average))"
     }
 
     private func quote(_ position: PortfolioPosition) -> (price: Decimal, currency: String, attribution: String)? {
@@ -2274,12 +2304,18 @@ struct PortfolioPositionsView: View {
                     }.accessibilityLabel("Manage \(position.symbol)")
                 }
             }
-            Text("\(position.shares.formatted()) shares · average cost \(money(position.averageCost, position.currency))")
-                .font(.kea(.subheadline))
-            Text("Cost basis  \(money(position.cost, position.currency))").font(.kea(.subheadline))
+            let shares = "\(position.shares.formatted()) shares"
+            if let average = position.averageCost, let cost = position.cost {
+                Text("\(shares) · average cost \(money(average, position.currency))").font(.kea(.subheadline))
+                Text("Cost basis  \(money(cost, position.currency))").font(.kea(.subheadline))
+            } else {
+                Text("\(shares) · cost unknown").font(.kea(.subheadline))
+            }
             if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
                 Text("Market value  \(money(value.market, position.currency))").font(.kea(.subheadline, weight: .semibold))
-                Text("Unrealized gain/loss  \(money(value.change, position.currency))").font(.kea(.subheadline))
+                if let change = value.change {
+                    Text("Unrealized gain/loss  \(money(change, position.currency))").font(.kea(.subheadline))
+                }
                 Text("\(money(quote.price, quote.currency)) per share · \(quote.attribution)").font(.kea(.caption)).foregroundStyle(Palette.muted)
             } else {
                 Text("Awaiting a \(position.currency) quote").font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -2411,9 +2447,11 @@ private struct HoldingsMappingSheet: View {
         Section {
             column("Ticker", selection: $mapping.symbol, optional: false)
             column("Quantity", selection: $mapping.quantity, optional: false)
-            column("Cost", selection: $mapping.cost, optional: false)
-            Picker("Cost means", selection: $mapping.costMode) {
-                ForEach(HoldingsCSVMapping.CostMode.allCases) { Text($0.rawValue).tag($0) }
+            column("Cost", selection: $mapping.cost, optional: true)
+            if mapping.cost != nil {
+                Picker("Cost means", selection: $mapping.costMode) {
+                    ForEach(HoldingsCSVMapping.CostMode.allCases) { Text($0.rawValue).tag($0) }
+                }
             }
             column("Currency", selection: $mapping.currency, optional: true)
             column("Account", selection: $mapping.account, optional: true)
@@ -2422,7 +2460,7 @@ private struct HoldingsMappingSheet: View {
                 column("SEC issuer", selection: $mapping.issuer, optional: true)
             }
         } header: { Text("Columns in this file") } footer: {
-            Text("Kea uses ticker, quantity and cost. Its private service can look up tickers to verify listings. Account names and financial values stay on this device.")
+            Text("Ticker and quantity are required. Average cost is optional. Kea can look up tickers to verify listings. Account names and financial values stay on this device.")
         }
         if mapping.currency == nil {
             Section("Currency for this file") {
@@ -2526,8 +2564,9 @@ private struct PositionEditor: View {
     @State private var error: String?
 
     private var result: PortfolioPosition? {
-        guard let units = PortfolioPosition.input(shares, locale: locale),
-              let cost = PortfolioPosition.input(price, locale: locale) else { return nil }
+        guard let units = PortfolioPosition.input(shares, locale: locale) else { return nil }
+        let cost = PortfolioPosition.input(price, locale: locale)
+        guard price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cost != nil else { return nil }
         let position = PortfolioPosition(symbol: ticker, shares: units, averageCost: cost, currency: currency,
                                          listing: placement?.listing ?? existing?.listing)
         return position.valid ? position : nil
@@ -2551,7 +2590,7 @@ private struct PositionEditor: View {
     private func load(_ position: PortfolioPosition) {
         let format = Decimal.FormatStyle.number.grouping(.never).precision(.fractionLength(0...8)).locale(locale)
         shares = position.shares.formatted(format)
-        price = position.averageCost.formatted(format)
+        price = position.averageCost?.formatted(format) ?? ""
         currency = position.currency
     }
 
@@ -2570,8 +2609,12 @@ private struct PositionEditor: View {
                     }
                     if let saved, !editingSaved {
                         Section("Already in this portfolio") {
-                            Text("\(saved.symbol) · \(saved.shares.formatted()) shares at \(saved.currency) \(saved.averageCost.formatted()) average cost")
-                            Text("Cost basis \(saved.currency) \(saved.cost.formatted())").foregroundStyle(Palette.muted)
+                            if let average = saved.averageCost, let cost = saved.cost {
+                                Text("\(saved.symbol) · \(saved.shares.formatted()) shares at \(saved.currency) \(average.formatted()) average cost")
+                                Text("Cost basis \(saved.currency) \(cost.formatted())").foregroundStyle(Palette.muted)
+                            } else {
+                                Text("\(saved.symbol) · \(saved.shares.formatted()) shares · cost unknown")
+                            }
                             if savedDifferentListing {
                                 Text("This ticker is saved under a different listing. Choose another portfolio.").foregroundStyle(Palette.muted)
                             } else {
@@ -2586,12 +2629,18 @@ private struct PositionEditor: View {
                     }
                 }
                 if !blocked {
-                    TextField("Number of shares", text: $shares).keyboardType(.decimalPad)
-                    TextField("Average cost per share", text: $price).keyboardType(.decimalPad)
-                    Picker("Cost currency", selection: $currency) {
-                        ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag($0) }
+                    Section {
+                        TextField("Number of shares", text: $shares).keyboardType(.decimalPad)
+                        TextField("Average cost per share", text: $price).keyboardType(.decimalPad)
+                        Picker("Currency", selection: $currency) {
+                            ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag($0) }
+                        }
+                        if let result, let cost = result.cost {
+                            LabeledContent("Cost basis", value: "\(result.currency) \(cost.formatted())")
+                        }
+                    } footer: {
+                        Text("Average cost is optional. Add it to see cost basis and gains.")
                     }
-                    if let result { LabeledContent("Cost basis", value: "\(result.currency) \(result.cost.formatted())") }
                 }
                 if let error { Text(error) }
             }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)

@@ -1,5 +1,11 @@
 # Kea build status
 
+## November 24 research workflows
+
+The integrated iPhone simulator completed four workflows in one run. Today opened its lead filing and then the Upcoming section of Updates. The offline watchlist read NVIDIA’s October-quarter revenue and opened its exact SEC exhibit. Files imported a test account’s Palantir and JPMorgan positions after verifying the listings, with the other account and a conflicting venue left out. Profitable growth applied both 10% thresholds to the requested quarterly screen. The SEC financial bundle supplies the offline numbers. The import directory and screening responses in this run used controlled test inputs.
+
+Claude’s Companies redesign adds a compact Explore rail and same-market-day changes on followed stocks when quotes are available. The preview uses authored quotes. Market-data and brokerage connectors require separate configuration. The paired iPhone still has build 19.
+
 ## November 23 stock research development
 
 Kea 0.1.0 build 19 was installed in place on the paired iPhone at `3b96213`. Xcode identified build 15 before the update, identified build 19 afterward, and launched the updated app. The signed copy uses the existing development profile through November 27. The phone check verified installation and launch. The feature walkthroughs below include separate simulator and live-service evidence.
