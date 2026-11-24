@@ -105,7 +105,7 @@ info = {
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
     "LSRequiresIPhoneOS": True,
-    "UIAppFonts": [f"Fonts/Geist-{weight}.ttf" for weight in ("Light", "Regular", "SemiBold", "Bold")],
+    "UIAppFonts": [f"Fonts/Geist-{weight}.ttf" for weight in ("Light", "Regular", "SemiBold", "Bold")] + ["Fonts/GeistMono[wght].ttf"],
     "UIBackgroundModes": ["audio"], "UILaunchStoryboardName": "LaunchScreen",
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],

@@ -93,8 +93,89 @@ extension Font {
     /// Retained name for the onboarding lane; now renders the sans display style (the serif
     /// direction was retired in COSMOS-02).
     static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { display(style, weight: weight) }
-    /// Tickers, evidence IDs, accession numbers — data, not decoration.
-    static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font { .system(style, design: .monospaced).weight(weight) }
+    /// Tickers, evidence IDs, accession numbers — data, not decoration. Geist Mono, scaled with Dynamic Type.
+    static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font {
+        let name = KeaType.monoFace(weight)
+        guard UIFont(name: name, size: 12) != nil else { return .system(style, design: .monospaced).weight(weight) }
+        return .custom(name, size: KeaType.points(style), relativeTo: style)
+    }
+
+    /// Body, label and caption text in Geist at the iOS text style's size, scaled with Dynamic Type from that
+    /// style. Headline defaults to SemiBold as the system style does; every other style defaults to Regular.
+    static func kea(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> Font {
+        let resolved = weight ?? (style == .headline ? .semibold : .regular)
+        let name = KeaType.textFace(resolved)
+        guard UIFont(name: name, size: 12) != nil else { return .system(style).weight(resolved) }
+        return .custom(name, size: KeaType.points(style), relativeTo: style)
+    }
+}
+
+// BEGIN FOUNDATION KEA TYPE
+/// Kea's type roles. Geist Sans ships as four upright static faces; Geist Mono as one variable font whose
+/// named instances are addressed by PostScript name. Pure, so the mapping can be checked off-device.
+enum KeaType {
+    /// The iOS default (Large) size of each text style, so Geist starts where the system font would.
+    static func points(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .headline, .body: 17
+        case .callout: 16
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        @unknown default: 17
+        }
+    }
+
+    /// The nearest bundled Geist Sans face. Medium has no static cut, so it takes SemiBold to keep its emphasis.
+    static func textFace(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .ultraLight, .thin, .light: "Geist-Light"
+        case .medium, .semibold: "Geist-SemiBold"
+        case .bold, .heavy, .black: "Geist-Bold"
+        default: "Geist-Regular"
+        }
+    }
+
+    static func monoFace(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .ultraLight, .thin, .light: "GeistMono-Light"
+        case .medium: "GeistMono-Medium"
+        case .semibold: "GeistMono-SemiBold"
+        case .bold, .heavy, .black: "GeistMono-Bold"
+        default: "GeistMono-Regular"
+        }
+    }
+
+    /// UIKit chrome (navigation titles, tab labels) in the same faces.
+    static let navigationLargeTitle = "Geist-Bold"
+    static let navigationTitle = "Geist-SemiBold"
+    static let tabLabel = "Geist-SemiBold"
+}
+// END FOUNDATION KEA TYPE
+
+/// Navigation titles and tab labels are UIKit chrome; they take Geist once at launch and keep their
+/// system colors. Sizes follow Dynamic Type through UIFontMetrics. Missing faces leave the system font.
+enum KeaChrome {
+    static func applyTypography() {
+        func font(_ name: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont? {
+            UIFont(name: name, size: size).map { UIFontMetrics(forTextStyle: style).scaledFont(for: $0) }
+        }
+        let bar = UINavigationBar.appearance()
+        if let large = font(KeaType.navigationLargeTitle, 34, .largeTitle) {
+            bar.largeTitleTextAttributes = [.font: large]
+        }
+        if let inline = font(KeaType.navigationTitle, 17, .headline) {
+            bar.titleTextAttributes = [.font: inline]
+        }
+        if let tab = font(KeaType.tabLabel, 10, .caption2) {
+            UITabBarItem.appearance().setTitleTextAttributes([.font: tab], for: .normal)
+        }
+    }
 }
 
 /// Small sentence-case label (replaces letterspaced mono kickers).

@@ -11,6 +11,8 @@ struct KeaApp: App {
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { KeaChrome.applyTypography() }
+
     var body: some Scene {
         WindowGroup {
             ResearchRootView()
@@ -21,6 +23,8 @@ struct KeaApp: App {
                 .environmentObject(router)
                 .environmentObject(reportingNotifications)
                 .tint(Palette.accent)
+                // Text without its own font reads in Geist rather than the system face.
+                .font(.kea(.body))
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)
                 .task {
                     observeFilingReads()
