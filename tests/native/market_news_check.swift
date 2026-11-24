@@ -49,10 +49,11 @@ import Foundation
     private static func verifyIncludedReleases() {
         let clock = ISO8601DateFormatter()
         let reports = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-24T12:00:00Z")!)
-        precondition(reports.map(\.symbol) == ["CRWD", "CRWD", "ANT", "MU", "GOOG", "NVDA", "CRDO", "ALAB", "AAPL", "AMAT", "TSM", "LRCX", "ALAB"])
-        precondition(Set(reports.map(\.id)).count == 13 && reports.allSatisfy { $0.original?.scheme == "https" })
-        precondition(reports[2].original?.absoluteString == "https://www.anthropic.com/news/ipo-close")
-        precondition(reports[2].publicationLabel == "2026-11-20" && reports[2].topic == .companyNews)
+        precondition(reports.map(\.symbol) == ["CRWD", "CRWD", "ARM", "ANT", "MU", "GOOG", "NVDA", "CRDO", "ANET", "ALAB", "AAPL", "AMAT", "TSM", "LRCX", "ALAB", "CLS"])
+        precondition(Set(reports.map(\.id)).count == 16 && reports.allSatisfy { $0.original?.scheme == "https" })
+        let ipo = reports.first { $0.symbol == "ANT" }
+        precondition(ipo?.original?.absoluteString == "https://www.anthropic.com/news/ipo-close")
+        precondition(ipo?.publicationLabel == "2026-11-20" && ipo?.topic == .companyNews)
         precondition(reports[0].listedSymbols == ["CRWD", "ZS"] && reports[1].topic == .earnings
                      && reports[1].listedSymbols == ["CRWD"]
                      && reports[1].callReplay?.absoluteString == "https://ir.crowdstrike.com/events/event-details/crowdstrike-fiscal-third-quarter-2027-results-conference-call")
@@ -64,6 +65,19 @@ import Foundation
         let releases = IncludedIssuerNews.recent(for: astera, now: now)
         precondition(releases.map(\.topic) == [.operations, .earnings] && releases[1].callReplay != nil)
         precondition(IncludedIssuerNews.recent(for: .init(symbol: astera.symbol, name: astera.name, cik: "0000320193"), now: now).isEmpty)
+        for (symbol, cik, publisherHost) in [
+            ("ANET", "0001596532", "investors.arista.com"),
+            ("ARM", "0001973239", "newsroom.arm.com"),
+            ("CLS", "0001030894", "corporate.celestica.com"),
+        ] {
+            let company = ResearchCompany(symbol: symbol, name: symbol, cik: cik)
+            let stories = IncludedIssuerNews.recent(for: company, now: now)
+            precondition(stories.count == 1 && stories.first?.original?.host() == publisherHost)
+            precondition(IssuerDisclosureNews.newsroom(for: company)?.host() == publisherHost)
+            let unrelated = ResearchCompany(symbol: symbol, name: symbol, cik: astera.cik)
+            precondition(IncludedIssuerNews.recent(for: unrelated, now: now).isEmpty)
+            precondition(IssuerDisclosureNews.newsroom(for: unrelated) == nil)
+        }
         precondition(IncludedIssuerNews.recent(watched: ["MRVL"], now: now).first?.listedSymbols == ["CRDO", "MRVL"])
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now).map(\.id) == [reports[0].id])
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID]).isEmpty)

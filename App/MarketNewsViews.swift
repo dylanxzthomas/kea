@@ -101,8 +101,9 @@ protocol MarketNewsProvider {
 enum IncludedIssuerNews {
     static let transactionAnnouncement = CorporateTransaction.crowdStrikeAnnouncementURL
     private static let issuerCIKs: [String: String] = [
-        "AAPL": "0000320193", "ALAB": "0001736297", "AMAT": "0000006951", "ANT": "0002130357",
-        "CRDO": "0001807794", "CRWD": "0001535527", "GOOG": "0001652044", "GOOGL": "0001652044",
+        "AAPL": "0000320193", "ALAB": "0001736297", "AMAT": "0000006951", "ANET": "0001596532",
+        "ANT": "0002130357", "ARM": "0001973239", "CLS": "0001030894", "CRDO": "0001807794",
+        "CRWD": "0001535527", "GOOG": "0001652044", "GOOGL": "0001652044",
         "LRCX": "0000707549", "MRVL": "0001835632", "MU": "0000723125", "NVDA": "0001045810",
         "TSM": "0001046179", "ZS": "0001713683",
     ]
@@ -141,6 +142,10 @@ enum IncludedIssuerNews {
               original: "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-reports-third-quarter-fiscal-year-2027-financial",
               topic: .earnings,
               callReplay: "https://ir.crowdstrike.com/events/event-details/crowdstrike-fiscal-third-quarter-2027-results-conference-call"),
+        .init(symbol: "ARM", day: "2026-11-23", publisher: "Arm Newsroom",
+              title: "Arm CEO agrees to stay through 2033",
+              summary: "Rene Haas will also become a SoftBank Group vice chairman on December 1. Arm said parts of his retention agreement require shareholder approval.",
+              original: "https://newsroom.arm.com/news/arm-ceo-rene-haas-long-term-commitment-to-lead-companys-next-phase-of-growth"),
         .init(symbol: "ANT", day: "2026-11-20", publisher: "Anthropic",
               title: "Anthropic closes its IPO",
               summary: "Anthropic said its IPO closed at $83 per Class A share, including the underwriters’ full option. The shares began Nasdaq trading under ANT on November 19.",
@@ -188,10 +193,19 @@ enum IncludedIssuerNews {
               summary: "Credo said the agreement concerns patents for active electrical cables. The companies also agreed to resolve pending patent challenges at the U.S. Patent and Trademark Office. They kept the terms confidential.",
               original: "https://investors.credosemi.com/news-events/news/news-details/2026/Credo-Reaches-Settlement-in-Patent-Dispute/default.aspx",
               otherListings: ["MRVL"]),
+        .init(symbol: "ANET", day: "2026-11-17", publisher: "Arista Networks Investor Relations",
+              title: "Arista adds networking hardware for AI inference across sites",
+              summary: "Arista introduced R4 routing and optical transport equipment designed to connect separate data centers. It said most of the new systems were available at launch, with the 7020HR4 due in early 2027.",
+              original: "https://investors.arista.com/Communications/Press-Releases-and-Events/Press-Release-Detail/2026/Arista-Announces-New-Etherlink-Offerings-for-Distributed-Inferencing/default.aspx",
+              topic: .operations),
         .init(symbol: "LRCX", day: "2026-11-05", publisher: "Lam Research Investor Relations",
               title: "Lam Research authorizes up to $25 billion in buybacks",
               summary: "The authorization adds to the earlier repurchase program. Lam also declared a $0.33 quarterly dividend per common share, payable January 6 to shareholders of record December 2.",
               original: "https://investor.lamresearch.com/2026-11-05-Lam-Research-Corporation-Announces-25-Billion-Share-Repurchase-Authorization-and-Declares-Quarterly-Dividend"),
+        .init(symbol: "CLS", day: "2026-10-30", publisher: "Celestica Investor Relations",
+              title: "Celestica gets approval to buy back up to 3.13 million shares",
+              summary: "The Toronto Stock Exchange accepted a program covering about 2.5% of public float. Celestica can choose how many shares to repurchase between November 3, 2026 and November 2, 2027.",
+              original: "https://corporate.celestica.com/news-releases/news-release-details/celestica-announces-tsx-acceptance-normal-course-issuer-bid-4"),
     ]
 
     static func stories(now: Date, transactions: [CorporateTransaction] = []) -> [MarketStory] {
@@ -269,8 +283,14 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 
     static func newsroom(for company: ResearchCompany) -> URL? {
         switch (company.symbol, company.cik) {
+        case ("ANET", "0001596532"):
+            return URL(string: "https://investors.arista.com/Communications/Press-Releases-and-Events/default.aspx")
         case ("ANT", "0002130357"):
             return URL(string: "https://investor.anthropic.com/news-and-events/news/default.aspx")
+        case ("ARM", "0001973239"):
+            return URL(string: "https://newsroom.arm.com/")
+        case ("CLS", "0001030894"):
+            return URL(string: "https://corporate.celestica.com/news-releases")
         case ("TSM", "0001046179"):
             return URL(string: "https://pr.tsmc.com/english/latest-news")
         default:
