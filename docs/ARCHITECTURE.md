@@ -77,6 +77,8 @@ flowchart TD
     ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
     Directory --> IncludedStock
     IncludedStock --> Evidence
+    IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
+    IncludedPeer --> Evidence
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
@@ -144,6 +146,8 @@ flowchart TD
     Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Valuation --> DCF["Discounted cash flow · editable firm model and sensitivity"]
+    DCF --> IncludedDCF["Included SEC references · as-of date, currency, shares and original filing"]
+    IncludedDCF --> Evidence
     DCF --> Treasury["USD Treasury reference · dated Federal Reserve yield series"]
     DCF --> DCFScenarios["On-device Base, Downside and Upside cases by ticker and issuer"]
     DCF --> ADSBasis["TSMC · original TWD filing and per-ADS share basis"]

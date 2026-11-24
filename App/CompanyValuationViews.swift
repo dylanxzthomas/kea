@@ -1010,6 +1010,7 @@ struct CompanyDiscountedCashFlowView: View {
     @State private var usesADS = false
     @State private var selectedYear: Int?
     @State private var scenarioChange: (slot: DCFScenario.Case, remove: Bool)?
+    @ScaledMetric(relativeTo: .largeTitle) private var estimateSize: CGFloat = 42
     @FocusState private var focusedInput: String?
     @AppStorage private var savedScenariosData: Data
 
@@ -1034,15 +1035,26 @@ struct CompanyDiscountedCashFlowView: View {
                      terminalGrowth: terminal / 100, netDebt: debt, shares: outstanding)
     }
 
-    private var displayedReference: OwnerFinancialHistory.CashFlowStatements.Report? {
-        guard owner.isConnected, !isSample else { return nil }
+    private var connectedReference: OwnerFinancialHistory.CashFlowStatements.Report? {
+        guard owner.isConnected else { return nil }
         let initial = referenceSession == owner.sessionID ? reference : nil
         return initial ?? loadedReference.flatMap { $0.session == owner.sessionID ? $0.report : nil }
     }
 
-    private var annualInputs: SECValuationReference.Report? {
-        guard owner.isConnected, let filedInputs, filedInputs.session == owner.sessionID else { return nil }
-        return filedInputs.report
+    private var displayedReference: OwnerFinancialHistory.CashFlowStatements.Report? {
+        guard !isSample else { return nil }
+        return connectedReference ?? IncludedFinancialHistory.recent(for: company)?
+            .cashFlows(for: .annual, depth: .recent).first { $0.freeCashFlow != nil }
+    }
+
+    private var annualInputs: (report: SECValuationReference.Report, included: Bool)? {
+        guard !isSample else { return nil }
+        let bundled = IncludedFinancialHistory.valuationReference(for: company)
+        if owner.isConnected, let filedInputs, filedInputs.session == owner.sessionID,
+           filedInputs.report.periodEnd >= (bundled?.periodEnd ?? "") {
+            return (filedInputs.report, false)
+        }
+        return bundled.map { ($0, true) }
     }
 
     private var savedScenarios: [DCFScenario.Case: DCFScenario] {
@@ -1055,7 +1067,7 @@ struct CompanyDiscountedCashFlowView: View {
                 if isSample { SampleBanner(text: "Fictional inputs. This example does not value \(company.symbol).") }
                 Text("Estimate the value of a business from its future cash flow.")
                     .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                if let report = annualInputs { reportedInputs(report) }
+                if let inputs = annualInputs { reportedInputs(inputs.report, included: inputs.included) }
                 if !isSample, ResearchCompanyValidator.validSymbol(company.symbol), !company.cik.isEmpty {
                     scenarios
                 }
@@ -1102,7 +1114,7 @@ struct CompanyDiscountedCashFlowView: View {
                 filedInputs = (session, report)
                 return
             }
-            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, displayedReference == nil,
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, connectedReference == nil,
                   let history = try? await owner.readFinancialHistory(for: company),
                   let report = history.cashFlows(for: .annual, depth: .recent).first(where: { $0.freeCashFlow != nil }),
                   !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
@@ -1212,9 +1224,12 @@ struct CompanyDiscountedCashFlowView: View {
         selectedYear = nil
     }
 
-    private func reportedInputs(_ report: SECValuationReference.Report) -> some View {
+    private func reportedInputs(_ report: SECValuationReference.Report, included: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Reported DCF inputs", detail: "Fiscal year ended \(ResearchDate.display(report.periodEnd)) · \(report.unit)")
+            if included {
+                Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            }
             if let cash = report.startingCash, let debt = report.netDebt, let shares = report.valuationShares {
                 LabeledContent("Annual cash-flow proxy", value: amount(cash / 1_000_000, currencyCode: report.unit))
                 LabeledContent("Net debt proxy", value: amount(debt / 1_000_000, currencyCode: report.unit))
@@ -1369,8 +1384,11 @@ struct CompanyDiscountedCashFlowView: View {
             SectionHeader(title: "Scenario estimate")
             let subtitle = value.valuePerShare == nil ? "Enterprise value" : (usesADS ? "Value per ADS" : "Value per share")
             Text(subtitle).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            Text(value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue))
-                .font(.kea(.title2, weight: .bold)).monospacedDigit()
+            FinancialNumberText(text: value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue),
+                                value: value.valuePerShare ?? value.enterpriseValue,
+                                contextID: "\(currency)|\(subtitle)|\(proxyPeriod ?? "manual")")
+                .font(.display(size: estimateSize, weight: .light)).monospacedDigit()
+                .minimumScaleFactor(0.62).lineLimit(1)
                 .accessibilityIdentifier("company.dcf.result")
             if value.valuePerShare != nil {
                 LabeledContent("Enterprise value", value: amount(value.enterpriseValue))
@@ -1379,6 +1397,7 @@ struct CompanyDiscountedCashFlowView: View {
             LabeledContent("Present value after year five", value: amount(value.terminalPresentValue))
         }
         .font(.kea(.subheadline))
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
     }
 
     private func forecast(_ result: DiscountedCashFlow.Result) -> some View {

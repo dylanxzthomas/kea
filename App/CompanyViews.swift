@@ -336,7 +336,11 @@ enum SECPeerComparison {
 
     /// Metric ids both receipts report, revenue first.
     static func sharedMetrics(_ first: SECListingDetailReceipt, _ second: SECListingDetailReceipt) -> [String] {
-        let a = Set(first.annualMetrics.map(\.id)), b = Set(second.annualMetrics.map(\.id))
+        sharedMetrics(first.annualMetrics, second.annualMetrics)
+    }
+
+    static func sharedMetrics(_ first: [SECListingDetailReceipt.Metric], _ second: [SECListingDetailReceipt.Metric]) -> [String] {
+        let a = Set(first.map(\.id)), b = Set(second.map(\.id))
         return metricOrder.filter { a.contains($0) && b.contains($0) }
     }
 
@@ -594,6 +598,22 @@ private struct IncludedSECListingReader: View {
                     .accessibilityIdentifier("company.included.period")
                 }
                 if let latest { figure(latest) }
+                if available.contains(.annual) {
+                    NavigationLink {
+                        ScrollView {
+                            SECPeerComparisonSection(first: listing)
+                                .padding(20).readableWidth()
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                        .canvasBackground()
+                        .navigationTitle("Compare \(listing.symbol)")
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("Compare annual figures", systemImage: "square.split.2x1")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("company.included.compare")
+                }
                 ForEach(filings.keys.sorted(by: >), id: \.self) { key in
                     if let group = filings[key], let row = group.first?.result {
                         VStack(alignment: .leading, spacing: 10) {
@@ -993,12 +1013,13 @@ private struct SECListingFollowControl: View {
 /// Compare this SEC listing with a peer chosen through the authenticated listing search.
 private struct SECPeerComparisonSection: View {
     let first: SECListing
-    let firstReceipt: SECListingDetailReceipt
+    let firstReceipt: SECListingDetailReceipt?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     /// The chosen peer per first stock, kept when sources open and close and when returning here.
     @SceneStorage("kea.secPeerComparison.v1") private var stored = Data()
     @State private var query = ""
+    @FocusState private var peerSearchFocused: Bool
     @State private var search: Search = .idle
     @State private var peerRead: PeerRead = .loading
     @State private var metricID: String?
@@ -1007,9 +1028,19 @@ private struct SECPeerComparisonSection: View {
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
-    private enum PeerRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
+    private enum PeerRead { case loading, missing, failed, loaded([SECListingDetailReceipt.Metric]) }
+
+    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil) {
+        self.first = first
+        self.firstReceipt = firstReceipt
+    }
 
     private var peer: SECListing? { SECPeerSelection.decode(stored).peer(for: first) }
+    private var included: Bool { firstReceipt == nil }
+    private var firstMetrics: [SECListingDetailReceipt.Metric] {
+        guard let firstReceipt else { return IncludedReportedScreens.annualMetrics(for: first) }
+        return firstReceipt.financialsRetrievedAt == nil ? [] : firstReceipt.annualMetrics
+    }
 
     private func setPeer(_ listing: SECListing?) {
         var selection = SECPeerSelection.decode(stored)
@@ -1017,11 +1048,15 @@ private struct SECPeerComparisonSection: View {
         if let data = try? JSONEncoder().encode(selection) { stored = data }
         metricID = nil
         selectedEnd = nil
+        peerSearchFocused = false
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Compare with another stock", detail: "Annual SEC figures, each company on its own fiscal dates.")
+            if included {
+                Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            }
             if let peer {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(first.symbol) vs \(peer.symbol)").font(.kea(.headline))
@@ -1033,6 +1068,8 @@ private struct SECPeerComparisonSection: View {
             } else {
                 TextField("Peer ticker or company name", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($peerSearchFocused).submitLabel(.done)
+                    .onSubmit { peerSearchFocused = false }
                     .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityIdentifier("sec.peer.search")
                 results
@@ -1041,7 +1078,7 @@ private struct SECPeerComparisonSection: View {
         .task(id: "\(query)|\(attempt)|\(peer == nil)") { await runSearch() }
         .task(id: "\(peer?.id ?? "")|\(attempt)") { await readPeer() }
         .task(id: "\(owner.sessionID)|\(first.id)|\(owner.isConnected)|\(peer == nil)") {
-            guard peer == nil, owner.isConnected else { return }
+            guard !included, peer == nil, owner.isConnected else { return }
             let session = owner.sessionID
             if let industry, industry.session == session, industry.receipt.listing.id == first.id { return }
             industry = nil
@@ -1066,7 +1103,7 @@ private struct SECPeerComparisonSection: View {
                 }
             }
         } else {
-            switch search {
+            switch included ? .found(IncludedReportedScreens.listings(matching: trimmed)) : search {
             case .idle, .searching: ProgressView("Searching SEC listings")
             case .unsupported: Text("SEC listing search is unavailable on this private desk.").font(.kea(.footnote))
             case .unavailable:
@@ -1107,33 +1144,37 @@ private struct SECPeerComparisonSection: View {
             Text("\(peer.symbol)’s SEC records couldn’t be read.").font(.kea(.footnote))
             Button("Retry") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
         case .loaded(let second):
-            if firstReceipt.financialsRetrievedAt == nil || second.financialsRetrievedAt == nil {
-                Text("Annual SEC figures are unavailable for \(firstReceipt.financialsRetrievedAt == nil ? first.symbol : peer.symbol).")
+            let first = firstMetrics
+            if first.isEmpty || second.isEmpty {
+                Text("Annual SEC figures are unavailable for \(first.isEmpty ? self.first.symbol : peer.symbol).")
                     .font(.kea(.footnote))
             } else {
-                let shared = SECPeerComparison.sharedMetrics(firstReceipt, second)
-                coverage(second, shared: shared, peer: peer)
+                let shared = SECPeerComparison.sharedMetrics(first, second)
+                coverage(first, second, shared: shared, peer: peer)
                 if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
-                   let a = firstReceipt.annualMetrics.first(where: { $0.id == id }), let b = second.annualMetrics.first(where: { $0.id == id }) {
+                   let a = first.first(where: { $0.id == id }), let b = second.first(where: { $0.id == id }) {
                     if shared.count > 1 {
                         Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil })) {
                             ForEach(shared, id: \.self) { key in
-                                Text(firstReceipt.annualMetrics.first { $0.id == key }?.label ?? key).tag(key)
+                                Text(first.first { $0.id == key }?.label ?? key).tag(key)
                             }
                         }
                         .pickerStyle(.menu).tint(Palette.accent)
                     }
-                    let rows = SECPeerComparison.rows(first: a, second: b, firstListing: first, secondListing: peer)
-                    chart(a, b, peer: peer)
+                    let rows = SECPeerComparison.rows(first: a, second: b, firstListing: self.first, secondListing: peer)
+                    if !included && a.unit == b.unit && a.accountingBasis == b.accountingBasis {
+                        chart(a, b, peer: peer)
+                    }
                     ForEach(rows) { row in pair(row, a, b, peer: peer) }
                 }
             }
         }
     }
 
-    @ViewBuilder private func coverage(_ second: SECListingDetailReceipt, shared: [String], peer: SECListing) -> some View {
-        let onlyFirst = firstReceipt.annualMetrics.filter { !shared.contains($0.id) }.map(\.label)
-        let onlySecond = second.annualMetrics.filter { !shared.contains($0.id) }.map(\.label)
+    @ViewBuilder private func coverage(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
+                                       shared: [String], peer: SECListing) -> some View {
+        let onlyFirst = a.filter { !shared.contains($0.id) }.map(\.label)
+        let onlySecond = b.filter { !shared.contains($0.id) }.map(\.label)
         if shared.isEmpty {
             Text("\(first.symbol) and \(peer.symbol) have no annual metric in common in the checked SEC facts.").font(.kea(.footnote))
         }
@@ -1231,7 +1272,7 @@ private struct SECPeerComparisonSection: View {
 
     private func runSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard peer == nil, !trimmed.isEmpty, SECListing.validQuery(trimmed) else { search = .idle; return }
+        guard !included, peer == nil, !trimmed.isEmpty, SECListing.validQuery(trimmed) else { search = .idle; return }
         search = .searching
         do {
             try await Task.sleep(for: .milliseconds(350))
@@ -1244,11 +1285,15 @@ private struct SECPeerComparisonSection: View {
 
     private func readPeer() async {
         guard let peer else { return }
+        if included {
+            peerRead = .loaded(IncludedReportedScreens.annualMetrics(for: peer))
+            return
+        }
         peerRead = .loading
         do {
             let result = try await owner.readSECListing(peer)
             try Task.checkCancellation()
-            peerRead = result.map(PeerRead.loaded) ?? .missing
+            peerRead = result.map { .loaded($0.financialsRetrievedAt == nil ? [] : $0.annualMetrics) } ?? .missing
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { peerRead = .failed } }
     }
@@ -1543,6 +1588,7 @@ private struct SECListingReader: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         }
+        .scrollDismissesKeyboard(.interactively)
         .overviewBackground().navigationTitle(listing.symbol).navigationBarTitleDisplayMode(.inline)
         .task(id: pass) {
             state = .loading

@@ -28,6 +28,24 @@ enum IncludedFinancialHistory {
         return report
     }()
 
+    private static let valuationReferences: [String: SECValuationReference.Report] = {
+        guard let receipts: [SECValuationReference] = decode(resource("Valuation-references")),
+              receipts.count <= SECValuationReference.issuers.count else { return [:] }
+        var reports: [String: SECValuationReference.Report] = [:]
+        for receipt in receipts {
+            guard let company = ResearchCompany.initial.first(where: { $0.symbol == receipt.symbol }),
+                  (try? receipt.validate(company: company, now: .now)) != nil,
+                  let report = receipt.report else { continue }
+            reports[receipt.symbol] = report
+        }
+        return reports
+    }()
+
+    static func valuationReference(for company: ResearchCompany) -> SECValuationReference.Report? {
+        guard SECValuationReference.issuers[company.symbol] == company.cik else { return nil }
+        return valuationReferences[company.symbol]
+    }
+
     static func validatedHistory(for company: ResearchCompany, data: Data?, now: Date = Date()) -> OwnerFinancialHistory? {
         guard let history: OwnerFinancialHistory = decode(data),
               (try? history.validate(for: company, now: now)) != nil, history.status == .available else { return nil }
@@ -113,6 +131,26 @@ enum IncludedReportedScreens {
             guard receipt.period == period, receipt.criteria == nil,
                   let result = receipt.results.first(where: { $0.listing.id == listing.id }) else { return nil }
             return .init(metric: receipt.metric, result: result, checkedAt: receipt.asOf)
+        }
+    }
+
+    static func annualMetrics(for listing: SECListing) -> [SECListingDetailReceipt.Metric] {
+        let annual = facts(for: listing, period: .annual)
+        let revenue = annual.map(\.result).max {
+            ($0.periodEnd, $0.filedAt, $0.accession) < ($1.periodEnd, $1.filedAt, $1.accession)
+        }
+        let operating = annual.first { $0.metric == .operatingMargin }?.result
+        let cash = annual.first { $0.metric == .cashFlowMargin }?.result
+        let selections: [(OwnerFinancialHistory.Metric.ID, ReportedStockScreenReceipt.Result?, String?)] = [
+            (.revenue, revenue, revenue?.revenue),
+            (.operatingIncome, operating, operating?.operatingIncome),
+            (.cashFlow, cash, cash?.operatingCashFlow),
+        ]
+        return selections.compactMap { metric, row, amount in
+            guard let row, let amount else { return nil }
+            let point = OwnerFinancialHistory.Point(value: amount, periodStart: row.periodStart, periodEnd: row.periodEnd,
+                                                    form: row.form, filedAt: row.filedAt, accession: row.accession, filingUrl: row.sourceUrl)
+            return .init(id: metric.rawValue, label: metric.label, unit: row.unit, accountingBasis: row.basis, points: [point])
         }
     }
 }
