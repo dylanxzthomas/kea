@@ -315,6 +315,73 @@ struct DigestBriefingScript: Equatable {
         }
     }
 
+    /// One upcoming first-party reporting event for an issuer in the briefing's scope. Only a checked issuer
+    /// calendar source counts; the spoken and written text carry the local date only, never a time.
+    struct UpcomingReport: Equatable {
+        struct Block: Equatable {
+            let reports: [UpcomingReport]
+            /// In-scope calendar tickers whose source wasn't checked for this briefing (stale, unavailable or missing).
+            let incomplete: [String]
+        }
+
+        static let limit = 3
+        static let windowDays = 14
+
+        let id: String
+        let name: String
+        let symbol: String
+        let kind: IssuerCalendarReceipt.Event.Kind
+        /// Local calendar day, YYYY-MM-DD.
+        let day: String
+        let fiscalPeriod: String?
+        let periodEnd: String?
+        let source: URL
+
+        /// Calendar tickers the scope's issuers have, by exact issuer CIK. Two classes of one issuer count once.
+        static func symbols(for scope: [ResearchCompany]) -> [String] {
+            let issuers = Set(scope.map(\.cik))
+            return IssuerCalendarReceipt.issuersBySymbol.filter { issuers.contains($0.value) }.map(\.key).sorted()
+        }
+
+        /// The next events within fourteen days of the briefing day, from checked sources only. The receipt must
+        /// already have passed `validate`.
+        static func block(_ receipt: IssuerCalendarReceipt?, scope: [ResearchCompany], briefingDay: String, now: Date,
+                          timeZone: TimeZone = .current) -> Block {
+            let wanted = symbols(for: scope)
+            guard let receipt else { return Block(reports: [], incomplete: wanted) }
+            let checked = Set(receipt.sources.filter { $0.status == .checked }.map(\.symbol))
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let formatter = DateFormatter()
+            formatter.calendar = calendar; formatter.timeZone = timeZone
+            formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
+            guard let first = formatter.date(from: briefingDay),
+                  let end = calendar.date(byAdding: .day, value: windowDays, to: first) else { return Block(reports: [], incomplete: wanted) }
+            var seen = Set<String>()
+            let reports = receipt.events.compactMap { event -> (Date, UpcomingReport)? in
+                guard wanted.contains(event.symbol), checked.contains(event.symbol),
+                      let start = OwnerFilingCheckValidator.timestamp(event.startsAt), start >= now, start >= first, start < end,
+                      let cik = IssuerCalendarReceipt.issuersBySymbol[event.symbol],
+                      let company = scope.first(where: { $0.cik == cik }), seen.insert(cik + "|" + event.id).inserted else { return nil }
+                let name = company.symbol == event.symbol ? company.displayName : (scope.first { $0.symbol == event.symbol }?.displayName ?? company.displayName)
+                return (start, UpcomingReport(id: event.id, name: name, symbol: event.symbol, kind: event.kind, day: formatter.string(from: start),
+                                              fiscalPeriod: event.fiscalPeriod, periodEnd: event.periodEnd, source: event.sourceUrl))
+            }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.prefix(limit).map(\.1)
+            return Block(reports: reports, incomplete: wanted.filter { !checked.contains($0) })
+        }
+
+        /// The same words for the transcript and the voice.
+        func sentence(locale: Locale) -> String {
+            let when = DigestReportedFigures.day(day, locale: locale)
+            switch kind {
+            case .earningsCall:
+                return "Upcoming: \(name) earnings call on \(when)\(fiscalPeriod.map { ", \($0.replacingOccurrences(of: " · ", with: ", "))" } ?? "")."
+            case .monthlySales:
+                return "Upcoming: \(name) monthly revenue report on \(when)\(periodEnd.map { ", for the month ended \(DigestReportedFigures.day($0, locale: locale))" } ?? "")."
+            }
+        }
+    }
+
     struct Segment: Equatable, Identifiable {
         let id: String
         /// What the transcript shows.
@@ -339,13 +406,16 @@ struct DigestBriefingScript: Equatable {
 
     /// Market moves match the selected day. Optional stock screen ideas identify their own check date.
     static func make(groups: [InvestorDigest.Group], day: String, scope: String, isSample: Bool,
-                     market: [MarketMove] = [], ideas: [StockIdea] = [], locale: Locale = .current) -> Self? {
+                     market: [MarketMove] = [], ideas: [StockIdea] = [], upcoming: UpcomingReport.Block? = nil,
+                     locale: Locale = .current) -> Self? {
+        // Upcoming dates are only for a live briefing that asked for them; a sample never mixes in real events.
+        let upcoming = isSample ? nil : upcoming
         let entries = groups.flatMap(\.entries).sorted {
             ($0.priority, $0.company.symbol, $0.id) < ($1.priority, $1.company.symbol, $1.id)
         }
         let moves = isSample ? [] : Array(market.filter { $0.day == day }.prefix(4))
         let candidates = isSample ? [] : Array(ideas.prefix(2))
-        guard !entries.isEmpty || !moves.isEmpty || !candidates.isEmpty else { return nil }
+        guard !entries.isEmpty || !moves.isEmpty || !candidates.isEmpty || upcoming != nil else { return nil }
         let spokenDay = DigestReportedFigures.day(day, locale: locale)
         let fiction = isSample ? "Fictional sample. " : ""
         let marketCount = moves.isEmpty ? 0 : 1
@@ -385,6 +455,20 @@ struct DigestBriefingScript: Equatable {
                 speech += " \(move.name) \(direction)\(move.change == 0 ? "" : " \(magnitude) percent"). Source \(move.feed)."
             }
             segments.append(Segment(id: "market-moves", text: text, speech: speech, source: nil))
+        }
+        if let upcoming {
+            if upcoming.reports.isEmpty {
+                let none = "Upcoming reports: no verified upcoming dates in the next two weeks."
+                segments.append(Segment(id: "upcoming", text: none, speech: none, source: nil))
+            }
+            for report in upcoming.reports {
+                let sentence = report.sentence(locale: locale)
+                segments.append(Segment(id: "upcoming:\(report.id)", text: sentence, speech: sentence, source: report.source))
+            }
+            if !upcoming.incomplete.isEmpty {
+                let note = "The issuer calendar for \(upcoming.incomplete.joined(separator: ", ")) couldn’t be confirmed for this briefing."
+                segments.append(Segment(id: "upcoming-status", text: note, speech: note, source: nil))
+            }
         }
         for idea in candidates {
             let checkedDay = DigestReportedFigures.day(idea.checkedDay, locale: locale)
@@ -682,6 +766,14 @@ struct InvestorDigestView: View {
     @State private var marketRead: (scope: MarketReadScope, moves: [DigestBriefingScript.MarketMove])?
     @State private var includeScreenIdeas = false
     @State private var screenRead: (session: UUID, screen: ReportedStockScreenReceipt?)?
+    /// Opt-in upcoming reports from first-party issuer calendars. The preference holds no holdings or accounts.
+    @AppStorage("kea.digest.upcomingReports.v1") private var includeUpcoming = false
+    private struct CalendarScope: Equatable {
+        let session: UUID
+        let companies: [ResearchCompany]
+        let day: String
+    }
+    @State private var calendarRead: (scope: CalendarScope, receipt: IssuerCalendarReceipt?, readAt: Date)?
 
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
@@ -714,6 +806,24 @@ struct InvestorDigestView: View {
         guard let marketReadScope, marketRead?.scope == marketReadScope else { return [] }
         return marketRead?.moves.filter { $0.day == selectedDay } ?? []
     }
+    /// Today's live briefing only, for the scope's companies with an issuer calendar. Past and sample briefings never read it.
+    private var calendarScope: CalendarScope? {
+        guard includeUpcoming, !isSample, owner.isConnected, selectedDay == InvestorDigest.day(Date()) else { return nil }
+        let supported = watched.filter { company in IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik) }
+        return .init(session: owner.sessionID, companies: supported, day: selectedDay)
+    }
+    private var upcomingBlock: DigestBriefingScript.UpcomingReport.Block? {
+        guard let calendarScope, !calendarScope.companies.isEmpty, let calendarRead, calendarRead.scope == calendarScope else { return nil }
+        return DigestBriefingScript.UpcomingReport.block(calendarRead.receipt, scope: calendarScope.companies,
+                                                          briefingDay: calendarScope.day, now: calendarRead.readAt)
+    }
+    private func readUpcoming(_ scope: CalendarScope) async {
+        guard !scope.companies.isEmpty else { calendarRead = nil; return }
+        let receipt = try? await owner.readReportingCalendar(for: scope.companies)
+        guard !Task.isCancelled, calendarScope == scope else { return }
+        calendarRead = (scope, receipt, Date())
+    }
+
     private var screenSession: UUID? {
         !isSample && owner.isConnected && includeScreenIdeas ? owner.sessionID : nil
     }
@@ -869,7 +979,24 @@ struct InvestorDigestView: View {
                         }
                     }
                 }
-                if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty { listen(onDay) }
+                if !isSample, owner.isConnected {
+                    Toggle("Include upcoming reports", isOn: $includeUpcoming).font(.subheadline.weight(.medium))
+                        .accessibilityIdentifier("digest.upcoming")
+                    if let calendarScope {
+                        if calendarScope.companies.isEmpty {
+                            Text("None of these companies has an issuer reporting calendar in Kea yet.").font(.caption).foregroundStyle(Palette.muted)
+                        } else if calendarRead?.scope != calendarScope {
+                            ProgressView("Reading issuer calendars")
+                        } else if let block = upcomingBlock {
+                            Text(block.reports.isEmpty ? "No verified upcoming dates in the next two weeks."
+                                 : "Adds the next \(block.reports.count == 1 ? "date" : "\(block.reports.count) dates") from the issuers’ own calendars.")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                        }
+                    } else if includeUpcoming && selectedDay != InvestorDigest.day(Date()) {
+                        Text("Upcoming reports are added to today’s briefing only.").font(.caption).foregroundStyle(Palette.muted)
+                    }
+                }
+                if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil { listen(onDay) }
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
@@ -928,6 +1055,7 @@ struct InvestorDigestView: View {
             if let listedScope { await readListedHoldings(listedScope) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenSession { await readBriefingIdeas(screenSession) }
+            if let calendarScope { await readUpcoming(calendarScope) }
         }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(hasPublisher)|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
@@ -949,6 +1077,10 @@ struct InvestorDigestView: View {
         .task(id: screenSession) {
             if let screenSession { await readBriefingIdeas(screenSession) }
             else { screenRead = nil }
+        }
+        .task(id: calendarScope) {
+            if let calendarScope { await readUpcoming(calendarScope) }
+            else { calendarRead = nil }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
         // Speech belongs to one scope and day: changing either stops it, and it never restarts by itself.
@@ -1041,7 +1173,7 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
     }
 
     private func readBriefingIdeas(_ session: UUID) async {
@@ -1060,7 +1192,8 @@ struct InvestorDigestView: View {
         let live = speech.isCurrent(key)
         // The playing briefing keeps its own text; otherwise the script for what's on screen now.
         if let script = live ? speech.script : DigestBriefingScript.make(groups: groups, day: selectedDay, scope: scopeName, isSample: isSample,
-                                                                         market: marketBriefingMoves, ideas: briefingIdeas) {
+                                                                         market: marketBriefingMoves, ideas: briefingIdeas,
+                                                                         upcoming: upcomingBlock) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(isSample ? "Fictional sample briefing · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice"
                               : "Listen · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice")
