@@ -1010,6 +1010,7 @@ struct CompanyDiscountedCashFlowView: View {
     @State private var usesADS = false
     @State private var selectedYear: Int?
     @State private var scenarioChange: (slot: DCFScenario.Case, remove: Bool)?
+    @FocusState private var focusedInput: String?
     @AppStorage private var savedScenariosData: Data
 
     init(company: ResearchCompany, isSample: Bool, referenceSession: UUID, reference: OwnerFinancialHistory.CashFlowStatements.Report?) {
@@ -1078,6 +1079,12 @@ struct CompanyDiscountedCashFlowView: View {
         .canvasBackground()
         .navigationTitle("\(company.symbol) DCF")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedInput = nil }
+            }
+        }
         .confirmationDialog("Edit saved scenario", isPresented: Binding(
             get: { scenarioChange != nil }, set: { if !$0 { scenarioChange = nil } }
         ), titleVisibility: .visible, presenting: scenarioChange) { change in
@@ -1435,6 +1442,7 @@ struct CompanyDiscountedCashFlowView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline)
             TextField(title, text: text).keyboardType(.numbersAndPunctuation)
+                .focused($focusedInput, equals: title)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(title)
         }
     }
