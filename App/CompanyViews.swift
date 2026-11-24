@@ -581,7 +581,11 @@ private struct IncludedSECListingReader: View {
     @State private var selection = ReportedScreenPeriod.quarterly
 
     var body: some View {
-        let available = ReportedScreenPeriod.allCases.filter { !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty }
+        let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
+        let release = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd, now: .now)
+        let available = ReportedScreenPeriod.allCases.filter {
+            ($0 == .quarterly && release != nil) || !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty
+        }
         let period = available.contains(selection) ? selection : available.first ?? .quarterly
         let facts = IncludedReportedScreens.facts(for: listing, period: period)
         let latest = IncludedReportedScreens.latestFact(for: listing, period: period)
@@ -597,7 +601,9 @@ private struct IncludedSECListingReader: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("company.included.period")
                 }
-                if let latest {
+                if period == .quarterly, let (item, revenue) = release {
+                    releaseFigure(item, revenue: revenue)
+                } else if let latest {
                     figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
                 }
                 IncludedListingHistoryLink(listing: listing)
@@ -642,6 +648,32 @@ private struct IncludedSECListingReader: View {
         .navigationTitle(listing.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
+    }
+
+    private func releaseFigure(_ item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue) -> some View {
+        let figures = revenue.current.amountMillions * 1_000_000
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("SEC earnings release · \(ResearchDate.display(item.publishedAt))")
+                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            Text("Reported quarterly revenue").font(.kea(.subheadline, weight: .semibold))
+            FinancialNumberText(text: IssuerEarningsRelease.usd(revenue.current.amountMillions, locale: locale),
+                                value: figures, contextID: item.eventId)
+                .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
+                .accessibilityLabel("USD \(figures.formatted(.number.locale(locale)))")
+            Text("\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) year over year")
+                .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let eps = item.verifiedDilutedEPS(now: .now) {
+                Text("GAAP diluted EPS \(EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale))")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
+            }
+            CompactSECFilingLink(title: "Original SEC earnings exhibit", url: revenue.exhibit)
+                .accessibilityIdentifier("company.included.originalRelease")
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("company.included.latestRelease")
     }
 
     private func figure(_ fact: IncludedReportedScreens.ListingFact, comparison: IncludedReportedScreens.ListingFact?) -> some View {

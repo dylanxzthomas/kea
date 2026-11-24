@@ -37,6 +37,10 @@ On November 24 REA selected Monday, November 23 in Seeking Alpha’s public cale
 
 REA receipts for the date selection and the two public references were `ev_ac521d99ed50817c7ebdb0a4a4fb29967cff38e321ebdcf3547cd8171a7c2930`, `ev_4254b0a29b08f84eed196a819f4b7d3dcf452935f256792f1adbb43f9426f41f` and `ev_80a53ee138d8ce364eceb97e647b19245467fa51e42375c1f9230a8688e0ea42`.
 
+The public CrowdStrike stock page on Robinhood showed price ranges, a short business description, market statistics, news attribution and a separate analyst section. Public overlays blocked the REA range click. TradingView’s CrowdStrike earnings page showed its adjusted result beside an estimate and separate materials and call controls. The materials click timed out. Seeking Alpha’s brokerage guide describes daily holding synchronization and portfolio-level research. The signed-in brokerage flow was outside this observation. In Kea, portfolio selection scopes independent issuer filings and the company overview can lead with a newer SEC earnings release when it has a later fiscal end. The report names the accounting basis. [Robinhood CrowdStrike](https://robinhood.com/us/en/stocks/CRWD/) · [TradingView CrowdStrike earnings](https://www.tradingview.com/symbols/NASDAQ-CRWD/financials-earnings/) · [Seeking Alpha brokerage guide](https://help.seekingalpha.com/premium/how-can-i-link-my-seeking-alpha-portfolio-with-my-broker)
+
+The three public page receipts were `ev_b27b2521464e6df90ff898c3c3fcc292aa19cb19b025aa835c4a4602e400639c`, `ev_a0bbbcc6c7f705139f9397f9c3e5a518c59f509aaa91760328d3355f0b7a0b6a` and `ev_24c43ab53536a7cb5b00f2b807fefda48ebb2a0c3b0a60acc48b629df0606c02`.
+
 ## 1. The useful starting architecture
 
 Seeking Alpha connects several systems which are easy to mistake for one giant analyst:

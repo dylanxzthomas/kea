@@ -500,11 +500,8 @@ struct EarningsCalendarEvent: Identifiable {
         return IncludedListedFinancialHistory.listings.compactMap { listing in
             let filing = includedFiledResult(for: listing, now: now)
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
-            let archive = IncludedListedEarnings.forListing(listing, now: now)
-            let laterRelease = releases(nil, archived: archive, companies: [company], now: now)
-                .filter { ($0.periodEnd ?? "") > (filing?.periodEnd ?? "") }
-                .max { ($0.periodEnd ?? "", $0.date) < ($1.periodEnd ?? "", $1.date) }
-            guard var laterRelease else { return filing }
+            guard let archive = IncludedListedEarnings.newest(for: listing, after: filing?.periodEnd, now: now),
+                  var laterRelease = releases(nil, archived: [archive.item], companies: [company], now: now).first else { return filing }
             laterRelease.exactListing = listing
             laterRelease.includedReport = true
             return laterRelease

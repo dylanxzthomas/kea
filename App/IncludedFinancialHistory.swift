@@ -122,6 +122,14 @@ enum IncludedListedEarnings {
         verified(entries[listing.id] ?? [], for: listing, now: now)
     }
 
+    static func newest(for listing: SECListing, after periodEnd: String?, now: Date)
+        -> (item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue)? {
+        forListing(listing, now: now).compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue)? in
+            guard let revenue = item.verifiedRevenue(now: now), revenue.current.periodEnd > (periodEnd ?? "") else { return nil }
+            return (item, revenue)
+        }.max { ($0.1.current.periodEnd, $0.0.publishedAt) < ($1.1.current.periodEnd, $1.0.publishedAt) }
+    }
+
     static func supports(_ listing: SECListing) -> Bool { listings.contains(listing.id) }
 
     static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
