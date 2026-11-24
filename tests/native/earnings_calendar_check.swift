@@ -417,6 +417,19 @@ import Foundation
         precondition(LamResearchPublishedOutlook.next(for: september)?.target.revenueMillions == 8_200...9_000)
         precondition(IssuerEarningsPeriod.forCompany(lamCompany).first?.documents.first?.url.lastPathComponent == "event105")
 
+        let applied = histories["0000006951:AMAT:Nasdaq"]!.listing
+        let appliedCompany = ResearchCompany(symbol: applied.symbol, name: applied.name, cik: applied.cik)
+        let appliedItems = IncludedListedEarnings.verified(earnings[applied.id]!, for: applied, now: lamCheckTime)
+        let appliedReports = IssuerEarningsRelease.recent(for: appliedCompany, history: nil, watch: nil, now: lamCheckTime, listedArchive: appliedItems)
+        precondition(appliedReports.map(\.revenue.current.amountMillions) == [10_409, 9_115, 7_910, 7_012])
+        let fiscalQ4 = appliedReports[0]
+        precondition(fiscalQ4.eps?.current.amount == Decimal(string: "3.40"))
+        let appliedComparison = AppliedMaterialsPublishedOutlook.comparison(for: fiscalQ4)!
+        precondition(appliedComparison.forecastMillions == 9_750...10_750 && appliedComparison.eps == nil)
+        let nextApplied = AppliedMaterialsPublishedOutlook.next(for: fiscalQ4)!
+        precondition(nextApplied.target.revenueMillions == 10_600...11_600 && nextApplied.target.epsBasis == .nonGAAP)
+        precondition(nextApplied.target.dilutedEPS == (Decimal(415) / 100)...(Decimal(455) / 100))
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)

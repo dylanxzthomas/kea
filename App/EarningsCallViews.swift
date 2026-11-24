@@ -63,6 +63,13 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Call transcript (PDF)", "static-files/ac142f15-c3fb-44b3-9c2c-4274a48d843a"),
                 ]),
             ]
+        case ("AMAT", "0000006951"):
+            return [
+                .init("Fiscal 2026 Q4", date: "2026-11-12", origin: "ir.appliedmaterials.com", reportedEnd: "2026-10-25", paths: [
+                    ("Issuer webcast", "events/event-details/q4-2026-applied-materials-earnings-conference-call"),
+                    ("Call prepared remarks", "static-files/14fd85ae-ff29-4756-879c-c899da301ae6"),
+                ]),
+            ]
         case ("CRWD", "0001535527"):
             return [
                 .init("Fiscal 2027 Q3", date: "2026-11-23", origin: "ir.crowdstrike.com", reportedEnd: "2026-10-31", paths: [
@@ -444,14 +451,17 @@ struct CrowdStrikeRevenueOutlook {
 
 struct PublishedManagementOutlook {
     struct Period {
+        enum EPSBasis { case gaap, nonGAAP }
         let label: String
         let revenueMillions: ClosedRange<Decimal>
         let dilutedEPS: ClosedRange<Decimal>
+        let epsBasis: EPSBasis
 
-        init(_ label: String, revenue: ClosedRange<Decimal>, epsCents: ClosedRange<Int>) {
+        init(_ label: String, revenue: ClosedRange<Decimal>, epsCents: ClosedRange<Int>, epsBasis: EPSBasis = .gaap) {
             self.label = label
             revenueMillions = revenue
             dilutedEPS = (Decimal(epsCents.lowerBound) / 100)...(Decimal(epsCents.upperBound) / 100)
+            self.epsBasis = epsBasis
         }
     }
 
@@ -466,12 +476,12 @@ struct PublishedManagementOutlookSource {
     let cik: String
     let accession: String
     let reportedEnd: String
-    let targetEnd: String
+    let targetEnd: String?
     let sha256: String
     let outlook: PublishedManagementOutlook
 
     init(symbol: String, cik: String, _ accession: String, filename: String, issued: String, reportedEnd: String,
-         targetEnd: String, sha256: String, target: PublishedManagementOutlook.Period,
+         targetEnd: String?, sha256: String, target: PublishedManagementOutlook.Period,
          annual: PublishedManagementOutlook.Period? = nil) {
         self.symbol = symbol
         self.cik = cik
@@ -497,7 +507,7 @@ struct PublishedManagementOutlookSource {
               prior.outlook.issuedAt < selected.reportedEnd else { return nil }
         let quote = prior.outlook
         let eps = release.eps.flatMap { eps in
-            eps.currency == "USD" && eps.exhibit == selected.outlook.exhibit && eps.current.end == selected.reportedEnd
+            quote.target.epsBasis == .gaap && eps.currency == "USD" && eps.exhibit == selected.outlook.exhibit && eps.current.end == selected.reportedEnd
                 ? eps.current.amount : nil
         }
         return .init(actualMillions: release.revenue.current.amountMillions, forecastMillions: quote.target.revenueMillions,
@@ -573,6 +583,35 @@ enum LamResearchPublishedOutlook {
             issued: "2026-10-21", reportedEnd: "2026-09-27", targetEnd: "2026-12-27",
             sha256: "3dce9787cf791341512f599c7296f58fc00f9646015e1a8162343811ad9c1eb3",
             target: .init("Fiscal 2027 Q2", revenue: 8_200...9_000, epsCents: 218...248)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
+    }
+}
+
+enum AppliedMaterialsPublishedOutlook {
+    private static let sources = [
+        PublishedManagementOutlookSource(symbol: "AMAT", cik: "0000006951", "0001628280-26-007661", filename: "exhibit991q12026earningsre.htm",
+            issued: "2026-02-12", reportedEnd: "2026-01-25", targetEnd: "2026-04-26",
+            sha256: "cae6331c2d3c2eaaf356f59930af824245877e69a48481b2f71c1d5b98cc389a",
+            target: .init("Fiscal 2026 Q2", revenue: 7_150...8_150, epsCents: 244...284, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "AMAT", cik: "0000006951", "0001628280-26-035071", filename: "exhibit991q22026earningsre.htm",
+            issued: "2026-05-14", reportedEnd: "2026-04-26", targetEnd: "2026-07-26",
+            sha256: "2f76b08dc62e6ee59bbc4d183940dafa0bf94af0e638f73a7b8ad131c116e862",
+            target: .init("Fiscal 2026 Q3", revenue: 8_450...9_450, epsCents: 316...356, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "AMAT", cik: "0000006951", "0001628280-26-056699", filename: "exhibit991q32026earningsre.htm",
+            issued: "2026-08-13", reportedEnd: "2026-07-26", targetEnd: "2026-10-25",
+            sha256: "3b481daed76525e2d2e30bc72159e79c6d1964cde01f2ec994169ab65da89ef9",
+            target: .init("Fiscal 2026 Q4", revenue: 9_750...10_750, epsCents: 382...422, epsBasis: .nonGAAP)),
+        PublishedManagementOutlookSource(symbol: "AMAT", cik: "0000006951", "0001628280-26-073360", filename: "exhibit991q42026earningsre.htm",
+            issued: "2026-11-12", reportedEnd: "2026-10-25", targetEnd: nil,
+            sha256: "d6c9f09e56c0438d560db69169beda86748e0afe8cece9fac457a7e8a3662f7c",
+            target: .init("Fiscal 2027 Q1", revenue: 10_600...11_600, epsCents: 415...455, epsBasis: .nonGAAP)),
     ]
 
     static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
@@ -922,7 +961,8 @@ private struct EarningsDocumentReader: View {
             }
             if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
                 ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
-                ?? LamResearchPublishedOutlook.comparison(for: selected) ?? listedComparison {
+                ?? LamResearchPublishedOutlook.comparison(for: selected) ?? AppliedMaterialsPublishedOutlook.comparison(for: selected)
+                ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
@@ -937,6 +977,8 @@ private struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "Dell", accessibilityID: "company.earnings.dellOutlook")
             } else if let outlook = LamResearchPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Lam Research", accessibilityID: "company.earnings.lamOutlook")
+            } else if let outlook = AppliedMaterialsPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: "Applied Materials", accessibilityID: "company.earnings.appliedMaterialsOutlook")
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
@@ -1192,10 +1234,11 @@ private struct ManagementOutlookSection: View {
         let high = (period.revenueMillions.upperBound / 1_000).formatted(billions)
         let lowEPS = period.dilutedEPS.lowerBound.formatted(eps)
         let highEPS = period.dilutedEPS.upperBound.formatted(eps)
+        let epsLabel = period.epsBasis == .gaap ? "GAAP diluted EPS" : "Non-GAAP diluted EPS"
         return VStack(alignment: .leading, spacing: 4) {
             Text(period.label).font(.kea(.subheadline, weight: .semibold))
             LabeledContent("Revenue", value: "USD \(low == high ? low : "\(low)–\(high)") billion").monospacedDigit()
-            LabeledContent("GAAP diluted EPS", value: "USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
+            LabeledContent(epsLabel, value: "USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
                 .monospacedDigit()
         }
     }

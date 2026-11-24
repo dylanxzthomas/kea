@@ -165,6 +165,34 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_applied_materials_reads_the_quarter_and_does_not_take_adjusted_eps(self):
+        source = _source("0000006951", published_at="2026-11-12")
+
+        def row(*cells):
+            return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+
+        statement = ("<p>APPLIED MATERIALS, INC.</p><p>UNAUDITED CONSOLIDATED CONDENSED STATEMENTS OF OPERATIONS</p>"
+                     "<table>" + "".join((
+            row("Three Months Ended", "Twelve Months Ended"),
+            row("(In millions, except per share amounts)", "October 25,<br>2026", "October 26,<br>2025",
+                "October 25,<br>2026", "October 26,<br>2025"),
+            row("Revenue", "$", "10,409", "$", "6,800", "$", "34,446", "$", "28,368"),
+            row("Cost of products sold", "5,158", "3,535", "17,227", "14,560"),
+            row("Gross profit", "5,251", "3,265", "17,219", "13,808"),
+            row("Net income", "$", "2,718", "$", "1,897", "$", "10,088", "$", "6,998"),
+            row("Earnings per share:"), row("Diluted", "$", "3.40", "$", "2.38", "$", "12.62", "$", "8.66"),
+            row("Weighted average number of shares:"), row("Diluted", "798", "798", "799", "808"),
+        )) + "</table><p>APPLIED MATERIALS, INC.</p>")
+
+        def read(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        report = read(statement)
+        self.assertEqual((report.current.amount, report.prior.amount), (Decimal(10409), Decimal(6800)))
+        self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount), (Decimal("3.40"), Decimal("2.38")))
+        self.assertIsNone(read(statement.replace("17,219", "17,220")))
+        self.assertIsNone(read(statement.replace("3.40", "4.16")).diluted_eps)
+
     def test_lam_earnings_uses_year_ago_quarter_and_gaap_diluted_eps(self):
         source = _source("0000707549", published_at="2026-07-29")
 
