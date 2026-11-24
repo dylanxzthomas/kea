@@ -105,6 +105,7 @@ These are logical route names, **not registered URL schemes, shipped universal l
 | `today` | Filters and prior scroll anchor | Restore the previous feed after reader dismissal. |
 | `company(symbol)` | Server-supported symbol/company identity | Company home, with origin retained if opened from Today. |
 | `secListing(listing)` | Ticker, exchange and CIK confirmed by SEC | Opens the issuer record, annual financials and recent filings. Returning to Companies preserves the query. |
+| `includedSECListing(listing)` | Exact identity from a validated dated screener response | Opens the included company page and its financial history while a connected archive is unavailable or does not support the selected screen. Back restores the results. |
 | `includedSECComparisonPair(first, second)` | Two exact listings with annual figures and distinct CIKs | Opens the annual comparison with both listings already selected. Back restores the same screener and selections. |
 | `companySection(symbol, section)` | Registered company and one native company section | Opens Research, Financials or Sources directly and retains the originating tab. |
 | `companyFinancials(symbol, selection)` | Registered company, period and metric | Preserves the comparison period when opening a peer and returning. |

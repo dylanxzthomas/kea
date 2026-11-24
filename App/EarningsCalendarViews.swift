@@ -487,11 +487,7 @@ struct EarningsCalendarEvent: Identifiable {
     private static let includedFiledResults: [Self] = {
         let now = Date()
         return IncludedListedFinancialHistory.listings.compactMap { listing in
-            guard let receipt = IncludedListedFinancialHistory.history(for: listing) else { return nil }
-            return latestFiledResult(receipt, now: now) { period in
-                IncludedReportedScreens.facts(for: listing, period: period)
-                    .first(where: { $0.metric == .revenueGrowth })?.result
-            }
+            includedFiledResult(for: listing, now: now)
         }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }()
 
@@ -513,7 +509,15 @@ struct EarningsCalendarEvent: Identifiable {
             .year().month().day().dateSeparator(.dash))
     }
 
-    static func latestFiledResult(_ receipt: SECListingDetailReceipt, now: Date,
+    static func includedFiledResult(for listing: SECListing, endingOn: String? = nil, now: Date) -> Self? {
+        guard let receipt = IncludedListedFinancialHistory.history(for: listing) else { return nil }
+        return latestFiledResult(receipt, endingOn: endingOn, now: now) { period in
+            IncludedReportedScreens.facts(for: listing, period: period)
+                .first(where: { $0.metric == .revenueGrowth })?.result
+        }
+    }
+
+    static func latestFiledResult(_ receipt: SECListingDetailReceipt, endingOn: String? = nil, now: Date,
                                   growth: (ReportedScreenPeriod) -> ReportedStockScreenReceipt.Result?) -> Self? {
         let listing = receipt.listing
         guard (try? receipt.validate(expected: listing, now: now)) != nil else { return nil }
@@ -523,7 +527,8 @@ struct EarningsCalendarEvent: Identifiable {
         ]
         let events = levels.compactMap { period, metrics -> Self? in
             guard let revenue = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue }),
-                  let point = revenue.points.filter({ $0.filedAt <= exchangeDay && !$0.form.hasSuffix("/A") }).max(by: {
+                  let point = revenue.points.filter({ $0.filedAt <= exchangeDay && !$0.form.hasSuffix("/A")
+                      && (endingOn == nil || $0.periodEnd == endingOn) }).max(by: {
                       ($0.periodEnd, $0.filedAt, $0.accession) < ($1.periodEnd, $1.filedAt, $1.accession)
                   }), let amount = Decimal(string: point.value, locale: Locale(identifier: "en_US_POSIX")),
                   amount > 0, let date = ResearchDate.parse(point.filedAt) else { return nil }
@@ -560,7 +565,12 @@ struct EarningsCalendarEvent: Identifiable {
         let basis: String
 
         func summary(locale: Locale) -> String {
-            var items = ["\(label) \(EarningsCalendarResult.revenueText(revenue / 1_000_000, currency: currency, locale: locale))"]
+            let amount = EarningsCalendarResult.revenueText(revenue / 1_000_000, currency: currency, locale: locale)
+            return (["\(label) \(amount)"] + details(locale: locale)).joined(separator: " · ")
+        }
+
+        func details(locale: Locale) -> [String] {
+            var items: [String] = []
             if let changePercent {
                 items.append("\(EarningsCalendarResult.percentText(changePercent, locale: locale)) YoY")
             }
@@ -568,7 +578,7 @@ struct EarningsCalendarEvent: Identifiable {
                 let amount = dilutedEPS.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
                 items.append("\(basis) diluted EPS \(amount) \(currency)")
             }
-            return items.joined(separator: " · ")
+            return items
         }
     }
 

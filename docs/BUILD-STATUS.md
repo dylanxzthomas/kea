@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+CrowdStrike’s company page now opens two completed quarters of earnings materials. The simulator checked that October-quarter revenue exceeded management’s earlier range by USD 54.219 million, opened the earlier SEC release and exact filed call transcript, and switched to July’s separate reported figures. A second simulator run used an older private service that refused the new margin screen, opened Astera Labs’ included financial history and returned to the screened results. [CrowdStrike August release](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000029/crwd-20260826xex991.htm) · [CrowdStrike November release](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000035/crwd-20261123xex991.htm) · [Filed call transcript](https://www.sec.gov/Archives/edgar/data/1535527/000110465926131045/tm2630454d4_425.htm)
+
 Updates and the earnings calendar now show the latest filed revenue and available diluted EPS for listings in the included long-term history. The signed-out simulator followed CrowdStrike, read USD 1.58 billion revenue, 28.3% year-over-year growth and USD 0.02 GAAP diluted EPS, opened its listing, then scoped the calendar and opened its exact 10-Q. The existing Micron call route and the native filing, revenue-basis and earnings-calendar checks also passed. [CrowdStrike 10-Q](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm)
 
 The stock screener now opens an annual financial comparison for two selected results. The signed-out simulator filtered semiconductors by gross margin, selected Astera Labs and NVIDIA, checked that the comparison identified their different fiscal closes, and returned to the same results and selections.

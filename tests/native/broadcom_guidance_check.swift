@@ -42,6 +42,7 @@ import Foundation
 
     static func main() throws {
         try checkAMD()
+        checkCrowdStrike()
         guard CommandLine.arguments.count > 1 else { fatalError("Pass root's read-only capture path.") }
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let raw = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
@@ -161,5 +162,26 @@ import Foundation
         let displaced = IssuerEarningsRelease(item: q2.item, revenue: q3.revenue, eps: nil, outlook: nil)
         precondition(AMDPublishedOutlook.next(for: displaced) == nil && AMDPublishedOutlook.comparison(for: displaced) == nil)
         print("AMD matched published ranges to the exact quarter and exhibit for its two included actuals.")
+    }
+
+    private static func checkCrowdStrike() {
+        let listing = SECListing(symbol: "CRWD", name: "CrowdStrike Holdings, Inc.", cik: "0001535527", exchange: "Nasdaq")
+        let prior = CrowdStrikeRevenueOutlook.comparison(for: listing, periodEnd: "2026-10-31", filedAt: "2026-11-23",
+                                                         actualRevenueUSD: 1_583_419_000)
+        precondition(prior?.actualMillions == d("1583.419") && prior?.differenceFromRange == d("54.219"))
+        precondition(prior?.forecastMillions == d("1523.2")...d("1529.2") && prior?.issuedAt == "2026-08-26")
+        precondition(prior?.exhibit.lastPathComponent == "crwd-20260826xex991.htm")
+        let future = CrowdStrikeRevenueOutlook.recorded(for: listing, on: "2026-11-23")
+        precondition(future?.targetEnd == "2027-01-31" && future?.revenueMillions == d("1638.1")...d("1644.1"))
+        precondition(future?.exhibit.lastPathComponent == "crwd-20261123xex991.htm")
+        precondition(CrowdStrikeRevenueOutlook.comparison(for: listing, periodEnd: "2026-07-31", filedAt: "2026-08-27",
+                                                         actualRevenueUSD: 1_470_897_000) == nil)
+        let wrongVenue = SECListing(symbol: listing.symbol, name: listing.name, cik: listing.cik, exchange: "NYSE")
+        precondition(CrowdStrikeRevenueOutlook.recorded(for: wrongVenue, on: "2026-11-23") == nil)
+        let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+        let periods = IssuerEarningsPeriod.forCompany(company)
+        precondition(periods.map(\.reportedEnd) == ["2026-10-31", "2026-07-31"])
+        precondition(periods[0].documents.last?.url.path == "/Archives/edgar/data/1535527/000110465926131045/tm2630454d4_425.htm")
+        print("CrowdStrike management ranges, exact fiscal ends, both originals and the filed transcript passed.")
     }
 }

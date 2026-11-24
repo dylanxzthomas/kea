@@ -1,6 +1,6 @@
 import Foundation
 
-/// Links to original earnings materials and filings checked on November 23, 2026.
+/// Links to original earnings materials and filings checked through November 24, 2026.
 struct IssuerEarningsPeriod: Identifiable {
     struct Document: Identifiable {
         let title: String
@@ -10,18 +10,22 @@ struct IssuerEarningsPeriod: Identifiable {
 
     let name: String
     let eventDate: String
+    let reportedEnd: String?
     let documents: [Document]
     let isFiling: Bool
     var id: String { name }
 
-    private init(_ name: String, date: String, origin: String, isFiling: Bool = false, paths: [(String, String)]) {
+    private init(_ name: String, date: String, origin: String, isFiling: Bool = false, reportedEnd: String? = nil,
+                 paths: [(String, String)], filedDocuments: [Document] = []) {
         self.name = name
         self.isFiling = isFiling
+        self.reportedEnd = reportedEnd
         eventDate = date
-        documents = paths.compactMap { title, path in
+        let primary = paths.compactMap { (title, path) -> Document? in
             guard let url = URL(string: "https://\(origin)/\(path)"), url.host == origin else { return nil }
             return Document(title: title, url: url)
         }
+        documents = primary + filedDocuments
     }
 
     static func forCompany(_ company: ResearchCompany) -> [Self] {
@@ -47,6 +51,16 @@ struct IssuerEarningsPeriod: Identifiable {
                 .init("Fiscal 2026 Q2", date: "2026-08-04", origin: "ir.amd.com", paths: [
                     ("Earnings release", "news-events/press-releases/detail/1295/amd-reports-second-quarter-2026-financial-results"),
                     ("Webcast and transcript", "news-events/ir-calendar/detail/20260804-amd-fiscal-second-quarter-2026-financial-results"),
+                ]),
+            ]
+        case ("CRWD", "0001535527"):
+            return [
+                .init("Fiscal 2027 Q3", date: "2026-11-23", origin: "ir.crowdstrike.com", reportedEnd: "2026-10-31", paths: [
+                    ("Earnings release", "news-releases/news-release-details/crowdstrike-reports-third-quarter-fiscal-year-2027-financial"),
+                    ("Earnings and transaction call replay", "events/event-details/crowdstrike-fiscal-third-quarter-2027-results-conference-call"),
+                ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript", url: CrowdStrikeRevenueOutlook.transcript)]),
+                .init("Fiscal 2027 Q2", date: "2026-08-26", origin: "ir.crowdstrike.com", reportedEnd: "2026-07-31", paths: [
+                    ("Earnings release", "news-releases/news-release-details/crowdstrike-reports-second-quarter-fiscal-year-2027-financial"),
                 ]),
             ]
         case ("AVGO", "0001730168"):
@@ -335,8 +349,60 @@ struct AMDPublishedOutlook {
     }
 }
 
+struct CrowdStrikeRevenueOutlook {
+    static let listingID = "0001535527:CRWD:Nasdaq"
+    static let transcript = URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000110465926131045/tm2630454d4_425.htm")!
+
+    let issuedAt: String
+    let exhibit: URL
+    let fiscalQuarter: Int
+    let targetEnd: String
+    let revenueMillions: ClosedRange<Decimal>
+
+    private static let published = [
+        Self(issuedAt: "2026-08-26",
+             exhibit: URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000029/crwd-20260826xex991.htm")!,
+             fiscalQuarter: 3, targetEnd: "2026-10-31", revenueMillions: (Decimal(15_232) / 10)...(Decimal(15_292) / 10)),
+        Self(issuedAt: "2026-11-23",
+             exhibit: URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000035/crwd-20261123xex991.htm")!,
+             fiscalQuarter: 4, targetEnd: "2027-01-31", revenueMillions: (Decimal(16_381) / 10)...(Decimal(16_441) / 10)),
+    ]
+
+    static func recorded(for listing: SECListing, on issueDay: String) -> Self? {
+        guard listing.id == listingID else { return nil }
+        return published.first { $0.issuedAt == issueDay }
+    }
+
+    static func comparison(for listing: SECListing, periodEnd: String, filedAt: String,
+                           actualRevenueUSD: Decimal) -> IssuerEarningsRelease.OutlookComparison? {
+        guard listing.id == listingID, actualRevenueUSD > 0,
+              let prior = published.first(where: { $0.targetEnd == periodEnd }),
+              prior.issuedAt < periodEnd, periodEnd < filedAt else { return nil }
+        return .init(actualMillions: actualRevenueUSD / 1_000_000, forecastMillions: prior.revenueMillions,
+                     periodEnd: periodEnd, currency: "USD", issuedAt: prior.issuedAt, exhibit: prior.exhibit)
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
+
+struct ListedEarningsDocumentsLink: View {
+    let listing: SECListing
+    @State private var reading = false
+
+    var body: some View {
+        if listing.id == CrowdStrikeRevenueOutlook.listingID {
+            Button { reading = true } label: {
+                Label("Earnings documents", systemImage: "doc.text")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("company.listing.earningsDocuments")
+            .sheet(isPresented: $reading) {
+                EarningsDocumentReader(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), filedListing: listing)
+            }
+        }
+    }
+}
 
 /// Company Research offers original issuer publications and a separate fictional example.
 struct EarningsCallEntry: View {
@@ -422,6 +488,7 @@ struct EarningsCallEntry: View {
 
 private struct EarningsDocumentReader: View {
     let company: ResearchCompany
+    var filedListing: SECListing? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -484,6 +551,9 @@ private struct EarningsDocumentReader: View {
                         }
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        if let filedListing {
+                            filedQuarter(filedListing, period: period)
+                        }
                         if let report = displayedTSM.first(where: { $0.filedAt == period.eventDate }) {
                             if !liveTSMQuarters.contains(report.id) {
                                 Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
@@ -522,6 +592,45 @@ private struct EarningsDocumentReader: View {
                             TSMEarningsArchive.reports(in: financials, now: now))
                 loading = false
             }
+        }
+    }
+
+    @ViewBuilder private func filedQuarter(_ listing: SECListing, period: IssuerEarningsPeriod) -> some View {
+        if let end = period.reportedEnd, let result = EarningsCalendarEvent.includedFiledResult(for: listing, endingOn: end, now: .now),
+           let figures = result.filedFigures, let original = result.source {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Filed revenue").font(.kea(.headline))
+                FinancialNumberText(text: IssuerEarningsRelease.usd(figures.revenue / 1_000_000, locale: locale),
+                                    value: figures.revenue, contextID: result.id)
+                    .font(.display(size: figureSize, weight: .light)).minimumScaleFactor(0.65).lineLimit(1).foregroundStyle(Palette.ink)
+                let detail = figures.details(locale: locale)
+                if !detail.isEmpty {
+                    Text(detail.joined(separator: " · ")).font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                }
+                Text("Quarter ended \(ResearchDate.display(end)) · Filed \(ResearchDate.display(figures.filedAt))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+            if figures.currency == "USD", figures.label == "Revenue", figures.basis == "US GAAP",
+               let comparison = CrowdStrikeRevenueOutlook.comparison(for: listing, periodEnd: end, filedAt: figures.filedAt,
+                                                                    actualRevenueUSD: figures.revenue) {
+                RevenueOutlookComparisonSection(comparison: comparison, exhibit: original, actualLabel: "Open this quarter’s original 10-Q")
+            } else {
+                CompactSECFilingLink(title: "Open the original quarterly filing", url: original)
+            }
+        }
+        if let outlook = CrowdStrikeRevenueOutlook.recorded(for: listing, on: period.eventDate) {
+            VStack(alignment: .leading, spacing: 6) {
+                Hairline()
+                SectionHeader(title: "Management outlook",
+                              detail: "Fiscal 2027 Q\(outlook.fiscalQuarter) · Ends \(ResearchDate.display(outlook.targetEnd))")
+                let format = Decimal.FormatStyle.number.precision(.fractionLength(1)).locale(locale)
+                let range = outlook.revenueMillions.lowerBound.formatted(format) + "–" + outlook.revenueMillions.upperBound.formatted(format)
+                LabeledContent("Revenue", value: "USD \(range) million").monospacedDigit()
+                CompactSECFilingLink(title: "Open the original release with the outlook", url: outlook.exhibit)
+            }
+            .font(.kea(.subheadline))
+            .accessibilityIdentifier("company.earnings.crowdStrikeOutlook")
         }
     }
 
@@ -784,6 +893,7 @@ struct IssuerOutlookSection: View {
 private struct RevenueOutlookComparisonSection: View {
     let comparison: IssuerEarningsRelease.OutlookComparison
     let exhibit: URL
+    var actualLabel = "Open this quarter’s earnings release"
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -801,7 +911,7 @@ private struct RevenueOutlookComparisonSection: View {
             Text(excess == 0 ? "Within management’s range."
                  : "\(difference) \(excess > 0 ? "above" : "below") management’s range.")
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
-            CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
+            CompactSECFilingLink(title: actualLabel, url: exhibit)
             CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
         }
         .font(.kea(.subheadline))
@@ -809,7 +919,7 @@ private struct RevenueOutlookComparisonSection: View {
     }
 
     private func billions(_ millions: Decimal) -> String {
-        (millions / 1_000).formatted(.number.locale(locale).precision(.fractionLength(0...3)))
+        (millions / 1_000).formatted(.number.locale(locale).precision(.fractionLength(0...6)))
     }
 }
 

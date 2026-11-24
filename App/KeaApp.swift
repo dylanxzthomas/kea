@@ -201,6 +201,7 @@ enum Route: Hashable, Codable {
     case reportedStockScreen
     case reportedIndustryScreen(code: String)
     case secListing(SECListing)
+    case includedSECListing(SECListing)
     case includedSECComparison(SECListing)
     case includedSECComparisonPair(first: SECListing, second: SECListing)
     case company(String)
@@ -414,6 +415,7 @@ extension View {
             case .reportedStockScreen: ReportedStockScreenView(originTab: tab)
             case .reportedIndustryScreen(let code): ReportedStockScreenView(originTab: tab, startingIndustry: code).id(code)
             case .secListing(let listing): SECListingView(listing: listing).id(listing)
+            case .includedSECListing(let listing): SECListingView(listing: listing, prefersIncluded: true).id(listing)
             case .includedSECComparison(let listing): IncludedSECComparisonPage(listing: listing).id(listing.id)
             case .includedSECComparisonPair(let first, let second):
                 IncludedSECComparisonPage(listing: first, suggestedPeer: second).id(first.id + "|" + second.id)

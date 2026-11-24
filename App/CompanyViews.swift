@@ -556,11 +556,12 @@ enum SECListingStatementText {
 
 struct SECListingView: View {
     let listing: SECListing
+    var prefersIncluded = false
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
 
     var body: some View {
-        if listing.valid && store.mode != .demo && owner.isConnected {
+        if listing.valid && store.mode != .demo && owner.isConnected && !prefersIncluded {
             SECListingReader(listing: listing).id(owner.sessionID)
         } else if listing.valid && store.mode != .demo,
                   !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
@@ -600,6 +601,7 @@ private struct IncludedSECListingReader: View {
                     figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
                 }
                 IncludedListingHistoryLink(listing: listing)
+                ListedEarningsDocumentsLink(listing: listing)
                 IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
                 NavigationLink {
@@ -1791,6 +1793,7 @@ private struct SECListingReader: View {
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 SECListingFollowControl(listing: listing)
+                ListedEarningsDocumentsLink(listing: listing)
                 switch state {
                 case .loading:
                     ProgressView("Reading SEC records")
