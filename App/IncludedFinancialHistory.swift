@@ -104,7 +104,7 @@ enum IncludedListedFinancialHistory {
 }
 
 enum IncludedListedEarnings {
-    private static let listings: Set<String> = ["0000006281:ADI:Nasdaq", "0001535527:CRWD:Nasdaq", "0001713683:ZS:Nasdaq"]
+    private static let listings: Set<String> = ["0000006281:ADI:Nasdaq", "0001535527:CRWD:Nasdaq", "0001645590:HPE:NYSE", "0001713683:ZS:Nasdaq"]
     private static let entries: [String: [OwnerFilingWatch.Item]] = {
         guard let url = Bundle.main.url(forResource: "Listed-earnings", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return [:] }

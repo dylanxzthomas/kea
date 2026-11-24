@@ -17,9 +17,17 @@ _BROADCOM = "0001730168"
 _CROWDSTRIKE = "0001535527"
 _ZSCALER = "0001713683"
 _ANALOG_DEVICES = "0000006281"
+_HPE = "0001645590"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
-LISTED_EARNINGS_ISSUERS = {"ADI": (_ANALOG_DEVICES, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq")}
+LISTED_EARNINGS_ISSUERS = {
+    "ADI": (_ANALOG_DEVICES, "Nasdaq"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
+    "HPE": (_HPE, "NYSE"), "ZS": (_ZSCALER, "Nasdaq"),
+}
+_HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
+_HPE_HEADING = "Condensed Consolidated Statements of Earnings"
+_HPE_QUARTER = "For the three months ended"
+_HPE_UNITS = "In millions, except per share amounts"
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -29,6 +37,7 @@ _STATEMENTS = {
     _CROWDSTRIKE: ("CROWDSTRIKE HOLDINGS, INC.", "Condensed Consolidated Statements of Operations", "Total revenue"),
     _ZSCALER: ("ZSCALER, INC.", "Condensed Consolidated Statements of Operations", "Revenue"),
     _ANALOG_DEVICES: ("ANALOG DEVICES, INC.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
+    _HPE: (_HPE_COMPANY, _HPE_HEADING, "Net revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1074,6 +1083,95 @@ def analog_devices_revenue_layout(source, response, *, retrieved_at):
     return visible, tuple(end.isoformat() for end in ends), revenue
 
 
+def _hpe_quarter(rows, title, *, following=_HPE_COMPANY):
+    matches = [index for index in range(1, len(rows) - 4)
+               if rows[index - 1:index + 3] == [_HPE_COMPANY, title, "(Unaudited)", _HPE_QUARTER]]
+    if len(matches) != 1:
+        raise _UnprovedHeadline("The original HPE exhibit must uniquely establish the quarter.")
+    start = matches[0]
+    limit = next((index for index in range(start + 5, min(start + 90, len(rows))) if rows[index] == following), None)
+    if limit is None or rows[start + 4] != _HPE_UNITS:
+        raise _UnprovedHeadline("The HPE quarter must identify its printed units and table extent.")
+    dates = rows[start + 3]
+    printed = re.findall(r"[A-Za-z]+ [0-9]{1,2}, [0-9]{4}", dates)
+    parsed = [_FULL_DATE.fullmatch(value) for value in printed]
+    if len(parsed) != 3 or " ".join(printed) != dates or any(value is None for value in parsed):
+        raise _UnprovedHeadline("Three separately printed HPE quarter ends are required.")
+    ends = tuple(date(int(value[3]), _MONTHS.index(value[1]) + 1, int(value[2])) for value in parsed)
+    if not ends[0] > ends[1] > ends[2] or not 80 <= (ends[0] - ends[1]).days <= 102:
+        raise _UnprovedHeadline("The sequential and year-ago quarters were not established.")
+    return ends, rows[start + 5:limit]
+
+
+def _hpe_values(rows, label, *, dollars=False, number_pattern=_AMOUNT, accounting=False):
+    prefix = label + " "
+    matches = [row.removeprefix(prefix) for row in rows if row.startswith(prefix)]
+    if len(matches) != 1:
+        raise _UnprovedHeadline("The HPE figure must identify exactly one reported line.")
+    cells = matches[0].split(" ")
+    if (dollars and (len(cells) != 6 or cells[::2] != ["$"] * 3)) or (not dollars and len(cells) != 3):
+        raise _UnprovedHeadline("HPE's reported values must occupy the three separate columns.")
+    values = []
+    for value in cells[1::2] if dollars else cells:
+        if accounting and value == "—":
+            values.append(Decimal(0))
+            continue
+        negative = accounting and value.startswith("(") and value.endswith(")")
+        digits = value[1:-1] if negative else value
+        if not number_pattern.fullmatch(digits):
+            raise _UnprovedHeadline("HPE's printed value has an unexpected number format.")
+        number = Decimal(digits.replace(",", ""))
+        values.append(-number if negative else number)
+    return tuple(values)
+
+
+def _hpe_metric_section(rows, label, *, width):
+    if rows.count(label) != 1:
+        raise _UnprovedHeadline("The original HPE earnings measure heading is not unique.")
+    start = rows.index(label) + 1
+    return rows[start:start + width]
+
+
+def _hpe_reported_eps(all_rows, ends, income_statement):
+    try:
+        verified_ends, note = _hpe_quarter(all_rows, "Calculation of Diluted Net Earnings Per Share", following="Non-GAAP Net EPS")
+        if verified_ends != ends:
+            return None
+        common = _hpe_values(income_statement, "Net earnings attributable to common stockholders", dollars=True, accounting=True)
+        statement_eps = _hpe_values(_hpe_metric_section(income_statement, "Net Earnings Per Share Attributable to Common Stockholders:", width=2),
+                                    "Diluted", number_pattern=_PER_SHARE_AMOUNT, accounting=True)
+        shares = _hpe_values(_hpe_metric_section(income_statement, "Weighted-average Shares Used to Compute Net Earnings Per Share:", width=2), "Diluted")
+        note_common = _hpe_values(note, "GAAP net earnings attributable to common stockholders - Basic", dollars=True, accounting=True)
+        pre_adjustment = _hpe_values(note[:4], "Plus: 7.625% Series C mandatory convertible preferred stock dividends", accounting=True)
+        diluted_income = _hpe_values(note, "GAAP net earnings attributable to HPE - Diluted", dollars=True, accounting=True)
+        note_shares = _hpe_values(note, "Weighted-average shares used to compute diluted net EPS")
+        note_eps = _hpe_values(_hpe_metric_section(note, "GAAP Net EPS", width=2), "Diluted", dollars=True,
+                              number_pattern=_PER_SHARE_AMOUNT, accounting=True)
+        if (common != note_common or statement_eps != note_eps or shares != note_shares
+                or tuple(base + dividends for base, dividends in zip(note_common, pre_adjustment)) != diluted_income):
+            return None
+        return _confirmed_eps(ends[::2], note_eps[::2], diluted_income[::2], shares[::2], "USD", current_index=0)
+    except _UnprovedHeadline:
+        return None
+
+
+def _hpe_headline(visible):
+    all_rows = [" ".join(line.split()) for line in visible.splitlines() if line.strip()]
+    ends, income_statement = _hpe_quarter(all_rows, _HPE_HEADING)
+    reported = _hpe_values(income_statement[:1], "Net revenue", dollars=True)
+    costs = _hpe_values(income_statement, "Total costs and expenses")
+    labels = ("Earnings from operations", "Earnings (loss) from operations")
+    operating_rows = [(label, row) for row in income_statement for label in labels if row.startswith(label + " ")]
+    if len(operating_rows) != 1:
+        raise _UnprovedHeadline("The quarterly HPE operating earnings line is ambiguous.")
+    label, row = operating_rows[0]
+    operating = _hpe_values([row], label, accounting=True)
+    if any(revenue <= 0 or revenue - cost != earnings for revenue, cost, earnings in zip(reported, costs, operating)):
+        raise _UnprovedHeadline("HPE's printed consolidated revenue did not reconcile.")
+    current, prior = _quarter_pair(ends[::2], reported[::2], current_index=0)
+    return _HPE_QUARTER, current, prior, "USD", _hpe_reported_eps(all_rows, ends, income_statement)
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1082,13 +1180,16 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
-                                  ignore_hidden_padding=cik == _ANALOG_DEVICES)
+        parser = (_VisibleTextParser() if cik == _HPE else
+                  _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
+                                   ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
         parser.close()
         visible = parser.visible_text()
         _reject_block_page(html, visible)
-        if cik in {_AMD, _BROADCOM}:
+        if cik == _HPE:
+            label, current, prior, currency, eps = _hpe_headline(visible)
+        elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
             label, current, prior, currency = _extract_nvidia_table(parser)
@@ -1110,7 +1211,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         guidance = _broadcom_guidance(visible, current.period_end, filed) if cik == _BROADCOM else None
         income = _alphabet_operating_income(parser) if cik == _ALPHABET else None
         return EarningsHeadline(source, retrieved_at, sha256(response.body).hexdigest(), metric_label,
-                                label, current, prior, 1_000_000, currency, parser.unit_label, eps, outlook, distribution, guidance, income)
+                                label, current, prior, 1_000_000, currency, _HPE_UNITS if cik == _HPE else parser.unit_label,
+                                eps, outlook, distribution, guidance, income)
     except ValueError:
         return None
 

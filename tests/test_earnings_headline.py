@@ -165,6 +165,35 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_hpe_edgar_release_uses_gaap_diluted_numerator_and_year_ago_column(self):
+        source = _source("0001645590", published_at="2026-11-20")
+        issuer = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
+        heading = ["(Unaudited)", "For the three months ended", "October 31, 2026 July 31, 2026 October 31, 2025",
+                   "In millions, except per share amounts"]
+        lines = [issuer, "Condensed Consolidated Statements of Earnings", *heading,
+                 "Net revenue $ 14,547 $ 12,213 $ 9,679", "Total costs and expenses 12,593 10,820 9,687",
+                 "Earnings (loss) from operations 1,954 1,393 (8)",
+                 "Net earnings attributable to common stockholders $ 1,788 $ 1,511 $ 146",
+                 "Net Earnings Per Share Attributable to Common Stockholders:", "Basic $ 1.34 $ 1.13 $ 0.11", "Diluted 1.26 1.06 0.11",
+                 "Weighted-average Shares Used to Compute Net Earnings Per Share:", "Basic 1,335 1,336 1,332", "Diluted 1,445 1,449 1,361",
+                 issuer, "Calculation of Diluted Net Earnings Per Share", *heading, "Numerator:",
+                 "GAAP net earnings attributable to common stockholders - Basic $ 1,788 $ 1,511 $ 146",
+                 "Plus: 7.625% Series C mandatory convertible preferred stock dividends 29 29 —",
+                 "GAAP net earnings attributable to HPE - Diluted $ 1,817 $ 1,540 $ 146",
+                 "Weighted-average shares used to compute diluted net EPS 1,445 1,449 1,361",
+                 "GAAP Net EPS", "Basic $ 1.34 $ 1.13 $ 0.11", "Diluted $ 1.26 $ 1.06 $ 0.11",
+                 "Non-GAAP Net EPS", "Diluted $ 1.43 $ 1.11 $ 0.62"]
+        original = "".join(f"<p>{line}</p>" for line in lines)
+        def read(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        proof = read(original)
+        self.assertEqual((proof.current.amount, proof.prior.amount), (Decimal(14547), Decimal(9679)))
+        self.assertEqual((proof.diluted_eps.current.amount, proof.diluted_eps.prior.amount), (Decimal("1.26"), Decimal("0.11")))
+        self.assertIsNone(read(original.replace("14,547", "14,548")))
+        self.assertIsNone(read(original.replace("$ 1,817 $ 1,540 $ 146", "$ 1,788 $ 1,540 $ 146")).diluted_eps)
+        self.assertIsNone(read(original.replace("Diluted $ 1.26", "Diluted $ 1.43")).diluted_eps)
+
     def test_analog_devices_excludes_hidden_padding_and_uses_quarterly_gaap(self):
         source = _source("0000006281", published_at="2026-11-20")
         group = _row((3, 12, "Three Months Ended"), (15, 24, "Twelve Months Ended"))

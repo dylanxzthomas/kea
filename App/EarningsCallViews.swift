@@ -78,6 +78,16 @@ struct IssuerEarningsPeriod: Identifiable {
                 ("Earnings release", "news-releases/news-release-details/zscaler-announces-first-quarter-fiscal-year-2027-financial"),
             ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript",
                                       url: URL(string: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926131045/tm2630454d4_425.htm")!)])]
+        case ("HPE", "0001645590"):
+            return [
+                .init("Fiscal 2026 Q4", date: "2026-11-23", origin: "www.hpe.com", reportedEnd: "2026-10-31", paths: [
+                    ("Earnings release", "us/en/newsroom/press-release/2026/11/hpe-reports-fiscal-2026-fourth-quarter-results.html"),
+                    ("Issuer webcast replay", "investor/2026Q4Webcast"),
+                ]),
+                .init("Fiscal 2026 Q3", date: "2026-09-02", origin: "www.hpe.com", reportedEnd: "2026-07-31", paths: [
+                    ("Earnings release", "us/en/newsroom/press-release/2026/09/hpe-reports-fiscal-2026-third-quarter-results.html"),
+                ]),
+            ]
         case ("AVGO", "0001730168"):
             return [
                 .init("Fiscal 2026 Q3", date: "2026-09-02", origin: "investors.broadcom.com", paths: [
