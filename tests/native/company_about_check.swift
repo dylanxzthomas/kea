@@ -73,6 +73,49 @@ import Foundation
                      && msft.filingURL == "https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm")
         precondition(msft.attribution(locale: Locale(identifier: "en_US")) == "From the Microsoft Q1 FY2027 quarterly report, quarter ended Sep 30, 2026.")
 
+        // Core companies (CLAUDE-97): who pays and a dated current focus, a few short lines each.
+        let figure97 = #"[$€£¥]|\d[\d,]*\.\d|\d{1,3}(,\d{3})+|\b\d+\s*(%|percent|billion|million|thousand|trillion)\b|\b(19|20)\d{2}\b"#
+        precondition(CompanyAboutProfile.storyOrder == ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"])
+        for symbol in ["NVDA", "AAPL", "GOOG", "GOOGL", "TSM", "ANT"] {
+            let profile = CompanyAboutProfile.lookup(directory.first { $0.symbol == symbol }!)!
+            precondition((1...3).contains(profile.whoPays.count) && profile.howItMakesMoney.count <= 3, "\(symbol) keeps a few short lines")
+            let lines = profile.whoPays + profile.howItMakesMoney + [profile.currentFocus?.text].compactMap { $0 }
+            precondition(lines.allSatisfy { !$0.isEmpty && $0.count <= 140 && $0.range(of: figure97, options: [.regularExpression, .caseInsensitive]) == nil },
+                         "\(symbol): no figures, years, counts or percentages, and short enough for a phone")
+            if let focus = profile.currentFocus {
+                precondition(focus.sourceURL == profile.filingURL && focus.sourceURL.hasPrefix("https://www.sec.gov/Archives/edgar/data/\(UInt64(profile.cik)!)/"),
+                             "\(symbol) focus links its own cited report")
+                let day: String = { switch focus.dated { case .filed(let d), .periodEnded(let d): return d } }()
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "yyyy-MM-dd"
+                precondition(formatter.date(from: day).map(formatter.string(from:)) == day, "\(symbol) focus is dated")
+            }
+        }
+        // Without a clearly dated issuer statement, no focus line: the About section routes to the original.
+        for symbol in ["AAPL", "ANT"] {
+            precondition(CompanyAboutProfile.lookup(directory.first { $0.symbol == symbol }!)!.currentFocus == nil, "\(symbol) has no unverified focus")
+        }
+        let nvidiaFocus = CompanyAboutProfile.lookup(directory.first { $0.symbol == "NVDA" }!)!.currentFocus!
+        precondition(CompanyAboutProfile.focusDate(nvidiaFocus, locale: Locale(identifier: "en_US")) == "From the NVIDIA FY2026 annual report, filed Feb 25, 2026.")
+        let tsmcFocus = CompanyAboutProfile.lookup(directory.first { $0.symbol == "TSM" }!)!.currentFocus!
+        precondition(CompanyAboutProfile.focusDate(tsmcFocus, locale: Locale(identifier: "en_US")) == "From the TSMC FY2025 annual report, fiscal year ended Dec 31, 2025.")
+        // Share classes: one identical business story, separate voting rights.
+        let classC = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOG" }!)!
+        let classA = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOGL" }!)!
+        precondition(classC.whatItDoes == classA.whatItDoes && classC.howItMakesMoney == classA.howItMakesMoney
+                     && classC.whoPays == classA.whoPays && classC.currentFocus == classA.currentFocus && classC.listing != classA.listing)
+        // Distinctions the explanations must make.
+        let nvidia = CompanyAboutProfile.lookup(directory.first { $0.symbol == "NVDA" }!)!
+        precondition(nvidia.whoPays.joined().contains("data centers") && nvidia.howItMakesMoney.joined().contains("software")
+                     && nvidia.operations.contains { $0.value.contains("external wafer fabrication") })
+        precondition(classA.howItMakesMoney.contains { $0.hasPrefix("Advertising:") } && classA.howItMakesMoney.contains { $0.contains("usage") })
+        let apple = CompanyAboutProfile.lookup(directory.first { $0.symbol == "AAPL" }!)!
+        precondition(apple.howItMakesMoney.contains { $0.hasPrefix("Device sales:") } && apple.howItMakesMoney.contains { $0.hasPrefix("Services over the life of a device:") })
+        let tsmc = CompanyAboutProfile.lookup(directory.first { $0.symbol == "TSM" }!)!
+        precondition(tsmc.howItMakesMoney.joined().contains("dedicated semiconductor foundry") && tsmc.howItMakesMoney.joined().contains("advanced packaging"))
+        let anthropic = CompanyAboutProfile.lookup(directory.first { $0.symbol == "ANT" }!)!
+        precondition(anthropic.howItMakesMoney.contains { $0.hasPrefix("Direct:") } && anthropic.howItMakesMoney.contains { $0.hasPrefix("Cloud channel:") })
+
         print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
     }
 }

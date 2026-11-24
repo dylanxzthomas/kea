@@ -20,6 +20,19 @@ struct CompanyAboutProfile {
         let sourceURL: String
     }
 
+    /// A dated, qualitative statement of what the company says it is focusing on, from one cited report.
+    /// No figures; the date names the report it comes from. Omitted when no report states it clearly.
+    struct Focus: Equatable {
+        enum Dated: Equatable {
+            case filed(String)
+            case periodEnded(String)
+        }
+        let text: String
+        let report: String
+        let sourceURL: String
+        let dated: Dated
+    }
+
     let cik: String
     /// One plain sentence a beginner can read.
     let whatItDoes: String
@@ -32,6 +45,12 @@ struct CompanyAboutProfile {
     let report: String
     let source: Source
     let filingURL: String
+    /// Who buys from the company, as its cited report describes them. Customer types only; no concentration or counts.
+    var whoPays: [String] = []
+    var currentFocus: Focus? = nil
+
+    /// The shared reading order for every profile.
+    static let storyOrder = ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"]
 
     static func lookup(_ company: ResearchCompany) -> Self? {
         guard let profile = profiles[company.symbol], profile.cik == company.cik else { return nil }
@@ -73,41 +92,59 @@ struct CompanyAboutProfile {
         "NVDA": .init(
             cik: "0001045810",
             whatItDoes: "NVIDIA designs chips, networking systems and software for accelerated computing, from AI data centers to gaming.",
-            howItMakesMoney: ["Reports revenue in two segments: Compute & Networking, and Graphics."],
+            howItMakesMoney: ["Reports revenue in two segments: Compute & Networking, and Graphics.",
+                              "Sells data center platforms that combine GPUs, CPUs, networking and software, plus gaming and professional graphics products."],
             operations: [.init(label: "Manufacturing", value: "Uses external wafer fabrication, packaging and test partners")],
             listing: [],
             report: "NVIDIA FY2026 annual report", source: .annual(periodEnd: "2026-01-25"),
-            filingURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+            whoPays: ["Cloud service providers, consumer internet companies and enterprises building data centers.",
+                      "Computer makers, system integrators and distributors that build NVIDIA chips into their products."],
+            currentFocus: .init(text: "Accelerated computing and AI infrastructure for data centers, across chips, systems, networking and software.",
+                                report: "NVIDIA FY2026 annual report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+                                dated: .filed("2026-02-25"))
         ),
         "AAPL": .init(
             cik: "0000320193",
             whatItDoes: "Apple makes iPhone, Mac, iPad and wearables, and sells services through its device ecosystem.",
-            howItMakesMoney: ["Sells iPhone, Mac, iPad and wearables.",
-                              "Earns services revenue from the App Store, cloud storage, subscriptions and payments."],
+            howItMakesMoney: ["Device sales: iPhone, Mac, iPad, and Wearables, Home and Accessories.",
+                              "Services over the life of a device: the App Store, cloud storage, AppleCare, subscriptions and payments."],
             operations: [.init(label: "Reporting", value: "Segments are organized by geography")],
             listing: [],
             report: "Apple FY2026 annual report", source: .annual(periodEnd: "2026-09-26"),
-            filingURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
+            filingURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+            whoPays: ["Consumers, businesses, schools and governments.",
+                      "Buyers reach Apple through its own stores and online, and through carriers, retailers and resellers."]
         ),
         "GOOG": alphabet(shareClass: "Class C stock generally has no voting rights"),
         "GOOGL": alphabet(shareClass: "Class A stock carries one vote per share"),
         "TSM": .init(
             cik: "0001046179",
             whatItDoes: "TSMC manufactures chips from customers’ designs and provides advanced packaging.",
-            howItMakesMoney: ["Works as a dedicated semiconductor foundry: it makes chips that customers design, rather than selling chips of its own design."],
+            howItMakesMoney: ["Works as a dedicated semiconductor foundry: it makes chips that customers design, rather than selling chips of its own design.",
+                              "Customers contract for wafer manufacturing on its process technologies, with advanced packaging and testing."],
             operations: [.init(label: "Services", value: "Wafer manufacturing and advanced packaging")],
             listing: [.init(label: "U.S. listing", value: "One NYSE-listed ADS represents five Taiwan-listed common shares")],
             report: "TSMC FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
-            filingURL: "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm"
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm",
+            whoPays: ["Chip design companies without their own factories, and integrated device and system companies."],
+            currentFocus: .init(text: "Leading-edge process technologies and advanced packaging, especially for high-performance computing.",
+                                report: "TSMC FY2025 annual report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm",
+                                dated: .periodEnded("2025-12-31"))
         ),
         "ANT": .init(
             cik: "0002130357",
             whatItDoes: "Anthropic develops Claude AI models and sells access through its own products and cloud partners.",
-            howItMakesMoney: ["Charges for metered usage and subscriptions, through its own products and through cloud partners."],
+            howItMakesMoney: ["Direct: subscriptions to its own Claude products and metered API usage.",
+                              "Cloud channel: its models are also delivered and billed through cloud partners."],
             operations: [],
             listing: [.init(label: "U.S. listing", value: "Nasdaq-listed Class A common stock")],
             report: "Anthropic final IPO prospectus", source: .prospectus,
-            filingURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"
+            filingURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+            whoPays: ["People and organizations subscribing to Claude.",
+                      "Developers and businesses paying for API usage, directly or through a cloud partner."]
         ),
         "MSFT": .init(
             cik: "0000789019",
@@ -181,12 +218,39 @@ struct CompanyAboutProfile {
         .init(
             cik: "0001652044",
             whatItDoes: "Alphabet is Google’s parent company. Its businesses include Search, YouTube and cloud computing.",
-            howItMakesMoney: ["Google Services earns revenue from advertising, subscriptions, platforms and devices."],
+            howItMakesMoney: ["Advertising: advertisers pay for ads on Search, YouTube and partner sites, mostly when people click or view them.",
+                              "Subscriptions, platforms and devices: YouTube and Google One subscriptions, Google Play and Pixel.",
+                              "Google Cloud: infrastructure and platform services billed largely by usage, plus Workspace subscriptions."],
             operations: [],
             listing: [.init(label: "Share class", value: shareClass)],
             report: "Alphabet FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
-            filingURL: "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm"
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm",
+            whoPays: ["Advertisers, from small businesses to large brands.",
+                      "Consumers paying for subscriptions, apps and devices.",
+                      "Businesses and developers using Google Cloud and Workspace."],
+            currentFocus: .init(text: "Bringing AI into Search, Cloud and its other products, and expanding the infrastructure behind them.",
+                                report: "Alphabet FY2025 annual report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm",
+                                dated: .filed("2026-02-05"))
         )
+    }
+
+    /// "As of the NVIDIA FY2026 annual report, filed Feb 25, 2026."
+    static func focusDate(_ focus: Focus, locale: Locale = .current) -> String {
+        switch focus.dated {
+        case .filed(let day): "From the \(focus.report), filed \(display(day, locale: locale))."
+        case .periodEnded(let day): "From the \(focus.report), fiscal year ended \(display(day, locale: locale))."
+        }
+    }
+
+    static func display(_ value: String, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return value }
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)
+        style.timeZone = TimeZone(secondsFromGMT: 0)!
+        return date.formatted(style)
     }
 
     /// The period end the cited filing covers, as `YYYY-MM-DD`; nil for a prospectus.
@@ -243,6 +307,14 @@ struct CompanyAboutSection: View {
                             .accessibilityIdentifier("company.about.revenueMix")
                     }
                 }
+                if !profile.whoPays.isEmpty {
+                    block("Who pays") {
+                        ForEach(profile.whoPays, id: \.self) { line in
+                            Text(line).font(.subheadline).foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
                 if !profile.operations.isEmpty {
                     block("Operations") { ForEach(profile.operations, id: \.label) { fact($0) } }
                 }
@@ -254,6 +326,23 @@ struct CompanyAboutSection: View {
                             .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                     }
+                }
+                // Qualitative and dated, with its own source inline; figures stay in Revenue breakdown.
+                if let focus = profile.currentFocus, let source = URL(string: focus.sourceURL) {
+                    block("Current focus") {
+                        Text(focus.text).font(.subheadline).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(CompanyAboutProfile.focusDate(focus)).font(.caption).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Link(destination: source) {
+                            Label(focus.report, systemImage: "arrow.up.right")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44, alignment: .leading)
+                        }
+                        .accessibilityHint("Opens the original filing")
+                    }
+                    .accessibilityIdentifier("company.about.focus")
                 }
                 block("Listing") {
                     fact(.init(label: "Ticker and SEC issuer", value: "\(company.symbol) · CIK \(company.cik)"))
