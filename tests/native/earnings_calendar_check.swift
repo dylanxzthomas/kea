@@ -340,5 +340,19 @@ import Foundation
         precondition(previous?.filedFigures?.revenue == 1_470_897_000 && previous?.filedFigures?.filedAt == "2026-08-27")
         let earlier = ResearchDate.parse("2026-11-23T03:59:00Z")!
         precondition(EarningsCalendarEvent.latestFiledResult(crowdStrike, now: earlier) { growth(crowdStrike, $0) }?.periodEnd != "2026-10-31")
+
+        let earnings = IncludedListedEarnings.decode(try Data(contentsOf: root.appendingPathComponent("Listed-earnings.json")))
+        let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
+        let raw = earnings[zscaler.id]!
+        let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)
+        precondition(verified.count == 1 && IncludedListedEarnings.verified(raw + raw, for: zscaler, now: now).isEmpty)
+        precondition(IncludedListedEarnings.verified(raw, for: crowdStrike.listing, now: now).isEmpty)
+        let company = ResearchCompany(symbol: zscaler.symbol, name: zscaler.name, cik: zscaler.cik)
+        let release = EarningsCalendarEvent.releases(nil, archived: verified, companies: [company], now: now).first!
+        precondition(release.kind == .release && release.periodEnd == "2026-10-31")
+        precondition(release.result?.revenue?.current.amountMillions == Decimal(string: "949.326"))
+        precondition(release.result?.eps?.current.amount == Decimal(string: "-0.17"))
+        precondition(release.result?.eps?.prior.amount == Decimal(string: "-0.07"))
+        precondition(release.result?.exhibit.lastPathComponent == "d255961dex991.htm")
     }
 }

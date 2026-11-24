@@ -9,7 +9,7 @@ import tempfile
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
 from .documents import DocumentError
 from .earnings_headline import (
-    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution,
+    EARNINGS_ARCHIVE_SYMBOLS, LISTED_EARNINGS_ISSUERS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution,
     verified_operating_income, verified_outlook,
 )
 from .filing_watch import WatchState, plan_filing_watch
@@ -50,7 +50,11 @@ def _admission_priority(item):
 def _verified_eps(item, revenue, eps, read_at):
     """Project EPS only from the exact quarter exhibit supporting its sibling revenue."""
     symbol = item.get("symbol")
-    if (symbol not in EARNINGS_ARCHIVE_SYMBOLS or item.get("form") != "8-K"
+    if not isinstance(symbol, str):
+        return None
+    cik = (COMPANY_BY_SYMBOL[symbol]["cik"] if symbol in EARNINGS_ARCHIVE_SYMBOLS
+           else LISTED_EARNINGS_ISSUERS.get(symbol, (None, None))[0])
+    if (cik is None or item.get("form") != "8-K"
             or not isinstance(revenue, dict) or not isinstance(eps, dict)
             or set(eps) != {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency",
                             "unit_label", "current", "prior"}
@@ -60,7 +64,6 @@ def _verified_eps(item, revenue, eps, read_at):
             or any(eps[k] != revenue.get(k) for k in ("exhibit_url", "source_sha256", "retrieved_at", "currency"))):
         return None
     event = item["event_id"]
-    cik = COMPANY_BY_SYMBOL[symbol]["cik"]
     if not re.fullmatch(r"sec:" + cik + r":[0-9]{10}-[0-9]{2}-[0-9]{6}", event):
         return None
     directory = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{event[-20:].replace('-', '')}/"
@@ -81,7 +84,7 @@ def _verified_eps(item, revenue, eps, read_at):
                     or not isinstance(sibling, dict) or point["period_end"] != sibling.get("period_end")
                     or not isinstance(point["period_end"], str) or len(point["period_end"]) != 10
                     or not isinstance(point["amount_per_share"], str)
-                    or not re.fullmatch(r"(?:0|[1-9][0-9]{0,4})\.[0-9]{2}", point["amount_per_share"])):
+                    or not re.fullmatch(r"-?(?:0|[1-9][0-9]{0,4})\.[0-9]{2}", point["amount_per_share"])):
                 return None
             ends.append(_instant(point["period_end"], date_allowed=True).date())
         if not 0 <= (published.date() - ends[0]).days <= 90 or not 357 <= (ends[0] - ends[1]).days <= 372:

@@ -294,6 +294,7 @@ struct EarningsCalendarEvent: Identifiable {
     var resultWithheld = false
     var includedReport = false
     var filedFigures: FiledFigures? = nil
+    var dilutedEPSLabel: String { exactListing != nil && kind == .release ? "GAAP diluted EPS" : "Diluted EPS" }
 
     private static let broadcomCIK = "0001730168"
 
@@ -497,7 +498,16 @@ struct EarningsCalendarEvent: Identifiable {
     private static let includedFiledResults: [Self] = {
         let now = Date()
         return IncludedListedFinancialHistory.listings.compactMap { listing in
-            includedFiledResult(for: listing, now: now)
+            let filing = includedFiledResult(for: listing, now: now)
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let archive = IncludedListedEarnings.forListing(listing, now: now)
+            let laterRelease = releases(nil, archived: archive, companies: [company], now: now)
+                .filter { ($0.periodEnd ?? "") > (filing?.periodEnd ?? "") }
+                .max { ($0.periodEnd ?? "", $0.date) < ($1.periodEnd ?? "", $1.date) }
+            guard var laterRelease else { return filing }
+            laterRelease.exactListing = listing
+            laterRelease.includedReport = true
+            return laterRelease
         }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }()
 
@@ -509,8 +519,9 @@ struct EarningsCalendarEvent: Identifiable {
         let selected = Set(listings.map(\.id))
         let day = exchangeDay(now)
         return includedFiledResults.filter { event in
-            guard let listing = event.exactListing, let filing = event.filedFigures else { return false }
-            return selected.contains(listing.id) && !covered.contains("\(listing.cik):\(listing.symbol)") && filing.filedAt <= day
+            guard let listing = event.exactListing else { return false }
+            let published = event.filedFigures.map { $0.filedAt <= day } ?? (event.date <= now)
+            return selected.contains(listing.id) && !covered.contains("\(listing.cik):\(listing.symbol)") && published
         }
     }
 
@@ -698,13 +709,13 @@ struct EarningsCalendarResult: Equatable {
     }
 
     /// The terse row line, e.g. "Revenue USD 57.01B, +62.5% YoY · Diluted EPS USD 1.30".
-    func summary(locale: Locale) -> String {
+    func summary(locale: Locale, dilutedEPSLabel: String = "Diluted EPS") -> String {
         var parts: [String] = []
         if let revenue {
             parts.append("Revenue \(Self.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale)), "
                          + "\(Self.percentText(revenue.changePercent, locale: locale)) YoY")
         }
-        if let eps { parts.append("Diluted EPS \(Self.epsText(eps.current.amount, currency: eps.currency, locale: locale))") }
+        if let eps { parts.append("\(dilutedEPSLabel) \(Self.epsText(eps.current.amount, currency: eps.currency, locale: locale))") }
         return parts.joined(separator: " · ")
     }
 }
@@ -1274,7 +1285,7 @@ struct EarningsCalendarView: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             if let result = event.result {
-                Text(result.summary(locale: locale))
+                Text(result.summary(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel))
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if let figures = event.filedFigures {
@@ -1307,7 +1318,7 @@ struct EarningsCalendarView: View {
                 if let eps = result.eps, let change = result.epsChange {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
                     let unit = eps.currency == "TWD" ? "per ordinary share" : "per share"
-                    resultLine("Diluted EPS", current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
+                    resultLine(event.dilutedEPSLabel, current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
                                detail: "\(signed) \(unit) from \(EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))")
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."

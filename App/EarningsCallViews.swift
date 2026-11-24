@@ -63,6 +63,11 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Earnings release", "news-releases/news-release-details/crowdstrike-reports-second-quarter-fiscal-year-2027-financial"),
                 ]),
             ]
+        case ("ZS", "0001713683"):
+            return [.init("Fiscal 2027 Q1", date: "2026-11-23", origin: "ir.zscaler.com", reportedEnd: "2026-10-31", paths: [
+                ("Earnings release", "news-releases/news-release-details/zscaler-announces-first-quarter-fiscal-year-2027-financial"),
+            ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript",
+                                      url: URL(string: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926131045/tm2630454d4_425.htm")!)])]
         case ("AVGO", "0001730168"):
             return [
                 .init("Fiscal 2026 Q3", date: "2026-09-02", origin: "investors.broadcom.com", paths: [
@@ -241,14 +246,14 @@ struct IssuerEarningsRelease: Identifiable {
     }
 
     static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
-                       watch: OwnerFilingWatch?, now: Date) -> [Self] {
+                       watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = []) -> [Self] {
         guard supports(company) else { return [] }
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
         var conflicted = Set<String>()
         var conflictingOutlooks = Set<String>()
         var guidanceWires: [String: OwnerFilingWatch.BroadcomGuidanceWire] = [:]
-        for item in filed + (watch?.items ?? []) {
+        for item in filed + (watch?.items ?? []) + listedArchive {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
                   let revenue = item.verifiedRevenue(now: now) else { continue }
             let key = revenue.current.periodEnd
@@ -391,7 +396,7 @@ struct ListedEarningsDocumentsLink: View {
     @State private var reading = false
 
     var body: some View {
-        if listing.id == CrowdStrikeRevenueOutlook.listingID {
+        if IncludedListedEarnings.supports(listing) {
             Button { reading = true } label: {
                 Label("Earnings documents", systemImage: "doc.text")
             }
@@ -504,7 +509,8 @@ private struct EarningsDocumentReader: View {
     var body: some View {
         let now = Date.now
         let history = IncludedFinancialHistory.recent(for: company)
-        let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now)
+        let listingArchive = filedListing.map { IncludedListedEarnings.forListing($0, now: now) } ?? []
+        let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now, listedArchive: listingArchive)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
         let live = connected?.reports ?? []
@@ -551,7 +557,7 @@ private struct EarningsDocumentReader: View {
                         }
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                        if let filedListing {
+                        if let filedListing, selected == nil {
                             filedQuarter(filedListing, period: period)
                         }
                         if let report = displayedTSM.first(where: { $0.filedAt == period.eventDate }) {
@@ -581,7 +587,7 @@ private struct EarningsDocumentReader: View {
                 loading = false
                 let supportsReleases = IssuerEarningsRelease.supports(company)
                 let isTSM = company.symbol == "TSM" && company.cik == "0001046179"
-                guard owner.isConnected, supportsReleases || isTSM else { return }
+                guard filedListing == nil, owner.isConnected, supportsReleases || isTSM else { return }
                 loading = true
                 async let history = try? owner.readFinancialHistory(for: company)
                 async let watch = supportsReleases ? try? owner.readFilingWatch() : nil
@@ -619,7 +625,11 @@ private struct EarningsDocumentReader: View {
                 CompactSECFilingLink(title: "Open the original quarterly filing", url: original)
             }
         }
-        if let outlook = CrowdStrikeRevenueOutlook.recorded(for: listing, on: period.eventDate) {
+        crowdStrikeOutlook(for: listing, published: period.eventDate)
+    }
+
+    @ViewBuilder private func crowdStrikeOutlook(for listing: SECListing, published: String) -> some View {
+        if let outlook = CrowdStrikeRevenueOutlook.recorded(for: listing, on: published) {
             VStack(alignment: .leading, spacing: 6) {
                 Hairline()
                 SectionHeader(title: "Management outlook",
@@ -683,7 +693,8 @@ private struct EarningsDocumentReader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).keaFluidField()
             if let eps = selected.eps {
-                reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
+                let metric = filedListing == nil ? "Diluted EPS" : "GAAP diluted EPS"
+                reportedPair("\(metric) · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
                              prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
             }
             if let margin = revenue.grossMargin {
@@ -704,7 +715,12 @@ private struct EarningsDocumentReader: View {
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
-            if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected) {
+            let listedComparison = filedListing.flatMap { listing in
+                revenue.currency == "USD" ? CrowdStrikeRevenueOutlook.comparison(for: listing,
+                    periodEnd: revenue.current.periodEnd, filedAt: String(selected.item.publishedAt.prefix(10)),
+                    actualRevenueUSD: revenue.current.amountMillions * 1_000_000) : nil
+            }
+            if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected) ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
@@ -715,6 +731,9 @@ private struct EarningsDocumentReader: View {
                 AMDOutlookSection(outlook: outlook)
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
+            }
+            if let filedListing {
+                crowdStrikeOutlook(for: filedListing, published: String(selected.item.publishedAt.prefix(10)))
             }
         }
     }

@@ -14,14 +14,19 @@ _ALPHABET = "0001652044"
 _NVIDIA = "0001045810"
 _AMD = "0000002488"
 _BROADCOM = "0001730168"
+_CROWDSTRIKE = "0001535527"
+_ZSCALER = "0001713683"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
+LISTED_EARNINGS_ISSUERS = {"CRWD": (_CROWDSTRIKE, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq")}
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
     _NVIDIA: ("NVIDIA CORPORATION", "CONDENSED CONSOLIDATED STATEMENTS OF INCOME", "Revenue"),
     _AMD: ("ADVANCED MICRO DEVICES, INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS", "Net revenue"),
     _BROADCOM: ("BROADCOM INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS — UNAUDITED", "Net revenue"),
+    _CROWDSTRIKE: ("CROWDSTRIKE HOLDINGS, INC.", "Condensed Consolidated Statements of Operations", "Total revenue"),
+    _ZSCALER: ("ZSCALER, INC.", "Condensed Consolidated Statements of Operations", "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -418,7 +423,7 @@ class _StatementParser(_VisibleTextParser):
                 if line.strip()
             ]
             if self.separate_audit_label:
-                if context[-1:] != ["(Unaudited)"]:
+                if not context or context[-1].casefold() != "(unaudited)":
                     return
                 context = context[:-1]
             if len(context) >= 3 and context[-2] == self.heading:
@@ -913,6 +918,98 @@ def _extract_peer_table(parser, *, amd):
     return label, current, prior, "USD", _peer_diluted_eps(rows, ends, amd=amd)
 
 
+def _two_year_ends(month_day, current, prior):
+    parsed = _MONTH_DAY.fullmatch(month_day)
+    if parsed is None or any(not _YEAR.fullmatch(value) for value in (current, prior)):
+        raise _UnprovedHeadline("The reported dates must name both year-over-year quarters.")
+    month, day = _MONTHS.index(parsed[1]) + 1, int(parsed[2])
+    return tuple(date(int(year), month, day) for year in (current, prior))
+
+
+def _crowdstrike_eps(rows, ends):
+    try:
+        if (rows[25].cells != {(0, 3): "Net income (loss) per share attributable to CrowdStrike common stockholders:"}
+                or rows[28].cells != {(0, 3): "Weighted-average shares used in computing net income (loss) per share attributable to CrowdStrike common stockholders:"}):
+            return None
+        net = _amounts(rows[24], "Net income (loss) attributable to CrowdStrike", 4, dollars=True, accounting=True)
+        diluted = _amounts(rows[27], "Diluted", 4, dollars=True, accounting=True, number_pattern=_PER_SHARE_AMOUNT)
+        shares = _amounts(rows[30], "Diluted", 4, dollars=False)
+        return _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], "USD", current_index=0)
+    except _UnprovedHeadline:
+        return None
+
+
+def _extract_crowdstrike_table(rows):
+    groups, periods = rows[:2]
+    label, cumulative = (groups.cells.get(key, "") for key in (_QUARTER_GROUP, _TOTALS_GROUP))
+    prefix = "Three Months Ended "
+    if (groups.width != _TABLE_WIDTH or periods.width != _TABLE_WIDTH
+            or set(groups.cells) != {_QUARTER_GROUP, _TOTALS_GROUP}
+            or set(periods.cells) != set(_PERIOD_COLUMNS) or not label.startswith(prefix)):
+        raise _UnprovedHeadline("CrowdStrike's statement must separate quarter and cumulative amounts.")
+    month_day = label.removeprefix(prefix)
+    dates = [periods.cells[column] for column in _PERIOD_COLUMNS]
+    ends = _two_year_ends(month_day, *dates[:2])
+    cumulative_prefix = {(4, 30): "Three", (7, 31): "Six", (10, 31): "Nine", (1, 31): "Twelve"}.get((ends[0].month, ends[0].day))
+    if cumulative_prefix is None or dates[:2] != dates[2:] or cumulative != f"{cumulative_prefix} Months Ended {month_day}":
+        raise _UnprovedHeadline("The quarter and cumulative headings do not share the same periods.")
+    revenue = _amounts(rows[5], "Total revenue", 4, dollars=False)
+    subscriptions = _amounts(rows[3], "Subscription", 4, dollars=True)
+    services = _amounts(rows[4], "Professional services", 4, dollars=False)
+    cost = _amounts(rows[9], "Total cost of revenue", 4, dollars=False)
+    profit = _amounts(rows[10], "Gross profit", 4, dollars=False)
+    if any(total != sub + service or total != expense + gross
+           for total, sub, service, expense, gross in zip(revenue, subscriptions, services, cost, profit)):
+        raise _UnprovedHeadline("CrowdStrike's consolidated revenue does not reconcile.")
+    return label, ends, revenue[:2], _crowdstrike_eps(rows, ends)
+
+
+def _zscaler_amounts(row, label, *, dollars, accounting=False, number_pattern=_AMOUNT):
+    cells = dict(row.cells)
+    for start in (2, 6):
+        amount, closing, joined = (start + 1, start + 2), (start + 2, start + 3), (start, start + 2)
+        if accounting and cells.get(amount, "").startswith("(") and cells.get(closing) == ")":
+            cells[amount] += cells.pop(closing)
+        if not dollars and amount in cells and joined not in cells and (start, start + 1) not in cells:
+            cells[joined] = cells.pop(amount)
+    return _amounts(_Row(row.width, cells), label, 2, dollars=dollars, width=9, period_columns=((2, 4), (6, 8)),
+                    label_end=1, accounting=accounting, number_pattern=number_pattern)
+
+
+def _extract_zscaler_table(rows):
+    quarter, month, years = rows[:3]
+    if ([quarter.width, month.width, years.width] != [9, 9, 9] or quarter.cells != {(2, 8): "Three Months Ended"}
+            or set(month.cells) != {(2, 8)} or set(years.cells) != {(2, 4), (6, 8)}):
+        raise _UnprovedHeadline("Zscaler's table does not identify two standalone quarters.")
+    ends = _two_year_ends(month.cells[(2, 8)], years.cells[(2, 4)], years.cells[(6, 8)])
+    if (ends[0].month, ends[0].day) not in {(1, 31), (4, 30), (7, 31), (10, 31)}:
+        raise _UnprovedHeadline("The quarter date is outside Zscaler's fiscal calendar.")
+    revenue = _zscaler_amounts(rows[3], "Revenue", dollars=True)
+    cost = _zscaler_amounts(rows[4], "Cost of revenue (1) (2) (3)", dollars=False)
+    profit = _zscaler_amounts(rows[5], "Gross profit", dollars=False)
+    if any(total != expense + gross for total, expense, gross in zip(revenue, cost, profit)):
+        raise _UnprovedHeadline("Zscaler's consolidated revenue does not reconcile.")
+    eps = None
+    try:
+        net = _zscaler_amounts(rows[17], "Net loss", dollars=True, accounting=True)
+        diluted = _zscaler_amounts(rows[18], "Net loss per share, basic and diluted", dollars=True,
+                                   accounting=True, number_pattern=_PER_SHARE_AMOUNT)
+        shares = _zscaler_amounts(rows[19], "Weighted-average shares used in computing net loss per share, basic and diluted", dollars=False)
+        eps = _confirmed_eps(ends, diluted, net, shares, "USD", current_index=0)
+    except _UnprovedHeadline:
+        pass
+    return "Three Months Ended", ends, revenue, eps
+
+
+def _extract_thousand_dollar_table(parser, *, cik):
+    rows = [row for row in parser.rows if row.cells]
+    if parser.in_statement or parser.table_depth or parser.unit_label != "(in thousands, except per share amounts)" or len(rows) < 31:
+        raise _UnprovedHeadline("No complete consolidated statement in thousands was verified.")
+    label, ends, reported, eps = _extract_crowdstrike_table(rows) if cik == _CROWDSTRIKE else _extract_zscaler_table(rows)
+    current, prior = _quarter_pair(ends, tuple(value / 1_000 for value in reported), current_index=0)
+    return label, current, prior, "USD", eps
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -920,7 +1017,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         issuer, heading, metric_label = _STATEMENTS[source.filing.cik]
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
-        parser = _StatementParser(issuer, heading, width=width, separate_audit_label=cik == _NVIDIA)
+        parser = _StatementParser(issuer, heading, width=width, separate_audit_label=cik in {_NVIDIA, _CROWDSTRIKE, _ZSCALER})
         parser.feed(html)
         parser.close()
         visible = parser.visible_text()
@@ -930,6 +1027,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         elif cik == _NVIDIA:
             label, current, prior, currency = _extract_nvidia_table(parser)
             eps = _nvidia_diluted_eps(parser, currency)
+        elif cik in {_CROWDSTRIKE, _ZSCALER}:
+            label, current, prior, currency, eps = _extract_thousand_dollar_table(parser, cik=cik)
         else:
             label, current, prior, currency = _extract_table(parser, apple=cik == _APPLE, metric_label=metric_label)
             eps = _apple_diluted_eps(parser, currency) if cik == _APPLE else _alphabet_diluted_eps(parser, currency)

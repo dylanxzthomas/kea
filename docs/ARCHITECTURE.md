@@ -88,6 +88,8 @@ flowchart TD
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
+    ListedEarnings --> ListedExhibits["SEC earnings 8-K indexes and verified exhibits"]
+    ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
     ListedSources --> Evidence
     ListedHistory --> FinancialChart

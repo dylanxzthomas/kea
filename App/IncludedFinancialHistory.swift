@@ -103,6 +103,41 @@ enum IncludedListedFinancialHistory {
     }
 }
 
+enum IncludedListedEarnings {
+    private static let listings: Set<String> = ["0001535527:CRWD:Nasdaq", "0001713683:ZS:Nasdaq"]
+    private static let entries: [String: [OwnerFilingWatch.Item]] = {
+        guard let url = Bundle.main.url(forResource: "Listed-earnings", withExtension: "json", subdirectory: "IncludedFinancials"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return decode(data)
+    }()
+
+    static func decode(_ data: Data) -> [String: [OwnerFilingWatch.Item]] {
+        guard data.count <= 130_000,
+              let receipts = try? ResearchJSON.decoder.decode([String: [OwnerFilingWatch.Item]].self, from: data),
+              receipts.count <= 20 else { return [:] }
+        return receipts
+    }
+
+    static func forListing(_ listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        verified(entries[listing.id] ?? [], for: listing, now: now)
+    }
+
+    static func supports(_ listing: SECListing) -> Bool { listings.contains(listing.id) }
+
+    static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        guard supports(listing), listing.valid, (1...4).contains(items.count),
+              Set(items.map(\.eventId)).count == items.count else { return [] }
+        return items.filter { item in
+            let accession = String(item.eventId.suffix(20))
+            guard let revenue = item.verifiedRevenue(now: now) else { return false }
+            return item.symbol == listing.symbol && item.eventId == "sec:\(listing.cik):\(accession)"
+                && item.status == .filingAvailable && item.versionId == nil && item.noticeKind == .earningsRelease
+                && listing.originalURL(item.sourceUrl, accession: accession) != nil
+                && revenue.exhibit.absoluteString != item.sourceUrl
+        }
+    }
+}
+
 enum IncludedListedRevenueMix {
     struct Reports: Decodable {
         var annual: OwnerFinancialHistory.RevenueMix? = nil

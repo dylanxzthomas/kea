@@ -165,6 +165,49 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_listed_thousands_convert_to_millions_and_keep_loss_per_share(self):
+        source = _source("0001713683", published_at="2026-11-05")
+
+        def values(label, current, prior, *, dollars=False, negative=False):
+            cells = [(0, 1, label)]
+            for start, value in ((2, current), (6, prior)):
+                if dollars:
+                    cells.append((start, start + 1, "$"))
+                cells.append((start + 1, start + 2, f"({value}" if negative else value))
+                if negative:
+                    cells.append((start + 2, start + 3, ")"))
+            return _row(*cells, width=9)
+
+        rows = [
+            _row((2, 8, "Three Months Ended"), width=9),
+            _row((2, 8, "October 31,"), width=9),
+            _row((2, 4, "2026"), (6, 8, "2025"), width=9),
+            values("Revenue", "949,326", "788,112", dollars=True),
+            values("Cost of revenue (1) (2) (3)", "217,592", "184,753"),
+            values("Gross profit", "731,734", "603,359"),
+            *[_row((0, 1, f"Operating line {i}"), width=9) for i in range(11)],
+            values("Net loss", "27,435", "11,615", dollars=True, negative=True),
+            values("Net loss per share, basic and diluted", "0.17", "0.07", dollars=True, negative=True),
+            values("Weighted-average shares used in computing net loss per share, basic and diluted", "163,121", "158,596"),
+            *[_row((0, 1, f"Footnote {i}"), width=9) for i in range(11)],
+        ]
+        statement = ("<div>ZSCALER, INC.</div><div>Condensed Consolidated Statements of Operations</div>"
+                     "<div>(in thousands, except per share amounts)</div><div>(unaudited)</div>"
+                     f"<table>{''.join(rows)}</table>")
+
+        def checked(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        report = checked(statement)
+        self.assertIsNotNone(report)
+        self.assertEqual((report.current.amount, report.prior.amount), (Decimal("949.326"), Decimal("788.112")))
+        self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount),
+                         (Decimal("-0.17"), Decimal("-0.07")))
+        self.assertIsNone(checked(statement.replace("731,734", "731,735")))
+        self.assertIsNone(checked(statement.replace("Three Months Ended", "Nine Months Ended")))
+        self.assertIsNone(checked(statement.replace("in thousands", "in millions")))
+        self.assertIsNone(checked(statement.replace("per share, basic and diluted", "per share, adjusted")).diluted_eps)
+
     def test_broadcom_point_guidance_keeps_target_period_and_non_gaap_basis(self):
         source = _source(_BROADCOM, published_at="2026-09-02T20:15:00Z")
         section = ("<p>Fourth Quarter Fiscal Year 2026 Business Outlook</p>"

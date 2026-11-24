@@ -1112,7 +1112,8 @@ struct UpdatesUpcomingSection: View {
                         Text("Month ended \(ResearchDate.display(month.currentEnd))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     } else if let result = event.result {
-                        Text(result.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(result.summary(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel))
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                     } else if let figures = event.filedFigures {
                         Text(figures.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)

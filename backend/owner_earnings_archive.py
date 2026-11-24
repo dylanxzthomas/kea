@@ -15,7 +15,7 @@ import stat
 from .disclosure_check import _filing_descriptor, _strict_window
 from .documents import DocumentError, validate_filing_url
 from .earnings_headline import (
-    EARNINGS_ARCHIVE_SYMBOLS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline,
+    EARNINGS_ARCHIVE_SYMBOLS, LISTED_EARNINGS_ISSUERS, EarningsHeadline, _MAX_EXHIBIT_BYTES, earnings_figures, extract_earnings_headline,
     verified_broadcom_guidance, verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from .owner_annual_report import _json, _pairs, _private_directory, _valid_hash
@@ -25,7 +25,8 @@ from .research_api import COMPANY_BY_SYMBOL, ResearchError, utc_now
 from .source_documents import MAX_INDEX_BYTES, FilingIdentity, _stamp, bind_exhibit
 
 
-_SYMBOLS_BY_CIK = {COMPANY_BY_SYMBOL[symbol]["cik"]: symbol for symbol in EARNINGS_ARCHIVE_SYMBOLS}
+_SYMBOLS_BY_CIK = {**{COMPANY_BY_SYMBOL[symbol]["cik"]: symbol for symbol in EARNINGS_ARCHIVE_SYMBOLS},
+                   **{cik: symbol for symbol, (cik, _) in LISTED_EARNINGS_ISSUERS.items()}}
 _SCHEMA = "sec-earnings-archive-v1"
 _MAX_REPORTS = 4
 _MAX_ARCHIVE_BYTES = 32 * 1024
