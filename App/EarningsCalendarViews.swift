@@ -288,6 +288,7 @@ struct EarningsCalendarEvent: Identifiable {
     var scheduleCheckedAt: Date? = nil
     var includedScheduleDay: String? = nil
     var exactListing: SECListing? = nil
+    var statementFiling: SECListingDetailReceipt.Filing? = nil
     /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
     var result: EarningsCalendarResult? = nil
     /// Two records of this filing carried different verified figures, so none are shown.
@@ -549,7 +550,7 @@ struct EarningsCalendarEvent: Identifiable {
             && $0.accountingBasis == revenue.accountingBasis }?.amounts?.current
         return Self(id: "filed:\(entry.listing.id):\(filing.accession)", symbol: entry.listing.symbol, date: date, kind: .filing,
                     periodEnd: report.periodEnd, source: source, fiscalPeriod: report.form.hasPrefix("10-Q") ? "Fiscal quarter" : "Fiscal year",
-                    exactListing: entry.listing,
+                    exactListing: entry.listing, statementFiling: filing,
                     filedFigures: .init(filedAt: filing.filedAt, label: revenue.displayLabel, revenue: amounts.current, currency: revenue.unit,
                                         changePercent: amounts.prior > 0 ? (amounts.current - amounts.prior) / amounts.prior * 100 : nil,
                                         dilutedEPS: eps, basis: revenue.accountingBasis))
@@ -1309,6 +1310,10 @@ struct EarningsCalendarView: View {
                 }
             }
             if let result = event.result { resultDetail(event, result) }
+            if let company = event.exactListing, let filing = event.statementFiling, !sample {
+                NavigationLink("Read what changed") { SECListingStatementView(listing: company, filing: filing) }
+                    .font(.kea(.footnote, weight: .semibold))
+            }
             if !sample && event.kind.isUpcoming {
                 ReportingReminderControl(event: event, sample: false, showsSource: false)
             }

@@ -820,6 +820,12 @@ struct SECListingDetailReceipt: Decodable {
         }
 
         struct Report: Decodable {
+            struct OperatingMargins: Equatable {
+                let current: Decimal
+                let previous: Decimal
+                var percentagePointChange: Decimal { (current - previous) * 100 }
+            }
+
             struct Metric: Decodable, Identifiable {
                 let id: String
                 let label: String
@@ -852,6 +858,14 @@ struct SECListingDetailReceipt: Decodable {
             var headlineMetrics: [Metric] {
                 let operating = metrics.filter { ["revenue", "operating_income"].contains($0.id) }
                 return operating.isEmpty ? metrics.filter { $0.id == "net_income" } : operating
+            }
+
+            var operatingMargins: OperatingMargins? {
+                guard let revenue = metrics.first(where: { $0.id == "revenue" }),
+                      let income = metrics.first(where: { $0.id == "operating_income" }),
+                      revenue.accountingBasis == income.accountingBasis, revenue.unit == income.unit,
+                      let sales = revenue.amounts, let profit = income.amounts, sales.current > 0, sales.prior > 0 else { return nil }
+                return .init(current: profit.current / sales.current, previous: profit.prior / sales.prior)
             }
         }
 

@@ -361,7 +361,12 @@ import Foundation
             previousStart: "2025-08-01", previousEnd: "2025-10-31", filedAt: "2026-11-23", accession: reportAccession, form: "10-Q",
             filingUrl: original, metrics: [.init(id: "revenue", label: "Revenue", unit: "USD", accountingBasis: "US GAAP",
                 current: "1583419000", previous: "1234244000", revenueConcept: .includingAssessedTax),
+                .init(id: "operating_income", label: "Operating income", unit: "USD", accountingBasis: "US GAAP",
+                      current: "-756000", previous: "-62222000"),
                 .init(id: "diluted_eps", label: "Diluted EPS", unit: "USD/shares", accountingBasis: "US GAAP", current: "0.02", previous: "-0.03")])
+        let operatingMargins = statement.operatingMargins!
+        precondition(operatingMargins.current < 0 && operatingMargins.previous < operatingMargins.current
+                     && (Decimal(49) / 10...Decimal(51) / 10).contains(operatingMargins.percentagePointChange))
         let compare = SECListingWatchReceipt.StatementPreview(financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement)
         let crwdEntry = SECListingWatchReceipt.Entry(listing: crwd, followedAt: "2026-11-24T10:00:00Z",
             filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [originalFiling], statementPreview: .init(compare))
@@ -370,7 +375,7 @@ import Foundation
         let crwdDigest = empty.addingListedFilings(InvestorDigest.explicitlyFollowedFilings(crwdWatch), listingWatch: crwdWatch, now: latest)
         precondition(crwdDigest.entries.count == 1 && crwdDigest.entries[0].priority == 0
                      && crwdDigest.entries[0].figures?.source.absoluteString == original)
-        precondition(crwdDigest.entries[0].figures?.lines.map(\.label) == ["Revenue", "US GAAP diluted EPS"])
+        precondition(crwdDigest.entries[0].figures?.lines.map(\.label) == ["Revenue", "Operating income", "US GAAP diluted EPS"])
         let briefing = DigestBriefingScript.make(groups: crwdDigest.groups(on: "2026-11-23"), day: "2026-11-23",
                                                   scope: "watchlist", isSample: false, locale: locale)!
         precondition(briefing.segments[1].text.contains("0.02 per diluted share") && briefing.segments[1].source?.absoluteString == original)

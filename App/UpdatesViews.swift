@@ -1148,6 +1148,14 @@ struct UpdatesUpcomingSection: View {
                 CompactSECFilingLink(title: event.monthlyReport == nil ? "Original SEC document" : "Original SEC monthly filing", url: url)
                     .accessibilityIdentifier("updates.reported.source.\(event.id)")
             }
+            if let company = event.exactListing, let filing = event.statementFiling {
+                NavigationLink {
+                    SECListingStatementView(listing: company, filing: filing)
+                } label: {
+                    Text("Read what changed").font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("updates.reported.details.\(event.id)")
+            }
         }
     }
 

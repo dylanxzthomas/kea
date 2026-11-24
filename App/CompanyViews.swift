@@ -1798,6 +1798,7 @@ private struct SECReportedChangesSection: View {
 private struct SECReportedChangeFigures: View {
     let listing: SECListing
     let comparison: SECListingDetailReceipt.ReportedChanges.Report
+    var showsSource = true
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -1807,7 +1808,7 @@ private struct SECReportedChangeFigures: View {
             ForEach(comparison.metrics) { metric in
                 if let amounts = metric.amounts { metricRow(metric, current: amounts.current, prior: amounts.prior) }
             }
-            if let source = listing.originalURL(comparison.filingUrl, accession: comparison.accession) {
+            if showsSource, let source = listing.originalURL(comparison.filingUrl, accession: comparison.accession) {
                 CompactSECFilingLink(title: "Original \(comparison.form) · Filed \(ResearchDate.display(comparison.filedAt))", url: source)
             }
         }
@@ -1857,47 +1858,54 @@ struct SECListingStatementView: View {
     let listing: SECListing
     let filing: SECListingDetailReceipt.Filing
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
     @State private var result: (session: UUID, receipt: SECListingStatementReceipt?)?
     @State private var failed = false
     @State private var attempt = 0
 
     var body: some View {
+        let active = result?.session == owner.sessionID && owner.isConnected ? result?.receipt : nil
+        let comparison = active?.comparison ?? checkedPreview
+        let notes = active?.verifiedManagementNotes(now: .now) ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "\(listing.symbol) · \(filing.form)", detail: "Filed \(ResearchDate.display(filing.filedAt))")
-                if !owner.isConnected {
-                    Text("Connect your private desk to load the reported comparison.").foregroundStyle(Palette.muted)
-                } else if failed {
-                    Text("The financial comparison couldn’t be read.").foregroundStyle(Palette.muted)
-                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                } else if let result, result.session == owner.sessionID {
-                    if let source = result.receipt?.comparison {
-                        Text("Current and prior-year figures from this filing.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        SECReportedChangeFigures(listing: listing, comparison: source)
-                    } else if result.receipt?.status == .noComparablePeriod {
-                        Text("The available SEC data has no comparable prior-year figures for this filing.").foregroundStyle(Palette.muted)
-                    } else {
-                        Text("A reported comparison is unavailable for this filing.").foregroundStyle(Palette.muted)
-                    }
-                    let notes = result.receipt?.verifiedManagementNotes(now: .now) ?? []
-                    if !notes.isEmpty {
-                        Hairline()
-                        SectionHeader(title: "Management’s explanation", detail: "Excerpts from this filing’s discussion and analysis.")
-                        ForEach(notes) { note in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(note.heading).font(.kea(.subheadline, weight: .semibold))
-                                Text(note.quote).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    if let checked = result.receipt?.financialsRetrievedAt {
-                        Text("Financials checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                } else {
-                    ProgressView("Reading this filing’s figures")
+                if let comparison {
+                    headline(comparison)
                 }
                 if let original = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     CompactSECFilingLink(title: "Open filed statement", url: original)
+                }
+                if !notes.isEmpty {
+                    Hairline()
+                    SectionHeader(title: "Management’s explanation", detail: "Excerpts from this filing’s discussion and analysis.")
+                    ForEach(notes) { note in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(note.heading).font(.kea(.subheadline, weight: .semibold))
+                            Text(note.quote).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if let comparison {
+                    SectionHeader(title: "Reported figures")
+                    SECReportedChangeFigures(listing: listing, comparison: comparison, showsSource: false)
+                }
+                if failed {
+                    Text(comparison == nil ? "The financial comparison couldn’t be read." : "Kea couldn’t check for more detail.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                } else if !owner.isConnected && comparison == nil {
+                    Text("Connect to load the reported comparison.").foregroundStyle(Palette.muted)
+                } else if comparison == nil && result?.session == owner.sessionID {
+                    Text(active?.status == .noComparablePeriod ? "The available SEC data has no comparable prior-year figures for this filing."
+                         : "A reported comparison is unavailable for this filing.").foregroundStyle(Palette.muted)
+                } else if owner.isConnected && result?.session != owner.sessionID {
+                    ProgressView(comparison == nil ? "Reading this filing’s figures" : "Checking for management commentary")
+                        .font(.kea(.footnote))
+                }
+                if let checked = active?.financialsRetrievedAt {
+                    Text("Financials checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
@@ -1914,6 +1922,36 @@ struct SECListingStatementView: View {
                 result = (session, receipt)
             } catch is CancellationError { return }
             catch { if !Task.isCancelled && owner.sessionID == session { failed = true } }
+        }
+    }
+
+    private var checkedPreview: SECListingDetailReceipt.ReportedChanges.Report? {
+        owner.currentListingWatch?.entry(for: listing)?.verifiedStatementPreview(for: filing, now: .now)
+    }
+
+    @ViewBuilder private func headline(_ comparison: SECListingDetailReceipt.ReportedChanges.Report) -> some View {
+        if let revenue = comparison.metrics.first(where: { $0.id == "revenue" }), let values = revenue.amounts {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(revenue.displayLabel).font(.kea(.subheadline, weight: .semibold))
+                FinancialNumberText(text: DigestReportedFigures.amount(values.current, currency: revenue.unit, locale: locale),
+                                    value: values.current, contextID: comparison.accession)
+                    .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
+                if values.prior > 0 {
+                    let change = DigestReportedFigures.percentText((values.current - values.prior) / values.prior * 100, locale: locale)
+                    Text("\(change) year over year").font(.kea(.footnote))
+                }
+                Text("Period ended \(ResearchDate.display(comparison.periodEnd)) · \(revenue.accountingBasis)")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if let margin = comparison.operatingMargins {
+                    let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(2)).locale(locale)
+                    let points = margin.percentagePointChange.formatted(.number.locale(locale).precision(.fractionLength(2))
+                        .sign(strategy: .always(includingZero: false)))
+                    Text("Operating margin \(margin.current.formatted(style)) vs \(margin.previous.formatted(style)) · \(points) pp")
+                        .font(.kea(.footnote, weight: .medium)).monospacedDigit()
+                        .accessibilityIdentifier("sec.listing.statement.margin")
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
         }
     }
 }
