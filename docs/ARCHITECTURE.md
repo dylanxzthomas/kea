@@ -159,6 +159,10 @@ flowchart TD
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
+    Calls --> IncludedEarnings["Included earnings · NVIDIA, Apple, Alphabet and TSMC"]
+    IncludedEarnings --> ReleaseArchive
+    ReleaseArchive --> IssuerMaterials["Matching investor materials · same issuer and release date"]
+    IssuerMaterials --> Evidence
     ReleaseArchive --> ManagementOutlook["Management outlook · dated target quarter, revenue, margin and assumptions"]
     ManagementOutlook --> Evidence
     ReleaseArchive --> EarlierGuidance["Reported quarter vs. earlier management guidance · verified NVIDIA, Broadcom and TSMC exhibits"]

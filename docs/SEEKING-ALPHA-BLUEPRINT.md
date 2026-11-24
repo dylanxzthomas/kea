@@ -29,6 +29,10 @@ Claude’s desktop browser pass observed the public Microsoft and ONE Gas compan
 
 REA capture receipts were `ev_9a86628088130a77b839d914a8bcaa54feaeed210ef9ffa5cb1306aa57f62564` (Seeking Alpha help), `ev_9036f628b5261736d024022e9fde089b26a01f58cef161638212d9b99cbfb9f1` (verification prompt), `ev_895fb48e228de52ee1ec9cbeaae677ebb7c76943a8be27350a823521cfc5c0ac` (Robinhood help), `ev_719a24fdf6a7839f40c266c8a0941a14eb775cbce49f1ee29c0d041ff71fb783` (TradingView range), `ev_1817c514e0fb4682f0e2f38fe17d6bdf3b0a1351ed2b913d392901d30b469ed9` (Perplexity source list), `ev_7467123db848316cc2080bfa47c38cbe3dfd9787063d951aaf8e97da48dec002` (Polymarket market categories) and `ev_b122700c35af7ba28d588db0e03ad86a0bf8a84b3ff16c3fc64aea968c637cf8` (Linear changelog).
 
+On November 24 a signed-out REA capture opened TradingView's Apple Earnings page and let it render. It exposed separate annual and quarterly choices for EPS and revenue, a last-quarter result with an explicitly attributed estimate, and a separately gated forecast. This capture did not unlock the forecast or exercise its charts. Seeking Alpha's public guide describes a separate path from earnings figures to transcripts and audio. Kea pairs its own verified period, reported figures and exact SEC exhibit with issuer materials for the same release date. Licensed estimates and call content keep their own coverage. [TradingView Apple earnings](https://www.tradingview.com/symbols/NASDAQ-AAPL/financials-earnings/) · [Seeking Alpha earnings guide](https://help.seekingalpha.com/basic/what-is-the-earnings-tab-and-how-do-i-use-it)
+
+TradingView earnings REA receipt `ev_e753e6bef11d8c8cb783060751f623e700e59d74176d76b20fce1e1057bc8939`.
+
 ## 1. The useful starting architecture
 
 Seeking Alpha connects several systems which are easy to mistake for one giant analyst:

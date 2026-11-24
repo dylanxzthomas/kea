@@ -292,8 +292,9 @@ struct EarningsCallEntry: View {
     }
 
     var body: some View {
+        let periods = IssuerEarningsPeriod.forCompany(company)
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: "Earnings calls")
+            SectionHeader(title: !isSample && periods.first?.isFiling == true ? "Financial disclosures" : "Earnings calls")
             if isSample {
                 Button { reading = true } label: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -305,7 +306,6 @@ struct EarningsCallEntry: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                let periods = IssuerEarningsPeriod.forCompany(company)
                 Text(periods.first?.isFiling == false ? "Browse recent quarters on investor relations." : "Read available financial disclosures in the original filings.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("View earnings documents") { reading = true }
@@ -367,6 +367,23 @@ private struct EarningsDocumentReader: View {
     private var periods: [IssuerEarningsPeriod] { IssuerEarningsPeriod.forCompany(company) }
 
     var body: some View {
+        let now = Date.now
+        let history = IncludedFinancialHistory.recent(for: company)
+        let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now)
+        let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
+        let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
+        let live = connected?.reports ?? []
+        let liveTSM = connected?.tsm ?? []
+        let useIncluded = prefersIncluded(included, over: live)
+        let displayed = useIncluded ? included : live
+        let selected = displayed.first(where: { $0.id == selectedRelease }) ?? displayed.first
+        let investorPeriod: IssuerEarningsPeriod? = if let selected {
+            periods.first { $0.eventDate == String(selected.item.publishedAt.prefix(10)) }
+        } else {
+            periods.first(where: { $0.id == selection }) ?? periods.first
+        }
+        let useIncludedTSM = includedTSM.count > liveTSM.count
+        let displayedTSM = useIncludedTSM ? includedTSM : liveTSM
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -383,24 +400,27 @@ private struct EarningsDocumentReader: View {
                         }
                         Hairline()
                     }
-                    if owner.isConnected, let releases, releases.session == owner.sessionID, !releases.reports.isEmpty {
-                        reportedQuarters(releases.reports)
+                    if !displayed.isEmpty {
+                        reportedQuarters(displayed, included: useIncluded)
                         Hairline()
                     } else if loading {
                         ProgressView("Checking SEC releases")
                     }
-                    if let period = periods.first(where: { $0.id == selection }) ?? periods.first {
-                        SectionHeader(title: period.isFiling ? period.name : "Investor relations")
-                        if periods.count > 1 {
+                    if let period = investorPeriod {
+                        SectionHeader(title: period.isFiling ? period.name : "Investor relations",
+                                      detail: selected != nil && !period.isFiling ? period.name : nil)
+                        if selected == nil, periods.count > 1 {
                             Picker("Fiscal quarter", selection: Binding(get: { period.id }, set: { selection = $0 })) {
                                 ForEach(periods) { entry in Text(entry.name).tag(entry.id) }
                             }.pickerStyle(.segmented)
                         }
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                        if owner.isConnected, let releases, releases.session == owner.sessionID,
-                           let report = releases.tsm.first(where: { $0.filedAt == period.eventDate }) {
-                            TSMEarningsSummary(report: report, earlier: report.earlierGuidance(in: releases.tsm))
+                        if let report = displayedTSM.first(where: { $0.filedAt == period.eventDate }) {
+                            if useIncludedTSM {
+                                Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                            }
+                            TSMEarningsSummary(report: report, earlier: report.earlierGuidance(in: displayedTSM))
                         }
                         ForEach(period.documents) { document in
                             SafariLinkButton(title: document.title, url: document.url, prominent: false)
@@ -437,13 +457,27 @@ private struct EarningsDocumentReader: View {
         }
     }
 
-    @ViewBuilder private func reportedQuarters(_ reports: [IssuerEarningsRelease]) -> some View {
+    private func prefersIncluded(_ included: [IssuerEarningsRelease], over live: [IssuerEarningsRelease]) -> Bool {
+        guard let bundled = included.first?.revenue else { return false }
+        guard let current = live.first?.revenue else { return true }
+        if bundled.current.periodEnd != current.current.periodEnd {
+            return bundled.current.periodEnd > current.current.periodEnd
+        }
+        guard bundled.exhibit == current.exhibit, bundled.current == current.current,
+              bundled.prior == current.prior, bundled.currency == current.currency else { return false }
+        return included.count > live.count || (bundled.grossMargin != nil && current.grossMargin == nil)
+    }
+
+    @ViewBuilder private func reportedQuarters(_ reports: [IssuerEarningsRelease], included: Bool) -> some View {
         if let selected = reports.first(where: { $0.id == selectedRelease }) ?? reports.first {
             let revenue = selected.revenue
             let unit = revenue.currency.map { "\($0) millions" } ?? "Reported millions"
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Reported quarterly results",
                               detail: "Filed \(ResearchDate.display(selected.item.publishedAt))")
+                if included {
+                    Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                }
                 if reports.count > 1 {
                     Picker("Quarter ended", selection: Binding(get: { selected.id }, set: { selectedRelease = $0 })) {
                         ForEach(reports) { Text(ResearchDate.display($0.revenue.current.periodEnd)).tag($0.id) }
@@ -457,6 +491,17 @@ private struct EarningsDocumentReader: View {
                 if let eps = selected.eps {
                     reportedPair("Diluted EPS · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
                                  prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
+                }
+                if let margin = revenue.grossMargin {
+                    let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("GAAP gross margin").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        Text(margin.current.formatted(percent))
+                            .font(.display(.title3, weight: .semibold)).monospacedDigit()
+                        Text("\(margin.prior.formatted(percent)) · prior-year quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
                 if let comparison = selected.priorGuidance {
                     BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
