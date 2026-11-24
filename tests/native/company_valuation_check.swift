@@ -1,7 +1,7 @@
 import Foundation
 
 @main enum CompanyValuationCheck {
-    static func main() {
+    static func main() throws {
         let sample = PerShareValuation(price: 20, earnings: 2, dividends: 1)
         precondition(sample.priceEarnings == 10 && sample.dividendYield == 0.05 && sample.payout == 0.5)
         let loss = PerShareValuation(price: 20, earnings: -2, dividends: 0)
@@ -44,7 +44,7 @@ import Foundation
         let savedBase = DCFScenario(assumptions: flat, currency: "USD", cashProxyPeriod: "2026-09-26")
         let savedUpside = DCFScenario(assumptions: netCash, currency: "CAD", cashProxyPeriod: nil)
         let invalidDownside = DCFScenario(assumptions: invalidShares, currency: "USD", cashProxyPeriod: nil)
-        let saved = try! JSONEncoder().encode([
+        let saved = try JSONEncoder().encode([
             DCFScenario.Case.base: savedBase, .upside: savedUpside, .downside: invalidDownside
         ])
         let loaded = DCFScenario.read(saved)
