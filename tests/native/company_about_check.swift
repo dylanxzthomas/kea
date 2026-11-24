@@ -151,7 +151,8 @@ import Foundation
                       ("DELL", "0001571996", "NYSE", "servers"), ("HPE", "0001645590", "NYSE", "GreenLake"),
                       ("ZS", "0001713683", "Nasdaq", "subscriptions"), ("ASML", "0000937966", "Nasdaq", "lithography"),
                       ("ANET", "0001596532", "NYSE", "maintenance"), ("CRDO", "0001807794", "Nasdaq", "transceivers"),
-                      ("MRVL", "0001835632", "Nasdaq", "custom chips")]
+                      ("MRVL", "0001835632", "Nasdaq", "custom chips"), ("ARM", "0001973239", "Nasdaq", "royalty"),
+                      ("INTC", "0000050863", "Nasdaq", "within Intel"), ("CLS", "0001030894", "NYSE", "supply-chain")]
         for (symbol, cik, exchange, model) in listed {
             let profile = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: exchange)!
             let prefix = "https://www.sec.gov/Archives/edgar/data/\(UInt64(cik)!)/"
@@ -161,6 +162,8 @@ import Foundation
             precondition(profile.currentFocus?.sourceURL.hasPrefix(prefix) == true)
             precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Other") == nil)
         }
+        let celestica = CompanyAboutProfile.lookup(listedSymbol: "CLS", cik: "0001030894", exchange: "NYSE")!
+        precondition(celestica.customerConcentration?.facts.map(\.value) == ["35% of total revenue", "17% and 14% of total revenue"])
         let asml = CompanyAboutProfile.lookup(listedSymbol: "ASML", cik: "0000937966", exchange: "Nasdaq")!
         precondition(asml.customerConcentration?.facts.first?.value == "23.9% of net sales")
         let spotify = CompanyAboutProfile.lookup(listedSymbol: "SPOT", cik: "0001639920", exchange: "NYSE")!
