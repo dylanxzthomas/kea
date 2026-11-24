@@ -1651,7 +1651,7 @@ struct CompanyHub: View {
     private var isDemo: Bool { store.mode == .demo }
     private var briefs: [ResearchBrief] { store.briefsFor(symbol: company.symbol).filter { $0.isDemo == isDemo } }
     private var sourceCount: Int { briefs.reduce(0) { $0 + $1.sources.count } }
-    private enum ScrollTarget { case identity }
+    private enum ScrollTarget { case identity, about }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -1661,7 +1661,12 @@ struct CompanyHub: View {
                     Section {
                         VStack(alignment: .leading, spacing: 26) {
                             switch tab {
-                            case .overview: overview
+                            case .overview:
+                                overview {
+                                    withMotion(reduceMotion: reduceMotion) {
+                                        proxy.scrollTo(ScrollTarget.about, anchor: UnitPoint(x: 0, y: 0.12))
+                                    }
+                                }
                             case .research: allResearch
                             case .financials: financials
                             case .sources: sources
@@ -1916,7 +1921,7 @@ struct CompanyHub: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private var overview: some View {
+    @ViewBuilder private func overview(openAbout: @escaping () -> Void) -> some View {
         // The verified reported figure leads when there is one; it renders nothing otherwise.
         if !isDemo {
             CompanyLatestReportSection(company: company) { quarterly in
@@ -1932,6 +1937,23 @@ struct CompanyHub: View {
                                 : .init(title: "Reported financials", symbol: "chart.bar.xaxis") {
                                     withMotion(reduceMotion: reduceMotion) { tab = .financials }
                                 })
+        if !isDemo, let profile = CompanyAboutProfile.lookup(company) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.whatItDoes)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: openAbout) {
+                    Label("How it makes money", systemImage: "arrow.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.focus)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("company.overview.about")
+            }
+        }
         Button("\(company.symbol) price alerts") {
             router.push(.priceAlerts(symbol: company.symbol), in: originTab)
         }.buttonStyle(SecondaryButtonStyle())
@@ -1945,7 +1967,7 @@ struct CompanyHub: View {
             latestPreview
             readings
         } else {
-            about
+            about.id(ScrollTarget.about)
             if owner.isConnected, IssuerHeadlineReceipt.publisherSymbol(for: company, in: owner.companies) != nil {
                 CompanyIssuerHeadlinesSection(company: company)
             }
@@ -2020,7 +2042,7 @@ struct CompanyHub: View {
     private var about: some View {
         VStack(alignment: .leading, spacing: 8) {
             if CompanyAboutProfile.lookup(company) != nil {
-                CompanyAboutSection(company: company)
+                CompanyAboutSection(company: company, showsIntro: false)
                 legalName
             } else {
                 SectionHeader(title: "About")

@@ -293,15 +293,18 @@ import SwiftUI
 
 struct CompanyAboutSection: View {
     let company: ResearchCompany
+    var showsIntro = true
     @State private var showRevenueMix = false
 
     var body: some View {
         if let profile = CompanyAboutProfile.lookup(company) {
             VStack(alignment: .leading, spacing: 14) {
                 SectionHeader(title: "About")
-                block("What it does") {
-                    Text(profile.whatItDoes).font(.body).foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                if showsIntro {
+                    block("What it does") {
+                        Text(profile.whatItDoes).font(.body).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 block("How it makes money") {
                     ForEach(profile.howItMakesMoney, id: \.self) { line in
