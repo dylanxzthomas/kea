@@ -145,7 +145,10 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count == 55)
+        precondition(listed.count >= 59)
+        for id in ["0001811074:TPL:NYSE", "0002104882:EROK:NYSE", "0001121404:SNY:Nasdaq", "0001104506:INSM:Nasdaq"] {
+            precondition(listed[id] != nil, id)
+        }
         for receipt in listed.values {
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
             precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)

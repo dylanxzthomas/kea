@@ -140,8 +140,74 @@ struct FundIssuerHoldings: Decodable {
     }
 }
 
+struct FundPortfolioOverlap {
+    struct Security: Hashable {
+        let symbol: String
+        let cik: String
+    }
+
+    let fund: FundResearch
+    let symbols: [String]
+    let fundWeight: Decimal
+    let holdingsAsOf: String
+    let sourceName: String
+
+    static func make(fund: FundResearch, issuer: FundIssuerHoldings?, securities: Set<Security>) -> Self? {
+        guard securities.contains(.init(symbol: fund.listing.symbol, cik: fund.listing.cik)) else { return nil }
+        let newer = issuer.flatMap { $0.holdingsAsOf >= fund.holdingsAsOf ? $0 : nil }
+        let matches = (newer?.holdings ?? fund.holdings).compactMap { holding -> (String, Decimal)? in
+            guard let identity = FundResearch.issuersBySecurity[holding.securityId],
+                  securities.contains(.init(symbol: identity.symbol, cik: identity.cik)) else { return nil }
+            return (identity.symbol, holding.weightPercent.value)
+        }
+        guard !matches.isEmpty else { return nil }
+        return .init(fund: fund, symbols: matches.map(\.0), fundWeight: matches.map(\.1).reduce(0, +),
+                     holdingsAsOf: newer?.holdingsAsOf ?? fund.holdingsAsOf, sourceName: newer == nil ? "SEC" : "Invesco")
+    }
+
+    static func linked(_ accounts: [BrokeragePortfolioReceipt.Account]) -> Set<Security> {
+        Set(accounts.flatMap { $0.positions ?? [] }.compactMap { position in
+            guard position.currency == "USD",
+                  Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")).map({ $0 > 0 }) == true,
+                  HeldSECListing.secExchange(mic: position.exchange) == "Nasdaq" else { return nil }
+            let qqq = FundResearch.qqq
+            if position.kind == .etf && position.ticker == qqq.symbol { return .init(symbol: qqq.symbol, cik: qqq.cik) }
+            guard position.kind == .stock else { return nil }
+            if let company = position.researchCompany(in: ResearchCompany.initial) {
+                return .init(symbol: company.symbol, cik: company.cik)
+            }
+            return IncludedReportedScreens.exactListings(symbol: position.ticker).first { $0.exchange == "Nasdaq" }
+                .map { .init(symbol: $0.symbol, cik: $0.cik) }
+        })
+    }
+}
+
 #if os(iOS)
 import SwiftUI
+
+struct FundPortfolioOverlapCard: View {
+    let overlap: FundPortfolioOverlap
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "QQQ overlap")
+            Text((overlap.fundWeight / 100).formatted(.percent.precision(.fractionLength(2)).locale(locale)) + " of QQQ")
+                .font(.display(.title3, weight: .light)).monospacedDigit().accessibilityIdentifier("portfolio.fundOverlap.weight")
+            Text("You also hold \(overlap.symbols.joined(separator: ", ")).")
+                .font(.kea(.subheadline))
+            Text("Based on the top 10 holdings reported by \(overlap.sourceName) as of \(ResearchDate.display(overlap.holdingsAsOf)).")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            NavigationLink {
+                FundResearchView(fund: overlap.fund)
+            } label: {
+                Label("See QQQ holdings", systemImage: "arrow.up.right").frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("portfolio.fundOverlap.open")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 
 struct FundResearchView: View {
     let fund: FundResearch
@@ -197,7 +263,7 @@ struct FundResearchView: View {
     }
 
     private var holdings: some View {
-        let issuer = FundIssuerHoldings.included
+        let issuer = FundIssuerHoldings.included.flatMap { $0.holdingsAsOf >= fund.holdingsAsOf ? $0 : nil }
         let selected = showIssuerHoldings ? issuer : nil
         let visible = selected?.holdings ?? fund.holdings
         let date = selected?.holdingsAsOf ?? fund.holdingsAsOf

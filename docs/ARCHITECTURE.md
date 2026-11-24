@@ -124,6 +124,9 @@ flowchart TD
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
     Portfolio --> HeldNews["Recent issuer news for the selected account or manual portfolio"]
+    Portfolio --> FundOverlap["QQQ overlap · disclosed holdings also held directly"]
+    LinkedAccounts --> FundOverlap
+    FundOverlap --> ETFResearch
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]

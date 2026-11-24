@@ -38,6 +38,15 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     var quoteID: String { listing?.id ?? symbol }
     var cost: Decimal? { averageCost.map { shares * $0 } }
 
+    var fundOverlapSecurity: FundPortfolioOverlap.Security? {
+        guard valid, currency == "USD" else { return nil }
+        if let listing {
+            guard listing.exchange == "Nasdaq" else { return nil }
+            return .init(symbol: listing.symbol, cik: listing.cik)
+        }
+        return ResearchCompany.initial.first { $0.symbol == symbol }.map { .init(symbol: $0.symbol, cik: $0.cik) }
+    }
+
     var valid: Bool {
         !symbol.isEmpty && symbol.count <= (listing == nil ? 15 : 20) && symbol == symbol.uppercased()
             && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
@@ -2489,6 +2498,11 @@ struct PortfolioPositionsView: View {
                         Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
                             .foregroundStyle(Palette.muted)
                     }
+                    if !isSample, let fund = FundResearch.included,
+                       let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
+                                                               securities: Set(positions.compactMap(\.fundOverlapSecurity))) {
+                        FundPortfolioOverlapCard(overlap: overlap)
+                    }
                     if !showsAll && !availableCompanies.isEmpty {
                         Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
                             .accessibilityIdentifier("portfolio.add")
@@ -4109,6 +4123,11 @@ private struct LinkedBrokerageAccounts: View {
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
             if let exposure = LinkedStockExposure.make(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
+            }
+            if sample == nil, let fund = FundResearch.included,
+               let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
+                                                       securities: FundPortfolioOverlap.linked(selected)) {
+                FundPortfolioOverlapCard(overlap: overlap)
             }
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(stockPositions)
