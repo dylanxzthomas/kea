@@ -163,6 +163,97 @@ struct EarningsCalendarLinkedScope: Equatable, Hashable {
     }
 }
 
+/// An upcoming declared cash distribution for a held issuer, from that issuer's own source. Per-share or per-ADS
+/// amounts only: Kea never computes portfolio cash or entitlement.
+struct EarningsCalendarDividend: Identifiable, Equatable {
+    enum Unit: String { case perADS = "per ADS", perShare = "per share" }
+
+    /// One source's state for this read.
+    enum SourceState: Equatable {
+        case checked(at: String)
+        case stale(at: String)
+        case unavailable
+        case failed
+    }
+
+    static let tsm = ResearchCompany(symbol: "TSM", name: "TSMC", cik: "0001046179")
+    static let nvidia = ResearchCompany(symbol: "NVDA", name: "NVIDIA", cik: "0001045810")
+
+    let id: String
+    let company: ResearchCompany
+    let amount: Decimal
+    let currency: String
+    let estimated: Bool
+    let unit: Unit
+    let recordDay: String
+    let paymentDay: String
+    let exDividendDay: String?
+    let publishedAt: String?
+    let stale: Bool
+    let source: URL
+
+    /// Held companies with an exact dividend source: TSM's NYSE ADS and NVIDIA common stock, by ticker and issuer.
+    static func supported(_ held: [ResearchCompany]) -> [ResearchCompany] {
+        [tsm, nvidia].filter { source in held.contains { $0.symbol == source.symbol && $0.cik == source.cik } }
+    }
+
+    /// Held tickers without a dividend source in Kea.
+    static func uncovered(_ held: [ResearchCompany]) -> [String] {
+        let covered = Set(supported(held).map(\.cik))
+        return Array(Set(held.filter { !covered.contains($0.cik) }.map(\.symbol))).sorted()
+    }
+
+    private static func upcoming(_ day: String, today: Date) -> Bool {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let payment = OwnerFinancialHistory.calendarDay(day) else { return false }
+        return payment >= utc.startOfDay(for: today)
+    }
+
+    /// TSM ADS rows from a validated schedule: estimated USD per ADS with the issuer's record and payment dates.
+    static func tsmRows(_ schedule: IssuerDividendSchedule?, company: ResearchCompany, now: Date) -> (rows: [Self], state: SourceState) {
+        guard company.symbol == tsm.symbol, company.cik == tsm.cik, let schedule, (try? schedule.validate(company: company, now: now)) != nil else {
+            return ([], .failed)
+        }
+        guard schedule.status != .unavailable, let checked = schedule.checkedAt else { return ([], .unavailable) }
+        let stale = schedule.status == .stale
+        let rows = schedule.payments.compactMap { payment -> Self? in
+            guard let amount = payment.ads.cash, let source = payment.original, upcoming(payment.ads.paymentDate, today: now) else { return nil }
+            return Self(id: "tsm-\(payment.fiscalYear)q\(payment.fiscalQuarter)", company: company, amount: amount, currency: payment.ads.currency,
+                        estimated: payment.ads.estimated, unit: .perADS, recordDay: payment.ads.recordDate, paymentDay: payment.ads.paymentDate,
+                        exDividendDay: payment.exDividendDate, publishedAt: nil, stale: stale, source: source)
+        }
+        return (rows, stale ? .stale(at: checked) : .checked(at: checked))
+    }
+
+    /// NVIDIA rows from the Financials earnings releases' verified declared distributions: USD per common share,
+    /// its published date and exhibit, and no ex-dividend date. The state uses the Financials read time.
+    static func nvidiaRows(_ history: OwnerFinancialHistory?, company: ResearchCompany, now: Date) -> (rows: [Self], state: SourceState) {
+        guard company.symbol == nvidia.symbol, company.cik == nvidia.cik, let history else { return ([], .failed) }
+        guard let releases = history.earningsReleases, let checked = history.retrievedAt else { return ([], .unavailable) }
+        var seen = Set<String>()
+        let rows = releases.compactMap { item -> Self? in
+            guard item.symbol == company.symbol, let paid = item.verifiedCashDistribution(now: now), upcoming(paid.paymentDay, today: now),
+                  seen.insert(paid.paymentDay).inserted else { return nil }
+            return Self(id: "nvda-\(paid.paymentDay)", company: company, amount: paid.amountPerShare, currency: paid.currency, estimated: false,
+                        unit: .perShare, recordDay: paid.recordDay, paymentDay: paid.paymentDay, exDividendDay: nil,
+                        publishedAt: paid.publishedAt, stale: false, source: paid.exhibit)
+        }
+        return (rows, .checked(at: checked))
+    }
+
+    /// Upcoming rows by scheduled payment day, then company.
+    static func ordered(_ rows: [Self]) -> [Self] {
+        rows.sorted { ($0.paymentDay, $0.company.symbol, $0.id) < ($1.paymentDay, $1.company.symbol, $1.id) }
+    }
+
+    /// "USD 0.10 per ADS · estimated"; never a portfolio amount.
+    func amountText(locale: Locale = .current) -> String {
+        let value = amount.formatted(.number.precision(.fractionLength(2...8)).locale(locale))
+        return "\(currency) \(value) \(unit.rawValue)\(estimated ? " · estimated" : "")"
+    }
+}
+
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call"
@@ -463,6 +554,21 @@ struct EarningsCalendarView: View {
     @State private var expandedResults: Set<String> = []
     @Environment(\.locale) private var locale
     private enum PortfolioRead { case loading, loaded([CalendarPortfolio]), unreadable }
+    private enum Mode: Hashable { case reports, dividends }
+    @State private var mode = Mode.reports
+    private struct DividendRequest: Equatable {
+        let session: UUID
+        let companies: [ResearchCompany]
+        let attempt: Int
+    }
+    @State private var dividendRead: (request: DividendRequest, rows: [EarningsCalendarDividend],
+                                      states: [String: EarningsCalendarDividend.SourceState])?
+    private var dividendsShown: Bool { linked != nil && mode == .dividends }
+    /// One source read per exact held dividend issuer, for the live linked scope only. Nothing about the account is sent.
+    private var dividendRequest: DividendRequest? {
+        guard dividendsShown, let linked, !sample, owner.isConnected else { return nil }
+        return .init(session: owner.sessionID, companies: EarningsCalendarDividend.supported(linked.held), attempt: attempt)
+    }
     @State private var portfolioRead = PortfolioRead.loading
 
     private struct SourceLink: Identifiable {
@@ -602,6 +708,7 @@ struct EarningsCalendarView: View {
                     Text("Connect your private desk for dates from original SEC filings.")
                         .foregroundStyle(Palette.muted)
                 }
+                if !dividendsShown {
                 Picker("Earnings period", selection: Binding(get: { upcoming }, set: { page.upcoming = $0 })) {
                     Text("Upcoming").tag(true)
                     Text("Reported").tag(false)
@@ -618,6 +725,7 @@ struct EarningsCalendarView: View {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.accessibilityLabel("Next month")
                 }
+                }
                 if let linked {
                     // The linked scope is fixed for this screen and never saved as a calendar filter.
                     VStack(alignment: .leading, spacing: 4) {
@@ -630,6 +738,13 @@ struct EarningsCalendarView: View {
                         }
                     }
                     .accessibilityIdentifier("calendar.linkedScope")
+                    // Reports stays the default; the choice is view state only.
+                    Picker("Calendar view", selection: $mode) {
+                        Text("Reports").tag(Mode.reports)
+                        Text("Dividends").tag(Mode.dividends)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("calendar.linkedMode")
                 } else {
                 Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
                     Text("All covered companies").tag("all")
@@ -646,6 +761,9 @@ struct EarningsCalendarView: View {
                     ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
                 }.pickerStyle(.menu)
                 }
+                if dividendsShown, let linked {
+                    dividends(linked)
+                } else {
                 if let note = portfolioScope?.coverageNote {
                     Text(note).font(.footnote).foregroundStyle(Palette.muted)
                 }
@@ -672,16 +790,21 @@ struct EarningsCalendarView: View {
                         eventRow(event)
                     }
                 }
+                }
                 if !sample && linked == nil { Button("Explore sample calendar") { preview = true }.buttonStyle(SecondaryButtonStyle()) }
             }.padding(20).readableWidth()
         }
         .canvasBackground()
+        .task(id: dividendRequest) {
+            if let dividendRequest { await loadDividends(dividendRequest) } else { dividendRead = nil }
+        }
         .navigationTitle("Earnings calendar")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $selectedSource) { source in
             SafariView(url: source.url).ignoresSafeArea()
         }
         .onChange(of: sample) { _, _ in selectedSource = nil }
+        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; dividendRead = nil }
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: request) { await loadSchedule(request) }
@@ -711,6 +834,94 @@ struct EarningsCalendarView: View {
                     .font(.caption).foregroundStyle(Palette.caution)
             }
         }
+    }
+
+    @MainActor private func loadDividends(_ request: DividendRequest) async {
+        if dividendRead?.request != request { dividendRead = nil }
+        var rows: [EarningsCalendarDividend] = [], states: [String: EarningsCalendarDividend.SourceState] = [:]
+        for company in request.companies {
+            do {
+                let now = Date()
+                if company.cik == EarningsCalendarDividend.tsm.cik {
+                    let schedule = try await owner.readIssuerDividends(for: company)
+                    let read = schedule == nil ? ([], .unavailable) : EarningsCalendarDividend.tsmRows(schedule, company: company, now: now)
+                    rows += read.rows; states[company.symbol] = read.state
+                } else {
+                    let history = try await owner.readFinancialHistory(for: company)
+                    let read = EarningsCalendarDividend.nvidiaRows(history, company: company, now: now)
+                    rows += read.rows; states[company.symbol] = read.state
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                states[company.symbol] = .failed
+            }
+            guard !Task.isCancelled, dividendRequest == request else { return }
+        }
+        guard !Task.isCancelled, dividendRequest == request else { return }
+        dividendRead = (request, EarningsCalendarDividend.ordered(rows), states)
+    }
+
+    /// Declared per-share or per-ADS cash distributions for the held issuers, grouped by payment day.
+    @ViewBuilder private func dividends(_ linked: EarningsCalendarLinkedScope) -> some View {
+        let uncovered = EarningsCalendarDividend.uncovered(linked.held)
+        if sample {
+            Text("Linked holdings don’t scope the fictional sample calendar.").foregroundStyle(Palette.muted)
+        } else if !owner.isConnected {
+            Text("Connect your private desk to read declared dividends.").foregroundStyle(Palette.muted)
+        } else if let message = linked.emptyMessage(covered: companies, sample: false), linked.held.isEmpty {
+            Text(message).foregroundStyle(Palette.muted)
+        } else if EarningsCalendarDividend.supported(linked.held).isEmpty {
+            Text("None of these holdings has a dividend source in Kea yet.").foregroundStyle(Palette.muted)
+        } else if let read = dividendRead, read.request == dividendRequest {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(read.request.companies, id: \.symbol) { company in
+                    if let state = read.states[company.symbol] {
+                        Text(dividendStatus(company, state)).font(.caption)
+                            .foregroundStyle({ if case .checked = state { return Palette.muted } else { return Palette.caution } }())
+                    }
+                }
+                if !uncovered.isEmpty {
+                    Text("No dividend source in Kea: \(uncovered.joined(separator: ", ")).").font(.caption).foregroundStyle(Palette.muted)
+                }
+                Text("Amounts are per share or per ADS as the issuer declared them, not what your accounts will receive.")
+                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("calendar.dividendCoverage")
+            if read.rows.isEmpty {
+                Text("No upcoming declared dividends for these holdings.").foregroundStyle(Palette.muted)
+                if read.states.values.contains(.failed) { Button("Try again") { attempt += 1 } }
+            }
+            ForEach(Dictionary(grouping: read.rows, by: \.paymentDay).keys.sorted(), id: \.self) { day in
+                Hairline()
+                Text("Paid \(ResearchDate.display(day))").font(.subheadline.weight(.semibold))
+                ForEach(read.rows.filter { $0.paymentDay == day }) { row in dividendRow(row) }
+            }
+        } else {
+            ProgressView("Reading declared dividends")
+        }
+    }
+
+    private func dividendStatus(_ company: ResearchCompany, _ state: EarningsCalendarDividend.SourceState) -> String {
+        switch state {
+        case .checked(let at): "\(company.symbol) · source checked \(ResearchDate.displayWithTimeZone(at))"
+        case .stale(let at): "\(company.symbol) · source last checked \(ResearchDate.displayWithTimeZone(at)) and may be out of date"
+        case .unavailable: "\(company.symbol) · dividend source unavailable"
+        case .failed: "\(company.symbol) · couldn’t be read"
+        }
+    }
+
+    private func dividendRow(_ row: EarningsCalendarDividend) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(row.company.displayName) · \(row.amountText(locale: locale))").font(.headline)
+            Text(["Record \(ResearchDate.display(row.recordDay))", row.exDividendDay.map { "Ex-dividend \(ResearchDate.display($0))" },
+                  row.publishedAt.map { "Declared \(ResearchDate.display(String($0.prefix(10))))" }].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(Palette.muted)
+            if row.stale { Text("From a source that may be out of date.").font(.caption).foregroundStyle(Palette.caution) }
+            Button("Open original source") { selectedSource = SourceLink(url: row.source) }.font(.footnote.weight(.semibold))
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var emptyState: some View {
