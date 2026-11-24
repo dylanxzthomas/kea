@@ -547,7 +547,7 @@ struct FollowedListingFilingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Companies you follow from their SEC pages. Your private desk’s server checks their filings; only you see this list.")
+                Text("Kea checks the companies you follow for SEC filings while your private server is running.")
                     .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if !owner.isConnected {
                     Text("Connect your private desk to see followed filings.").foregroundStyle(Palette.muted)
@@ -555,7 +555,7 @@ struct FollowedListingFilingsView: View {
                     Text("Following filings isn’t available on this private desk.").foregroundStyle(Palette.muted)
                 } else if let receipt = owner.currentListingWatch {
                     if receipt.results.isEmpty {
-                        Text("You aren’t following any listed companies yet. Search for a company in Companies, open it, and choose Follow filings.")
+                        Text("Follow holdings from Portfolio or choose Follow filings on a company’s SEC page.")
                             .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(receipt.results) { entry in group(entry); Hairline() }
@@ -624,9 +624,7 @@ struct FollowedListingFilingsView: View {
                 Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
                     .font(.caption).foregroundStyle(Palette.muted)
                 if let report = entry.verifiedStatementPreview(for: filing, now: .now) {
-                    let operating = report.metrics.filter { ["revenue", "operating_income"].contains($0.id) }
-                    let figures = operating.isEmpty ? Array(report.metrics.filter { $0.id == "net_income" }.prefix(1)) : operating
-                    ForEach(figures) { metric in
+                    ForEach(report.headlineMetrics) { metric in
                         if let amounts = metric.amounts {
                             let value = amounts.current.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
                             let prior = amounts.prior.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))

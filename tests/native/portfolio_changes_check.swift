@@ -69,8 +69,9 @@
         check(Mirror(reflecting: all).children.map(\.label) == ["companies", "listings", "expectedIssuers"],
               "the research scope carries tickers and issuers only, never account IDs, quantities or balances")
 
-        func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = []) -> [PortfolioChange] {
-            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, session: session, readAt: now)
+        func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = [],
+                    listingWatch: SECListingWatchReceipt? = nil) -> [PortfolioChange] {
+            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch, session: session, readAt: now)
         }
         func symbols(_ changes: [PortfolioChange]) -> [String] {
             changes.map {
@@ -93,11 +94,13 @@
         // MARK: Exact wider listings, newest notice first, within the window.
         let pltr = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
         func entry(_ listing: SECListing?, requested: String = "PLTR", exchange: String = "Nasdaq", status: String = "available",
-                   filed: String = "2026-10-28", accession: String = "0001321655-26-000088") throws -> HeldSECFilingReceipt.Entry {
+                   filed: String = "2026-10-28", accession: String = "0001321655-26-000088", form: String = "8-K",
+                   document: String = "release.htm") throws -> HeldSECFilingReceipt.Entry {
             var filings: [[String: Any]] = []
             if status == "available", let listing {
-                filings = [["form": "8-K", "accession": accession, "filed_at": filed, "notice_kind": "earnings_release",
-                            "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(listing.cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/release.htm"]]
+                filings = [["form": form, "accession": accession, "filed_at": filed,
+                            "notice_kind": form == "8-K" ? "earnings_release" : NSNull(),
+                            "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(listing.cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/\(document)"]]
             }
             let object: [String: Any] = ["requested_symbol": requested, "exchange": exchange, "status": status,
                                          "listing": listing.map { ["symbol": $0.symbol, "name": $0.name, "cik": $0.cik, "exchange": $0.exchange] } ?? NSNull(),
@@ -110,8 +113,37 @@
             check(listing == pltr && listing.originalURL(filing.documentUrl, accession: filing.accession) != nil, "exact ticker, issuer, venue and original source")
         } else { check(false, "a wider listing's original filing") }
         check(select(firstOnly, watch: nil, listed: [try entry(pltr, filed: "2026-09-01")]).isEmpty, "an old filing is not news")
+        check(select(firstOnly, watch: nil, listed: [try entry(pltr, filed: "2026-11-02")]).isEmpty, "a future filing is not news")
         check(select(secondOnly, watch: nil, listed: [try entry(pltr)]).isEmpty, "a listing outside the selected scope is ignored")
         check(select(firstOnly, watch: nil, listed: [try entry(nil, status: "unconfirmed")]).isEmpty, "an unconfirmed listing shows nothing")
+
+        let quarter = try entry(pltr, form: "10-Q", document: "quarter.htm")
+        let quarterFiling = quarter.filings[0]
+        func listingWatch(document: String) throws -> SECListingWatchReceipt {
+            let wrapped: [String: Any] = ["schema_version": "sec-listing-watch-v1", "results": [[
+                "listing": ["symbol": pltr.symbol, "name": pltr.name, "cik": pltr.cik, "exchange": pltr.exchange],
+                "followed_at": "2026-10-27T10:00:00Z", "status": "watching", "filings_retrieved_at": "2026-11-01T09:00:00Z",
+                "filings": [["form": quarterFiling.form, "accession": quarterFiling.accession,
+                             "filed_at": quarterFiling.filedAt, "document_url": document]],
+                "statement_preview": ["financials_retrieved_at": "2026-11-01T09:00:00Z", "comparison": [
+                    "period_end": "2026-09-30", "period_start": "2026-07-01", "previous_end": "2025-09-30", "previous_start": "2025-07-01",
+                    "filed_at": quarterFiling.filedAt, "accession": quarterFiling.accession, "form": quarterFiling.form, "filing_url": quarterFiling.documentUrl,
+                    "metrics": [["id": "revenue", "label": "Revenue", "unit": "USD", "accounting_basis": "US GAAP", "current": "1000", "previous": "900"]]
+                ]]
+            ]]]
+            let value = try ResearchJSON.decoder.decode(SECListingWatchReceipt.self, from: JSONSerialization.data(withJSONObject: wrapped))
+            try value.validate(now: now)
+            return value
+        }
+        let figures = try listingWatch(document: quarterFiling.documentUrl)
+        let verified = select(firstOnly, listed: [quarter], listingWatch: figures)
+        check(symbols(verified) == ["AAPL", "PLTR", "GOOG"] && verified[1].amounts.first?.current == 1000,
+              "a verified wider statement carries exact numbers and precedes ordinary notices")
+        let otherDocument = try listingWatch(document: quarterFiling.documentUrl.replacingOccurrences(of: "quarter.htm", with: "other.htm"))
+        check(select(firstOnly, watch: nil, listed: [quarter], listingWatch: otherDocument).first?.isVerified == false,
+              "differing SEC documents stay as plain notices")
+        check(select(secondOnly, watch: nil, listed: [quarter], listingWatch: figures).isEmpty,
+              "wider statement figures do not cross the selected account boundary")
         let manual = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")],
                                            expectedIssuers: ["PLTR@Nasdaq": "0000000001"])
         check(select(manual, watch: nil, listed: [try entry(pltr)]).isEmpty, "a manual holding's saved issuer must match")

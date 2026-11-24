@@ -866,9 +866,17 @@ struct PortfolioChange: Identifiable, Equatable {
         case watch(TodayFiling)
         case listing(SECListing, SECListingDetailReceipt.Filing)
     }
+    struct ReportedAmount: Equatable, Identifiable {
+        let id: String
+        let label: String
+        let currency: String
+        let current: Decimal
+        let prior: Decimal
+    }
     let source: Source
     let issuer: String
     let day: String
+    var amounts: [ReportedAmount] = []
 
     var id: String {
         switch source {
@@ -879,7 +887,7 @@ struct PortfolioChange: Identifiable, Equatable {
 
     /// A verified reported figure or a ready brief, ahead of a plain filing notice.
     var isVerified: Bool {
-        guard case .watch(let filing) = source else { return false }
+        guard case .watch(let filing) = source else { return !amounts.isEmpty }
         return filing.figure != nil || filing.item.status == .ready
     }
 }
@@ -892,7 +900,8 @@ enum PortfolioChanges {
     /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
     /// Verified changes and ready briefs lead, then original notices from either source, newest first.
     static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
-                       listed: [HeldSECFilingReceipt.Entry], session: UUID, readAt: Date) -> [PortfolioChange] {
+                       listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
+                       session: UUID, readAt: Date) -> [PortfolioChange] {
         let highlights = watch.map {
             TodayFiling.highlights(from: $0, companies: directory, followed: scope.companies, session: session, readAt: readAt)
         } ?? []
@@ -903,14 +912,30 @@ enum PortfolioChanges {
         let requested = Set(scope.listings.map(\.id))
         let listingChanges = listed.compactMap { entry -> PortfolioChange? in
             guard entry.status == .available, requested.contains(entry.id), let listing = entry.listing,
-                  scope.expectedIssuers[entry.id].map({ $0 == listing.cik }) ?? true,
-                  let latest = entry.filings.max(by: { ($0.filedAt, $0.accession) < ($1.filedAt, $1.accession) }),
-                  let filed = OwnerFilingCheckValidator.timestamp(latest.filedAt, dateAllowed: true), filed >= earliest,
-                  listing.originalURL(latest.documentUrl, accession: latest.accession) != nil else { return nil }
+                  scope.expectedIssuers[entry.id].map({ $0 == listing.cik }) ?? true else { return nil }
+            let recent = entry.filings.filter { filing in
+                guard let day = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true),
+                      day >= earliest, day <= readAt else { return false }
+                return listing.originalURL(filing.documentUrl, accession: filing.accession) != nil
+            }.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
+            guard let latest = recent.first else { return nil }
+            if let watched = listingWatch?.entry(for: listing) {
+                for filing in recent where watched.filings.contains(where: { $0.accession == filing.accession && $0.form == filing.form
+                    && $0.filedAt == filing.filedAt && $0.documentUrl == filing.documentUrl }) {
+                    guard let report = watched.verifiedStatementPreview(for: filing, now: readAt) else { continue }
+                    let amounts: [PortfolioChange.ReportedAmount] = report.headlineMetrics.compactMap { line in
+                        guard let figures = line.amounts else { return nil }
+                        return .init(id: line.id, label: line.label, currency: line.unit, current: figures.current, prior: figures.prior)
+                    }
+                    if !amounts.isEmpty {
+                        return PortfolioChange(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt, amounts: amounts)
+                    }
+                }
+            }
             return PortfolioChange(source: .listing(listing, latest), issuer: listing.cik, day: latest.filedAt)
         }
-        let verified = watchChanges.filter(\.isVerified)
-        let notices = (watchChanges.filter { !$0.isVerified } + listingChanges).sorted { ($0.day, $0.id) > ($1.day, $1.id) }
+        let verified = watchChanges.filter(\.isVerified) + listingChanges.filter(\.isVerified).sorted { ($0.day, $0.id) > ($1.day, $1.id) }
+        let notices = (watchChanges + listingChanges).filter { !$0.isVerified }.sorted { ($0.day, $0.id) > ($1.day, $1.id) }
         var seen = Set<String>()
         return Array((verified + notices).filter { seen.insert($0.issuer).inserted }.prefix(limit))
     }
@@ -1192,6 +1217,18 @@ struct PortfolioChangesSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · Form \(filing.form) · Filed \(ResearchDate.display(filing.filedAt))")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                ForEach(change.amounts) { amount in
+                    let style = Decimal.FormatStyle.number.notation(.compactName).precision(.significantDigits(1...4))
+                    Text("\(amount.label) · \(amount.currency) \(amount.current.formatted(style)) vs \(amount.prior.formatted(style)) a year earlier")
+                        .font(.footnote.weight(.semibold)).monospacedDigit()
+                }
+                if !change.amounts.isEmpty {
+                    NavigationLink {
+                        SECListingStatementView(listing: listing, filing: filing)
+                    } label: {
+                        Text("Read what changed").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
+                }
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     CompactSECFilingLink(title: "Original \(filing.form)", url: url)
                 }
@@ -1211,6 +1248,7 @@ struct PortfolioChangesSection: View {
         policy.began(session: requested.session, at: Date())
         var watch: OwnerFilingWatch?
         var listed: [HeldSECFilingReceipt.Entry] = []
+        var listingWatch: SECListingWatchReceipt?
         var partial = false
         if !requested.scope.companies.isEmpty {
             do {
@@ -1233,9 +1271,12 @@ struct PortfolioChangesSection: View {
             catch is CancellationError { return }
             catch { partial = true }
         }
+        if !listed.isEmpty {
+            listingWatch = try? await owner.readListingWatch()
+        }
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
-                                              listed: listed, session: requested.session, readAt: Date())
+                                              listed: listed, listingWatch: listingWatch, session: requested.session, readAt: Date())
         result = (requested, changes, partial)
     }
 }
@@ -1293,7 +1334,7 @@ private struct PortfolioFilingFollowSheet: View {
 
     @ViewBuilder private var content: some View {
         Section {
-            Text("Choose which listed holdings Updates should watch for SEC filings. Only each stock’s ticker, issuer and exchange are sent, never an account, balance, cost or quantity.")
+            Text("Choose the stocks you want Kea to watch for SEC filings. The watch uses each stock’s ticker, issuer and exchange.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         switch phase {
@@ -1366,7 +1407,7 @@ private struct PortfolioFilingFollowSheet: View {
     private func rowView(_ row: PortfolioFilingFollow.Row, plan: PortfolioFilingFollow.Plan) -> some View {
         let label = VStack(alignment: .leading, spacing: 2) {
             Text(row.listing.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            Text("\(row.listing.symbol) · \(row.listing.exchange) · CIK \(row.listing.cik)").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(row.listing.symbol) · \(row.listing.exchange)").font(.caption).foregroundStyle(Palette.muted)
         }
         return Group {
             if row.followed {

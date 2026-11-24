@@ -694,6 +694,11 @@ struct SECListingDetailReceipt: Decodable {
             let form: String
             let filingUrl: String
             let metrics: [Metric]
+
+            var headlineMetrics: [Metric] {
+                let operating = metrics.filter { ["revenue", "operating_income"].contains($0.id) }
+                return operating.isEmpty ? metrics.filter { $0.id == "net_income" } : operating
+            }
         }
 
         let annual: LossyStatements<Report>?
