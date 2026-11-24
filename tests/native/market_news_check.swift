@@ -44,6 +44,8 @@ import Foundation
         precondition(reports.filter { watch.matches($0, watched: ["ZS"]) }.map(\.id) == [reports[0].id])
         let now = clock.date(from: "2026-11-24T12:00:00Z")!
         precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now).map(\.id) == [reports[0].id])
+        precondition(IncludedIssuerNews.recent(watched: ["ZS"], now: now, excludesTransaction: true).isEmpty)
+        precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, excludesTransaction: true).map(\.id) == [reports[1].id])
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: now, limit: 1).count == 1)
         precondition(IncludedIssuerNews.recent(watched: ["PLTR"], now: now).isEmpty)
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: clock.date(from: "2026-12-24T00:00:00Z")!).isEmpty)

@@ -153,7 +153,8 @@ struct UpdatesView: View {
     }
 
     private var filingsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let transactionScope = owner.isConnected ? watchedIssuers : Set(store.followedCompanies.map(\.cik) + exactWatchlist.map(\.cik))
+        return VStack(alignment: .leading, spacing: 10) {
             if store.mode == .demo {
                 SectionHeader(title: "What changed")
                 Text("Upcoming has a sample earnings calendar to explore.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -171,6 +172,7 @@ struct UpdatesView: View {
                         .labelsHidden()
                         .accessibilityIdentifier("updates.filingScope")
                     }
+                    CorporateTransactionEntry(issuers: transactionScope)
                     let issuers = watchedIssuers
                     if issuers?.isEmpty == true {
                         Text("Follow a company to see its filings here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -184,6 +186,7 @@ struct UpdatesView: View {
                     }
                 case .connecting, .disconnected, .failed:
                     SectionHeader(title: "What changed")
+                    CorporateTransactionEntry(issuers: transactionScope)
                     IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist)
                     UpdatesConnectionPrompt()
                     if owner.connection != .connecting {
@@ -193,7 +196,8 @@ struct UpdatesView: View {
                         }
                     }
                 }
-                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist")
+                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist",
+                                 excludesTransaction: CorporateTransaction.recent(in: transactionScope) != nil)
                     .accessibilityIdentifier("updates.includedHeadlines")
             }
         }

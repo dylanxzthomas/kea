@@ -26,6 +26,7 @@ struct TodayView: View {
     /// Off until the owner opens the private desk from Settings. Private drafts are never feed items.
     @AppStorage("owner.showOnToday") private var showOwnerDesk = false
     @AppStorage(PrivateWatchlistSelection.storageKey) private var privateWatchlist = Data()
+    @AppStorage(IncludedListingWatchlist.storageKey) private var exactWatchlist = Data()
     /// The connected private desk's newest automatic SEC update. Never a feed item or a sample.
     @StateObject private var latestFiling = TodayFilingModel()
     @State private var filingRefresh = 0
@@ -63,6 +64,13 @@ struct TodayView: View {
         return latestFiling.highlights(companies: owner.companies, followed: quotedWatchlist, session: owner.sessionID)
     }
 
+    private var transactionIssuers: Set<String> {
+        let directory = showsWatchedCompanies ? quotedWatchlist : store.followedCompanies
+        let local = IncludedListingWatchlist.listings(from: exactWatchlist).map(\.cik)
+        let connected = owner.currentListingWatch?.results.map(\.listing.cik) ?? []
+        return Set(directory.map(\.cik) + local + connected)
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -72,6 +80,7 @@ struct TodayView: View {
                         // Always present, so the read is tied to Today itself and not to the card it may show.
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
+                    if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     TodayGlanceStrip(showsWatchlistTools: store.mode != .demo, live: showsWatchedCompanies,
                                      openPortfolio: { portfolioShown = true })

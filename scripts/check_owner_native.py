@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "App/ResearchModels.swift", "App/ResearchAPI.swift", "App/ResearchPersistence.swift", "App/AutomatedFilingFigures.swift",
-    "App/OwnerResearchModels.swift", "App/OwnerFinancialHistory.swift", "App/IncludedFinancialHistory.swift", "App/CompanyMarket.swift", "App/OwnerResearchAPIClient.swift",
+    "App/OwnerResearchModels.swift", "App/OwnerFinancialHistory.swift", "App/IncludedFinancialHistory.swift", "App/CompanyMarket.swift", "App/CorporateTransactions.swift", "App/OwnerResearchAPIClient.swift",
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift", "App/BrokerageValueHistory.swift", "App/BrokerageActivity.swift",
     "App/OwnerFilingChecks.swift", "App/OwnerFilingWatch.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
 )

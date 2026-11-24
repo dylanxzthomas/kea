@@ -154,6 +154,7 @@ struct InvestorDigest {
         let source: URL?
         /// Verified current and prior-year figures from the corresponding source.
         var figures: DigestReportedFigures? = nil
+        var transactionID: String? = nil
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -311,6 +312,23 @@ struct InvestorDigest {
             }
         }
         return Self(entries: entries + additions)
+    }
+
+    func addingTransaction(_ transaction: CorporateTransaction, issuers: Set<String>, locale: Locale = .current) -> Self {
+        let parties = [transaction.buyer, transaction.target]
+        guard let covered = parties.first(where: { issuers.contains($0.cik) }) else { return self }
+        let exactIDs = Set(parties.map { "sec:\($0.cik):\($0.accession)" })
+        let originals = Set(parties.flatMap { [$0.formUrl, $0.exhibitUrl] })
+        let unique = entries.filter { entry in
+            entry.id != transaction.id && !exactIDs.contains(entry.id) && (entry.source.map { !originals.contains($0) } ?? true)
+        }
+        let company = ResearchCompany(symbol: covered.symbol, name: covered.company, cik: covered.cik)
+        let billions = transaction.enterpriseValue.formatted(.number.locale(locale))
+        let shares = transaction.exchangeRatio.formatted(.number.precision(.fractionLength(0...6)).locale(locale))
+        let detail = "The announcement gives an enterprise value of \(billions) billion US dollars and an exchange ratio of \(shares) \(transaction.buyer.company) shares per \(transaction.target.company) share. Closing requires shareholder and regulatory approvals."
+        let event = Entry(id: transaction.id, day: transaction.announcedOn, company: company, title: transaction.title,
+                          detail: detail, priority: -1, filing: nil, source: covered.formUrl, transactionID: transaction.id)
+        return .init(entries: unique + [event])
     }
 
     private static func filingTitle(_ form: String) -> (String, Int) {
@@ -602,7 +620,7 @@ struct DigestBriefingScript: Equatable {
                     text += "."
                     speech += "."
                 }
-            } else if let detail = entry.detail, entry.figures == nil, entry.priority >= 4 || isSample {
+            } else if let detail = entry.detail, entry.figures == nil, entry.priority >= 4 || entry.transactionID != nil || isSample {
                 // Headlines name their publisher; sample briefs keep their fictional summary.
                 text += " \(detail)"
                 speech += " \(detail)"
@@ -1316,6 +1334,17 @@ struct InvestorDigestView: View {
         return portfolio.symbols.subtracting(symbols).sorted()
     }
     private var digest: InvestorDigest? {
+        let base = sourceDigest
+        guard !isSample, let transaction = CorporateTransaction.included else { return base }
+        var issuers = Set(watched.map(\.cik) + includedListed.map(\.cik))
+        issuers.formUnion(connectedListings?.compactMap(\.listing?.cik) ?? [])
+        if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
+        else { issuers.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik)) }
+        guard transaction.matches(issuers) else { return base }
+        return (base ?? .init(entries: [])).addingTransaction(transaction, issuers: issuers)
+    }
+
+    private var sourceDigest: InvestorDigest? {
         if isSample {
             let briefs = portfolio.map { ResearchSamples.feed(symbols: $0.symbols, companies: watched) } ?? store.items
             return .sample(briefs: briefs, watched: watched)
@@ -1441,7 +1470,8 @@ struct InvestorDigestView: View {
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
-                } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty {
+                } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty
+                            || digest.entries.contains(where: { $0.transactionID != nil }) {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
                         Text(portfolio != nil ? "No retained updates for these holdings on this date." : !hasSelectedCompanies ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.kea(.headline))
@@ -1538,7 +1568,9 @@ struct InvestorDigestView: View {
 
     @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
         let title = "\(company.displayName) · \(company.symbol)"
-        if let listing = ((connectedListings?.compactMap(\.listing) ?? []) + includedListed)
+        let exactListings = (connectedListings?.compactMap(\.listing) ?? []) + includedListed
+            + IncludedReportedScreens.exactListings(symbol: company.symbol)
+        if let listing = exactListings
             .first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
            !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
             NavigationLink { SECListingView(listing: listing) } label: {
@@ -1703,7 +1735,9 @@ struct InvestorDigestView: View {
             }
             .padding(.leading, 2)
         }
-        if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
+        if !isSample, let id = row.transactionID {
+            Button("Open transaction") { router.push(.corporateTransaction(id)) }.font(.kea(.footnote, weight: .semibold))
+        } else if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
         } else if !isSample, row.filing == nil, let url = row.source {
             if row.figures?.isEarningsExhibit == true {

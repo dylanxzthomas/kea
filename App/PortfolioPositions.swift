@@ -1750,16 +1750,30 @@ struct PortfolioChangesSection: View {
         return Set(scope.companies.map(\.symbol) + includedListings.map(\.symbol) + checkedListings)
     }
 
+    private var transactionIssuers: Set<String> {
+        var issuers = Set(scope.companies.map(\.cik) + includedListings.map(\.cik))
+        if let result, result.key == key {
+            issuers.formUnion(result.changes.compactMap { change in
+                if case .listing(let listing, _) = change.source { return listing.cik }
+                return nil
+            })
+        }
+        return issuers
+    }
+
     var body: some View {
+        let showsTransaction = CorporateTransaction.recent(in: transactionIssuers) != nil
         VStack(alignment: .leading, spacing: 8) {
             if !owner.isConnected, !scope.isEmpty {
                 let included = recentIncludedFilings()
-                if !included.isEmpty {
+                if !included.isEmpty || showsTransaction {
                     SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.")
+                    CorporateTransactionEntry(issuers: transactionIssuers)
                     includedRows(included)
                 }
             } else if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
                 SectionHeader(title: "What changed")
+                CorporateTransactionEntry(issuers: transactionIssuers)
                 if let result, result.key == key {
                     if result.changes.isEmpty {
                         let fallback = result.checkedThrough == nil ? recentIncludedFilings() : []
@@ -1796,7 +1810,7 @@ struct PortfolioChangesSection: View {
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
-            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio")
+            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", excludesTransaction: showsTransaction)
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)

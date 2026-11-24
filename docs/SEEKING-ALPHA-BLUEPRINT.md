@@ -53,6 +53,12 @@ On November 24, the public TradingView Fundamental Graphs page showed Apple and 
 
 The three public page receipts were `ev_b27b2521464e6df90ff898c3c3fcc292aa19cb19b025aa835c4a4602e400639c`, `ev_a0bbbcc6c7f705139f9397f9c3e5a518c59f509aaa91760328d3355f0b7a0b6a` and `ev_24c43ab53536a7cb5b00f2b807fefda48ebb2a0c3b0a60acc48b629df0606c02`.
 
+On November 24, REA opened Robinhood’s public corporate-actions guide and saw an explicit Mergers section, separate from splits and spin-offs. The guide distinguishes stock consideration, cash and the treatment of fractional shares. Seeking Alpha’s public M&A page grouped updates by deal and separately showed reported developments in the CrowdStrike and Zscaler coverage. The REA browser reached human verification there, so the Seeking Alpha observation used the indexed public page. In Kea, either issuer leads to the same dated transaction. The reader separates the announced exchange terms, the share-price date used to value them and the conditions required before closing. [Robinhood corporate actions](https://robinhood.com/us/en/support/articles/mergers-stock-splits-and-more/) · [Seeking Alpha M&A](https://seekingalpha.com/market-news/m-a)
+
+REA receipts `ev_999597d0d728292c285ad4c6db4e8a8743be05d231e1e4104ea5bfda2d8c54b5` for Robinhood and `ev_eda198e11d2329967056d89bf5fc99604563b1af412a288e222d7633c00560da` for the Seeking Alpha access prompt.
+
+Fidelity’s public Trader+ guide documents selecting an account in Positions, choosing which columns are shown and exporting a CSV. REA’s browser navigation ended before capture on that page, so the documented controls are the basis for this comparison. Kea maps the report’s columns, keeps accounts distinct and retains market values with the explicitly confirmed report date. [Fidelity Positions guide](https://www.fidelity.com/trading/trader-desktop-user-guide/positions)
+
 ## 1. The useful starting architecture
 
 Seeking Alpha connects several systems which are easy to mistake for one giant analyst:

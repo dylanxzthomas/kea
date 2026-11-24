@@ -117,7 +117,32 @@ import Foundation
         let sample = InvestorDigest.sample(briefs: samples + samples, watched: [nvidia])
         precondition(sample.entries.count == 3 && sample.days.count == 3 && sample.entries.allSatisfy { $0.filing == nil && $0.source == nil && $0.company == nvidia })
         try reportedFigureChecks()
+        try checkTransaction()
         print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity, reported figures and the spoken briefing script.")
+    }
+
+    private static func checkTransaction() throws {
+        let clock = ISO8601DateFormatter()
+        let now = clock.date(from: "2026-11-25T01:00:00Z")!
+        let file = URL(filePath: "App/IncludedFinancials/corporate-transaction.json")
+        let transaction = CorporateTransaction.decode(try Data(contentsOf: file), now: now)!
+        let entries = [transaction.buyer, transaction.target].map { party in
+            let company = ResearchCompany(symbol: party.symbol, name: party.company, cik: party.cik)
+            return InvestorDigest.Entry(id: "sec:\(party.cik):\(party.accession)", day: transaction.announcedOn,
+                                        company: company, title: "Current report", detail: nil, priority: 3, filing: nil,
+                                        source: party.formUrl)
+        }
+        let base = InvestorDigest(entries: entries)
+        let locale = Locale(identifier: "en_US_POSIX")
+        let both = base.addingTransaction(transaction, issuers: [transaction.buyer.cik, transaction.target.cik], locale: locale)
+        precondition(both.entries.count == 1 && both.entries.first?.id == transaction.id)
+        let target = base.addingTransaction(transaction, issuers: [transaction.target.cik], locale: locale)
+        precondition(target.entries.count == 1 && target.entries.first?.company.symbol == "ZS")
+        precondition(base.addingTransaction(transaction, issuers: ["0000320193"]).entries.map(\.id) == entries.map(\.id))
+        let script = DigestBriefingScript.make(groups: both.groups(on: transaction.announcedOn),
+                                               day: transaction.announcedOn, scope: "Watchlist", isSample: false, locale: locale)!
+        let segment = script.segments.first { $0.id == transaction.id }!
+        precondition(segment.source == transaction.buyer.formUrl && segment.speech.contains("1.135"))
     }
 
     /// CLAUDE-75: current vs prior-year reported figures from each filing's own verified exhibit.

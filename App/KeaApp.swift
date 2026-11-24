@@ -192,6 +192,7 @@ enum Route: Hashable, Codable {
     case earningsCalendar
     case reportingEvent(symbol: String, eventID: String)
     case filingUpdate(symbol: String, eventID: String)
+    case corporateTransaction(String)
     case listedFilingNotice(FilingAlert.ListedReport)
     case filingNotifications
     case investorDigest
@@ -407,6 +408,7 @@ extension View {
             case .earningsCalendar: EarningsCalendarView()
             case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
             case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID)
+            case .corporateTransaction(let id): CorporateTransactionPage(id: id)
             case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)
             case .filingNotifications: FilingNotificationsView()
             case .investorDigest: InvestorDigestView()

@@ -1,0 +1,38 @@
+import Foundation
+
+@main enum CorporateTransactionsCheck {
+    static func main() throws {
+        let file = URL(filePath: CommandLine.arguments[1])
+        let data = try Data(contentsOf: file)
+        let now = ISO8601DateFormatter().date(from: "2026-11-25T01:00:00Z")!
+        let deal = CorporateTransaction.decode(data, now: now)!
+        precondition(deal.id == "sec-merger:0001535527:0001713683:2026-11-23")
+        let posix = Locale(identifier: "en_US_POSIX")
+        precondition(deal.enterpriseValue == Decimal(string: "43.9", locale: posix)
+                     && deal.exchangeRatio == Decimal(string: "1.135", locale: posix)
+                     && deal.impliedValue == Decimal(string: "260.41", locale: posix))
+        precondition(deal.matches(["0001535527"]) && deal.matches(["0001713683"]))
+        precondition(deal.matches(["0001535527", "0001713683"]) && deal.matches(nil))
+        precondition(!deal.matches(["0000320193"]) && !deal.matches([]))
+        precondition(deal.recent(asOf: now) && !deal.recent(asOf: now.addingTimeInterval(31 * 86_400)))
+        precondition(CorporateTransaction.decode(data, now: now.addingTimeInterval(-86_400)) == nil)
+        let original = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let invalidEdits: [(inout [String: Any]) -> Void] = [
+            { $0["basis_day"] = "2026-11-25" },
+            { $0["reported_implied_target_share_usd"] = "0" },
+            { $0["target"] = $0["buyer"] },
+            { document in
+                var target = document["target"] as! [String: Any]
+                target["form_url"] = "https://www.sec.gov/Archives/edgar/data/1535527/000110465926130785/tm2630454d1_8k.htm"
+                document["target"] = target
+            }
+        ]
+        for edit in invalidEdits {
+            var invalid = original
+            edit(&invalid)
+            let bytes = try JSONSerialization.data(withJSONObject: invalid)
+            precondition(CorporateTransaction.decode(bytes, now: now) == nil)
+        }
+        print("Transaction verified both SEC issuers, date basis, announced value, exchange ratio and exact watchlist scope.")
+    }
+}

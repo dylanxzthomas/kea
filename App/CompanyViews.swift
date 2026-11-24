@@ -666,6 +666,7 @@ private struct IncludedSECListingReader: View {
                     Text(profile.whatItDoes).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("company.included.businessSummary")
                 }
+                CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
                 if available.count > 1 {
                     Picker("Fiscal period", selection: $selection) {
                         ForEach(available) { scope in Text(scope.label).tag(scope) }
@@ -2119,6 +2120,7 @@ private struct SECListingReader: View {
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 listedEarningsSummary
+                CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
                 CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
                     .id(listing.id)
                 SECListingFollowControl(listing: listing)
@@ -2792,6 +2794,7 @@ struct CompanyHub: View {
         market
         if priceLeads { latestReport(lead: false) }
         if !isDemo {
+            CorporateTransactionEntry(issuers: [company.cik], recentOnly: false)
             CompanyPositionsEntry(context: .init(company: company))
                 .id("\(company.symbol)|\(company.cik)|\(portfolioShown)")
         }

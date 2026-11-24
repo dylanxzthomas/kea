@@ -98,6 +98,8 @@ protocol MarketNewsProvider {
 }
 
 enum IncludedIssuerNews {
+    static let transactionAnnouncement = "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero"
+
     private struct Release {
         let symbol: String
         let day: String
@@ -124,7 +126,7 @@ enum IncludedIssuerNews {
         .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
               title: "CrowdStrike agrees to acquire Zscaler",
               summary: "The companies agreed to an all-stock deal valued at about $43.9 billion based on CrowdStrike’s November 20 closing price. The agreement sets an exchange ratio of 1.135 CrowdStrike shares per Zscaler share. Closing requires approvals and other conditions.",
-              original: "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero",
+              original: transactionAnnouncement,
               otherListings: ["ZS"]),
         .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
               title: "CrowdStrike reports 28% revenue growth",
@@ -161,13 +163,14 @@ enum IncludedIssuerNews {
 
     static func stories(now: Date) -> [MarketStory] { releases.compactMap { $0.story(now: now) } }
 
-    static func recent(watched: Set<String>, now: Date, limit: Int = 2) -> [MarketStory] {
+    static func recent(watched: Set<String>, now: Date, limit: Int = 2, excludesTransaction: Bool = false) -> [MarketStory] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         guard limit > 0, !watched.isEmpty,
               let earliest = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) else { return [] }
         return Array(stories(now: now).filter {
             $0.date >= earliest && !watched.isDisjoint(with: $0.listedSymbols)
+                && (!excludesTransaction || $0.original?.absoluteString != transactionAnnouncement)
         }.prefix(limit))
     }
 }
@@ -412,11 +415,12 @@ struct MarketNewsEntry: View {
 struct RecentIssuerNews: View {
     let symbols: Set<String>
     let detail: String
+    var excludesTransaction = false
     @AppStorage("kea.market-news.live.read.v1") private var read = Data()
     @State private var opened: MarketStory?
 
     var body: some View {
-        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now)
+        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now, excludesTransaction: excludesTransaction)
         if !stories.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader(title: "Company news", detail: detail)
@@ -646,6 +650,15 @@ private struct MarketArticleView: View {
     private var isSECDisclosure: Bool { story.id.hasPrefix("sec:") }
 
     var body: some View {
+        if !isSample, story.original?.absoluteString == IncludedIssuerNews.transactionAnnouncement,
+           let transaction = CorporateTransaction.included {
+            CorporateTransactionPage(id: transaction.id)
+        } else {
+            article
+        }
+    }
+
+    private var article: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(isSample ? "Sample article · Fictional" : (isSECDisclosure ? "Issuer disclosure · SEC" : story.publisher))
