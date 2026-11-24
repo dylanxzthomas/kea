@@ -1269,8 +1269,10 @@ struct SECListingStatementView: View {
 private struct SECListingReader: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
     @State private var state: StateOfRead = .loading
     @State private var pass = 0
+    @StateObject private var activity = CompanyOverviewActivity()
 
     private enum StateOfRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
 
@@ -1367,7 +1369,11 @@ private struct SECListingReader: View {
                     .accessibilityIdentifier("sec.listing.addPosition")
                     SECReportedChangesSection(receipt: receipt)
                     about(receipt)
-                    // The detailed sections stay one tap away.
+                    SECListingOverviewActivityView(activity: activity, listing: listing, receipt: receipt,
+                                                   openFilings: { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } },
+                                                   openCompany: { router.push(.company($0)) })
+                    // The detailed sections stay one tap away. Insider and industry previews above
+                    // load when this always-present row first appears.
                     HStack(spacing: 16) {
                         Button("Financials") { withAnimation { reader.scrollTo(Anchor.financials, anchor: .top) } }
                         Button("Compare") { withAnimation { reader.scrollTo(Anchor.compare, anchor: .top) } }
@@ -1375,6 +1381,9 @@ private struct SECListingReader: View {
                         Button("Filings") { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } }
                     }
                     .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
+                    .task(id: CompanyOverviewActivity.key(owner: owner, listing: listing)) {
+                        await activity.load(listing: listing, owner: owner)
+                    }
                     Hairline()
                     VStack(alignment: .leading, spacing: 18) { figures(receipt) }.id(Anchor.financials)
                     SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
@@ -1612,6 +1621,7 @@ struct CompanyHub: View {
 
     @State private var tab: HubTab
     @State private var financialSelection: FinancialHistorySelection
+    @StateObject private var activity = CompanyOverviewActivity()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.companyMarketSource) private var marketSource
     @State private var comparison = SampleCompanyProfile.Comparison.quarter
@@ -1933,7 +1943,18 @@ struct CompanyHub: View {
             if owner.isConnected, IssuerHeadlineReceipt.publisherSymbol(for: company, in: owner.companies) != nil {
                 CompanyIssuerHeadlinesSection(company: company)
             }
+            // Latest filings, insider activity and same-industry companies; each appears only
+            // when connected and verified, and links to the full section it previews.
+            CompanyOverviewActivityView(activity: activity, company: company,
+                                        openSources: { withMotion(reduceMotion: reduceMotion) { tab = .sources } },
+                                        openCompany: { symbol in
+                                            if symbol != company.symbol { router.push(.company(symbol), in: originTab) }
+                                        })
+            // The previews load when this always-present section first appears, right below them.
             nextInKea
+                .task(id: CompanyOverviewActivity.key(owner: owner, company: company)) {
+                    await activity.load(company: company, owner: owner)
+                }
             if store.mode != nil || !briefs.isEmpty { latestPreview }
             // With no research loaded there can be no interpretations; a third empty block only pushed
             // the coverage line and actions further down. The coverage line still states 0 loaded.
