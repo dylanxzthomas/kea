@@ -1,0 +1,165 @@
+import SwiftUI
+
+struct BrokerageActivityView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+
+    let accountName: String
+    let accountID: String
+    let isSample: Bool
+
+    private struct Request: Hashable {
+        let session: UUID
+        let account: String
+        let attempt: Int
+    }
+
+    private enum Phase { case loaded(BrokerageActivity), unsupported, failed }
+
+    @State private var attempt = 0
+    @State private var result: (Request, Phase)?
+
+    private var request: Request? {
+        guard !isSample, owner.isConnected else { return nil }
+        return .init(session: owner.sessionID, account: accountID, attempt: attempt)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if isSample {
+                    SampleBanner(text: "Fictional transactions from a sample account.")
+                    transactions(Self.sample)
+                } else if let request {
+                    if let result, result.0 == request {
+                        activity(result.1)
+                    } else {
+                        ProgressView("Reading account activity").tint(Palette.focus)
+                    }
+                } else {
+                    Text("Connect your private service to view activity for this account.")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                }
+            }
+            .padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .task(id: request) { if let request { await load(request) } }
+    }
+
+    @MainActor private func load(_ requested: Request) async {
+        let phase: Phase
+        do {
+            if let receipt = try await owner.readBrokerageActivity(account: requested.account) {
+                phase = .loaded(receipt)
+            } else {
+                phase = .unsupported
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .failed
+        }
+        guard !Task.isCancelled, request == requested else { return }
+        result = (requested, phase)
+    }
+
+    @ViewBuilder private func activity(_ phase: Phase) -> some View {
+        switch phase {
+        case .loaded(let receipt):
+            switch receipt.status {
+            case .available, .empty:
+                if let start = receipt.startDate, let end = receipt.endDate {
+                    Kicker(text: "\(ResearchDate.display(start)) – \(ResearchDate.display(end))")
+                }
+                if receipt.transactions.isEmpty {
+                    Text("No transactions were reported for this period.").font(.kea(.subheadline))
+                } else {
+                    transactions(receipt.transactions)
+                }
+                if receipt.hasMore {
+                    Text("Showing the 100 most recent transactions reported for this period.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                Text("SnapTrade · activity typically updates daily.\(receipt.retrievedAt.map { " Checked \(ownerClock($0))." } ?? "")")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            case .accountUnavailable:
+                status("Account unavailable", "Open the linked accounts list to check this connection.")
+            case .notConfigured:
+                status("Brokerage connection unavailable", "Activity appears when the account is connected.")
+            case .unavailable:
+                failedActivity
+            }
+        case .unsupported:
+            status("Activity unavailable", "This version of the private service doesn’t supply account activity.")
+        case .failed:
+            failedActivity
+        }
+    }
+
+    private var failedActivity: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            status("Activity couldn’t load", "Try checking this account’s recent transactions again.")
+            Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private func status(_ title: String, _ message: String) -> some View {
+        SectionStatusView(status: .unavailable, title: title, message: message)
+    }
+
+    private func transactions(_ rows: [BrokerageActivity.Transaction]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        identity(row)
+                        Spacer(minLength: 0)
+                        amount(row).fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        identity(row)
+                        amount(row)
+                    }
+                }
+                .padding(.vertical, 11)
+                .accessibilityElement(children: .combine)
+                Hairline()
+            }
+        }
+    }
+
+    private func identity(_ row: BrokerageActivity.Transaction) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                if let ticker = row.ticker { Text(ticker).font(.mono(.caption)).foregroundStyle(Palette.muted) }
+            }
+            let day = row.date.map { ResearchDate.display($0) } ?? "Date unavailable"
+            let units = row.unitsValue.flatMap { value in
+                value == 0 ? nil : value.formatted(.number.precision(.fractionLength(0...12)).locale(locale))
+            }
+            Text(day + (units.map { " · \($0) units" } ?? ""))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    @ViewBuilder private func amount(_ row: BrokerageActivity.Transaction) -> some View {
+        if let amount = row.amountValue, let currency = row.currency {
+            let text = amount.formatted(.number.precision(.fractionLength(2...12)).sign(strategy: .always(includingZero: false)).locale(locale))
+            Text("\(text) \(currency)").font(.kea(.subheadline, weight: .medium)).monospacedDigit()
+        }
+    }
+
+    private static let sample: [BrokerageActivity.Transaction] = [
+        .init(id: "sample-dividend", date: "2026-11-18", kind: .dividend, ticker: "AAPL", isOption: false,
+              currency: "USD", amount: "1.25", units: nil),
+        .init(id: "sample-buy", date: "2026-11-12", kind: .buy, ticker: "NVDA", isOption: false,
+              currency: "USD", amount: "-120.50", units: "1"),
+        .init(id: "sample-deposit", date: "2026-11-09", kind: .deposit, ticker: nil, isOption: false,
+              currency: "USD", amount: "200", units: nil),
+    ]
+}

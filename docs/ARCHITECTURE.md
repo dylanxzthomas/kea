@@ -80,6 +80,8 @@ flowchart TD
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
+    LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
+    AccountActivity --> BrokerAdapter
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]

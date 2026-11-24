@@ -225,6 +225,38 @@ final class ConnectStubProtocol: URLProtocol {
         let none = try await plain.openBrokerageConnection()
         precondition(none == .unsupported)
 
+        try await verifyActivity()
         print("Brokerage connect: 4 valid and 30 unsafe portal URLs, every receipt state, exact explicit POST {} with the private bearer, older 404/405/501 and 503, Portfolio reads never connect, reentry, disconnect, session switch, cancellation and malformed receipts passed.")
+    }
+
+    @MainActor private static func verifyActivity() async throws {
+        let account = String(repeating: "a", count: 64)
+        let trade: [String: Any] = ["id": String(repeating: "b", count: 64), "date": "2026-11-23", "kind": "buy",
+                                    "ticker": "AAPL", "is_option": false, "currency": "USD", "amount": "-76.125", "units": "0.25"]
+        let fields: [String: Any] = ["schema_version": "brokerage-activity-v1", "account_id": account, "status": "available",
+            "source": "SnapTrade", "retrieved_at": "2026-11-23T19:00:00Z", "start_date": "2026-08-26", "end_date": "2026-11-23",
+            "has_more": false, "transactions": [trade]]
+        let now = ISO8601DateFormatter().date(from: "2026-11-24T00:00:00Z")!
+        let token = String(repeating: "c", count: 64)
+        let client = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: token,
+            session: OwnerResearchTransport.makeSession(protocolClasses: [ConnectStubProtocol.self]))
+        ConnectStubProtocol.status = 200
+        ConnectStubProtocol.body = try JSONSerialization.data(withJSONObject: fields)
+        let receipt = try await client.brokerageActivity(account: account)
+        precondition(receipt?.transactions.first?.amountValue == Decimal(string: "-76.125"))
+        let sent = ConnectStubProtocol.requests.last!.request
+        precondition(sent.httpMethod == "GET" && sent.url?.path == "/owner/v1/brokerage-activity" && sent.url?.query == "account=\(account)")
+        precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
+        for tampered in [fields.merging(["account_id": String(repeating: "d", count: 64)]) { _, new in new },
+                         fields.merging(["transactions": [trade, trade]]) { _, new in new },
+                         fields.merging(["has_more": true]) { _, new in new }] {
+            let invalid = try ResearchJSON.decoder.decode(BrokerageActivity.self, from: JSONSerialization.data(withJSONObject: tampered))
+            do { try invalid.validate(account: account, now: now); preconditionFailure("unsafe activity receipt") }
+            catch OwnerResearchError.invalidResponse {}
+        }
+        ConnectStubProtocol.status = 404
+        let missing = try await client.brokerageActivity(account: account)
+        precondition(missing == nil)
+        print("Brokerage activity: exact authenticated GET, signed amounts, older service fallback and account isolation passed.")
     }
 }

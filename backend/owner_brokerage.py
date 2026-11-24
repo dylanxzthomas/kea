@@ -19,6 +19,7 @@ from .research_api import NoRedirect, utc_now
 
 BROKERAGE_ROUTE = "/owner/v1/brokerage"
 BROKERAGE_HISTORY_ROUTE = "/owner/v1/brokerage-history"
+BROKERAGE_ACTIVITY_ROUTE = "/owner/v1/brokerage-activity"
 BROKERAGE_CONNECT_ROUTE = "/owner/v1/brokerage-connect"
 BROKERAGE_OPTIONS_ROUTE = "/owner/v1/brokerage-options"
 PRIORITY_BROKERS = {
@@ -44,10 +45,22 @@ _FAILURE_TTL_SECONDS = 30
 _READ_DEADLINE_SECONDS = 10
 _HISTORY_CONCURRENT_READS = 6
 _HISTORY_CACHE_ENTRIES = 24
+_ACTIVITY_DAYS = 90
+_ACTIVITY_LIMIT = 100
 _PORTAL_RETRY_SECONDS = 15
 _PORTAL_LIFETIME_SECONDS = 300
 _OPTIONS_TTL_SECONDS = 300
 _BROKER_SLUG = re.compile(r"[A-Z0-9][A-Z0-9_-]{0,63}\Z", re.ASCII)
+_ACTIVITY_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z", re.ASCII)
+_ACTIVITY_TYPES = {
+    "BUY": "buy", "SELL": "sell", "DIVIDEND": "dividend", "SUBSTITUTE_DIVIDEND": "substitute_dividend",
+    "CONTRIBUTION": "deposit", "WITHDRAWAL": "withdrawal", "REI": "reinvestment",
+    "STOCK_DIVIDEND": "stock_dividend", "INTEREST": "interest", "FEE": "fee", "TAX": "tax",
+    "CAPITAL_GAINS_LONG": "capital_gain_distribution", "CAPITAL_GAINS_SHORT": "capital_gain_distribution",
+    "TRANSFER": "transfer", "EXTERNAL_ASSET_TRANSFER_IN": "transfer", "EXTERNAL_ASSET_TRANSFER_OUT": "transfer",
+    "SPLIT": "split", "ADJUSTMENT": "adjustment",
+    "OPTIONEXPIRATION": "option_expiration", "OPTIONASSIGNMENT": "option_assignment", "OPTIONEXERCISE": "option_exercise",
+}
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
@@ -60,6 +73,12 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
     return {"schema_version": "brokerage-value-history-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "currency": currency, "points": list(points)}
+
+
+def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=()):
+    return {"schema_version": "brokerage-activity-v1", "account_id": account, "status": status,
+            "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
+            "start_date": start, "end_date": end, "has_more": more, "transactions": list(rows)}
 
 
 def brokerage_connect_response(status, *, portal_url=None):
@@ -198,11 +217,11 @@ class SnapTradePersonalReader:
     def _get(self, path, deadline):
         return self._fetch(path, deadline)
 
-    def _fetch(self, path, deadline, *, content=None):
+    def _fetch(self, path, deadline, *, content=None, params=()):
         remaining = deadline - self._monotonic()
         if remaining <= 0:
             raise ValueError("Brokerage read deadline passed.")
-        query = urlencode({"clientId": self._client_id, "timestamp": int(self._unix_time())})
+        query = urlencode((("clientId", self._client_id), ("timestamp", int(self._unix_time())), *params))
         data = None if content is None else json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
         req = request.Request(_HOST + path + "?" + query, headers={
             "Accept": "application/json", "Accept-Encoding": "identity",
@@ -244,6 +263,21 @@ class SnapTradePersonalReader:
             raise ValueError("Invalid brokerage account identity.")
         value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
+
+    def activities(self, account, start, end, *, deadline):
+        if _uuid(account) is None:
+            raise ValueError("Invalid brokerage account identity.")
+        params = (("startDate", start.isoformat()), ("endDate", end.isoformat()), ("offset", 0), ("limit", _ACTIVITY_LIMIT))
+        result = _object(self._fetch(f"/accounts/{account}/activities", deadline, params=params))
+        rows, pagination = _rows(result.get("data")), _object(result.get("pagination"))
+        total = pagination.get("total")
+        if (pagination.get("offset") != 0 or type(total) is not int or total < 0
+                or len(rows) != min(total, _ACTIVITY_LIMIT)):
+            raise ValueError("Unexpected brokerage activity page.")
+        return rows, total > _ACTIVITY_LIMIT
+
+    def activity_id(self, account, raw_id):
+        return hmac.digest(self._consumer_key.encode(), ("activity:" + account + ":" + raw_id).encode(), "sha256").hex()
 
     def priority_brokers(self, *, deadline):
         return _priority_broker_slugs(_object(self._get("/snapTrade/partners", deadline)))
@@ -300,6 +334,42 @@ def _history_points(rows, today):
             raise ValueError("The provider history contains an ambiguous value.")
         points[day] = value
     return [{"date": day.isoformat(), "value": points[day]} for day in sorted(points)]
+
+
+def _activity_rows(rows, start, end, identity):
+    cleaned = []
+    seen = set()
+    for raw in rows:
+        raw_id = _code(raw.get("id"), _CREDENTIAL)
+        reported_day = _activity_day(raw.get("trade_date"))
+        if raw_id is None or raw_id in seen or (reported_day is not None and not start <= reported_day <= end):
+            raise ValueError("Unexpected brokerage activity identity or date.")
+        seen.add(raw_id)
+        raw_kind = raw.get("type")
+        kind = _ACTIVITY_TYPES.get(raw_kind, "other") if isinstance(raw_kind, str) else "other"
+        option = (raw.get("option_type") in ("BUY_TO_OPEN", "BUY_TO_CLOSE", "SELL_TO_OPEN", "SELL_TO_CLOSE")
+                  or isinstance(raw.get("option_symbol"), dict) or kind.startswith("option_"))
+        security = _object(raw.get("symbol"))
+        currency = _code(_object(raw.get("currency")).get("code"), _CURRENCY)
+        amount = _number(raw.get("amount")) if currency else None
+        cleaned.append({"id": identity(raw_id), "date": reported_day.isoformat() if reported_day else None, "kind": kind,
+                        "ticker": None if option else _code(security.get("symbol"), _TICKER), "is_option": option,
+                        "currency": currency if amount is not None else None, "amount": amount,
+                        "units": _number(raw.get("units"))})
+    return sorted(cleaned, key=lambda row: row["date"] or "", reverse=True)
+
+
+def _activity_day(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Invalid brokerage activity date.")
+    if _ACTIVITY_DAY.fullmatch(value):
+        return date.fromisoformat(value)
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        raise ValueError("A brokerage activity timestamp requires a timezone.")
+    return stamp.date()
 
 
 class OwnerBrokerage:
@@ -422,35 +492,45 @@ class OwnerBrokerage:
         return accounts
 
     def history(self, account):
+        return self._account_read(account, "history", self._read_history, brokerage_history_response)
+
+    def activity(self, account):
+        return self._account_read(account, "activity", self._read_activity, brokerage_activity_response)
+
+    def _account_read(self, account, feed, read, response):
         if not valid_history_account(account):
             raise ValueError("Select an exact connected account.")
+        key = (feed, account)
         with self._history_lock:
-            cache = self._history_cached.get(account)
+            cache = self._history_cached.get(key)
             if cache is not None and self._monotonic() < cache[0]:
-                self._history_cached.move_to_end(account)
+                self._history_cached.move_to_end(key)
                 return cache[1]
-            if account in self._history_in_progress or len(self._history_in_progress) >= _HISTORY_CONCURRENT_READS:
-                return brokerage_history_response(account, "unavailable")
-            self._history_in_progress.add(account)
+            if key in self._history_in_progress or len(self._history_in_progress) >= _HISTORY_CONCURRENT_READS:
+                return response(account, "unavailable")
+            self._history_in_progress.add(key)
         try:
-            result = self._read_history(account)
+            result = read(account)
             ttl = _SNAPSHOT_TTL_SECONDS if result["status"] in {"available", "empty"} else _FAILURE_TTL_SECONDS
             with self._history_lock:
-                self._history_cached[account] = (self._monotonic() + ttl, result)
-                self._history_cached.move_to_end(account)
+                self._history_cached[key] = (self._monotonic() + ttl, result)
+                self._history_cached.move_to_end(key)
                 if len(self._history_cached) > _HISTORY_CACHE_ENTRIES:
                     self._history_cached.popitem(last=False)
             return result
         finally:
             with self._history_lock:
-                self._history_in_progress.remove(account)
+                self._history_in_progress.remove(key)
+
+    def _raw_account(self, account, now, deadline):
+        eligible = self._investment_accounts(now, deadline)
+        return next((row[0] for row in eligible.values() if hmac.compare_digest(self._reader.account_id(row[0]), account)), None)
 
     def _read_history(self, account):
         deadline = self._monotonic() + _READ_DEADLINE_SECONDS
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
         try:
-            eligible = self._investment_accounts(now, deadline)
-            raw_id = next((row[0] for row in eligible.values() if hmac.compare_digest(self._reader.account_id(row[0]), account)), None)
+            raw_id = self._raw_account(account, now, deadline)
             if raw_id is None:
                 return brokerage_history_response(account, "account_unavailable")
             currency, values = self._reader.value_history(raw_id, deadline=deadline)
@@ -461,6 +541,23 @@ class OwnerBrokerage:
             return brokerage_history_response(account, "unavailable")
         return brokerage_history_response(account, "available" if points else "empty", captured_at=self._now(),
                                           currency=currency, points=points)
+
+    def _read_activity(self, account):
+        deadline = self._monotonic() + _READ_DEADLINE_SECONDS
+        checked = self._now()
+        now = datetime.fromisoformat(checked.replace("Z", "+00:00"))
+        end = now.date()
+        start = end - timedelta(days=_ACTIVITY_DAYS - 1)
+        try:
+            raw_id = self._raw_account(account, now, deadline)
+            if raw_id is None:
+                return brokerage_activity_response(account, "account_unavailable")
+            rows, more = self._reader.activities(raw_id, start, end, deadline=deadline)
+            rows = _activity_rows(rows, start, end, lambda key: self._reader.activity_id(raw_id, key))
+        except (ValueError, TypeError, UnicodeError, OverflowError, InvalidOperation):
+            return brokerage_activity_response(account, "unavailable")
+        return brokerage_activity_response(account, "available" if rows else "empty", captured_at=checked,
+                                            start=start.isoformat(), end=end.isoformat(), more=more, rows=rows)
 
     def _account(self, raw_id, sync_stamp, item, now, deadline):
         positions, cash = None, None

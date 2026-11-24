@@ -2897,6 +2897,13 @@ private struct LinkedBrokerageAccounts: View {
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 36)
                     }
                     .accessibilityIdentifier("brokerage.history.\(account.id)")
+                    NavigationLink {
+                        BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: sample != nil)
+                    } label: {
+                        Label("Activity", systemImage: "clock.arrow.circlepath")
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("brokerage.activity.\(account.id)")
                     SectionHeader(title: "Positions", detail: asOf(account.positionsAsOf))
                     if let positions = account.positions {
                         if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }
