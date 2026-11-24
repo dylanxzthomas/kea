@@ -307,5 +307,18 @@ import Foundation
         precondition(withNews.segments[1].text == "Apple (AAPL): Apple announces a product. Apple Newsroom · Published" && withNews.segments[1].source?.host == "example.com")
         let sample = InvestorDigest.sample(briefs: ResearchSamples.feed(symbols: ["NVDA"], companies: [nvidia]), watched: [nvidia])
         precondition(sample.entries.allSatisfy { $0.figures == nil })
+
+        let publicArchive = URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json")
+        let archive = IncludedListedEarnings.decode(try Data(contentsOf: publicArchive))
+        let zscaler = ResearchCompany(symbol: "ZS", name: "Zscaler", cik: "0001713683")
+        let latest = ISO8601DateFormatter().date(from: "2026-11-24T18:00:00Z")!
+        let sourceRows = archive["0001713683:ZS:Nasdaq"]!
+        let release = InvestorDigest.includedRelease(sourceRows, company: zscaler, periodFrom: "2026-07-31", now: latest,
+                                                     dilutedEPSLabel: "GAAP diluted EPS")!
+        precondition(release.day == "2026-11-23" && release.company == zscaler && release.filing == nil)
+        precondition(release.source?.lastPathComponent == "d255961dex991.htm")
+        precondition(release.figures?.lines.map(\.label) == ["Revenue", "GAAP diluted EPS"])
+        precondition(InvestorDigest.includedRelease(sourceRows, company: apple, periodFrom: nil, now: latest) == nil)
+        precondition(InvestorDigest.includedRelease(sourceRows, company: zscaler, periodFrom: "2027-01-31", now: latest) == nil)
     }
 }

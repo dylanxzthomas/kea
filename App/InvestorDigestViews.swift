@@ -32,7 +32,7 @@ struct DigestReportedFigures: Equatable {
     let source: URL
 
     static func release(_ revenue: OwnerFilingWatch.VerifiedRevenue, eps: OwnerFilingWatch.VerifiedEPS?,
-                        locale: Locale = .current) -> Self {
+                        locale: Locale = .current, dilutedEPSLabel: String = "Diluted EPS") -> Self {
         var lines = [Line(label: "Revenue", current: revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
                           prior: revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale),
                           change: percentText(revenue.changePercent, locale: locale) + " year over year")]
@@ -41,7 +41,7 @@ struct DigestReportedFigures: Equatable {
            eps.current.end == revenue.current.periodEnd, eps.prior.end == revenue.prior.periodEnd {
             let change = (eps.current.amount - eps.prior.amount)
                 .formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
-            lines.append(Line(label: "Diluted EPS", current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
+            lines.append(Line(label: dilutedEPSLabel, current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
                               prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale), change: "\(change) per share"))
         }
         return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
@@ -74,7 +74,7 @@ struct DigestReportedFigures: Equatable {
         guard let source = row.filing, let current = row.reportedRevenue, let prior = row.priorRevenue,
               current >= 0, prior > 0 else { return nil }
         let end = day(row.periodEnd, locale: locale)
-        let line = Line(label: "Revenue", current: amount(current, currency: row.unit, locale: locale),
+        let line = Line(label: row.revenueLabel, current: amount(current, currency: row.unit, locale: locale),
                         prior: amount(prior, currency: row.unit, locale: locale),
                         change: percentText((current - prior) / prior * 100, locale: locale) + " year over year")
         return Self(period: "\(period == .quarterly ? "Quarter" : "Fiscal year") ended \(end)", lines: [line], source: source)
@@ -174,17 +174,10 @@ struct InvestorDigest {
             let history = IncludedFinancialHistory.recent(for: company)
             let statement = CompanyLatestReport.includedSupplemental(for: company)
                 ?? history.flatMap { CompanyLatestReport.from($0, for: company) }
-            let release = (history?.earningsReleases ?? []).compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue)? in
-                guard item.symbol == company.symbol, let revenue = item.verifiedRevenue(now: now) else { return nil }
-                return (item, revenue)
-            }.max { ($0.1.current.periodEnd, $0.0.publishedAt) < ($1.1.current.periodEnd, $1.0.publishedAt) }
             let entry: Entry
-            if let (item, revenue) = release,
-               revenue.current.periodEnd >= (statement?.current.end ?? ""),
-               let day = publishedDay(item.publishedAt) {
-                let figures = DigestReportedFigures.release(revenue, eps: item.verifiedDilutedEPS(now: now))
-                entry = .init(id: item.eventId, day: day, company: company, title: "Reported earnings", detail: figures.period,
-                              priority: 0, filing: nil, source: figures.source, figures: figures)
+            if let release = includedRelease(history?.earningsReleases ?? [], company: company,
+                                             periodFrom: statement?.current.end, now: now) {
+                entry = release
             } else if let statement, let accession = statement.accession {
                 let figures = DigestReportedFigures.report(statement)
                 entry = .init(id: "sec:\(company.cik):\(accession)", day: statement.filedAt, company: company,
@@ -200,16 +193,39 @@ struct InvestorDigest {
                 guard let fact = IncludedReportedScreens.facts(for: listing, period: period).first(where: { $0.metric == .revenueGrowth }) else { return nil }
                 return (period, fact)
             }
-            guard let (period, fact) = candidates.max(by: {
+            let newest = candidates.max(by: {
                 ($0.1.result.periodEnd, $0.0 == .annual ? 1 : 0) < ($1.1.result.periodEnd, $1.0 == .annual ? 1 : 0)
-            }), let figures = DigestReportedFigures.includedListing(fact, period: period), fact.result.filedAt <= Self.day(now) else { continue }
+            })
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let releases = IncludedListedEarnings.forListing(listing, now: now)
+            if let release = includedRelease(releases, company: company, periodFrom: newest?.1.result.periodEnd,
+                                             now: now, dilutedEPSLabel: "GAAP diluted EPS") {
+                seenIssuers.insert(listing.cik)
+                entries.append(release)
+                continue
+            }
+            guard let (period, fact) = newest, let figures = DigestReportedFigures.includedListing(fact, period: period),
+                  fact.result.filedAt <= Self.day(now) else { continue }
             seenIssuers.insert(listing.cik)
             entries.append(.init(id: "sec:\(listing.cik):\(fact.result.accession)", day: fact.result.filedAt, company: company,
                                  title: filingTitle(fact.result.form).0, detail: figures.period, priority: 1,
                                  filing: nil, source: figures.source, figures: figures))
         }
         return Self(entries: entries)
+    }
+
+    static func includedRelease(_ items: [OwnerFilingWatch.Item], company: ResearchCompany,
+                                periodFrom: String?, now: Date, dilutedEPSLabel: String = "Diluted EPS") -> Entry? {
+        let newest = items.compactMap { item -> (OwnerFilingWatch.Item, OwnerFilingWatch.VerifiedRevenue, String)? in
+            guard item.symbol == company.symbol, OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
+                  let revenue = item.verifiedRevenue(now: now), revenue.current.periodEnd >= (periodFrom ?? ""),
+                  let filed = publishedDay(item.publishedAt), filed <= day(now) else { return nil }
+            return (item, revenue, filed)
+        }.max { ($0.1.current.periodEnd, $0.0.publishedAt) < ($1.1.current.periodEnd, $1.0.publishedAt) }
+        guard let (item, revenue, filed) = newest else { return nil }
+        let figures = DigestReportedFigures.release(revenue, eps: item.verifiedDilutedEPS(now: now), dilutedEPSLabel: dilutedEPSLabel)
+        return .init(id: item.eventId, day: filed, company: company, title: "Reported earnings", detail: figures.period,
+                     priority: 0, filing: nil, source: figures.source, figures: figures)
     }
 
     static func recentIncluded(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [Entry] {

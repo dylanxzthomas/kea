@@ -114,6 +114,8 @@ flowchart TD
     ActivityReview --> ActivityStore["On-device history · exact signed amounts and transaction filters"]
     Portfolio --> IncludedHoldingDisclosures["Recent included reports · selected manual holdings"]
     IncludedHoldingDisclosures --> Evidence
+    IncludedHoldingDisclosures --> IncludedStock
+    ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> Hub

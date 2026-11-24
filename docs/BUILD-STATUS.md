@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The selected portfolio’s What changed view now includes verified exchange-listed earnings releases. The simulator read Zscaler’s current revenue and GAAP diluted EPS, opened both the original SEC exhibit and exact stock page, then switched to an Apple portfolio and confirmed the Zscaler disclosure left the view. Existing NVIDIA and Palantir portfolio routes and the native digest checks passed. [Zscaler SEC exhibit](https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/d255961dex991.htm)
+
 Kea exported two CrowdStrike earnings releases and Zscaler’s latest earnings release from their SEC indexes and original exhibits. The iPhone simulator followed Zscaler, read USD 949.3 million revenue and a USD 0.17 GAAP diluted loss per share in Updates, then opened the earnings page and exact SEC exhibit. CrowdStrike’s original guidance and transcript, July chart selection and direct 10-Q route also passed. The backend ran 1,023 tests with four optional skips. [Zscaler SEC exhibit](https://www.sec.gov/Archives/edgar/data/1713683/000119312526470942/d255961dex991.htm) · [CrowdStrike SEC exhibit](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000035/crwd-20261123xex991.htm)
 
 The consolidated unsigned iPhone Release compiled at `45b0c4d`. It includes the 40 longer histories, reported calendar, two-company screener comparison and CrowdStrike’s guidance and call materials described below. The paired iPhone still runs the earlier signed build 19.

@@ -1360,7 +1360,23 @@ struct PortfolioChangesSection: View {
     @ViewBuilder private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
             VStack(alignment: .leading, spacing: 5) {
-                Text("\(entry.company.symbol) · \(entry.title)").font(.kea(.subheadline, weight: .semibold))
+                let title = "\(entry.company.symbol) · \(entry.title)"
+                if let listing = includedListings.first(where: { $0.symbol == entry.company.symbol && $0.cik == entry.company.cik }) {
+                    Button {
+                        router.push(.includedSECListing(listing), in: .portfolio)
+                    } label: {
+                        HStack {
+                            Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Spacer(minLength: 6)
+                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.includedChange.company.\(entry.company.symbol)")
+                } else {
+                    Text(title).font(.kea(.subheadline, weight: .semibold))
+                }
                 Text("Included SEC report · Filed \(ResearchDate.display(entry.day))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let figures = entry.figures {
@@ -1368,6 +1384,10 @@ struct PortfolioChangesSection: View {
                         Text("\(line.label) · \(line.current)").font(index == 0 ? .display(.title3, weight: .regular) : .kea(.subheadline, weight: .semibold))
                             .monospacedDigit()
                         if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                    }
+                    if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
+                        Text("\(eps.label) · \(eps.current)")
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     }
                     Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
