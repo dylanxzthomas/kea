@@ -7,6 +7,9 @@ struct ReportedStockScreenView: View {
     @Environment(\.locale) private var locale
     @AppStorage("reportedStockScreen.metric") private var metric = ReportedScreenMetric.revenueGrowth
     @AppStorage("reportedStockScreen.period") private var period = ReportedScreenPeriod.quarterly
+    @AppStorage("reportedStockScreen.filterGrowthAndMargin") private var useCriteria = false
+    @AppStorage("reportedStockScreen.minimumGrowth") private var minimumGrowth = 10
+    @AppStorage("reportedStockScreen.minimumMargin") private var minimumMargin = 10
     @State private var retry = 0
     @State private var shown: (Request, Phase)?
 
@@ -15,6 +18,7 @@ struct ReportedStockScreenView: View {
         let connected: Bool
         let metric: ReportedScreenMetric
         let period: ReportedScreenPeriod
+        let criteria: ReportedScreenCriteria?
         let retry: Int
     }
 
@@ -25,10 +29,15 @@ struct ReportedStockScreenView: View {
     }
 
     private var request: Request {
-        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod, retry: retry)
+        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
+              criteria: criteria, retry: retry)
     }
 
     private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
+    private var criteria: ReportedScreenCriteria? {
+        guard useCriteria, metric.supportsGrowthAndMargin else { return nil }
+        return .init(minimumGrowth: minimumGrowth, minimumMargin: minimumMargin)
+    }
 
     var body: some View {
         ScrollView {
@@ -46,6 +55,16 @@ struct ReportedStockScreenView: View {
                     .accessibilityIdentifier("screen.period")
                 }
                 Text(metric.explanation).font(.footnote).foregroundStyle(Palette.muted)
+                if metric.supportsGrowthAndMargin {
+                    Toggle("Filter growth and margin together", isOn: $useCriteria)
+                        .accessibilityIdentifier("screen.growthAndMargin")
+                    if useCriteria {
+                        threshold("Minimum revenue growth", value: $minimumGrowth, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50, 100])
+                            .accessibilityIdentifier("screen.minimumGrowth")
+                        threshold("Minimum operating margin", value: $minimumMargin, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50])
+                            .accessibilityIdentifier("screen.minimumMargin")
+                    }
+                }
                 if !owner.isConnected {
                     SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
                     Button("Open connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
@@ -54,6 +73,7 @@ struct ReportedStockScreenView: View {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
                         SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
+                        if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -72,6 +92,13 @@ struct ReportedStockScreenView: View {
         .task(id: request) { await fetch(request) }
     }
 
+    private func threshold(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
+        Picker(label, selection: value) {
+            ForEach(choices, id: \.self) { level in Text("\(level)%").tag(level) }
+        }
+        .pickerStyle(.menu)
+    }
+
     @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt) -> some View {
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
@@ -82,7 +109,12 @@ struct ReportedStockScreenView: View {
                 .font(.caption).foregroundStyle(Palette.muted)
         }
         if receipt.results.isEmpty {
-            Text("No recent filings supplied comparable figures for this screen.").font(.subheadline)
+            if receipt.criteria != nil {
+                Text("No companies with comparable archived figures meet both filters.").font(.subheadline)
+                Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle())
+            } else {
+                Text("No recent filings supplied comparable figures for this screen.").font(.subheadline)
+            }
         }
         ForEach(receipt.results) { row in
             Hairline()
@@ -100,6 +132,10 @@ struct ReportedStockScreenView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("screen.company.\(row.listing.id)")
+                if let growth = row.growthRate, let margin = row.operatingMarginRate {
+                    Text("\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin")
+                        .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                }
                 Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
                     .font(.caption).foregroundStyle(Palette.muted)
                 DisclosureGroup {
@@ -107,9 +143,9 @@ struct ReportedStockScreenView: View {
                         figure("Revenue", row.reportedRevenue, unit: row.unit)
                         if let before = row.previousEnd {
                             figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
-                        } else if row.reportedOperatingIncome != nil {
-                            figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
-                        } else {
+                        }
+                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        if row.reportedOperatingCashFlow != nil {
                             figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
                             figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
                             figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
@@ -144,11 +180,15 @@ struct ReportedStockScreenView: View {
     private func score(_ row: ReportedStockScreenReceipt.Result) -> some View {
         HStack(spacing: 8) {
             if let rate = row.signedRate {
-                Text((rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale)))
+                Text(rateText(rate))
                     .font(.display(.title3, weight: .semibold)).monospacedDigit()
             }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
         }.fixedSize()
+    }
+
+    private func rateText(_ value: Decimal) -> String {
+        (value / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
     }
 
     @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
@@ -161,7 +201,7 @@ struct ReportedStockScreenView: View {
     private func fetch(_ key: Request) async {
         guard key.connected, key == request else { return }
         do {
-            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period)
+            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period, criteria: key.criteria)
             guard !Task.isCancelled, key == request else { return }
             shown = (key, result.map(Phase.available) ?? .unsupported)
         } catch is CancellationError {

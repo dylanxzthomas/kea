@@ -1,6 +1,7 @@
 """Rank recent comparable SEC figures from Kea's retained US stock coverage."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
 import re
@@ -29,6 +30,24 @@ _CONCEPTS = {name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in grou
 _CASH_CONCEPTS = {name for group in (_OPERATING_CASH_TAGS, _CAPEX_TAGS) for tags in group.values() for name in tags}
 _SYMBOL_RANK = {company["symbol"]: index for index, company in enumerate(COMPANIES)}
 _CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
+_PERCENT_FLOOR = re.compile(r"-?(?:0|[1-9][0-9]{0,3})\Z", re.ASCII)
+
+
+@dataclass(frozen=True)
+class GrowthAndMargin:
+    minimum_growth: int
+    minimum_margin: int
+
+    def __post_init__(self):
+        if (type(self.minimum_growth) is not int or not -100 <= self.minimum_growth <= 1000
+                or type(self.minimum_margin) is not int or not -1000 <= self.minimum_margin <= 100):
+            raise ValueError("Choose whole percentage thresholds within the reported screen's limits.")
+
+    @classmethod
+    def parse(cls, growth, margin):
+        if not all(_PERCENT_FLOOR.fullmatch(value) for value in (growth, margin)):
+            raise ValueError("Choose whole percentage thresholds.")
+        return cls(int(growth), int(margin))
 
 
 def _sourced_row(item):
@@ -157,9 +176,35 @@ def supported_screen(metric, period, *, expanded=False):
     return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and period == "annual" and metric in CASH_SCREEN_FIELDS))
 
 
-def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False):
+def _filtered_signal(groups, listing, *, metric, period, as_of, cutoff, criteria):
+    growth = _reported_signal(groups, listing, metric="revenue_growth", period=period, as_of=as_of, cutoff=cutoff)
+    if growth is None:
+        return None
+    margin = _reported_signal(groups, listing, metric="operating_margin", period=period, as_of=as_of, cutoff=cutoff)
+    if margin is None:
+        return None
+    growth_score, result = growth
+    margin_score, operating = margin
+    if any(result[field] != operating[field] for field in (
+            "accession", "period_start", "period_end", "filed_at", "unit", "basis", "revenue")):
+        return None
+    current, prior = Decimal(result["revenue"]), Decimal(result["previous_revenue"])
+    income = Decimal(operating["operating_income"])
+    with localcontext() as calculation:
+        calculation.prec = 46
+        if (current - prior) * 100 < criteria.minimum_growth * prior or income * 100 < criteria.minimum_margin * current:
+            return None
+    score = growth_score if metric == "revenue_growth" else margin_score
+    return score, {**result, "percent": format(score, "f"), "operating_income": operating["operating_income"],
+                   "revenue_growth_percent": result["percent"], "operating_margin_percent": operating["percent"],
+                   "observed_at": max(result["observed_at"], operating["observed_at"])}
+
+
+def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None):
     if not supported_screen(metric, period, expanded=expanded):
         raise ValueError("Choose a supported reported metric and fiscal period.")
+    if criteria is not None and (not expanded or metric not in SCREEN_FIELDS or not isinstance(criteria, GrowthAndMargin)):
+        raise ValueError("Growth and margin criteria require a compatible screen.")
     captured_at, records = catalog
     as_of = date.fromisoformat(now[:10])
     cutoff = (as_of - timedelta(days=SCREEN_PERIODS[period])).isoformat()
@@ -177,12 +222,18 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
         if fact["cik"] in primary_listings and _CURRENCY.fullmatch(fact["unit"]):
             coverage[fact["cik"]][(fact["taxonomy"], fact["concept"], fact["unit"])].append(_sourced_row(fact))
     rows = []
+    ranking = _reported_signal if criteria is None else _filtered_signal
+    conditions = {} if criteria is None else {"criteria": criteria}
     for cik, groups in coverage.items():
-        signal = _reported_signal(groups, primary_listings[cik], metric=metric, period=period, as_of=as_of.isoformat(), cutoff=cutoff)
+        signal = ranking(groups, primary_listings[cik], metric=metric, period=period, as_of=as_of.isoformat(),
+                         cutoff=cutoff, **conditions)
         if signal is not None:
             rows.append(signal)
     rows.sort(key=lambda item: (-item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
-    return {"schema_version": "sec-reported-screen-v2" if expanded else "sec-reported-screen-v1", "metric": metric, "period": period,
+    version = "sec-reported-screen-v3" if criteria is not None else ("sec-reported-screen-v2" if expanded else "sec-reported-screen-v1")
+    return {"schema_version": version, "metric": metric, "period": period,
             "catalog_retrieved_at": captured_at, "as_of": now, "oldest_period_end": cutoff,
             "archived_issuers": universe, "considered_issuers": min(universe, limit), "evaluated_listed": len(coverage),
-            "matched": len(rows), "results": [row for _, row in rows[:_RESULT_LIMIT]]}
+            "matched": len(rows), "results": [row for _, row in rows[:_RESULT_LIMIT]],
+            **({"criteria": {"minimum_growth": criteria.minimum_growth, "minimum_margin": criteria.minimum_margin}}
+               if criteria is not None else {})}

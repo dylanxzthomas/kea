@@ -410,11 +410,12 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def stock_screen(self, metric, period, *, expanded=False):
+    def stock_screen(self, metric, period, *, expanded=False, criteria=None):
         catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
         if catalog is None or self._history_archive is None:
             raise ResearchError("The reported screen cannot verify SEC listings and history.")
-        return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now(), expanded=expanded)
+        return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now(),
+                                    expanded=expanded, criteria=criteria)
 
     def dcf_reference(self, company):
         return valuation_reference(self._history_archive, company, now=self._now())

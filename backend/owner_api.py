@@ -28,7 +28,7 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_stock_screen import STOCK_SCREEN_ROUTE, supported_screen
+from .owner_stock_screen import STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
 from .owner_trailing_financials import TRAILING_FINANCIALS_ROUTE
 from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
 from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER,
@@ -408,17 +408,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     self.send_json(200, holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
                     return
                 if target.path == STOCK_SCREEN_ROUTE:
-                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
-                    if set(values) != {"metric", "period"} or any(len(value) != 1 for value in values.values()):
+                    version = self.headers.get_all("Kea-Stock-Screen", [])
+                    filtered = version == ["3"]
+                    keys = {"metric", "period", "minimum_growth", "minimum_margin"} if filtered else {"metric", "period"}
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=len(keys))
+                    if set(values) != keys or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
                     metric, period = values["metric"][0], values["period"][0]
-                    expanded = self.headers.get_all("Kea-Stock-Screen", []) == ["2"]
-                    if not supported_screen(metric, period, expanded=expanded):
+                    expanded = filtered or version == ["2"]
+                    if not supported_screen(metric, period, expanded=expanded) or (filtered and metric not in SCREEN_FIELDS):
                         raise ValueError()
+                    criteria = GrowthAndMargin.parse(values["minimum_growth"][0], values["minimum_margin"][0]) if filtered else None
                     try:
                         if service.listings is None:
                             raise ResearchError("The SEC stock screen requires an archive.")
-                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded))
+                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria))
                     except ResearchError:
                         self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
                     return

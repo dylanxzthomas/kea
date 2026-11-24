@@ -25,9 +25,10 @@ import Foundation
         return try! JSONSerialization.data(withJSONObject: envelope.merging(change) { _, after in after })
     }
 
-    static func read(_ data: Data, metric: ReportedScreenMetric, period: ReportedScreenPeriod = .quarterly) throws -> ReportedStockScreenReceipt {
+    static func read(_ data: Data, metric: ReportedScreenMetric, period: ReportedScreenPeriod = .quarterly,
+                     criteria: ReportedScreenCriteria? = nil) throws -> ReportedStockScreenReceipt {
         let receipt = try ResearchJSON.decoder.decode(ReportedStockScreenReceipt.self, from: data)
-        try receipt.validate(metric: metric, period: period, now: now)
+        try receipt.validate(metric: metric, period: period, now: now, criteria: criteria)
         return receipt
     }
 
@@ -56,6 +57,22 @@ import Foundation
         let oldAnnual = annual.merging(["schema_version": "sec-reported-screen-v1", "considered_issuers": 150]) { _, new in new }
         precondition((try? read(snapshot(metric: .cashFlowMargin, change: oldAnnual, rowChange: cash), metric: .cashFlowMargin, period: .annual)) == nil)
 
+        let criteria = ReportedScreenCriteria(minimumGrowth: 50, minimumMargin: 25)
+        let filtered: [String: Any] = ["schema_version": "sec-reported-screen-v3",
+                                       "criteria": ["minimum_growth": 50, "minimum_margin": 25]]
+        let operands: [String: Any] = ["operating_income": "450000000", "revenue_growth_percent": "50.000000",
+                                       "operating_margin_percent": "25.000000"]
+        let both = snapshot(metric: .revenueGrowth, change: filtered, rowChange: operands)
+        let accepted = try read(both, metric: .revenueGrowth, criteria: criteria)
+        precondition(accepted.results[0].growthRate == 50 && accepted.results[0].operatingMarginRate == 25)
+        precondition((try? read(both, metric: .revenueGrowth)) == nil)
+        precondition((try? read(both, metric: .revenueGrowth, criteria: .init(minimumGrowth: 25, minimumMargin: 25))) == nil)
+        for mutation in [["operating_income": "449999999"], ["operating_margin_percent": "24.5"],
+                         ["previous_revenue": "1300000000"], ["percent": "25.000000"]] {
+            let bogus = snapshot(metric: .revenueGrowth, change: filtered, rowChange: operands.merging(mutation) { _, after in after })
+            precondition((try? read(bogus, metric: .revenueGrowth, criteria: criteria)) == nil)
+        }
+
         for changed in [
             ["percent": "98.000000"], ["priorRevenue": NSNull(), "previous_revenue": "0"],
             ["previous_start": "2025-01-01"], ["unit": "USD/shares"], ["form": "8-K"], ["operating_income": "1000"],
@@ -76,7 +93,7 @@ import Foundation
             let captured = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let rows = try ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: captured)
             for row in rows {
-                try row.validate(metric: row.metric, period: row.period, now: Date())
+                try row.validate(metric: row.metric, period: row.period, now: Date(), criteria: row.criteria)
                 print("\(row.metric.rawValue) \(row.period.rawValue) \(row.matched) original SEC issuer receipts")
             }
         }

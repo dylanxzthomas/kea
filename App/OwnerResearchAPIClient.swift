@@ -241,15 +241,21 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
-    func reportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt? {
+    func reportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
+                             criteria: ReportedScreenCriteria? = nil) async throws -> ReportedStockScreenReceipt? {
         guard !metric.annualOnly || period == .annual else { throw OwnerResearchError.invalidResponse }
+        var query = [URLQueryItem(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue)]
+        if let criteria {
+            guard metric.supportsGrowthAndMargin, criteria.valid else { throw OwnerResearchError.invalidResponse }
+            query.append(.init(name: "minimum_growth", value: String(criteria.minimumGrowth)))
+            query.append(.init(name: "minimum_margin", value: String(criteria.minimumMargin)))
+        }
         do {
-            let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: [
-                .init(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue),
-            ], headers: ["Kea-Stock-Screen": "2"])
-            try receipt?.validate(metric: metric, period: period, now: Date())
+            let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: query,
+                                                                                   headers: ["Kea-Stock-Screen": criteria == nil ? "2" : "3"])
+            try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria)
             return receipt
-        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly {
+        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || criteria != nil {
             return nil
         }
     }

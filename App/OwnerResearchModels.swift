@@ -278,6 +278,7 @@ enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
     case cashFlowMargin = "cash_flow_margin", freeCashFlowMargin = "free_cash_flow_margin"
     var id: Self { self }
     var annualOnly: Bool { self == .cashFlowMargin || self == .freeCashFlowMargin }
+    var supportsGrowthAndMargin: Bool { self == .revenueGrowth || self == .operatingMargin }
     var label: String {
         switch self {
         case .revenueGrowth: "Revenue growth"
@@ -303,6 +304,14 @@ enum ReportedScreenPeriod: String, Codable, CaseIterable, Identifiable {
     var window: ClosedRange<Int> { self == .quarterly ? 77...105 : 350...380 }
 }
 
+struct ReportedScreenCriteria: Decodable, Equatable {
+    static let growthRange = -100...1000
+    static let marginRange = -1000...100
+    let minimumGrowth: Int
+    let minimumMargin: Int
+    var valid: Bool { Self.growthRange.contains(minimumGrowth) && Self.marginRange.contains(minimumMargin) }
+}
+
 struct ReportedStockScreenReceipt: Decodable {
     struct Result: Decodable, Identifiable {
         let listing: SECListing
@@ -324,6 +333,8 @@ struct ReportedStockScreenReceipt: Decodable {
         let operatingCashFlow: String?
         let capitalExpenditure: String?
         let freeCashFlow: String?
+        var revenueGrowthPercent: String? = nil
+        var operatingMarginPercent: String? = nil
 
         var id: String { listing.id }
         var filing: URL? { listing.originalURL(sourceUrl, accession: accession) }
@@ -334,13 +345,16 @@ struct ReportedStockScreenReceipt: Decodable {
         var reportedOperatingCashFlow: Decimal? { operatingCashFlow.flatMap(Self.amount) }
         var reportedCapitalExpenditure: Decimal? { capitalExpenditure.flatMap(Self.amount) }
         var reportedFreeCashFlow: Decimal? { freeCashFlow.flatMap(Self.amount) }
+        var growthRate: Decimal? { revenueGrowthPercent.flatMap(Self.amount) }
+        var operatingMarginRate: Decimal? { operatingMarginPercent.flatMap(Self.amount) }
 
         private static func amount(_ raw: String) -> Decimal? {
             guard raw.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
             return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
         }
 
-        func validate(metric: ReportedScreenMetric, period: ReportedScreenPeriod, minimumDay: Date, asOf: Date) -> Bool {
+        func validate(metric: ReportedScreenMetric, period: ReportedScreenPeriod, minimumDay: Date, asOf: Date,
+                      criteria: ReportedScreenCriteria?) -> Bool {
             guard listing.valid, ["US GAAP", "IFRS"].contains(basis), unit.count == 3,
                   unit.allSatisfy({ $0.isASCII && $0.isUppercase }),
                   filing?.lastPathComponent == accession + "-index.html",
@@ -353,10 +367,11 @@ struct ReportedStockScreenReceipt: Decodable {
             guard forms.contains(form), period.window.contains(length) else { return false }
             let noPrior = previousRevenue == nil && previousStart == nil && previousEnd == nil
             let noCash = operatingCashFlow == nil && capitalExpenditure == nil && freeCashFlow == nil
+            let tolerance = Decimal(string: "0.000001")!
             let calculated: Decimal
-            switch metric {
+            switch criteria == nil ? metric : .revenueGrowth {
             case .revenueGrowth:
-                guard noCash, operatingIncome == nil, let prior = priorRevenue, prior > 0,
+                guard noCash, criteria != nil || operatingIncome == nil, let prior = priorRevenue, prior > 0,
                       let previousStart, let beforeStart = Self.day(previousStart),
                       let previousEnd, let beforeEnd = Self.day(previousEnd),
                       (349...381).contains(Self.days(from: beforeStart, to: start)),
@@ -364,6 +379,14 @@ struct ReportedStockScreenReceipt: Decodable {
                       abs(length - (Self.days(from: beforeStart, to: beforeEnd) + 1)) <= 7,
                       period.window.contains(Self.days(from: beforeStart, to: beforeEnd) + 1) else { return false }
                 calculated = (amount - prior) / prior * 100
+                if let criteria {
+                    guard let income = reportedOperatingIncome, let growth = growthRate, let margin = operatingMarginRate,
+                          rate == (metric == .revenueGrowth ? growth : margin),
+                          abs(calculated - growth) <= tolerance, abs(income / amount * 100 - margin) <= tolerance,
+                          (amount - prior) * 100 >= Decimal(criteria.minimumGrowth) * prior,
+                          income * 100 >= Decimal(criteria.minimumMargin) * amount else { return false }
+                    return true
+                }
             case .operatingMargin:
                 guard noPrior, noCash, let income = reportedOperatingIncome else { return false }
                 calculated = income / amount * 100
@@ -377,7 +400,8 @@ struct ReportedStockScreenReceipt: Decodable {
                       free == cash - capex else { return false }
                 calculated = free / amount * 100
             }
-            return !calculated.isNaN && abs(calculated - rate) <= Decimal(string: "0.000001")!
+            return revenueGrowthPercent == nil && operatingMarginPercent == nil
+                && !calculated.isNaN && abs(calculated - rate) <= tolerance
         }
 
         private static func day(_ value: String) -> Date? {
@@ -401,10 +425,15 @@ struct ReportedStockScreenReceipt: Decodable {
     let evaluatedListed: Int
     let matched: Int
     let results: [Result]
+    var criteria: ReportedScreenCriteria? = nil
 
-    func validate(metric requested: ReportedScreenMetric, period requestedPeriod: ReportedScreenPeriod, now: Date) throws {
-        let wide = schemaVersion == "sec-reported-screen-v2"
+    func validate(metric requested: ReportedScreenMetric, period requestedPeriod: ReportedScreenPeriod, now: Date,
+                  criteria requestedCriteria: ReportedScreenCriteria? = nil) throws {
+        let filtered = schemaVersion == "sec-reported-screen-v3"
+        let wide = filtered || schemaVersion == "sec-reported-screen-v2"
         guard (wide || schemaVersion == "sec-reported-screen-v1"), metric == requested, period == requestedPeriod,
+              criteria == requestedCriteria, filtered == (criteria != nil),
+              criteria == nil || (criteria?.valid == true && metric.supportsGrowthAndMargin),
               !metric.annualOnly || (wide && period == .annual),
               let checked = OwnerFilingCheckValidator.timestamp(asOf), checked <= now.addingTimeInterval(300),
               let catalog = OwnerFilingCheckValidator.timestamp(catalogRetrievedAt), catalog <= checked,
@@ -412,7 +441,7 @@ struct ReportedStockScreenReceipt: Decodable {
               archivedIssuers >= 0, consideredIssuers == min(archivedIssuers, wide ? 350 : 150),
               (0...consideredIssuers).contains(evaluatedListed), (0...evaluatedListed).contains(matched),
               results.count == min(matched, 50), Set(results.map(\.listing.cik)).count == results.count,
-              results.allSatisfy({ $0.validate(metric: metric, period: period, minimumDay: lower, asOf: checked) }) else {
+              results.allSatisfy({ $0.validate(metric: metric, period: period, minimumDay: lower, asOf: checked, criteria: criteria) }) else {
             throw OwnerResearchError.invalidResponse
         }
         let ranked = results.compactMap(\.signedRate)

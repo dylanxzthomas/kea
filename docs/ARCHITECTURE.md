@@ -64,6 +64,8 @@ flowchart TD
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> ReportedScreen["Stock screener · reported revenue growth and operating margin"]
+    ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
+    GrowthAndMargin --> ScreenArchive
     ReportedScreen --> ScreenArchive["Retained SEC facts · SQLite and verified issuer directory"]
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
@@ -78,6 +80,9 @@ flowchart TD
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     LinkedAccounts --> HoldingsDigest
+    LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
+    LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
+    AccountCalendar --> Calendar
     HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
     HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]

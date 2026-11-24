@@ -136,3 +136,45 @@ class ReportedStockScreenTests(unittest.TestCase):
             result = read_reported_screen(source, (NOW, {}), metric="revenue_growth", period="quarterly", now=NOW, expanded=expanded)
             self.assertEqual(result["considered_issuers"], limit)
             self.assertEqual(source.screen_inputs.call_args.kwargs["limit"], limit)
+
+    def test_combined_growth_and_margin_use_three_figures_from_one_filing(self):
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 3"]
+        for cik, revenue, earlier, operating in [(PLTR, 120, 100, 30), (BRK, 150, 100, 7), (ASML, 123, 100, 40)]:
+            current = observation(cik, revenue)
+            prior = observation(cik, earlier, start="2025-07-01", end="2025-09-30")
+            # A separate accession can't lend its operating figure to the revenue observation.
+            op = {**current, "val": operating, **({"accn": cik + "-26-000002"} if cik == ASML else {})}
+            self._retain(cik, us_gaap={REVENUE: {"units": {"USD": [current, prior]}},
+                                       OPERATING_INCOME: {"units": {"USD": [op]}}})
+        criteria = "&minimum_growth=20&minimum_margin=25"
+        for metric, display in [("revenue_growth", "20.000000"), ("operating_margin", "25.000000")]:
+            result = request(self.owner, self._route(metric) + criteria, headers=headers)[1]
+            self.assertEqual(result["schema_version"], "sec-reported-screen-v3")
+            self.assertEqual(result["criteria"], {"minimum_growth": 20, "minimum_margin": 25})
+            self.assertEqual((result["matched"], result["evaluated_listed"]), (1, 3))
+            row, = result["results"]
+            self.assertEqual((row["listing"]["symbol"], row["percent"]), ("PLTR", display))
+            self.assertEqual((row["revenue"], row["previous_revenue"], row["operating_income"]), ("120", "100", "30"))
+            self.assertEqual((row["revenue_growth_percent"], row["operating_margin_percent"]), ("20.000000", "25.000000"))
+            self.assertTrue(row["source_url"].endswith(PLTR + "-26-000001-index.html"))
+        older = request(self.owner, self._route("revenue_growth"))[1]
+        self.assertEqual(older["schema_version"], "sec-reported-screen-v1")
+        self.assertNotIn("criteria", older)
+        self.assertTrue(all("operating_margin_percent" not in row for row in older["results"]))
+
+    def test_filters_apply_before_rounding_and_require_version_and_both_parameters(self):
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 3"]
+        current = observation(PLTR, 10_000_000_000)
+        prior = observation(PLTR, 5_000_000_000, start="2025-07-01", end="2025-09-30")
+        self._retain(PLTR, us_gaap={REVENUE: {"units": {"USD": [current, prior]}},
+                                  OPERATING_INCOME: {"units": {"USD": [{**current, "val": 2_499_999_999}]}}})
+        path = self._route("operating_margin")
+        self.assertEqual(request(self.owner, path + "&minimum_growth=10&minimum_margin=25", headers=headers)[1]["matched"], 0)
+        self.assertEqual(request(self.owner, path + "&minimum_growth=10&minimum_margin=24", headers=headers)[1]["matched"], 1)
+        for extra in ["", "&minimum_growth=20", "&minimum_growth=0&minimum_margin=spurious",
+                      "&minimum_growth=-101&minimum_margin=0", "&minimum_growth=0&minimum_margin=101",
+                      "&minimum_growth=10&minimum_margin=1.1", "&minimum_growth=0&minimum_margin=0&minimum_margin=1"]:
+            self.assertEqual(request(self.owner, path + extra, headers=headers)[0], 400)
+        pair = "&minimum_growth=0&minimum_margin=0"
+        self.assertEqual(request(self.owner, path + pair)[0], 400)
+        self.assertEqual(request(self.owner, self._route("cash_flow_margin", "annual") + pair, headers=headers)[0], 400)
