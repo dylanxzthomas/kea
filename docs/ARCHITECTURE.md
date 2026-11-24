@@ -96,11 +96,11 @@ flowchart TD
     ListedHistory --> FiledCalendar["Reported calendar · filter by filing date, company or holdings"]
     FiledCalendar --> Evidence
     Updates --> FiledCalendar
-    IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
+    IncludedStock --> IncludedPeer["Compare financials · independent annual and quarterly views"]
     ListedHistory --> IncludedPeer
     IncludedPeer --> ScreenIndustry
     IncludedPeer --> Evidence
-    ReportedScreen --> ComparisonPicker["Select two results with included annual figures"]
+    ReportedScreen --> ComparisonPicker["Select two issuers with figures in the screened period"]
     ComparisonPicker --> IncludedPeer
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]

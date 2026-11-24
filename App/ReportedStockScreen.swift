@@ -244,7 +244,7 @@ struct ReportedStockScreenView: View {
     private var comparisonBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if comparisonListings.isEmpty {
-                Text("Choose two stocks with annual figures.")
+                Text("Choose two stocks with \(period.label.lowercased()) figures.")
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
             } else {
                 HStack(spacing: 12) {
@@ -258,12 +258,15 @@ struct ReportedStockScreenView: View {
                     }
                 }
             }
-            Button("Compare annual figures") {
-                guard comparisonListings.count == 2 else { return }
-                router.push(.includedSECComparisonPair(first: comparisonListings[0], second: comparisonListings[1]), in: originTab)
+            Button("Compare \(period.label.lowercased()) figures") {
+                guard canCompareSelection else { return }
+                let first = comparisonListings[0], second = comparisonListings[1]
+                let route: Route = period == .quarterly ? .includedSECQuarterlyComparisonPair(first: first, second: second)
+                    : .includedSECComparisonPair(first: first, second: second)
+                router.push(route, in: originTab)
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(comparisonListings.count != 2)
+            .disabled(!canCompareSelection)
             .accessibilityIdentifier("screen.compare.open")
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
@@ -271,12 +274,16 @@ struct ReportedStockScreenView: View {
         .background(Palette.canvas)
     }
 
+    private var canCompareSelection: Bool {
+        comparisonListings.count == 2 && comparisonListings.allSatisfy { IncludedReportedScreens.hasFigures($0, period: period) }
+    }
+
     private func isSelected(_ listing: SECListing) -> Bool {
         comparisonListings.contains { $0.id == listing.id }
     }
 
     private func canSelect(_ listing: SECListing) -> Bool {
-        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasAnnualFigures(listing)
+        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasFigures(listing, period: period)
                                 && !comparisonListings.contains { $0.cik == listing.cik })
     }
 

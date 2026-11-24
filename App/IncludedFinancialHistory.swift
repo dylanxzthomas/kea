@@ -223,8 +223,8 @@ enum IncludedReportedScreens {
         var seen = Set<String>()
         return archive.flatMap(\.results).map(\.listing).filter { seen.insert($0.id).inserted }
     }()
-    private static let annualListings = Set(archive.filter { $0.period == .annual && $0.criteria == nil }
-        .flatMap(\.results).map(\.listing.id))
+    private static let listedByPeriod = Dictionary(grouping: archive.filter { $0.criteria == nil }, by: \.period)
+        .mapValues { Set($0.flatMap(\.results).map(\.listing.id)) }
     private static let industries: Industries? = {
         guard let url = Bundle.main.url(forResource: "Stock-industries", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -325,7 +325,9 @@ enum IncludedReportedScreens {
         listings.first { $0.id == id }
     }
 
-    static func hasAnnualFigures(_ listing: SECListing) -> Bool { annualListings.contains(listing.id) }
+    static func hasFigures(_ listing: SECListing, period: ReportedScreenPeriod) -> Bool {
+        listedByPeriod[period]?.contains(listing.id) == true
+    }
 
     static func industryPeers(for listing: SECListing) -> SECIndustryPeers? {
         industryPeers(for: listing, industries: industries, in: archive)
@@ -366,13 +368,13 @@ enum IncludedReportedScreens {
         }
     }
 
-    static func annualMetrics(for listing: SECListing) -> [SECListingDetailReceipt.Metric] {
-        let annual = facts(for: listing, period: .annual)
-        let revenue = annual.map(\.result).max {
+    static func comparisonMetrics(for listing: SECListing, period: ReportedScreenPeriod) -> [SECListingDetailReceipt.Metric] {
+        let available = facts(for: listing, period: period)
+        let revenue = available.map(\.result).max {
             ($0.periodEnd, $0.filedAt, $0.accession) < ($1.periodEnd, $1.filedAt, $1.accession)
         }
-        let operating = annual.first { $0.metric == .operatingMargin }?.result
-        let cash = annual.first { $0.metric == .cashFlowMargin }?.result
+        let operating = available.first { $0.metric == .operatingMargin }?.result
+        let cash = available.first { $0.metric == .cashFlowMargin }?.result
         let selections: [(OwnerFinancialHistory.Metric.ID, ReportedStockScreenReceipt.Result?, String?)] = [
             (.revenue, revenue, revenue?.revenue),
             (.operatingIncome, operating, operating?.operatingIncome),

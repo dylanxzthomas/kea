@@ -204,6 +204,7 @@ enum Route: Hashable, Codable {
     case includedSECListing(SECListing)
     case includedSECComparison(SECListing)
     case includedSECComparisonPair(first: SECListing, second: SECListing)
+    case includedSECQuarterlyComparisonPair(first: SECListing, second: SECListing)
     case company(String)
     case companySection(symbol: String, section: HubTab)
     case companyFinancials(symbol: String, selection: FinancialHistorySelection)
@@ -419,6 +420,9 @@ extension View {
             case .includedSECComparison(let listing): IncludedSECComparisonPage(listing: listing).id(listing.id)
             case .includedSECComparisonPair(let first, let second):
                 IncludedSECComparisonPage(listing: first, suggestedPeer: second).id(first.id + "|" + second.id)
+            case .includedSECQuarterlyComparisonPair(let first, let second):
+                IncludedSECComparisonPage(listing: first, suggestedPeer: second, startingPeriod: .quarterly)
+                    .id(first.id + "|" + second.id + "|quarterly")
             case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
             case .companySection(let symbol, let section):
                 CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)

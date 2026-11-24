@@ -1,4 +1,4 @@
-/// Focused regression for comparing two SEC listings' annual figures (CLAUDE-78). Authored receipts only.
+/// Focused regression for comparing two SEC listings' annual and quarterly figures. Authored receipts only.
 @main enum SECPeerComparisonCheck {
     typealias Point = OwnerFinancialHistory.Point
     typealias Metric = SECListingDetailReceipt.Metric
@@ -9,8 +9,8 @@
     static let googl = SECListing(symbol: "GOOGL", name: "Alphabet Inc.", cik: "0001652044", exchange: "Nasdaq")
     static let tsm = SECListing(symbol: "TSM", name: "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", cik: "0001046179", exchange: "NYSE")
 
-    static func point(_ value: String, _ start: String, _ end: String, issuer: String = "1045810", accession: String = "0000000000-25-000001") -> Point {
-        .init(value: value, periodStart: start, periodEnd: end, form: "10-K", filedAt: end, accession: accession,
+    static func point(_ value: String, _ start: String, _ end: String, issuer: String = "1045810", accession: String = "0000000000-25-000001", form: String = "10-K") -> Point {
+        .init(value: value, periodStart: start, periodEnd: end, form: form, filedAt: end, accession: accession,
               filingUrl: "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/doc.htm")
     }
 
@@ -80,6 +80,22 @@
         precondition(SECPeerComparison.explanation(partial[1], first: calendarA, second: gap, firstListing: nvda, secondListing: amd)
                      == "AMD has no fiscal year near this one in the checked SEC facts.")
 
+        let sameQuarterA = metric("revenue", [point("700", "2026-07-01", "2026-09-30", form: "10-Q")])
+        let sameQuarterB = metric("revenue", [point("500", "2026-06-28", "2026-09-26", issuer: "2488", form: "10-Q")])
+        let quarter = SECPeerComparison.rows(first: sameQuarterA, second: sameQuarterB, firstListing: nvda, secondListing: amd, period: .quarterly)
+        precondition(quarter.first?.status == .comparable(difference: 200, higher: nvda))
+        let cumulative = metric("revenue", [point("1600", "2026-01-01", "2026-09-30", issuer: "2488", form: "10-Q")])
+        precondition(SECPeerComparison.rows(first: sameQuarterA, second: cumulative, firstListing: nvda, secondListing: amd,
+                                             period: .quarterly).first?.status == .differentLength)
+        let offsetQuarter = metric("revenue", [point("400", "2026-07-27", "2026-10-25", issuer: "2488", form: "10-Q")])
+        let offsetResult = SECPeerComparison.rows(first: sameQuarterA, second: offsetQuarter, firstListing: nvda, secondListing: amd, period: .quarterly)
+        precondition(offsetResult.count == 1 && offsetResult[0].status == .differentClose)
+        precondition(SECPeerComparison.explanation(offsetResult[0], first: sameQuarterA, second: offsetQuarter,
+                                                   firstListing: nvda, secondListing: amd, period: .quarterly)?.contains("Fiscal quarters close on different dates") == true)
+        let distant = metric("revenue", [point("300", "2026-01-01", "2026-03-31", issuer: "2488", form: "10-Q")])
+        let retained = SECPeerComparison.rows(first: sameQuarterA, second: distant, firstListing: nvda, secondListing: amd, period: .quarterly)
+        precondition(retained.map(\.status) == [.onlyFirst, .onlySecond])
+
         // Selected peers persist per first stock, and a stored same-issuer peer is never used.
         var selection = SECPeerSelection()
         selection.peers[nvda.id] = amd
@@ -88,6 +104,6 @@
         precondition(restored.peer(for: nvda) == amd && restored.peer(for: goog) == nil && restored.peer(for: amd) == nil)
         precondition(SECPeerSelection.decode(Data("junk".utf8)) == SECPeerSelection())
 
-        print("SEC peer comparison: issuer aliases rejected, shared metrics revenue first, comparable same-close years with difference and higher, 52/53-week closes, different fiscal closes, bases, units and lengths withheld with dates, partial coverage and persisted peers passed.")
+        print("SEC peer comparison passed annual and quarterly alignment, currency and basis, cumulative-period rejection, partial coverage and exact peer selection.")
     }
 }

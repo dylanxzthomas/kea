@@ -43,6 +43,10 @@ On November 24, REA opened and let the public TradingView Analog Devices earning
 
 REA receipt `ev_79af38686bfbeb7d15742af5bca8b4c7d3320503ea6ed1546eca58e61c8b1034`. The subsequent Earnings materials click timed out in `ev_4b77c466a34084873df6cd0c608b36f1a59d08d21f93deab468c6e0ff6bfb7a6`. The issuer’s public webcast and earlier transcript supplied the corresponding Kea routes.
 
+On November 24, REA opened Seeking Alpha’s public Key Stats Comparison guide. The guide places the comparison under Peers and lets the reader change symbols. Opening the Apple peers page reached a human verification prompt. The guide establishes the navigation pattern. Kea’s screener opens the two chosen issuers in the period already selected, and each row keeps its two original fiscal dates and source links. TradingView’s public support separately describes rebasing a chart for price performance comparisons. That workflow informs Kea’s market chart and uses a distinct comparison from reported financial amounts. [Seeking Alpha Key Stats Comparison](https://help.seekingalpha.com/premium/how-to-compare-stock-performance-with-premiums-key-stats-comparison) · [Apple peers page](https://seekingalpha.com/symbol/AAPL/peers/comparison) · [TradingView comparison scale](https://www.tradingview.com/support/solutions/43000477709-when-comparing-symbols-i-only-see-detached-lines-on-the-chart/)
+
+REA receipts `ev_51dc240a568f288c2463751d6cb8b20d0fa24e96d1896df99adcdb8336bfd530` for the guide and `ev_1b5dca3e02b8a8c71dcc15ee74c85ee6f66ca4192f2db74f8af46caed31032a9` for the public page.
+
 The three public page receipts were `ev_b27b2521464e6df90ff898c3c3fcc292aa19cb19b025aa835c4a4602e400639c`, `ev_a0bbbcc6c7f705139f9397f9c3e5a518c59f509aaa91760328d3355f0b7a0b6a` and `ev_24c43ab53536a7cb5b00f2b807fefda48ebb2a0c3b0a60acc48b629df0606c02`.
 
 ## 1. The useful starting architecture

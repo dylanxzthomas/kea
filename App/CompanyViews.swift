@@ -288,8 +288,8 @@ private struct SECListingSearchSection: View {
 }
 
 // BEGIN FOUNDATION SEC PEER COMPARISON
-/// Two SEC listings' annual figures side by side. Each company keeps its own fiscal dates; a pair of
-/// years is compared (difference, which is higher) only when both periods close within a week of each
+/// Two SEC listings' figures side by side. Each company keeps its own fiscal dates; their amounts
+/// are compared only when both periods close within a week of each
 /// other, last about as long, and share unit and accounting basis. Otherwise the pair is shown with its
 /// actual dates and the reason, and nothing is computed across the two.
 enum SECPeerComparison {
@@ -345,10 +345,11 @@ enum SECPeerComparison {
         return metricOrder.filter { a.contains($0) && b.contains($0) }
     }
 
-    /// Fiscal years paired by nearest close (within half a year), most recent first. Unpaired years stay listed.
+    /// Fiscal periods paired by nearest close within about half their length, most recent first.
     static func rows(first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
-                     firstListing: SECListing, secondListing: SECListing) -> [Row] {
+                     firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod = .annual) -> [Row] {
         let week: TimeInterval = 7 * 86_400
+        let maximumGap: TimeInterval = (period == .annual ? 183 : 45) * 86_400
         let a = first.points.sorted { $0.periodEnd > $1.periodEnd }
         var remaining = second.points.sorted { $0.periodEnd > $1.periodEnd }
         var rows: [Row] = []
@@ -357,7 +358,7 @@ enum SECPeerComparison {
             let nearest = remaining.enumerated().compactMap { index, other -> (Int, TimeInterval)? in
                 guard let otherEnd = day(other.periodEnd) else { return nil }
                 let gap = abs(otherEnd.timeIntervalSince(end))
-                return gap <= 183 * 86_400 ? (index, gap) : nil
+                return gap <= maximumGap ? (index, gap) : nil
             }.min { $0.1 < $1.1 }
             guard let (index, gap) = nearest else { rows.append(Row(first: point, second: nil, status: .onlyFirst)); continue }
             let other = remaining.remove(at: index)
@@ -366,7 +367,7 @@ enum SECPeerComparison {
             else if first.accountingBasis != second.accountingBasis { status = .differentBasis }
             else if first.isNetRevenue != second.isNetRevenue { status = .differentRevenue }
             else if gap > week { status = .differentClose }
-            else if !matchingFullYears(start: start, end: end, other: other) { status = .differentLength }
+            else if !matchingPeriods(start: start, end: end, other: other, period: period) { status = .differentLength }
             else if let x = point.decimal, let y = other.decimal {
                 status = .comparable(difference: x - y, higher: x > y ? firstListing : x < y ? secondListing : nil)
             } else { status = .differentUnit }
@@ -380,27 +381,29 @@ enum SECPeerComparison {
         OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
     }
 
-    private static func matchingFullYears(start: Date, end: Date, other: OwnerFinancialHistory.Point) -> Bool {
+    private static func matchingPeriods(start: Date, end: Date, other: OwnerFinancialHistory.Point,
+                                        period: ReportedScreenPeriod) -> Bool {
         guard let otherStart = day(other.periodStart), let otherEnd = day(other.periodEnd) else { return false }
-        let annualDays: ClosedRange<TimeInterval> = 350...380
-        let period = end.timeIntervalSince(start) / 86_400 + 1
-        let otherPeriod = otherEnd.timeIntervalSince(otherStart) / 86_400 + 1
-        return annualDays.contains(period) && annualDays.contains(otherPeriod) && abs(period - otherPeriod) <= 7
+        let days = Int((end.timeIntervalSince(start) / 86_400).rounded()) + 1
+        let otherDays = Int((otherEnd.timeIntervalSince(otherStart) / 86_400).rounded()) + 1
+        return period.window.contains(days) && period.window.contains(otherDays) && abs(days - otherDays) <= 7
     }
 
     /// Why a pair isn't computed, with the actual dates or bases.
     static func explanation(_ row: Row, first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
-                            firstListing: SECListing, secondListing: SECListing) -> String? {
+                            firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod = .annual) -> String? {
+        let cadence = period == .annual ? "fiscal year" : "fiscal quarter"
         switch row.status {
         case .comparable: return nil
         case .differentClose:
-            return "Fiscal years close on different dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? "")), so they aren't compared."
-        case .differentLength: return "A direct comparison needs two full fiscal years of similar length."
+            let plural = period == .annual ? "Fiscal years" : "Fiscal quarters"
+            return "\(plural) close on different dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? ""))."
+        case .differentLength: return "A direct comparison needs two full \(cadence)s of similar length."
         case .differentBasis: return "Different accounting bases (\(first.accountingBasis) vs \(second.accountingBasis)), so they aren't compared."
         case .differentRevenue: return "Each company reports a different measure of revenue."
         case .differentUnit: return "Different units, so they aren't compared."
-        case .onlyFirst: return "\(secondListing.symbol) has no fiscal year near this one in the checked SEC facts."
-        case .onlySecond: return "\(firstListing.symbol) has no fiscal year near this one in the checked SEC facts."
+        case .onlyFirst: return "\(secondListing.symbol) has no \(cadence) near this one in the checked SEC facts."
+        case .onlySecond: return "\(firstListing.symbol) has no \(cadence) near this one in the checked SEC facts."
         }
     }
 }
@@ -621,9 +624,9 @@ private struct IncludedSECListingReader: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("company.included.addPosition")
-                if available.contains(.annual) {
+                if !available.isEmpty {
                     NavigationLink(value: Route.includedSECComparison(listing)) {
-                        Label("Compare annual figures", systemImage: "square.split.2x1")
+                        Label("Compare financials", systemImage: "square.split.2x1")
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("company.included.compare")
@@ -1235,13 +1238,13 @@ private struct SECListingDCFLink: View {
 struct IncludedSECComparisonPage: View {
     let listing: SECListing
     var suggestedPeer: SECListing? = nil
+    var startingPeriod: ReportedScreenPeriod = .annual
     @EnvironmentObject private var store: ResearchStore
 
     var body: some View {
-        if store.mode != .demo, let canonical = IncludedReportedScreens.listing(id: listing.id),
-           IncludedReportedScreens.hasAnnualFigures(canonical) {
+        if store.mode != .demo, let canonical = IncludedReportedScreens.listing(id: listing.id), hasFigures(canonical) {
             ScrollView {
-                SECPeerComparisonSection(first: canonical, suggestedPeer: exactPeer)
+                SECPeerComparisonSection(first: canonical, suggestedPeer: exactPeer, startingPeriod: startingPeriod)
                     .padding(20).readableWidth()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -1249,14 +1252,17 @@ struct IncludedSECComparisonPage: View {
             .navigationTitle("Compare \(canonical.symbol)")
             .navigationBarTitleDisplayMode(.inline)
         } else {
-            RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included annual figures.")
+            RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included SEC figures.")
         }
+    }
+
+    private func hasFigures(_ listing: SECListing) -> Bool {
+        ReportedScreenPeriod.allCases.contains { IncludedReportedScreens.hasFigures(listing, period: $0) }
     }
 
     private var exactPeer: SECListing? {
         guard let suggestedPeer, let canonical = IncludedReportedScreens.listing(id: suggestedPeer.id),
-              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil,
-              IncludedReportedScreens.hasAnnualFigures(canonical) else { return nil }
+              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil, hasFigures(canonical) else { return nil }
         return canonical
     }
 }
@@ -1275,18 +1281,24 @@ private struct SECPeerComparisonSection: View {
     @State private var search: Search = .idle
     @State private var peerRead: PeerRead = .loading
     @State private var metricID: String?
+    @State private var period: ReportedScreenPeriod
     @State private var selectedEnd: Date?
     @State private var attempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var updatedPeer = false
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
-    private enum PeerRead { case loading, missing, failed, loaded([SECListingDetailReceipt.Metric]) }
+    private enum PeerRead {
+        case loading, missing, failed
+        case loaded(listingID: String, figures: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])
+    }
 
-    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil) {
+    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil,
+         startingPeriod: ReportedScreenPeriod = .annual) {
         self.first = first
         self.firstReceipt = firstReceipt
         self.suggestedPeer = suggestedPeer
+        _period = State(initialValue: startingPeriod)
     }
 
     private var peer: SECListing? {
@@ -1294,9 +1306,13 @@ private struct SECPeerComparisonSection: View {
         return SECPeerSelection.decode(stored).peer(for: first)
     }
     private var included: Bool { firstReceipt == nil }
-    private var firstMetrics: [SECListingDetailReceipt.Metric] {
-        guard let firstReceipt else { return includedMetrics(first) }
-        return firstReceipt.financialsRetrievedAt == nil ? [] : firstReceipt.annualMetrics
+    private func metrics(_ receipt: SECListingDetailReceipt) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
+        guard receipt.financialsRetrievedAt != nil else { return [:] }
+        return [.annual: receipt.annualMetrics, .quarterly: receipt.validatedQuarterlyMetrics(now: .now)]
+    }
+
+    private func includedMetrics(_ listing: SECListing) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
+        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { ($0, includedMetrics(listing, period: $0)) })
     }
 
     private var industryPeers: SECIndustryPeers? {
@@ -1305,23 +1321,25 @@ private struct SECPeerComparisonSection: View {
         return industry.receipt
     }
 
-    private func includedMetrics(_ listing: SECListing) -> [SECListingDetailReceipt.Metric] {
-        if let receipt = IncludedListedFinancialHistory.history(for: listing), !receipt.annualMetrics.isEmpty {
-            return receipt.annualMetrics
+    private func includedMetrics(_ listing: SECListing, period: ReportedScreenPeriod) -> [SECListingDetailReceipt.Metric] {
+        if let receipt = IncludedListedFinancialHistory.history(for: listing),
+           let rows = metrics(receipt)[period], !rows.isEmpty {
+            return rows
         }
         if let company = ResearchCompany.initial.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }),
            let history = IncludedFinancialHistory.recent(for: company) {
             let rows = (history.metrics + (history.supplementalMetrics ?? [])).compactMap { metric -> SECListingDetailReceipt.Metric? in
-                guard SECPeerComparison.metricOrder.contains(metric.id.rawValue), !metric.annual.isEmpty,
+                let points = period == .annual ? metric.annual : metric.quarterly
+                guard SECPeerComparison.metricOrder.contains(metric.id.rawValue), !points.isEmpty,
                       let unit = metric.unit, let basis = metric.accountingBasis else { return nil }
                 let concept = ReportedRevenueConcept.required(for: listing.cik, metric: metric.id.rawValue)
                 guard concept.map({ metric.concept == $0.rawValue }) ?? true else { return nil }
                 return .init(id: metric.id.rawValue, label: metric.label, unit: unit, accountingBasis: basis,
-                             points: metric.annual, revenueConcept: concept)
+                             points: points, revenueConcept: concept)
             }
             if !rows.isEmpty { return rows }
         }
-        return IncludedReportedScreens.annualMetrics(for: listing)
+        return IncludedReportedScreens.comparisonMetrics(for: listing, period: period)
     }
 
     private func setPeer(_ listing: SECListing?) {
@@ -1329,6 +1347,7 @@ private struct SECPeerComparisonSection: View {
         selection.peers[first.id] = listing
         if let data = try? JSONEncoder().encode(selection) { stored = data }
         updatedPeer = true
+        peerRead = .loading
         metricID = nil
         selectedEnd = nil
         peerSearchFocused = false
@@ -1336,7 +1355,7 @@ private struct SECPeerComparisonSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Compare with another stock", detail: "Annual SEC figures, each company on its own fiscal dates.")
+            SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
             if included {
                 Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
             }
@@ -1373,7 +1392,7 @@ private struct SECPeerComparisonSection: View {
     @ViewBuilder private var results: some View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            Text("Find a listed company by ticker or name to compare its reported annual figures.")
+            Text("Find a listed company by ticker or name to compare its reported financials.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             if let peers = industryPeers, let assignment = peers.classification, !peers.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1429,41 +1448,56 @@ private struct SECPeerComparisonSection: View {
         case .failed:
             Text("\(peer.symbol)’s SEC records couldn’t be read.").font(.kea(.footnote))
             Button("Retry") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
-        case .loaded(let second):
-            let first = firstMetrics
-            if first.isEmpty || second.isEmpty {
-                Text("Annual SEC figures are unavailable for \(first.isEmpty ? self.first.symbol : peer.symbol).")
-                    .font(.kea(.footnote))
-            } else {
-                let shared = SECPeerComparison.sharedMetrics(first, second)
-                coverage(first, second, shared: shared, peer: peer)
-                if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
-                   let a = first.first(where: { $0.id == id }), let b = second.first(where: { $0.id == id }) {
-                    if shared.count > 1 {
-                        Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil })) {
-                            ForEach(shared, id: \.self) { key in
-                                Text(first.first { $0.id == key }?.displayLabel ?? key).tag(key)
-                            }
-                        }
-                        .pickerStyle(.menu).tint(Palette.accent)
-                    }
-                    let rows = SECPeerComparison.rows(first: a, second: b, firstListing: self.first, secondListing: peer)
-                    if a.unit == b.unit && a.accountingBasis == b.accountingBasis && a.isNetRevenue == b.isNetRevenue
-                        && (!included || (a.points.count > 1 && b.points.count > 1)) {
-                        chart(a, b, peer: peer)
-                    }
-                    ForEach(rows) { row in pair(row, a, b, peer: peer) }
-                }
+        case .loaded(let listingID, let figures) where listingID == peer.id:
+            let anchor = firstReceipt.map(metrics) ?? includedMetrics(first)
+            let available = ReportedScreenPeriod.allCases.reversed().filter {
+                anchor[$0]?.isEmpty == false && figures[$0]?.isEmpty == false
             }
+            if let selected = available.contains(period) ? period : available.first {
+                if available.count > 1 {
+                    Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil })) {
+                        ForEach(available) { choice in Text(choice.label).tag(choice) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("sec.peer.period")
+                }
+                reportedComparison(anchor[selected] ?? [], figures[selected] ?? [], period: selected, peer: peer)
+            } else {
+                Text("These listings have no shared annual or quarterly coverage in the checked SEC facts.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        case .loaded:
+            ProgressView("Reading \(peer.symbol) SEC records")
+        }
+    }
+
+    @ViewBuilder private func reportedComparison(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
+                                                 period: ReportedScreenPeriod, peer: SECListing) -> some View {
+        let shared = SECPeerComparison.sharedMetrics(a, b)
+        coverage(a, b, shared: shared, period: period, peer: peer)
+        if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
+           let lhs = a.first(where: { $0.id == id }), let rhs = b.first(where: { $0.id == id }) {
+            if shared.count > 1 {
+                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil })) {
+                    ForEach(shared, id: \.self) { key in Text(a.first { $0.id == key }?.displayLabel ?? key).tag(key) }
+                }
+                .pickerStyle(.menu).tint(Palette.accent)
+            }
+            let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
+            if lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && lhs.isNetRevenue == rhs.isNetRevenue
+                && (!included || (lhs.points.count > 1 && rhs.points.count > 1)) {
+                chart(lhs, rhs, peer: peer)
+            }
+            ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
         }
     }
 
     @ViewBuilder private func coverage(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
-                                       shared: [String], peer: SECListing) -> some View {
+                                       shared: [String], period: ReportedScreenPeriod, peer: SECListing) -> some View {
         let onlyFirst = a.filter { !shared.contains($0.id) }.map(\.label)
         let onlySecond = b.filter { !shared.contains($0.id) }.map(\.label)
         if shared.isEmpty {
-            Text("\(first.symbol) and \(peer.symbol) have no annual metric in common in the checked SEC facts.").font(.kea(.footnote))
+            Text("\(first.symbol) and \(peer.symbol) have no \(period.label.lowercased()) metric in common in the checked SEC facts.").font(.kea(.footnote))
         }
         if !onlyFirst.isEmpty { Text("Only \(first.symbol) reports: \(onlyFirst.joined(separator: ", ")).").font(.kea(.caption)).foregroundStyle(Palette.muted) }
         if !onlySecond.isEmpty { Text("Only \(peer.symbol) reports: \(onlySecond.joined(separator: ", ")).").font(.kea(.caption)).foregroundStyle(Palette.muted) }
@@ -1488,9 +1522,9 @@ private struct SECPeerComparisonSection: View {
         }
         return Chart {
             ForEach(marks) { mark in
-                LineMark(x: .value("Fiscal year ended", mark.end), y: .value(a.label, mark.value), series: .value("Company", mark.ticker))
+                LineMark(x: .value("Fiscal period ended", mark.end), y: .value(a.label, mark.value), series: .value("Company", mark.ticker))
                     .foregroundStyle(by: .value("Company", mark.ticker))
-                PointMark(x: .value("Fiscal year ended", mark.end), y: .value(a.label, mark.value))
+                PointMark(x: .value("Fiscal period ended", mark.end), y: .value(a.label, mark.value))
                     .foregroundStyle(by: .value("Company", mark.ticker))
             }
             if let selectedEnd { RuleMark(x: .value("Selected", selectedEnd)).foregroundStyle(Palette.faint) }
@@ -1518,19 +1552,20 @@ private struct SECPeerComparisonSection: View {
     }
 
     @ViewBuilder private func pair(_ row: SECPeerComparison.Row, _ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric,
-                                   peer: SECListing) -> some View {
+                                   peer: SECListing, period: ReportedScreenPeriod) -> some View {
         let highlighted = selectedEnd.map { date in
-            [row.first, row.second].compactMap { $0 }.contains { point in
-                OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true).map { abs($0.timeIntervalSince(date)) < 120 * 86_400 } ?? false
+            let range: TimeInterval = (period == .annual ? 120 : 30) * 86_400
+            return [row.first, row.second].compactMap { $0 }.contains { point in
+                OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true).map { abs($0.timeIntervalSince(date)) < range } ?? false
             }
         } ?? false
         VStack(alignment: .leading, spacing: 6) {
-            side(first, row.first, a)
-            side(peer, row.second, b)
+            side(first, row.first, a, period: period)
+            side(peer, row.second, b, period: period)
             if case .comparable(let difference, let higher) = row.status {
                 let amount = amountText(difference < 0 ? -difference : difference, a)
                 Text(higher.map { "\($0.symbol) higher by \(amount)" } ?? "Equal").font(.kea(.footnote, weight: .semibold))
-            } else if let reason = SECPeerComparison.explanation(row, first: a, second: b, firstListing: first, secondListing: peer) {
+            } else if let reason = SECPeerComparison.explanation(row, first: a, second: b, firstListing: first, secondListing: peer, period: period) {
                 Text(reason).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1539,7 +1574,8 @@ private struct SECPeerComparisonSection: View {
         .background(highlighted ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    @ViewBuilder private func side(_ listing: SECListing, _ point: OwnerFinancialHistory.Point?, _ metric: SECListingDetailReceipt.Metric) -> some View {
+    @ViewBuilder private func side(_ listing: SECListing, _ point: OwnerFinancialHistory.Point?, _ metric: SECListingDetailReceipt.Metric,
+                                   period: ReportedScreenPeriod) -> some View {
         if let point {
             VStack(alignment: .leading, spacing: 1) {
                 if metric.isNetRevenue { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
@@ -1552,7 +1588,8 @@ private struct SECPeerComparisonSection: View {
             }
             .accessibilityElement(children: .combine)
         } else {
-            Text("\(listing.symbol) · no fiscal year near this one").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            let cadence = period == .annual ? "year" : "quarter"
+            Text("\(listing.symbol) · no fiscal \(cadence) near this one").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -1574,14 +1611,15 @@ private struct SECPeerComparisonSection: View {
     private func readPeer() async {
         guard let peer else { return }
         if included {
-            peerRead = .loaded(includedMetrics(peer))
+            peerRead = .loaded(listingID: peer.id, figures: includedMetrics(peer))
             return
         }
         peerRead = .loading
         do {
             let result = try await owner.readSECListing(peer)
             try Task.checkCancellation()
-            peerRead = result.map { .loaded($0.financialsRetrievedAt == nil ? [] : $0.annualMetrics) } ?? .missing
+            guard self.peer?.id == peer.id else { return }
+            peerRead = result.map { .loaded(listingID: peer.id, figures: metrics($0)) } ?? .missing
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { peerRead = .failed } }
     }
