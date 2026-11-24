@@ -729,7 +729,7 @@ enum UpdatesSection: String {
 }
 
 /// Upcoming: confirmed reporting events for the companies the reader follows, then each one's latest
-/// verified release. Dates come only from the issuer calendars Kea checks (AMD, Broadcom, TSMC) and
+/// verified release. Dates come from the supported issuer calendars and event feeds and
 /// results come from SEC releases and TSMC monthly filings kept by the filing monitor.
 struct UpdatesUpcomingSection: View {
     @EnvironmentObject private var store: ResearchStore
@@ -868,7 +868,7 @@ struct UpdatesUpcomingSection: View {
     private func featuredCard(_ event: EarningsCalendarEvent, now: Date, inWeek: Bool) -> some View {
         let countdown = UpdatesUpcoming.countdown(to: event.date, now: now, calendar: calendar)
         return VStack(alignment: .leading, spacing: 14) {
-            Text(inWeek ? "Next report" : "Next confirmed · after this week")
+            Text(inWeek ? (event.kind == .investorEvent ? "Next investor event" : "Next report") : "Next confirmed · after this week")
                 .font(.mono(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Palette.muted).textCase(.uppercase)
             companyButton(event.symbol) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -879,7 +879,7 @@ struct UpdatesUpcomingSection: View {
                     }
                     .accessibilityElement(children: .combine)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                        Text("\(event.symbol) · \(event.title)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
                             .font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit()
                         detailLines(event)
@@ -910,7 +910,7 @@ struct UpdatesUpcomingSection: View {
                     .frame(minWidth: 44)
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                        Text("\(event.symbol) · \(event.title)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text(event.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
                             .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         detailLines(event)
@@ -1136,7 +1136,7 @@ enum UpdatesUpcoming {
         guard !unconfirmed.isEmpty else { return nil }
         let names = unconfirmed.count <= 4 ? unconfirmed.joined(separator: ", ")
             : unconfirmed.prefix(3).joined(separator: ", ") + " and \(unconfirmed.count - 3) more"
-        return "Kea confirms future dates from AMD, Broadcom and TSMC calendars. For \(names), see each company’s last report below or in Research."
+        return "Kea checks AMD, Broadcom and TSMC for scheduled reports, and NVIDIA for investor events. For \(names), see each company’s last report below or in Research."
     }
 }
 // END FOUNDATION UPDATES UPCOMING

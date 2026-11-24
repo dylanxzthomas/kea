@@ -93,6 +93,25 @@ import Foundation
         precondition(EarningsCalendarEvent.monthlyPeriod(reminderID: "tsm-sales-2027-01-31", company: tsmCompany) == "2027-01-31")
         precondition(EarningsCalendarEvent.monthlyPeriod(reminderID: "tsm-sales-2027-01-31", company: candidate) == nil)
 
+        let nvidia = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        let investorURL = "https://investor.nvidia.com/events-and-presentations/events-and-presentations/event-details/2026/UBS-Global-Technology-and-AI-Conference-2026-v2uBKdJHGN/default.aspx"
+        let investorName = "UBS Global Technology and AI Conference"
+        let investorFixture = [
+            "schema_version": "issuer-calendar-v1",
+            "sources": [["symbol": "NVDA", "source_url": IssuerCalendarReceipt.sourcesBySymbol["NVDA"]!,
+                         "status": "checked", "checked_at": "2026-11-23T14:59:00Z"]],
+            "events": [["id": "nvda-event-239f3fd1-824f-464c-98ce-28abb4fe09ae", "symbol": "NVDA", "kind": "investor_event",
+                        "starts_at": "2026-12-01T14:35:00Z", "name": investorName, "source_url": investorURL]],
+        ] as [String: Any]
+        let investorData = try JSONSerialization.data(withJSONObject: investorFixture)
+        let investorReceipt = try ResearchJSON.decoder.decode(IssuerCalendarReceipt.self, from: investorData)
+        try investorReceipt.validate(requested: ["NVDA"], now: now)
+        let event = EarningsCalendarEvent.refreshedSchedule(investorReceipt, companies: [nvidia], now: now).first
+        precondition(event?.kind == .investorEvent && event?.title == investorName && event?.source?.absoluteString == investorURL)
+        precondition(event.map { ReportingReminder.eligibility($0, sample: false, now: now) } == .eligible)
+        let wrongNvidia = ResearchCompany(symbol: "NVDA", name: "Different issuer", cik: "0001652044")
+        precondition(EarningsCalendarEvent.refreshedSchedule(investorReceipt, companies: [wrongNvidia], now: now).isEmpty)
+
         let accession = "0000320193-26-000001"
         let identity = "sec:\(company.cik):\(accession)"
         let url = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/report.htm"

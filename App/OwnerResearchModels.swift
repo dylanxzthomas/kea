@@ -2101,7 +2101,9 @@ struct IssuerCalendarReceipt: Decodable {
     }
 
     struct Event: Decodable {
-        enum Kind: String, Decodable { case monthlySales = "monthly_sales", earningsCall = "earnings_call" }
+        enum Kind: String, Decodable {
+            case monthlySales = "monthly_sales", earningsCall = "earnings_call", investorEvent = "investor_event"
+        }
         let id: String
         let symbol: String
         let kind: Kind
@@ -2109,14 +2111,16 @@ struct IssuerCalendarReceipt: Decodable {
         let periodEnd: String?
         let fiscalPeriod: String?
         let sourceUrl: URL
+        let name: String?
     }
 
     static let sourcesBySymbol = [
         "TSM": "https://investor.tsmc.com/english/financial-calendar",
         "AVGO": "https://investors.broadcom.com/company-information/events-presentations",
         "AMD": "https://ir.amd.com/news-events/ir-calendar",
+        "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
     ]
-    static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488"]
+    static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488", "NVDA": "0001045810"]
     let schemaVersion: String
     let sources: [Source]
     let events: [Event]
@@ -2152,6 +2156,13 @@ struct IssuerCalendarReceipt: Decodable {
     private static func valid(_ event: Event) -> Bool {
         let url = event.sourceUrl.absoluteString
         switch (event.symbol, event.kind) {
+        case ("NVDA", .investorEvent):
+            guard let name = event.name, (1...120).contains(name.count),
+                  name == name.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+                  name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+                  event.periodEnd == nil, event.fiscalPeriod == nil,
+                  event.id.range(of: #"\Anvda-event-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil else { return false }
+            return url.range(of: #"\Ahttps://investor\.nvidia\.com/events-and-presentations/events-and-presentations/event-details/[0-9]{4}/[A-Za-z0-9-]{1,135}/default\.aspx\z"#, options: .regularExpression) != nil
         case ("TSM", .monthlySales):
             guard let period = event.periodEnd, period.count == 10,
                   OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil else { return false }

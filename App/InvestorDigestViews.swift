@@ -338,6 +338,7 @@ struct DigestBriefingScript: Equatable {
         let fiscalPeriod: String?
         let periodEnd: String?
         let source: URL
+        var eventName: String? = nil
 
         /// Calendar tickers the scope's issuers have, by exact issuer CIK. Two classes of one issuer count once.
         static func symbols(for scope: [ResearchCompany]) -> [String] {
@@ -367,7 +368,8 @@ struct DigestBriefingScript: Equatable {
                       let company = scope.first(where: { $0.cik == cik }), seen.insert(cik + "|" + event.id).inserted else { return nil }
                 let name = company.symbol == event.symbol ? company.displayName : (scope.first { $0.symbol == event.symbol }?.displayName ?? company.displayName)
                 return (start, UpcomingReport(id: event.id, name: name, symbol: event.symbol, kind: event.kind, day: formatter.string(from: start),
-                                              fiscalPeriod: event.fiscalPeriod, periodEnd: event.periodEnd, source: event.sourceUrl))
+                                              fiscalPeriod: event.fiscalPeriod, periodEnd: event.periodEnd, source: event.sourceUrl,
+                                              eventName: event.name))
             }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.prefix(limit).map(\.1)
             return Block(reports: reports, incomplete: wanted.filter { !checked.contains($0) })
         }
@@ -380,6 +382,8 @@ struct DigestBriefingScript: Equatable {
                 return "Upcoming: \(name) earnings call on \(when)\(fiscalPeriod.map { ", \($0.replacingOccurrences(of: " · ", with: ", "))" } ?? "")."
             case .monthlySales:
                 return "Upcoming: \(name) monthly revenue report on \(when)\(periodEnd.map { ", for the month ended \(DigestReportedFigures.day($0, locale: locale))" } ?? "")."
+            case .investorEvent:
+                return "Upcoming: \(name) investor event on \(when)\(eventName.map { ", \($0)" } ?? "")."
             }
         }
     }

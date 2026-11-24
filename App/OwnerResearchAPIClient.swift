@@ -373,6 +373,29 @@ final class OwnerResearchAPIClient {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse
         }
+        guard symbols.contains("NVDA") else { return try await issuerSchedule(symbols) }
+
+        // Ask for the new source independently so older desks still return their established calendars.
+        let reports = symbols.subtracting(["NVDA"])
+        async let reportSchedule = issuerSchedule(reports)
+        async let investorSchedule = try? issuerSchedule(["NVDA"])
+        let (report, investor) = try await (reportSchedule, investorSchedule)
+        try Task.checkCancellation()
+        guard report != nil || investor != nil else { return nil }
+        let sources = (report?.sources ?? []) + (investor?.sources ?? [])
+        let missing = symbols.subtracting(sources.map(\.symbol)).sorted().compactMap { symbol in
+            IssuerCalendarReceipt.sourcesBySymbol[symbol].map {
+                IssuerCalendarReceipt.Source(symbol: symbol, sourceUrl: $0, status: .unavailable, checkedAt: nil)
+            }
+        }
+        let events = ((report?.events ?? []) + (investor?.events ?? [])).sorted {
+            ($0.startsAt, $0.id) < ($1.startsAt, $1.id)
+        }
+        return IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: sources + missing, events: events)
+    }
+
+    private func issuerSchedule(_ symbols: Set<String>) async throws -> IssuerCalendarReceipt? {
+        guard !symbols.isEmpty else { return nil }
         do {
             let receipt: IssuerCalendarReceipt = try await get(path: "owner/v1/reporting-calendar", query: [
                 .init(name: "symbols", value: symbols.sorted().joined(separator: ",")),

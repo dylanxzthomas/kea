@@ -181,6 +181,7 @@ flowchart TD
     UpdatesUpcoming --> Evidence
     UpdatesUpcoming --> ReportingReminder
     Calendar --> ReportingReminder["Reporting reminders · scheduled on this device"]
+    Calendar --> IssuerEvents["Published investor events · exact title, time and original issuer page"]
     ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]
     ReportingEvent --> Research
     News --> FilingAlert["Opt-in filing notifications · new followed disclosures on foreground check"]

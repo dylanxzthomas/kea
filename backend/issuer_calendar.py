@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from urllib import request
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from .research import _instant
@@ -19,7 +20,16 @@ CALENDAR_SOURCES = {
     "TSM": "https://investor.tsmc.com/english/financial-calendar",
     "AVGO": "https://investors.broadcom.com/company-information/events-presentations",
     "AMD": "https://ir.amd.com/news-events/ir-calendar",
+    "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
 }
+_NVDA_RSS = "https://investor.nvidia.com/rss/Event.aspx?LanguageId=1"
+_NVDA_EVENT_URL = re.compile(
+    r"https://investor\.nvidia\.com/events-and-presentations/events-and-presentations/event-details/"
+    r"([0-9]{4})/[A-Za-z0-9-]{1,135}/default\.aspx", re.ASCII
+)
+_NVDA_EVENT_TITLE = re.compile(r"([0-9]{1,2}/[0-9]{1,2}/[0-9]{4})\s*:\s*(.{1,120})", re.ASCII)
+_NVDA_EVENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.ASCII)
+_NVDA_INVESTOR_EVENT = re.compile(r"\b(?:conference|investor day|annual meeting)\b", re.IGNORECASE)
 _MAX_BYTES = 1_000_000
 _MAX_EVENTS = 20
 _TIMEOUT = 6
@@ -135,7 +145,54 @@ def _amd(html):
         yield _call("AMD", _QUARTERS.index(match[1]) + 1, match[2], moment, "https://ir.amd.com" + path)
 
 
-def parse_schedule(symbol, raw, retrieved_at):
+def _nvda(feed, now, fetch_detail):
+    if not fetch_detail or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", feed, re.I):
+        raise ValueError("Expected NVIDIA's public event feed.")
+    try:
+        root = ElementTree.fromstring(feed)
+    except ElementTree.ParseError as error:
+        raise ValueError("NVIDIA's event feed could not be read.") from error
+    channel = root.find("channel")
+    if root.tag != "rss" or channel is None:
+        raise ValueError("Expected an NVIDIA RSS channel.")
+    items = channel.findall("item")
+    if len(items) > _MAX_EVENTS:
+        raise ValueError("NVIDIA event feed exceeds its expected size.")
+    detail_count = 0
+    for item in items:
+        label = _NVDA_EVENT_TITLE.fullmatch(_normalize(item.findtext("title", "")))
+        if not label:
+            raise ValueError("NVIDIA did not publish an event day.")
+        day = datetime.strptime(label[1], "%m/%d/%Y").date()
+        title = label[2]
+        # Earnings and general appearances have separate workflows. This source covers investor events.
+        if not _NVDA_INVESTOR_EVENT.search(title) or re.search(r"financial results|earnings", title, re.I):
+            continue
+        if not now.date() - timedelta(days=1) <= day <= now.date() + timedelta(days=400):
+            continue
+        url = item.findtext("link", "").strip()
+        path = _NVDA_EVENT_URL.fullmatch(url)
+        guid = item.findtext("guid", "").strip().lower()
+        if not path or not _NVDA_EVENT_ID.fullmatch(guid) or int(path[1]) != day.year:
+            raise ValueError("NVIDIA event identity could not be verified.")
+        detail_count += 1
+        if detail_count > 4:
+            raise ValueError("NVIDIA event details exceed the read limit.")
+        details = fetch_detail(url)
+        if type(details) is not bytes or not 0 < len(details) <= _MAX_BYTES:
+            raise ValueError("NVIDIA event details are too large or empty.")
+        html = details.decode("utf-8-sig")
+        name = _normalize(_one(r'<h3\b[^>]*class="module_details-title"[^>]*>([^<>]+)</h3>', html))
+        event_day = _normalize(_one(r'<span\b[^>]*class="module_date-text"[^>]*>([^<>]+)</span>', html))
+        clock = _one(r'<span\b[^>]*class="module_time-text"[^>]*>([^<>]+)</span>', html)
+        moment = _us_time(f"{event_day} {clock}", "%B %d, %Y %I:%M %p")
+        if name != title or moment.date() != day:
+            raise ValueError("NVIDIA's feed and event page disagree.")
+        yield dict(id=f"nvda-event-{guid}", symbol="NVDA", kind="investor_event", name=name,
+                   starts_at=_utc(moment), period_end=None, fiscal_period=None, source_url=url)
+
+
+def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
         raise ValueError("Investor calendar is too large or empty.")
     if symbol not in CALENDAR_SOURCES:
@@ -143,7 +200,11 @@ def parse_schedule(symbol, raw, retrieved_at):
     now = _instant(retrieved_at)
     html = raw.decode("utf-8-sig")
     events = {}
-    for event in {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd}[symbol](html):
+    if symbol == "NVDA":
+        published = _nvda(html, now, fetch_detail)
+    else:
+        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd}[symbol](html)
+    for event in published:
         when = _instant(event["starts_at"])
         if now <= when <= now + timedelta(days=400):
             event_id = event["id"]
@@ -155,10 +216,11 @@ def parse_schedule(symbol, raw, retrieved_at):
 
 def _fetch(url):
     deadline = time.monotonic() + _TIMEOUT
-    req = request.Request(url, headers={"Accept": "text/html", "Accept-Encoding": "identity",
+    accepted = {"text/xml", "application/xml", "application/rss+xml"} if url == _NVDA_RSS else {"text/html"}
+    req = request.Request(url, headers={"Accept": ", ".join(sorted(accepted)), "Accept-Encoding": "identity",
                                        "User-Agent": "Kea private calendar reader/1.0"})
     with request.build_opener(NoRedirect).open(req, timeout=_TIMEOUT) as response:
-        if (response.status != 200 or response.geturl() != url or response.headers.get_content_type() != "text/html"
+        if (response.status != 200 or response.geturl() != url or response.headers.get_content_type() not in accepted
                 or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
             raise ValueError("Unexpected investor calendar response.")
         data = bytearray()
@@ -191,9 +253,9 @@ class IssuerCalendar:
     def _refresh(self, symbol):
         cache = self._cache[symbol]
         try:
-            raw = self._fetcher(CALENDAR_SOURCES[symbol])
+            raw = self._fetcher(_NVDA_RSS if symbol == "NVDA" else CALENDAR_SOURCES[symbol])
             checked = self._now()
-            events = parse_schedule(symbol, raw, checked)
+            events = parse_schedule(symbol, raw, checked, fetch_detail=self._fetcher)
         except (OSError, HTTPException, ValueError):
             with self._lock:
                 cache.failed, cache.retry_at = True, self._clock() + _RETRY

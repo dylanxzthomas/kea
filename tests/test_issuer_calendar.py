@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock
 
-from backend.issuer_calendar import CALENDAR_SOURCES, IssuerCalendar, parse_schedule
+from backend.issuer_calendar import CALENDAR_SOURCES, IssuerCalendar, _NVDA_RSS, parse_schedule
 from backend.owner_api import OwnerResearchService
 from tests.test_owner_api import request
 
@@ -30,6 +30,16 @@ AMD_CONFERENCE = '''<article class="media"><time datetime="2026-12-01T12:55:00">
 <a href="/news-events/ir-calendar/detail/20261201-ubs-global-technology-and-ai-conference">UBS Global Technology and AI Conference</a></article>'''
 AMD_CALL = '''<article class="media"><time datetime="2027-02-02T17:00:00">Feb 2, 2027 • 2:00 pm PST</time>
 <a href="/news-events/ir-calendar/detail/20270202-amd-fiscal-fourth-quarter-2026-financial-results">AMD Fiscal Fourth Quarter 2026 Financial Results</a></article>'''
+NVDA_URL = ("https://investor.nvidia.com/events-and-presentations/events-and-presentations/event-details/"
+            "2026/UBS-Global-Technology-and-AI-Conference-2026-v2uBKdJHGN/default.aspx")
+NVDA_ID = "239f3fd1-824f-464c-98ce-28abb4fe09ae"
+NVDA_FEED = f"""<rss version="2.0"><channel><title>NVIDIA Events</title><item>
+<title>12/1/2026 : UBS Global Technology and AI Conference</title><guid>{NVDA_ID}</guid>
+<description><![CDATA[Investor presentation]]></description><link>{NVDA_URL}</link>
+<pubDate>Fri, 20 Nov 2026 17:20:09 -0500</pubDate></item></channel></rss>""".encode()
+NVDA_EVENT = b"""<h3 id="headline" class="module_details-title">UBS Global Technology and AI Conference</h3>
+<span id="event-date" class="module_date-text">December 1, 2026</span>
+<span id="event-time" class="module_time-text">07:35 AM MST</span>"""
 
 
 def amd_page(*upcoming):
@@ -67,6 +77,33 @@ class IssuerCalendarTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_schedule("AMD", amd_page(AMD_CALL.replace("17:00:00", "14:00:00")), NOW)
 
+    def test_nvda_investor_event_uses_the_detail_time_and_original_link(self):
+        read = Mock(side_effect={_NVDA_RSS: NVDA_FEED, NVDA_URL: NVDA_EVENT}.__getitem__)
+        calendar = IssuerCalendar(fetcher=read, now=lambda: NOW)
+        self.addCleanup(calendar.close)
+        service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=calendar)
+        status, receipt, _ = request(service, "/owner/v1/reporting-calendar?symbols=NVDA")
+        self.assertEqual(status, 200)
+        self.assertEqual(receipt["sources"], [
+            dict(symbol="NVDA", status="checked", checked_at=NOW, source_url=CALENDAR_SOURCES["NVDA"])
+        ])
+        event, = receipt["events"]
+        self.assertEqual(event, dict(id=f"nvda-event-{NVDA_ID}", symbol="NVDA", kind="investor_event",
+                                     name="UBS Global Technology and AI Conference", starts_at="2026-12-01T14:35:00Z",
+                                     period_end=None, fiscal_period=None, source_url=NVDA_URL))
+        self.assertEqual([call.args[0] for call in read.call_args_list], [_NVDA_RSS, NVDA_URL])
+        with self.assertRaises(ValueError):
+            parse_schedule("NVDA", NVDA_FEED, NOW, fetch_detail=lambda _: NVDA_EVENT.replace(b"December 1,", b"December 2,"))
+
+    def test_nvda_has_no_event_when_feed_is_empty_and_rejects_lookalike_links(self):
+        read = Mock(return_value=NVDA_EVENT)
+        self.assertEqual(parse_schedule("NVDA", b"<rss><channel/></rss>", NOW, fetch_detail=read), [])
+        self.assertEqual(parse_schedule("NVDA", NVDA_FEED, "2026-12-03T00:00:00Z", fetch_detail=read), [])
+        with self.assertRaises(ValueError):
+            feed = NVDA_FEED.replace(b"https://investor.nvidia.com", b"https://investor.nvidia.com.example.org")
+            parse_schedule("NVDA", feed, NOW, fetch_detail=read)
+        read.assert_not_called()
+
     def test_route_keeps_empty_success_distinct_from_failed_or_stale_and_ignores_old_events(self):
         ticks = [10]
         now = [NOW]
@@ -79,7 +116,7 @@ class IssuerCalendarTests(unittest.TestCase):
         service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=provider)
         route = "/owner/v1/reporting-calendar?symbols=AMD,TSM,AVGO"
         self.assertEqual(request(service, route, headers=[])[0], 401)
-        self.assertEqual(request(service, route+",NVDA")[0], 400)
+        self.assertEqual(request(service, route+",AAPL")[0], 400)
         self.assertEqual(request(service, route.replace(",TSM", ",AMD"))[0], 400)
         fetch.assert_not_called()
         status, first, _ = request(service, route)

@@ -100,7 +100,7 @@ enum ReportingReminder {
         let listed = event.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone)
             .timeZone(.specificName(.short)))
         let host = event.source?.host ?? "the issuer"
-        return Request(identifier: identifier, title: "\(event.symbol) · \(event.kind.rawValue)",
+        return Request(identifier: identifier, title: "\(event.symbol) · \(event.title)",
                        body: "Listed for \(listed). The issuer can move this date; check \(host).",
                        fireDate: fireDate(for: event, lead: lead),
                        userInfo: routing(symbol: event.symbol, eventID: event.id))

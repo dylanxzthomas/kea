@@ -259,10 +259,11 @@ struct EarningsCalendarDividend: Identifiable, Equatable {
 
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String {
-        case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call"
+        case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call", investorEvent = "Investor event"
         case release = "Earnings release", filing = "Results filed", monthlyResults = "Monthly revenue reported"
 
-        var isUpcoming: Bool { self == .scheduled || self == .monthlySales || self == .earningsCall }
+        var hasIssuerTime: Bool { self == .monthlySales || self == .earningsCall || self == .investorEvent }
+        var isUpcoming: Bool { self == .scheduled || hasIssuerTime }
     }
 
     let id: String
@@ -274,6 +275,8 @@ struct EarningsCalendarEvent: Identifiable {
     var monthlyReport: OwnerFilingWatch.VerifiedMonthlyRevenue? = nil
 
     var fiscalPeriod: String? = nil
+    var name: String? = nil
+    var title: String { name ?? kind.rawValue }
     var scheduleIsCurrent = true
     var scheduleCheckedAt: Date? = nil
     /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
@@ -323,11 +326,15 @@ struct EarningsCalendarEvent: Identifiable {
                   let checked = source.checkedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
                   now.timeIntervalSince(checked) <= 24 * 3600,
                   let date = OwnerFilingCheckValidator.timestamp(event.startsAt), date >= now else { return nil }
-            let kind: Kind = event.kind == .monthlySales ? .monthlySales : .earningsCall
+            let kind: Kind = switch event.kind {
+            case .monthlySales: .monthlySales
+            case .earningsCall: .earningsCall
+            case .investorEvent: .investorEvent
+            }
             // A reminder scheduled by an older build keeps its identity when an issuer moves its time.
             let legacyID = kind == .monthlySales ? legacy.first(where: { $0.periodEnd == event.periodEnd })?.id : nil
             return Self(id: legacyID ?? event.id, symbol: event.symbol, date: date, kind: kind,
-                        periodEnd: event.periodEnd, source: event.sourceUrl, fiscalPeriod: event.fiscalPeriod,
+                        periodEnd: event.periodEnd, source: event.sourceUrl, fiscalPeriod: event.fiscalPeriod, name: event.name,
                         scheduleIsCurrent: source.status == .checked && !refreshFailed && now.timeIntervalSince(checked) < 31 * 60,
                         scheduleCheckedAt: checked)
         }
@@ -981,10 +988,13 @@ struct EarningsCalendarView: View {
                 eventLabel(event)
             }
             if let source = event.source {
-                if event.kind == .monthlySales || event.kind == .earningsCall {
+                if event.kind.hasIssuerTime {
                     Button { selectedSource = SourceLink(url: source) } label: {
-                        let title = event.kind == .monthlySales ? "TSMC investor calendar" :
-                            (event.symbol == "AMD" ? "AMD earnings event" : "Broadcom call announcement")
+                        let title = switch event.kind {
+                        case .monthlySales: "TSMC investor calendar"
+                        case .earningsCall: event.symbol == "AMD" ? "AMD earnings event" : "Broadcom call announcement"
+                        default: "Original investor event"
+                        }
                         Label(title, systemImage: "safari")
                     }
                     .buttonStyle(SecondaryButtonStyle())
@@ -1002,12 +1012,12 @@ struct EarningsCalendarView: View {
 
     private func eventLabel(_ event: EarningsCalendarEvent) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            let date = event.kind == .monthlySales || event.kind == .earningsCall
+            let date = event.kind.hasIssuerTime
                 ? event.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().timeZone(.specificName(.short)))
                 : event.date.formatted(.dateTime.weekday(.abbreviated).day().month())
             Text(date)
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
-            Text("\(event.symbol) · \(event.kind.rawValue)")
+            Text("\(event.symbol) · \(event.title)")
                 .font(.kea(.headline)).foregroundStyle(Palette.ink)
             if let period = event.fiscalPeriod { Text(period).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
             if let checked = event.scheduleCheckedAt, !event.scheduleIsCurrent {
@@ -1163,7 +1173,7 @@ struct ReportingEventPage: View {
                     TSMMonthlyRevenueFigure(report: report)
                     CompactSECFilingLink(title: "Read original results", url: report.filing)
                 } else if let event {
-                    SectionHeader(title: "\(event.symbol) · \(event.kind.rawValue)",
+                    SectionHeader(title: "\(event.symbol) · \(event.title)",
                                   detail: event.date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
                     if let period = event.fiscalPeriod { Text(period).font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
                     if let source = event.source {
