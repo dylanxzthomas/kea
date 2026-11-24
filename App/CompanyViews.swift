@@ -51,7 +51,7 @@ struct CompaniesView: View {
             watchlist.directory.first { $0.symbol == request.ticker && !$0.cik.isEmpty }
                 .map { (company: $0, statement: request.statement) }
         }
-        let searchesSEC = !query.isEmpty && watchlist.usesPrivateDesk && exactStatement == nil
+        let searchesSEC = !query.isEmpty && store.mode != .demo && exactStatement == nil
         let selected = watchlist.followedSymbols
         let matches = exactStatement.map { [$0.company] } ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
         let exactMatch = matches.first { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
@@ -103,7 +103,7 @@ struct CompaniesView: View {
                     }
                 }
                 if searchesSEC {
-                    SECListingSearchSection(query: query, curated: watchlist.directory)
+                    SECListingSearchSection(query: query, curated: watchlist.directory, included: !watchlist.usesPrivateDesk)
                         .id(SECListingSearchSection.Key(session: owner.sessionID, query: query))
                 }
             }
@@ -112,7 +112,7 @@ struct CompaniesView: View {
             .readableWidth()
         }
         .canvasBackground()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: watchlist.usesPrivateDesk ? "Search ticker or company name" : "Search supported companies")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ticker or company name")
         .sheet(isPresented: $showsPortfolio, onDismiss: {
             if let selectedHolding { router.push(.company(selectedHolding), in: .companies) }
             selectedHolding = nil
@@ -212,6 +212,7 @@ private struct SECListingSearchSection: View {
     @EnvironmentObject private var router: AppRouter
     let query: String
     let curated: [ResearchCompany]
+    let included: Bool
     @State private var state: SearchState = .searching
     @State private var attempt = 0
 
@@ -220,7 +221,7 @@ private struct SECListingSearchSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if SECListing.validQuery(query) {
-                switch state {
+                switch included ? .found(IncludedReportedScreens.listings(matching: query)) : state {
                 case .searching:
                     ProgressView("Searching SEC listings")
                 case .unsupported:
@@ -233,7 +234,7 @@ private struct SECListingSearchSection: View {
                         !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
                     }
                     if !extra.isEmpty {
-                        SectionHeader(title: "SEC listings")
+                        SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
                         ForEach(extra) { listing in
                             Button {
                                 // An SEC legal name can match even when the curated display name did not.
@@ -260,7 +261,8 @@ private struct SECListingSearchSection: View {
                             Hairline()
                         }
                     } else if listings.isEmpty && !curated.contains(where: { $0.matchesDirectoryQuery(query) }) {
-                        Text("No SEC listings match “\(query)”. Try another ticker or company name.")
+                        Text(included ? "No included SEC listings match “\(query)”."
+                             : "No SEC listings match “\(query)”. Try another ticker or company name.")
                     }
                 }
             } else {
@@ -269,8 +271,8 @@ private struct SECListingSearchSection: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
-        .task(id: attempt) {
-            guard SECListing.validQuery(query) else { return }
+        .task(id: included ? nil : attempt) {
+            guard !included, SECListing.validQuery(query) else { return }
             state = .searching
             do {
                 try await Task.sleep(for: .milliseconds(350))
@@ -553,10 +555,97 @@ struct SECListingView: View {
     var body: some View {
         if listing.valid && store.mode != .demo && owner.isConnected {
             SECListingReader(listing: listing).id(owner.sessionID)
+        } else if listing.valid && store.mode != .demo,
+                  !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
+                    || !IncludedReportedScreens.facts(for: listing, period: .annual).isEmpty {
+            IncludedSECListingReader(listing: listing)
         } else {
             RouteUnavailableView(title: "SEC listing unavailable",
                                  message: "Return to Companies to find a listing on your connected private desk.")
         }
+    }
+}
+
+private struct IncludedSECListingReader: View {
+    let listing: SECListing
+    @Environment(\.locale) private var locale
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
+    @State private var selection = ReportedScreenPeriod.quarterly
+
+    var body: some View {
+        let available = ReportedScreenPeriod.allCases.filter { !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty }
+        let period = available.contains(selection) ? selection : available.first ?? .quarterly
+        let facts = IncludedReportedScreens.facts(for: listing, period: period)
+        let latest = facts.max {
+            ($0.result.periodEnd, $0.result.filedAt, $0.result.accession) < ($1.result.periodEnd, $1.result.filedAt, $1.result.accession)
+        }
+        let filings = Dictionary(grouping: facts) { fact in
+            "\(fact.result.periodEnd):\(fact.result.periodStart):\(fact.result.accession):\(fact.result.basis):\(fact.result.unit)"
+        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("\(listing.symbol) · \(listing.exchange)").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
+                if available.count > 1 {
+                    Picker("Fiscal period", selection: $selection) {
+                        ForEach(available) { scope in Text(scope.label).tag(scope) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("company.included.period")
+                }
+                if let latest { figure(latest) }
+                ForEach(filings.keys.sorted(by: >), id: \.self) { key in
+                    if let group = filings[key], let row = group.first?.result {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionHeader(title: "Reported ratios", detail: "Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis)")
+                            ForEach(group) { fact in
+                                if let rate = fact.result.signedRate {
+                                    LabeledContent(fact.metric.label, value: change(rate, metric: fact.metric))
+                                        .font(.kea(.subheadline)).monospacedDigit()
+                                }
+                            }
+                            if row.accession != latest?.result.accession, let source = row.filing {
+                                CompactSECFilingLink(title: "Original \(row.form)", url: source)
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                    }
+                }
+            }
+            .padding(20)
+            .readableWidth()
+        }
+        .navigationTitle(listing.symbol)
+        .navigationBarTitleDisplayMode(.inline)
+        .canvasBackground()
+    }
+
+    private func figure(_ fact: IncludedReportedScreens.ListingFact) -> some View {
+        let row = fact.result
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Included SEC figures · \(ResearchDate.display(String(fact.checkedAt.prefix(10))))")
+                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
+            if let amount = row.reportedRevenue {
+                let compact = amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+                FinancialNumberText(text: "\(row.unit) \(compact)", value: amount, contextID: row.accession)
+                    .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
+                    .accessibilityLabel("\(row.unit) \(amount.formatted(.number.locale(locale)))")
+            }
+            Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let source = row.filing {
+                CompactSECFilingLink(title: "Open original \(row.form)", url: source)
+                    .accessibilityIdentifier("company.included.original")
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+    }
+
+    private func change(_ rate: Decimal, metric: ReportedScreenMetric) -> String {
+        if metric == .operatingMarginChange {
+            return rate.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) + " pp"
+        }
+        return (rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
     }
 }
 

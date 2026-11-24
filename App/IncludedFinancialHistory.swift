@@ -48,12 +48,23 @@ enum IncludedFinancialHistory {
 /// A dated SEC archive extract. The stored rows extend past the first 50 so filters
 /// rank all covered issuers before applying the same display limit as the connected screen.
 enum IncludedReportedScreens {
+    struct ListingFact: Identifiable {
+        let metric: ReportedScreenMetric
+        let result: ReportedStockScreenReceipt.Result
+        let checkedAt: String
+        var id: ReportedScreenMetric { metric }
+    }
+
     private static let baseline = ReportedScreenCriteria(minimumGrowth: ReportedScreenCriteria.growthRange.lowerBound,
                                                          minimumMargin: ReportedScreenCriteria.marginRange.lowerBound)
     private static let archive: [ReportedStockScreenReceipt] = {
         guard let url = Bundle.main.url(forResource: "Stock-screens", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return [] }
         return validatedArchive(data, now: .now)
+    }()
+    private static let listings: [SECListing] = {
+        var seen = Set<String>()
+        return archive.flatMap(\.results).map(\.listing).filter { seen.insert($0.id).inserted }
     }()
 
     static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
@@ -83,5 +94,25 @@ enum IncludedReportedScreens {
                      catalogRetrievedAt: stored.catalogRetrievedAt, asOf: stored.asOf, oldestPeriodEnd: stored.oldestPeriodEnd,
                      archivedIssuers: stored.archivedIssuers, consideredIssuers: stored.consideredIssuers,
                      evaluatedListed: stored.evaluatedListed, matched: rows.count, results: Array(rows.prefix(50)), criteria: criteria)
+    }
+
+    static func listings(matching query: String) -> [SECListing] {
+        guard SECListing.validQuery(query) else { return [] }
+        let ticker = query.uppercased()
+        let matches = listings.compactMap { listing -> (Int, SECListing)? in
+            if listing.symbol == ticker { return (0, listing) }
+            if listing.symbol.hasPrefix(ticker) { return (1, listing) }
+            if listing.name.localizedCaseInsensitiveContains(query) { return (2, listing) }
+            return nil
+        }
+        return matches.sorted { ($0.0, $0.1.symbol, $0.1.id) < ($1.0, $1.1.symbol, $1.1.id) }.prefix(12).map(\.1)
+    }
+
+    static func facts(for listing: SECListing, period: ReportedScreenPeriod) -> [ListingFact] {
+        archive.compactMap { receipt in
+            guard receipt.period == period, receipt.criteria == nil,
+                  let result = receipt.results.first(where: { $0.listing.id == listing.id }) else { return nil }
+            return .init(metric: receipt.metric, result: result, checkedAt: receipt.asOf)
+        }
     }
 }

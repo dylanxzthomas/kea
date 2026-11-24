@@ -321,6 +321,8 @@ struct ReportedStockScreenView: View {
             $0.symbol == row.listing.symbol && $0.cik == row.listing.cik && IncludedFinancialHistory.recent(for: $0) != nil
         }) {
             router.push(.companySection(symbol: company.symbol, section: .financials), in: originTab)
+        } else if store.mode != .demo && !owner.isConnected {
+            router.push(.secListing(row.listing), in: originTab)
         } else if row.filing != nil {
             includedFiling = row
         }

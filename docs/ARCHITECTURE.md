@@ -74,6 +74,9 @@ flowchart TD
     ScreenArchive --> ScreenSnapshot["Dated included SEC screen · editable thresholds and exact sources"]
     ReportedScreen --> ScreenSnapshot
     ScreenSnapshot --> Evidence
+    ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
+    Directory --> IncludedStock
+    IncludedStock --> Evidence
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
