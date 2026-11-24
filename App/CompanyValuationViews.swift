@@ -88,6 +88,77 @@ struct DCFScenario: Codable, Equatable {
     }
 }
 
+/// Two or more saved cases for one stock, side by side. Uses only the saved values and the same `calculate()`
+/// engine; nothing is seeded, defaulted, priced or saved here. Values are compared only on a shared basis.
+struct DCFCaseComparison {
+    struct Column: Identifiable {
+        let slot: DCFScenario.Case
+        let scenario: DCFScenario
+        let result: DiscountedCashFlow.Result
+        /// Per ADS only for TSM's saved ADS cases, matching how the editor restores them.
+        let perADS: Bool
+        var id: DCFScenario.Case { slot }
+        var unit: String { perADS ? "ADS" : "share" }
+    }
+
+    /// What changed in one case against the reference case, in reading order.
+    enum Difference: Equatable {
+        /// Percentage points, case minus reference.
+        case growth(Decimal), discount(Decimal), terminal(Decimal)
+        case startingCash, netDebt, shares
+        /// Same currency only.
+        case enterprise(Decimal)
+        /// Same currency and the same share or ADS basis only.
+        case perUnit(Decimal)
+        case currency(String, reference: String)
+        case basis(String, reference: String)
+    }
+
+    struct Change: Identifiable {
+        let slot: DCFScenario.Case
+        let reference: DCFScenario.Case
+        let differences: [Difference]
+        var id: DCFScenario.Case { slot }
+    }
+
+    let columns: [Column]
+
+    /// Valid saved cases in Base, Downside, Upside order; nil with fewer than two.
+    static func make(_ saved: [DCFScenario.Case: DCFScenario], symbol: String) -> Self? {
+        let columns = DCFScenario.Case.allCases.compactMap { slot -> Column? in
+            guard let scenario = saved[slot], let result = scenario.assumptions.calculate() else { return nil }
+            return Column(slot: slot, scenario: scenario, result: result, perADS: symbol == "TSM" && scenario.usesADS == true)
+        }
+        return columns.count >= 2 ? Self(columns: columns) : nil
+    }
+
+    /// Each case against Base when it's saved, otherwise against the first saved case.
+    var changes: [Change] {
+        guard let reference = columns.first(where: { $0.slot == .base }) ?? columns.first else { return [] }
+        return columns.filter { $0.slot != reference.slot }.map { column in
+            let a = column.scenario.assumptions, b = reference.scenario.assumptions
+            var differences: [Difference] = []
+            if a.annualGrowth != b.annualGrowth { differences.append(.growth((a.annualGrowth - b.annualGrowth) * 100)) }
+            if a.discountRate != b.discountRate { differences.append(.discount((a.discountRate - b.discountRate) * 100)) }
+            if a.terminalGrowth != b.terminalGrowth { differences.append(.terminal((a.terminalGrowth - b.terminalGrowth) * 100)) }
+            if a.startingCashFlow != b.startingCashFlow { differences.append(.startingCash) }
+            if a.netDebt != b.netDebt { differences.append(.netDebt) }
+            if a.shares != b.shares { differences.append(.shares) }
+            if column.scenario.currency != reference.scenario.currency {
+                differences.append(.currency(column.scenario.currency, reference: reference.scenario.currency))
+            } else {
+                differences.append(.enterprise(column.result.enterpriseValue - reference.result.enterpriseValue))
+                if column.perADS != reference.perADS {
+                    differences.append(.basis(column.unit, reference: reference.unit))
+                } else if let mine = column.result.valuePerShare, let theirs = reference.result.valuePerShare {
+                    differences.append(.perUnit(mine - theirs))
+                }
+            }
+            return Change(slot: column.slot, reference: reference.slot, differences: differences)
+        }
+    }
+}
+
 /// Dividends declared per share exactly as each original filing reported them.
 ///
 /// Company Facts keeps the latest filing for each period. One annual report restates its
@@ -1080,6 +1151,16 @@ struct CompanyDiscountedCashFlowView: View {
             .foregroundStyle(Palette.focus)
             .disabled(!canSave && saved.isEmpty)
             .accessibilityIdentifier("company.dcf.scenarios.save")
+            if let comparison = DCFCaseComparison.make(saved, symbol: company.symbol) {
+                NavigationLink {
+                    DCFCaseComparisonView(symbol: company.symbol, comparison: comparison)
+                } label: {
+                    Label("Compare cases", systemImage: "rectangle.split.3x1")
+                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                }
+                .foregroundStyle(Palette.focus)
+                .accessibilityIdentifier("company.dcf.scenarios.compare")
+            }
         }
     }
 
@@ -1375,6 +1456,95 @@ struct CompanyDiscountedCashFlowView: View {
 
     private func shareValue(_ value: Decimal, currencyCode: String? = nil) -> String {
         value.formatted(.currency(code: currencyCode ?? currency).precision(.fractionLength(2)).locale(locale))
+    }
+}
+
+/// Read-only side-by-side reading of saved cases. Back returns to the editor with its inputs and saves untouched.
+private struct DCFCaseComparisonView: View {
+    let symbol: String
+    let comparison: DCFCaseComparison
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Your saved cases, calculated with the same model. Nothing here changes your inputs.")
+                    .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                ForEach(comparison.columns) { column in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(column.slot.rawValue) · \(column.scenario.currency) · per \(column.unit)").font(.headline)
+                        row("Annual growth", percent(column.scenario.assumptions.annualGrowth))
+                        row("Discount rate (WACC)", percent(column.scenario.assumptions.discountRate))
+                        row("Terminal growth", percent(column.scenario.assumptions.terminalGrowth))
+                        row("Enterprise value", millions(column.result.enterpriseValue, column.scenario.currency))
+                        if let equity = column.result.equityValue {
+                            row("Equity value", millions(equity, column.scenario.currency))
+                        }
+                        if let value = column.result.valuePerShare {
+                            row("Value per \(column.unit)", money(value, column.scenario.currency))
+                        } else {
+                            Text("Add net debt and \(column.unit == "ADS" ? "ADS count" : "share count") to see equity and per-\(column.unit) value.")
+                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .contain)
+                    Hairline()
+                }
+                let changes = comparison.changes
+                if !changes.isEmpty {
+                    SectionHeader(title: "What changed")
+                    ForEach(changes) { change in
+                        Text(explanation(change)).font(.subheadline).foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("\(symbol) cases").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        LabeledContent(title, value: value).font(.subheadline).monospacedDigit()
+    }
+
+    private func percent(_ value: Decimal) -> String { value.formatted(.percent.precision(.fractionLength(0...2)).locale(locale)) }
+    private func money(_ value: Decimal, _ code: String) -> String { value.formatted(.currency(code: code).precision(.fractionLength(2)).locale(locale)) }
+    private func millions(_ value: Decimal, _ code: String) -> String { money(value, code) + "M" }
+
+    private func points(_ value: Decimal) -> String {
+        let magnitude = abs(value).formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        return "\(magnitude) \(abs(value) == 1 ? "point" : "points") \(value > 0 ? "higher" : "lower")"
+    }
+
+    /// One plain sentence per case. Values are compared only on the same currency and share or ADS basis.
+    private func explanation(_ change: DCFCaseComparison.Change) -> String {
+        let reference = change.reference.rawValue
+        var inputs: [String] = []
+        var outcomes: [String] = []
+        let currency = comparison.columns.first { $0.slot == change.slot }?.scenario.currency ?? ""
+        for difference in change.differences {
+            switch difference {
+            case .growth(let value): inputs.append("annual growth \(points(value))")
+            case .discount(let value): inputs.append("discount rate \(points(value))")
+            case .terminal(let value): inputs.append("terminal growth \(points(value))")
+            case .startingCash: inputs.append("a different starting cash flow")
+            case .netDebt: inputs.append("different net debt")
+            case .shares: inputs.append("a different share count")
+            case .enterprise(let delta):
+                outcomes.append(delta == 0 ? "the same enterprise value" : "enterprise value \(millions(abs(delta), currency)) \(delta > 0 ? "higher" : "lower")")
+            case .perUnit(let delta):
+                outcomes.append(delta == 0 ? "the same value per unit" : "value per unit \(money(abs(delta), currency)) \(delta > 0 ? "higher" : "lower")")
+            case .currency(let mine, let theirs):
+                outcomes.append("values in \(mine), not compared with \(reference)’s \(theirs) values")
+            case .basis(let mine, let theirs):
+                outcomes.append("value per \(mine), not compared with \(reference)’s value per \(theirs)")
+            }
+        }
+        let uses = inputs.isEmpty ? "the same inputs" : inputs.joined(separator: ", ")
+        let result = outcomes.isEmpty ? "" : ", giving " + outcomes.joined(separator: " and ")
+        return "\(change.slot.rawValue) uses \(uses) compared with \(reference)\(result)."
     }
 }
 
