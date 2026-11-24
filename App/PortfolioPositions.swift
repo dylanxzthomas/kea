@@ -510,11 +510,15 @@ struct PositionsByStock {
                 groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position, shares: shares, mark: mark(position)))
             }
         }
+        // A ticker that lands under two identities (for example a directory stock and an ADR of the same
+        // ticker) is ambiguous, like one ticker reported with two instrument types.
+        let tickerKeys = Dictionary(grouping: order) { key in groups[key]?.ticker.replacingOccurrences(of: ".", with: "-") ?? key }
         var rows: [Row] = []
         for key in order {
             guard let group = groups[key] else { continue }
+            let ticker = group.ticker.replacingOccurrences(of: ".", with: "-")
             // One ticker reported as different instrument types is ambiguous: keep those lots in their accounts.
-            guard kinds[key]?.count == 1 else { separate += group.lots.count; continue }
+            guard kinds[key]?.count == 1, tickerKeys[ticker]?.count == 1 else { separate += group.lots.count; continue }
             rows.append(Row(id: key, instrument: group.instrument, ticker: group.ticker, name: group.name, lots: group.lots))
         }
         rows.sort { left, right in
@@ -608,6 +612,27 @@ enum PortfolioChanges {
     }
 }
 // END FOUNDATION PORTFOLIO CHANGES
+
+// BEGIN FOUNDATION LINKED CALENDAR SCOPE
+extension EarningsCalendarLinkedScope {
+    /// The selected linked accounts' holdings for the reporting calendar, bound with the same exact identity
+    /// rules as Positions by stock. Unreadable and empty accounts are counted, never filled in.
+    static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], title: String, directory: [ResearchCompany]) -> Self {
+        let readable = accounts.filter { $0.positions != nil }
+        let grouped = PositionsByStock.make(accounts: readable, directory: directory, mark: { _ in nil })
+        var seen = Set<String>()
+        let held = grouped.rows.compactMap { row -> ResearchCompany? in
+            guard case .company(let company) = row.instrument, seen.insert(company.symbol).inserted else { return nil }
+            return company
+        }
+        let heldSymbols = Set(held.map(\.symbol))
+        let unbound = Set(readable.flatMap { $0.positions ?? [] }.map(\.ticker)).subtracting(heldSymbols).sorted()
+        return .init(title: title, held: held, unbound: unbound, accounts: accounts.count,
+                     unreadableAccounts: accounts.count - readable.count,
+                     emptyAccounts: readable.filter { $0.positions?.isEmpty == true && $0.unsupportedPositions == 0 }.count)
+    }
+}
+// END FOUNDATION LINKED CALENDAR SCOPE
 
 /// "What changed" for the holdings in view: up to three disclosures, one per issuer. It reads the private
 /// filing watch and exact held-listing filings for this session and scope when the Portfolio root is on
@@ -1852,6 +1877,16 @@ private struct LinkedBrokerageAccounts: View {
                     Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("brokerage.updates")
+            }
+            // The selected accounts' holdings in the reporting calendar, in memory only; never for the sample.
+            if sample == nil {
+                NavigationLink {
+                    EarningsCalendarView(linked: .linked(selected, title: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                                                         directory: owner.companies))
+                } label: {
+                    Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("brokerage.calendar")
             }
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {

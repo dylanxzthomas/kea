@@ -108,6 +108,58 @@ struct EarningsCalendarPortfolioScope: Equatable {
     }
 }
 
+/// The holdings of the linked accounts in view, as the calendar needs them. Built by Portfolio from exact,
+/// already validated identities and passed in memory only: no account ID, name, amount or position is saved
+/// in calendar preferences. Events bind by SEC issuer, so either held share class finds the issuer's dates.
+struct EarningsCalendarLinkedScope: Equatable, Hashable {
+    /// "All linked accounts" or the selected account's name, shown on screen only.
+    let title: String
+    /// Directory companies held, bound by exact ticker and issuer.
+    let held: [ResearchCompany]
+    /// Held tickers that couldn't be bound to the directory (wider listings, funds, other currencies, ambiguous).
+    let unbound: [String]
+    let accounts: Int
+    let unreadableAccounts: Int
+    let emptyAccounts: Int
+
+    /// Covered calendar companies whose issuer is held, in covered order.
+    func companies(covered: [ResearchCompany]) -> [ResearchCompany] {
+        let issuers = Set(held.map(\.cik))
+        return covered.filter { issuers.contains($0.cik) }
+    }
+
+    /// Held companies whose issuer has no calendar coverage.
+    func uncovered(covered: [ResearchCompany]) -> [String] {
+        let issuers = Set(covered.map(\.cik))
+        return held.filter { !issuers.contains($0.cik) }.map(\.symbol)
+    }
+
+    /// e.g. "Without calendar coverage: PLTR, SPY."
+    func coverageNote(covered: [ResearchCompany]) -> String? {
+        let outside = Set(uncovered(covered: covered) + unbound).sorted()
+        return outside.isEmpty ? nil : "Without calendar coverage: \(outside.joined(separator: ", "))."
+    }
+
+    /// Accounts that couldn't contribute, stated rather than hidden.
+    var accountNote: String? {
+        guard unreadableAccounts > 0, unreadableAccounts < accounts else { return nil }
+        return unreadableAccounts == 1 ? "1 account couldn’t be read, so its holdings aren’t included."
+            : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included."
+    }
+
+    /// Why nothing can be listed, or nil when covered companies are in scope.
+    func emptyMessage(covered: [ResearchCompany], sample: Bool) -> String? {
+        if sample { return "Linked holdings don’t scope the fictional sample calendar." }
+        if accounts > 0 && unreadableAccounts == accounts {
+            return accounts == 1 ? "This account couldn’t be read, so no holdings are in scope."
+                : "These accounts couldn’t be read, so no holdings are in scope."
+        }
+        if held.isEmpty && unbound.isEmpty { return accounts == 1 ? "This account has no holdings." : "These accounts have no holdings." }
+        if companies(covered: covered).isEmpty { return "None of these holdings have calendar coverage yet." }
+        return nil
+    }
+}
+
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call"
@@ -388,6 +440,8 @@ struct EarningsCalendarResult: Equatable {
 import SwiftUI
 
 struct EarningsCalendarView: View {
+    /// Holdings of the selected linked accounts, in memory only. When set, it replaces the company filter.
+    var linked: EarningsCalendarLinkedScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
@@ -456,7 +510,7 @@ struct EarningsCalendarView: View {
         return store.companies.filter { store.isFollowing($0.symbol) }
     }
     private var missingCompany: Bool {
-        page.filter != "all" && page.filter != "following" && page.portfolioID == nil && !companies.contains { $0.symbol == page.filter }
+        linked == nil && page.filter != "all" && page.filter != "following" && page.portfolioID == nil && !companies.contains { $0.symbol == page.filter }
     }
     private var savedPortfolios: [CalendarPortfolio] {
         if case .loaded(let books) = portfolioRead { return books }
@@ -464,7 +518,7 @@ struct EarningsCalendarView: View {
     }
     /// The named portfolio scope, when one is selected. Uses the local book and the validated directory only.
     private var portfolioScope: EarningsCalendarPortfolioScope? {
-        guard let id = page.portfolioID else { return nil }
+        guard linked == nil, let id = page.portfolioID else { return nil }
         let directory = owner.isConnected ? owner.companies : store.companies
         let books: [CalendarPortfolio]?
         switch portfolioRead {
@@ -476,10 +530,11 @@ struct EarningsCalendarView: View {
         return .resolve(id: id, portfolios: books, loading: loading, directory: directory, covered: companies, sample: sample)
     }
     private var scopedCompanies: [ResearchCompany] {
-        portfolioScope?.companies ?? page.companies(covered: companies, following: followed)
+        if let linked { return sample ? [] : linked.companies(covered: companies) }
+        return portfolioScope?.companies ?? page.companies(covered: companies, following: followed)
     }
     private var scopedEvents: [EarningsCalendarEvent] {
-        if portfolioScope != nil { return EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies) }
+        if linked != nil || portfolioScope != nil { return EarningsCalendarPortfolioScope.scoped(events, to: scopedCompanies) }
         let symbols = Set(scopedCompanies.map(\.symbol))
         return events.filter { symbols.contains($0.symbol) }
     }
@@ -554,6 +609,19 @@ struct EarningsCalendarView: View {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.accessibilityLabel("Next month")
                 }
+                if let linked {
+                    // The linked scope is fixed for this screen and never saved as a calendar filter.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Holdings in \(linked.title)").font(.subheadline.weight(.semibold))
+                        if let note = linked.coverageNote(covered: companies) {
+                            Text(note).font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        if let note = linked.accountNote {
+                            Text(note).font(.footnote).foregroundStyle(Palette.caution)
+                        }
+                    }
+                    .accessibilityIdentifier("calendar.linkedScope")
+                } else {
                 Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
                     Text("All covered companies").tag("all")
                     Text("Following").tag("following")
@@ -568,10 +636,11 @@ struct EarningsCalendarView: View {
                     }
                     ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
                 }.pickerStyle(.menu)
+                }
                 if let note = portfolioScope?.coverageNote {
                     Text(note).font(.footnote).foregroundStyle(Palette.muted)
                 }
-                if page.filter == "following" && !followed.isEmpty {
+                if linked == nil && page.filter == "following" && !followed.isEmpty {
                     let issuers = Set(companies.map(\.cik))
                     let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
                     if !uncovered.isEmpty {
@@ -635,7 +704,9 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if let portfolioScope, let message = portfolioScope.emptyMessage {
+        if let linked, let message = linked.emptyMessage(covered: companies, sample: sample) {
+            Text(message).foregroundStyle(Palette.muted)
+        } else if let portfolioScope, let message = portfolioScope.emptyMessage {
             Text(message).foregroundStyle(Palette.muted)
             Button("Show all covered companies") { page.filter = "all" }
         } else if portfolioScope?.state == .loading {
@@ -657,7 +728,8 @@ struct EarningsCalendarView: View {
         } else if !sample && upcoming && (currentSchedule?.failed == true || scopedCalendarSources.contains(where: { $0.status != .checked })) {
             Text("Some issuer schedules couldn’t be confirmed.").foregroundStyle(Palette.muted)
         } else {
-            Text(!sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
+            Text(linked != nil && !sample && upcoming ? "No confirmed reporting dates for these holdings this month."
+                 : !sample && upcoming ? "No confirmed reporting dates this month." : "No \(upcoming ? "scheduled" : "reported") events this month.")
                 .foregroundStyle(Palette.muted)
             if let date = scopedEvents.first(where: { $0.kind.isUpcoming == upcoming })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
                 Button("Go to available events") { month = date }

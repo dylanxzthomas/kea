@@ -74,6 +74,9 @@ import Foundation
         precondition(berkshireB?.netShares == 3 && berkshireB?.accountCount == 2, "BRK.B and BRK-B are the same verified class")
         precondition(coverage.rows.contains { $0.id == "listing:BRK-A@NYSE" }, "BRK-A stays a distinct class")
         precondition(coverage.separate == 4, "CAD AAPL, VOO and both PLTR lots stay in their accounts: \(coverage.separate)")
+        let crossed = PositionsByStock.make(accounts: try accounts([[position("AAPL", "1")], [position("AAPL", "2", kind: "adr")]]),
+                                            directory: directory, mark: mark)
+        precondition(crossed.rows.isEmpty && crossed.separate == 2, "AAPL as the directory stock and as an ADR is ambiguous")
         let unparseable = try accounts([[position("AAPL", "1")], [position("AAPL", "2")]])
         precondition(PositionsByStock.make(accounts: unparseable, directory: directory, mark: mark).rows.first?.netShares == 3)
 
