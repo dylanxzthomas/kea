@@ -1396,7 +1396,7 @@ private struct SECListingReader: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         }
-        .canvasBackground().navigationTitle(listing.symbol).navigationBarTitleDisplayMode(.inline)
+        .overviewBackground().navigationTitle(listing.symbol).navigationBarTitleDisplayMode(.inline)
         .task(id: pass) {
             state = .loading
             do {
@@ -1670,7 +1670,13 @@ struct CompanyHub: View {
                         .padding(.top, 18)
                     } header: {
                         TextTabs(options: [(.overview, "Overview"), (.research, "Research"), (.financials, "Financials"), (.sources, "Sources")], selection: $tab)
-                            .background(Palette.canvas)
+                            .background {
+                                if tab == .overview {
+                                    OverviewBarBackground().padding(.horizontal, -20)
+                                } else {
+                                    Palette.canvas.padding(.horizontal, -20)
+                                }
+                            }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -1681,7 +1687,7 @@ struct CompanyHub: View {
                 proxy.scrollTo(ScrollTarget.identity, anchor: .top)
             }
         }
-        .canvasBackground()
+        .overviewBackground(tab == .overview)
         .navigationTitle(company.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { companySwitcher } }

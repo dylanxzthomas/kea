@@ -824,7 +824,7 @@ struct UpdatesUpcomingSection: View {
             companyButton(event.symbol) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(countdown.value).font(.system(size: featuredSize, weight: .light)).monospacedDigit()
+                        Text(countdown.value).font(.display(size: featuredSize, weight: .light)).monospacedDigit()
                             .foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
                         Text(countdown.unit).font(.footnote).foregroundStyle(Palette.muted)
                     }
@@ -853,7 +853,7 @@ struct UpdatesUpcomingSection: View {
                     VStack(spacing: 0) {
                         Text(event.date.formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.semibold))
                             .foregroundStyle(Palette.muted).textCase(.uppercase)
-                        Text(event.date.formatted(.dateTime.day())).font(.system(size: tileSize, weight: .light))
+                        Text(event.date.formatted(.dateTime.day())).font(.display(size: tileSize, weight: .light))
                             .monospacedDigit().foregroundStyle(Palette.ink)
                     }
                     .frame(minWidth: 44)

@@ -399,7 +399,7 @@ private struct MarketPriceChart: View {
         let text = MarketFormat.money(amount, currency: snapshot.currency)
         let parts = MarketFormat.splitFraction(text)
         return (Text(parts.whole).foregroundStyle(Palette.ink) + Text(parts.fraction).foregroundStyle(Palette.muted))
-            .font(.system(size: priceSize, weight: .light))
+            .font(.display(size: priceSize, weight: .light))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)

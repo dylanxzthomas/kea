@@ -10,6 +10,8 @@ Reference: https://www.cosmos.so/dylanszeto/finance-app . GPT directly inspected
 
 Use the finance board to guide new native Kea screens. In Portfolio, carry its large anchored numerals and quiet secondary text into the selected account’s value, then place the first actionable disclosure close to it. Keep the same Kea surfaces, typography and motion policy as the reader. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
 
+Portfolio and Company Overview use an ultramarine field with an ice-blue edge that blends into the reading canvas below the first screen. The two layers drift slowly behind stable figures and controls. The field holds still with Reduce Motion and stops updating outside the active screen. Detailed company tabs and original-source readers use the solid reading canvas. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
+
 ## Visual system
 
 | Role | Light | Dark |
@@ -23,7 +25,7 @@ Use the finance board to guide new native Kea screens. In Portfolio, carry its l
 
 The native launch screen fills the display with the ultramarine field and centers the ice-white mark while iOS starts Kea. Welcome uses the same artwork and leads to private research. Today shows a progress indicator when its feed is checking. Sources and figures use flat light or dark reading surfaces.
 
-Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available. Helvetica Neue display titles use Dynamic Type. Body copy stays in the native system font, and figures keep tabular digits and exact financial strings. Fine dividers separate sections, and controls maintain 44 pt targets.
+Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available. Geist Sans gives company names, section headings, tabs and key figures a consistent typeface. Large balances and chart prices use the Light cut, and headings use SemiBold or Bold. Display text scales with Dynamic Type, body text uses the native system font, and financial figures use tabular digits. Kea embeds four upright faces and their license. [Geist release](https://github.com/vercel/geist-font/releases/tag/v1.9.2)
 
 ## First-use and reading flow
 

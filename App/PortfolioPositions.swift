@@ -1576,9 +1576,10 @@ struct PortfolioHomeView: View {
                 }
                 .pickerStyle(.segmented).accessibilityIdentifier("portfolio.home.source")
                 .padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
-                .frame(maxWidth: .infinity).background(Palette.canvas)
+                .frame(maxWidth: .infinity).background { OverviewBarBackground() }
             }
         }
+        .overviewBackground()
         .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
@@ -1782,7 +1783,9 @@ struct PortfolioPositionsView: View {
             }.padding(20).readableWidth()
         }
         .id(isSample)
-        .canvasBackground()
+        .background {
+            if !embedded || addingListing != nil { Palette.canvas.ignoresSafeArea() }
+        }
         .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !embedded { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -2453,7 +2456,7 @@ private struct PortfolioHeadlineValue: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.subheadline).foregroundStyle(Palette.muted)
             FinancialNumberText(text: text, value: value, contextID: context)
-                .font(.display(.largeTitle, weight: .regular)).monospacedDigit()
+                .font(.display(.largeTitle, weight: .light)).monospacedDigit()
         }
     }
 }
@@ -2610,7 +2613,9 @@ private struct LinkedBrokerageAccounts: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20).readableWidth()
         }
-        .canvasBackground()
+        .background {
+            if !embedded { Palette.canvas.ignoresSafeArea() }
+        }
         .navigationTitle(sample != nil ? "Sample accounts" : embedded ? "Portfolio" : "Linked accounts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

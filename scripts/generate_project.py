@@ -45,12 +45,14 @@ privacy_ref = obj("privacy-manifest", "isa = PBXFileReference; lastKnownFileType
 privacy_build = obj("privacy-manifest-build", f"isa = PBXBuildFile; fileRef = {privacy_ref};")
 launch_ref = obj("launch-screen", 'isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>";')
 launch_build = obj("launch-screen-build", f"isa = PBXBuildFile; fileRef = {launch_ref};")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref])}; path = App; sourceTree = \"<group>\";")
+fonts_ref = obj("fonts", 'isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>";')
+fonts_build = obj("fonts-build", f"isa = PBXBuildFile; fileRef = {fonts_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({assets_build}, {privacy_build}, {launch_build},); runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build])}; runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []
@@ -100,7 +102,9 @@ info = {
     "CFBundleDisplayName": "Kea", "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-    "LSRequiresIPhoneOS": True, "UIBackgroundModes": ["audio"], "UILaunchStoryboardName": "LaunchScreen",
+    "LSRequiresIPhoneOS": True,
+    "UIAppFonts": [f"Fonts/Geist-{weight}.ttf" for weight in ("Light", "Regular", "SemiBold", "Bold")],
+    "UIBackgroundModes": ["audio"], "UILaunchStoryboardName": "LaunchScreen",
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],

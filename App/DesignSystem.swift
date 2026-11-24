@@ -63,12 +63,32 @@ extension Font {
         case .title: points = 28
         case .title2: points = 22
         case .title3: points = 20
+        case .subheadline: points = 15
         default: return .system(style).weight(weight)
         }
 
-        let name = weight == .bold ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium"
-        guard UIFont(name: name, size: points) != nil else { return .system(style).weight(weight) }
+        guard let name = displayFace(weight), UIFont(name: name, size: points) != nil else {
+            return .system(style).weight(weight)
+        }
         return .custom(name, size: points, relativeTo: style)
+    }
+
+    /// Use a size already scaled by the calling view's ScaledMetric.
+    static func display(size: CGFloat, weight: Font.Weight) -> Font {
+        guard let name = displayFace(weight), UIFont(name: name, size: size) != nil else {
+            return .system(size: size, weight: weight)
+        }
+        return .custom(name, fixedSize: size)
+    }
+
+    private static func displayFace(_ weight: Font.Weight) -> String? {
+        switch weight {
+        case .light: "Geist-Light"
+        case .regular: "Geist-Regular"
+        case .semibold: "Geist-SemiBold"
+        case .bold: "Geist-Bold"
+        default: nil
+        }
     }
     /// Retained name for the onboarding lane; now renders the sans display style (the serif
     /// direction was retired in COSMOS-02).
@@ -131,6 +151,63 @@ extension View {
     func surface(padding: CGFloat = 16, fill: Color = Palette.surface) -> some View { modifier(Surface(padding: padding, fill: fill)) }
     func readableWidth(_ max: CGFloat = 700) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
     func canvasBackground() -> some View { background(Palette.canvas.ignoresSafeArea()) }
+
+    func overviewBackground(_ enabled: Bool = true) -> some View {
+        background {
+            if enabled {
+                KeaOverviewBackdrop().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                Palette.canvas.ignoresSafeArea()
+            }
+        }
+    }
+}
+
+/// An ambient blue field for the first screen of an overview. It recedes into the reading canvas.
+private struct KeaOverviewBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+
+    private var moving: Bool { visible && scenePhase == .active && !reduceMotion }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                Palette.canvas
+                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !moving)) { tick in
+                    let phase = moving ? tick.date.timeIntervalSinceReferenceDate * (2 * Double.pi / 38) : 0
+                    let drift = sin(phase)
+                    let lift = cos(phase)
+                    let dark = scheme == .dark
+                    ZStack {
+                        RadialGradient(colors: [Color(hex: dark ? 0x2F45C9 : 0x536DE7).opacity(dark ? 0.50 : 0.24), .clear],
+                                       center: UnitPoint(x: 0.18 + drift * 0.07, y: 0.03 + lift * 0.05),
+                                       startRadius: 12, endRadius: proxy.size.width * 0.97)
+                        RadialGradient(colors: [Color(hex: dark ? 0x4A99ED : 0x6AB9ED).opacity(dark ? 0.30 : 0.24), .clear],
+                                       center: UnitPoint(x: 0.92 - drift * 0.08, y: 0.44 - lift * 0.06),
+                                       startRadius: 8, endRadius: proxy.size.width * 0.68)
+                    }
+                    .frame(height: min(470, proxy.size.height * 0.69))
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.36),
+                                                .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                }
+            }
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+    }
+}
+
+/// Keeps pinned overview controls legible while letting the surrounding color carry through.
+struct OverviewBarBackground: View {
+    var body: some View {
+        Rectangle().fill(.ultraThinMaterial)
+            .overlay(Palette.canvas.opacity(0.26))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 /// Fine full-width divider used between list rows.
@@ -421,7 +498,7 @@ struct TextTabs<Value: Hashable>: View {
                     } label: {
                         VStack(spacing: 8) {
                             Text(option.title)
-                                .font(.subheadline.weight(selected ? .semibold : .medium))
+                                .font(.display(.subheadline, weight: selected ? .semibold : .regular))
                                 .foregroundStyle(selected ? Palette.ink : Palette.muted)
                                 .fixedSize()
                             ZStack {
