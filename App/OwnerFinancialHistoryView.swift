@@ -1140,6 +1140,7 @@ private struct OwnerANTQuarterlyView: View {
             .chartYAxisLabel("Revenue, USD billions")
             .frame(height: 160)
             .accessibilityLabel("Quarterly revenue, \(reading.quarters.count) quarters")
+            .accessibilityIdentifier("financials.ant.revenueChart")
             Picker("Quarter", selection: Binding(get: { quarter.id }, set: { selected = $0 })) {
                 ForEach(reading.quarters.reversed()) { Text(ANTQuarterReading.label($0)).tag($0.id) }
             }
@@ -1164,7 +1165,6 @@ private struct OwnerANTQuarterlyView: View {
             }
         }
         .surface(padding: 14)
-        .accessibilityIdentifier("financials.ant.quarterly")
     }
 
     private func lineView(_ line: ANTQuarterReading.Line, quarter: OwnerProspectusFinancials.Quarter,

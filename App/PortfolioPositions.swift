@@ -804,6 +804,39 @@ struct PositionsByStock {
     }
 }
 
+/// USD stock exposure from fully priced, exact listings, netted within each ticker.
+struct LinkedStockExposure {
+    struct Holding: Identifiable {
+        let stock: PositionsByStock.Row
+        let value: Decimal
+        let weight: Decimal
+        var id: String { stock.id }
+    }
+
+    let holdings: [Holding]
+    let long: Decimal
+    let short: Decimal
+    let priced: Int
+    let known: Int
+
+    static func make(_ positions: PositionsByStock) -> Self? {
+        let priced = positions.rows.compactMap { row -> (stock: PositionsByStock.Row, value: Decimal)? in
+            guard let value = row.marketValue, !value.isNaN else { return nil }
+            return (row, value)
+        }
+        let long = priced.filter { $0.value > 0 }.map(\.value).reduce(0, +)
+        let short = priced.filter { $0.value < 0 }.map { abs($0.value) }.reduce(0, +)
+        let gross = long + short
+        guard !gross.isNaN, gross > 0 else { return nil }
+        let ordered = priced.filter { $0.value != 0 }.sorted {
+            if abs($0.value) != abs($1.value) { return abs($0.value) > abs($1.value) }
+            return $0.stock.ticker < $1.stock.ticker
+        }
+        return Self(holdings: ordered.map { .init(stock: $0.stock, value: $0.value, weight: abs($0.value) / gross) },
+                    long: long, short: short, priced: priced.count, known: positions.rows.count)
+    }
+}
+
 #if os(iOS)
 // BEGIN FOUNDATION PORTFOLIO CHANGES
 /// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
@@ -2316,8 +2349,12 @@ private struct LinkedBrokerageAccounts: View {
                 .accessibilityIdentifier("brokerage.calendar")
             }
             marketSummary(selected)
+            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            if let exposure = LinkedStockExposure.make(stockPositions) {
+                stockExposure(exposure, positions: stockPositions, accounts: selected)
+            }
             if scope == "all" && receipt.accounts.count > 1 {
-                positionsByStock(selected)
+                positionsByStock(stockPositions)
             }
             // Only the selected accounts' issuers, read on its own schedule apart from prices. Never for the sample.
             if sample == nil {
@@ -2507,9 +2544,50 @@ private struct LinkedBrokerageAccounts: View {
         LinkedPositionMark(position: position, quote: currentQuote(position))
     }
 
+    private func stockExposure(_ exposure: LinkedStockExposure, positions: PositionsByStock,
+                               accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        let unavailable = accounts.contains { $0.positions == nil || $0.unsupportedPositions > 0 } || positions.separate > 0
+        let scopeName = accounts.count == 1 ? accounts[0].name : "All accounts"
+        return NavigationLink {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SectionHeader(title: scopeName, detail: sample == nil ? "USD · priced stocks" : "Fictional sample · USD · priced stocks")
+                    LabeledContent("Long exposure", value: markAmount(exposure.long)).monospacedDigit()
+                    if exposure.short > 0 { LabeledContent("Short exposure", value: markAmount(exposure.short)).monospacedDigit() }
+                    Text("\(exposure.priced) of \(exposure.known) identified stocks fully priced. Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                    if unavailable {
+                        Text("Some holdings or accounts could not be included.").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    ForEach(exposure.holdings) { holding in
+                        VStack(alignment: .leading, spacing: 6) {
+                            stockTitle(holding.stock)
+                            let weight = holding.weight.formatted(.percent.precision(.fractionLength(1)))
+                            let side = holding.value < 0 ? "Short" : "Long"
+                            LabeledContent("\(side) · \(markAmount(abs(holding.value)))", value: weight).monospacedDigit()
+                            ProgressView(value: NSDecimalNumber(decimal: holding.weight).doubleValue)
+                                .tint(holding.value < 0 ? Palette.caution : Palette.focus)
+                                .accessibilityHidden(true)
+                            if let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
+                                Text("\(mark.feed) · \(mark.trade.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        Hairline()
+                    }
+                }
+                .padding(20).readableWidth()
+            }
+            .canvasBackground().navigationTitle("Stock exposure").navigationBarTitleDisplayMode(.inline)
+        } label: {
+            Label("Stock exposure", systemImage: "chart.bar.xaxis")
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("brokerage.exposure")
+    }
+
     /// One row per exact security across All accounts, from the reported shares and the prices already loaded.
-    @ViewBuilder private func positionsByStock(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
-        let summary = PositionsByStock.make(accounts: accounts, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+    @ViewBuilder private func positionsByStock(_ summary: PositionsByStock) -> some View {
         if !summary.rows.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Positions by stock", detail: sample == nil ? "Across all accounts" : "Fictional sample · across all accounts")

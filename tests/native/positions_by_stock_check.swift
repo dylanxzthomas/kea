@@ -54,12 +54,23 @@ import Foundation
         precondition(nvidia?.netShares == 22 && nvidia?.pricedLots == 0 && nvidia?.marketValue == nil, "no guessed price")
         precondition(summary.rows.map(\.ticker) == ["AAPL", "GOOGL", "GOOG", "NVDA"], "valued rows first, largest first: \(summary.rows.map(\.ticker))")
         precondition(summary.separate == 0)
+        let exposure = LinkedStockExposure.make(summary)!
+        precondition(exposure.priced == 3 && exposure.known == 4 && exposure.long == 2454 && exposure.short == 0)
+        precondition(exposure.holdings.map(\.stock.ticker) == ["AAPL", "GOOGL", "GOOG"])
+        precondition(exposure.holdings[0].weight == Decimal(1400) / 2454, "weights use only fully priced stocks")
+        let offsets = try accounts([[position("AAPL", "2"), position("GOOG", "-2")], [position("AAPL", "-1")]])
+        let coveredExposure = LinkedStockExposure.make(PositionsByStock.make(accounts: offsets, directory: directory, mark: mark))!
+        precondition(coveredExposure.long == 200 && coveredExposure.short == 300)
+        precondition(coveredExposure.holdings.map(\.weight) == [Decimal(string: "0.6")!, Decimal(string: "0.4")!])
+        let neutral = try accounts([[position("AAPL", "1")], [position("AAPL", "-1")]])
+        precondition(LinkedStockExposure.make(PositionsByStock.make(accounts: neutral, directory: directory, mark: mark)) == nil)
 
         // Partial prices: one lot without a valid price leaves the row without a total.
         let partial = PositionsByStock.make(accounts: first, directory: directory) { position in
             position.ticker == "AAPL" && position.quantity == "-5" ? nil : mark(position)
         }
         precondition(row(partial, "AAPL")?.pricedLots == 1 && row(partial, "AAPL")?.marketValue == nil, "priced in 1 of 2 accounts, no total")
+        precondition(LinkedStockExposure.make(partial)?.long == 1054 && LinkedStockExposure.make(partial)?.priced == 2)
 
         // Mixed currencies, funds and ambiguous instruments stay in their own accounts.
         let mixed = try accounts([

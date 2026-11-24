@@ -81,6 +81,7 @@ flowchart TD
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
+    LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
     AccountCalendar --> AccountDividends["Dividends · issuer-declared per-unit amounts and scheduled payment dates"]
     AccountCalendar --> Calendar
@@ -108,6 +109,7 @@ flowchart TD
     Compare --> Financials["Company Financials · metric, period and history range"]
     Compare --> CSV["Comparison CSV · exact values and source links"]
     Hub --> Financials
+    Financials --> Prospectus["Anthropic · original standalone quarters and separate audited annual revenue"]
     Hub --> RevenueMix["Overview · revenue breakdown by company business or category"]
     Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]
     Financials --> RevenueMix
