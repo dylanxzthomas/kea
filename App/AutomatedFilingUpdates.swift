@@ -45,6 +45,7 @@ struct AutomatedFilingUpdates: View {
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 56
 
     var focus: Focus? = nil
+    var issuerScope: Set<String>? = nil
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
@@ -79,8 +80,12 @@ struct AutomatedFilingUpdates: View {
                         .buttonStyle(SecondaryButtonStyle())
                 }
                 if focus == nil {
-                    monitorStatus(receipt)
-                    recentFilings(receipt, excluding: selected?.id)
+                    if issuerScope != nil && coveredIssuers(in: receipt).isEmpty {
+                        note("Choose All monitored, or open Followed stock filings below for the listings you follow.")
+                    } else {
+                        monitorStatus(receipt)
+                        recentFilings(receipt, excluding: selected?.id)
+                    }
                     coverage(receipt)
                 }
             } else {
@@ -112,12 +117,21 @@ struct AutomatedFilingUpdates: View {
 
     private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {
         if let focus { return receipt.filingUpdate(symbol: focus.symbol, eventID: focus.eventID, now: receiptReadAt) }
-        return receipt.lead(now: receiptReadAt)
+        return receipt.lead(now: receiptReadAt, matching: includes, allowingNotice: true)
+    }
+
+    private func includes(_ item: OwnerFilingWatch.Item) -> Bool {
+        FilingHero.includes(eventID: item.eventId, issuers: issuerScope)
+    }
+
+    private func coveredIssuers(in receipt: OwnerFilingWatch) -> [OwnerFilingWatch.Issuer] {
+        guard let issuerScope else { return receipt.issuers }
+        return receipt.issuers.filter { issuerScope.contains($0.cik) }
     }
 
     /// Problems with the check come before the featured change, so a stale figure is never read as current.
     @ViewBuilder private func monitorWarnings(_ receipt: OwnerFilingWatch) -> some View {
-        let unchecked = receipt.issuers.filter { $0.checkedAt == nil }.flatMap(\.symbols)
+        let unchecked = coveredIssuers(in: receipt).filter { $0.checkedAt == nil }.flatMap(\.symbols)
         if receipt.status == .checkFailed {
             NoticeView(text: "The last automatic SEC check could not finish.", symbol: "exclamationmark.triangle", tone: .caution)
         } else if receipt.status == .starting {
@@ -137,14 +151,17 @@ struct AutomatedFilingUpdates: View {
 
     /// The neutral state of the monitor, in one quiet line under the featured change.
     @ViewBuilder private func monitorStatus(_ receipt: OwnerFilingWatch) -> some View {
+        let issuers = coveredIssuers(in: receipt)
+        let hasFilings = receipt.items.contains(where: includes)
         let healthy = receipt.status != .checkFailed && receipt.status != .starting && !receipt.checkIsOverdue(at: receiptReadAt)
-            && !receipt.issuers.contains(where: { $0.checkedAt == nil })
+            && issuers.allSatisfy { $0.checkedAt != nil }
         let state: FilingHero.MonitorState = !healthy ? .other
             : phase == .loaded && receipt.latestCheckWasQuiet ? .quiet
-            : !receipt.items.isEmpty ? .other
-            : receipt.issuers.isEmpty ? .noCompanies
-            : receipt.issuers.contains(where: { $0.state == "baseline" }) ? .building : .noFilings
-        if let line = FilingHero.statusLine(state, lastChecked: receipt.lastCheckedAt.map(ownerClock)) {
+            : hasFilings ? .other
+            : issuers.isEmpty ? .noCompanies
+            : issuers.contains(where: { $0.state == "baseline" }) ? .building : .noFilings
+        let scopeClock = issuerScope == nil ? receipt.lastCheckedAt : oldestCheck(issuers)
+        if let line = FilingHero.statusLine(state, lastChecked: scopeClock.map(ownerClock)) {
             Label {
                 Text(line).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -154,6 +171,15 @@ struct AutomatedFilingUpdates: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("updates.automatic.status")
         }
+    }
+
+    private func oldestCheck(_ issuers: [OwnerFilingWatch.Issuer]) -> String? {
+        let checks = issuers.compactMap { issuer -> (raw: String, at: Date)? in
+            guard let raw = issuer.checkedAt, let at = OwnerFilingCheckValidator.timestamp(raw) else { return nil }
+            return (raw, at)
+        }
+        guard checks.count == issuers.count else { return nil }
+        return checks.min { $0.at < $1.at }?.raw
     }
 
     private func featuredBrief(_ item: OwnerFilingWatch.Item, figureRequest: AutomatedFilingFigure.Request?) -> some View {
@@ -398,7 +424,7 @@ struct AutomatedFilingUpdates: View {
     }
 
     @ViewBuilder private func recentFilings(_ receipt: OwnerFilingWatch, excluding featuredID: String?) -> some View {
-        let rows = receipt.items.filter { $0.id != featuredID }
+        let rows = receipt.items.filter { $0.id != featuredID && includes($0) }
         if !rows.isEmpty {
             SectionHeader(title: "Recent filings")
             ForEach(rows.prefix(showAllFilings ? rows.count : 4)) { item in
@@ -458,10 +484,11 @@ struct AutomatedFilingUpdates: View {
     }
 
     @ViewBuilder private func coverage(_ receipt: OwnerFilingWatch) -> some View {
-        if !receipt.issuers.isEmpty {
+        let issuers = coveredIssuers(in: receipt)
+        if !issuers.isEmpty {
             DisclosureGroup("Monitoring coverage") {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(receipt.issuers) { issuer in
+                    ForEach(issuers) { issuer in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(issuer.symbols.joined(separator: " · "))
                                 .font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -532,7 +559,7 @@ struct AutomatedFilingUpdates: View {
                 guard !Task.isCancelled, owner.sessionID == session else { return }
                 phase = .failed
             }
-            let inProgress = receipt?.items.contains { $0.status == .queued || $0.status == .running } == true
+            let inProgress = receipt?.items.contains { includes($0) && ($0.status == .queued || $0.status == .running) } == true
             do { try await Task.sleep(for: .seconds(inProgress ? 30 : 120)) }
             catch { return }
         }
@@ -556,6 +583,13 @@ struct AutomatedFilingUpdates: View {
 /// Which verified figure leads the featured change, and the monitor's one-line status. Pure, so it can be checked off-device.
 enum FilingHero {
     enum Kind: Equatable { case monthlyRevenue, briefComparison, reportedFigure, releaseRevenue, none }
+
+    static func includes(eventID: String, issuers: Set<String>?) -> Bool {
+        guard let issuers else { return true }
+        let fields = eventID.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[0] == "sec", !fields[2].isEmpty else { return false }
+        return issuers.contains(String(fields[1]))
+    }
 
     /// One focal figure. TSMC's monthly revenue is the filing's own number; a brief's checked comparison
     /// comes next, then the reported-revenue figure read for a brief without one, then the release's revenue.

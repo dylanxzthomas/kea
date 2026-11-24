@@ -7,6 +7,24 @@ struct UpdatesView: View {
     @State private var workspace: OwnerWorkspaceStart?
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
     @SceneStorage("kea.updates.section.v1") private var sectionRaw = UpdatesSection.now.rawValue
+    @SceneStorage("kea.updates.nowFilingScope.v1") private var filingScopeRaw = FilingScope.watchlist.rawValue
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+
+    private enum FilingScope: String, CaseIterable {
+        case watchlist = "My watchlist", monitored = "All monitored"
+    }
+
+    private struct FilingReadScope: Hashable {
+        let session: UUID
+        let issuers: Set<String>?
+    }
+
+    private var watchedIssuers: Set<String>? {
+        guard (FilingScope(rawValue: filingScopeRaw) ?? .watchlist) == .watchlist else { return nil }
+        let followed = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+        return Set(followed.map(\.cik).filter { !$0.isEmpty })
+    }
+
     private var section: Binding<UpdatesSection> {
         Binding(get: { UpdatesSection(rawValue: sectionRaw) ?? .now }, set: { sectionRaw = $0.rawValue })
     }
@@ -75,7 +93,7 @@ struct UpdatesView: View {
                         .accessibilityIdentifier("updates.followedListings")
                     }
                 }
-                if owner.isConnected {
+                if owner.isConnected && store.mode != .demo {
                     Hairline()
                     UpdatesPrivateBriefs(ledger: owner.returnLedger, companies: owner.priorityCompanies) { route in
                         workspace = OwnerWorkspaceStart(route: route)
@@ -86,7 +104,7 @@ struct UpdatesView: View {
                     researchSection
                 }
                 // The on-demand check stays available, below the automatic result it supplements.
-                if owner.connection == .connected {
+                if owner.connection == .connected && store.mode != .demo {
                     Hairline()
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Check SEC filings manually")
@@ -119,17 +137,39 @@ struct UpdatesView: View {
 
     private var filingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "What changed")
-            switch owner.connection {
-            case .connected:
-                AutomatedFilingUpdates(open: { workspace = OwnerWorkspaceStart(route: $0) })
-                    .id(owner.sessionID)
-            case .connecting, .disconnected, .failed:
-                UpdatesConnectionPrompt()
-                if owner.connection != .connecting {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { fallbacks }
-                        VStack(alignment: .leading, spacing: 10) { fallbacks }
+            if store.mode == .demo {
+                SectionHeader(title: "What changed")
+                Text("Upcoming has a sample earnings calendar to explore.").font(.footnote).foregroundStyle(Palette.muted)
+                Button("Explore sample calendar") { sectionRaw = UpdatesSection.upcoming.rawValue }
+                    .buttonStyle(SecondaryButtonStyle())
+            } else {
+                switch owner.connection {
+                case .connected:
+                    HStack {
+                        SectionHeader(title: "What changed")
+                        Picker("Filing scope", selection: $filingScopeRaw) {
+                            ForEach(FilingScope.allCases, id: \.rawValue) { scope in Text(scope.rawValue).tag(scope.rawValue) }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .accessibilityIdentifier("updates.filingScope")
+                    }
+                    let issuers = watchedIssuers
+                    if issuers?.isEmpty == true {
+                        Text("Follow a company to see its filings here.").font(.footnote).foregroundStyle(Palette.muted)
+                        Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        AutomatedFilingUpdates(issuerScope: issuers, open: { workspace = OwnerWorkspaceStart(route: $0) })
+                            .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
+                    }
+                case .connecting, .disconnected, .failed:
+                    SectionHeader(title: "What changed")
+                    UpdatesConnectionPrompt()
+                    if owner.connection != .connecting {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) { fallbacks }
+                            VStack(alignment: .leading, spacing: 10) { fallbacks }
+                        }
                     }
                 }
             }

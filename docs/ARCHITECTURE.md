@@ -163,7 +163,7 @@ flowchart TD
     Updates --> UpdatesNow["Now · what changed and alert tools"]
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
-    UpdatesNow --> ListedFilingFeed["Followed stock filings · recent originals and source check times"]
+    UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
     ListedFollow --> ListedFilingFeed
     UpdatesUpcoming --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]
     UpdatesUpcoming --> Evidence
@@ -226,7 +226,7 @@ flowchart TD
 | Filing monitor | SEC submissions for seven covered issuers, source documents, selected earnings figures and briefs | Periodic server job, retained receipts and private filing-watch endpoint. Eligible layouts include AMD annual, quarterly and earnings filings, and Broadcom quarterly and earnings filings |
 | Private watchlist and InvestorDigestView | Local company selection and ordering, retained events and publisher headlines by day, and links to original filings and articles | Device preferences, validated filing monitor receipts and issuer feeds. Filing and headline reads update independently. Server monitoring coverage is shown separately |
 | Company filing browser | Filter an issuer’s recent SEC filings by category or form, sort by date, and open the original document or filing index | Retained private monitor data and an explicit single-company SEC check |
-| UpdatesView and UpdatesUpcomingSection | Keep the tab's Now or Upcoming selection. Show followed firms’ latest retained releases and confirmed upcoming reports, with the original evidence and reminder routes | Local watchlist selection and window storage, existing private issuer calendars and filing-monitor receipts read independently. An unavailable calendar is visible alongside successfully read material |
+| UpdatesView and UpdatesUpcomingSection | Keep the tab's Now or Upcoming selection and the filing feed scope. Show followed firms’ latest retained releases and confirmed upcoming reports, with original evidence and reminder routes | Local watchlist selection resolves to exact SEC issuer IDs. Window storage remembers the filing scope. Private issuer calendars and filing-monitor receipts read independently. An unavailable calendar is visible alongside successfully read material |
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement dates, reported revenue and diluted EPS, and confirmed upcoming dates for covered, followed or held issuers | Filing monitor, archived SEC earnings exhibits, Financials receipts and `/owner/v1/reporting-calendar` with exact TSMC, Broadcom and AMD issuer dates. The named portfolio stays on the phone. |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
