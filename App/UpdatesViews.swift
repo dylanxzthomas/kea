@@ -6,7 +6,8 @@ struct UpdatesView: View {
     @EnvironmentObject private var router: AppRouter
     @State private var workspace: OwnerWorkspaceStart?
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
-    @SceneStorage("kea.updates.section.v1") private var sectionRaw = UpdatesSection.now.rawValue
+    /// App storage, so Today's "Upcoming reports" shortcut can open this tab on Upcoming.
+    @AppStorage(UpdatesSection.storageKey) private var sectionRaw = UpdatesSection.now.rawValue
     @SceneStorage("kea.updates.nowFilingScope.v1") private var filingScopeRaw = FilingScope.watchlist.rawValue
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
 
@@ -722,7 +723,10 @@ struct FollowedListingFilingsView: View {
 
 // MARK: - Now and Upcoming
 
-enum UpdatesSection: String { case now, upcoming }
+enum UpdatesSection: String {
+    case now, upcoming
+    static let storageKey = "kea.updates.section.v1"
+}
 
 /// Upcoming: confirmed reporting events for the companies the reader follows, then each one's latest
 /// verified release. Dates come only from the issuer calendars Kea checks (AMD, Broadcom, TSMC) and

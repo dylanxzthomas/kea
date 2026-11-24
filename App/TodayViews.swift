@@ -71,15 +71,9 @@ struct TodayView: View {
                     TodayHeader()
                         // Always present, so the read is tied to Today itself and not to the card it may show.
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
-                    Button {
-                        portfolioShown = true
-                    } label: {
-                        Label("Portfolio", systemImage: "chart.pie")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityIdentifier("today.portfolio")
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
+                    TodayGlanceStrip(showsWatchlistTools: showsWatchedCompanies, openPortfolio: { portfolioShown = true })
                     if !quotedWatchlist.isEmpty {
                         WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
                     }
@@ -315,15 +309,38 @@ private struct WatchlistMarketMoves: View {
                 active: scenePhase == .active, refresh: refresh)
     }
 
+    @AppStorage(WatchlistMarketLayout.storageKey) private var layoutRaw = WatchlistMarketLayout.tiles.rawValue
+    private var layout: Binding<WatchlistMarketLayout> {
+        Binding(get: { WatchlistMarketLayout(rawValue: layoutRaw) ?? .tiles }, set: { layoutRaw = $0.rawValue })
+    }
+
     private var ranked: [MarketSnapshot] {
         guard let state, state.request == request else { return [] }
         return WatchlistMarketRanking.movers(state.quotes)
     }
 
+    private var heatmap: WatchlistHeatmap.Map? {
+        guard let state, state.request == request else { return nil }
+        let map = WatchlistHeatmap.map(quotes: state.quotes, companies: companies.map { ($0.symbol, $0.displayName) })
+        return map.tiles.isEmpty ? nil : map
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !ranked.isEmpty {
-                SectionHeader(title: sample ? "Sample market moves" : "Watchlist market moves", detail: "Since previous close")
+            if !ranked.isEmpty, let heatmap {
+                SectionHeader(title: sample ? "Sample market moves" : "Market moves", detail: "Since previous close")
+                WatchlistLayoutToggle(selection: layout)
+                if layout.wrappedValue == .tiles {
+                    WatchlistHeatmapGrid(map: heatmap) { router.push(.company($0), in: .today) }
+                } else {
+                    rankedRows
+                }
+            }
+        }
+        .task(id: request) { await load(request) }
+    }
+
+    @ViewBuilder private var rankedRows: some View {
                 ForEach(ranked, id: \.ticker) { quote in
                     if let company = companies.first(where: { $0.symbol == quote.ticker }),
                        let change = quote.changePercent?.value, let trade = quote.asOfText, let feed = quote.feed {
@@ -335,17 +352,14 @@ private struct WatchlistMarketMoves: View {
                                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                                 }
                                 Spacer(minLength: 8)
-                                Text(change.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
-                                    .font(.kea(.headline)).monospacedDigit().foregroundStyle(change >= 0 ? Palette.focus : Palette.caution)
+                                KeaChangePill(change: change,
+                                              text: change.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
                         Hairline()
                     }
                 }
-            }
-        }
-        .task(id: request) { await load(request) }
     }
 
     @MainActor private func load(_ key: Request) async {
@@ -362,6 +376,57 @@ private struct WatchlistMarketMoves: View {
                 try await Task.sleep(for: .seconds(30))
             } catch { return }
         }
+    }
+}
+
+/// Shortcuts after the lead change (the reference home's small glance cards): Portfolio, the watchlist
+/// digest and upcoming reports. Each opens an existing screen; none shows a figure of its own.
+private struct TodayGlanceStrip: View {
+    let showsWatchlistTools: Bool
+    let openPortfolio: () -> Void
+    @EnvironmentObject private var router: AppRouter
+    @AppStorage(UpdatesSection.storageKey) private var updatesSection = UpdatesSection.now.rawValue
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                glance("Portfolio", detail: "Holdings and value", symbol: "chart.pie", id: "today.portfolio", action: openPortfolio)
+                if showsWatchlistTools {
+                    glance("Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle", id: "today.watchlistDigest") {
+                        router.updates = [.investorDigest]
+                        router.show(.updates)
+                    }
+                }
+                glance("Upcoming reports", detail: "Confirmed dates and reminders", symbol: "calendar", id: "today.upcoming") {
+                    updatesSection = UpdatesSection.upcoming.rawValue
+                    router.updates = []
+                    router.show(.updates)
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private func glance(_ title: String, detail: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.focus)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(width: 150, alignment: .leading)
+            .padding(14)
+            .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface) }
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.raised, lineWidth: 1) }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -392,6 +457,7 @@ private struct TodayRevenueRow: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
     let watch: OwnerFilingWatch?
     let refresh: Int
@@ -402,26 +468,39 @@ private struct TodayRevenueRow: View {
         let revenue = WatchlistRevenue.latest(for: company, filed: filed, watch: watch, now: Date())
         VStack(alignment: .leading, spacing: 0) {
             Button { router.push(.company(company.symbol)) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                // Name and what the figure covers on the left; the filed figure and its labeled change on the right.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                          : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                layout {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(company.displayName).font(.kea(.subheadline, weight: .semibold))
-                        Spacer()
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
-                    }
-                    if let revenue {
-                        Text(revenue.displayAmount(locale: locale)).font(.kea(.headline)).monospacedDigit()
-                        if let change = revenue.change {
-                            let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                            Text("\(percent) year over year").font(.kea(.footnote)).monospacedDigit()
+                        if let revenue {
+                            Text("Revenue · \(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        } else if attempted {
+                            Text("Revenue unavailable").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
-                        Text("\(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    } else if attempted {
-                        Text("Revenue unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    if let revenue {
+                        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
+                            Text(revenue.displayAmount(locale: locale)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                            if let change = revenue.change {
+                                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                                KeaChangePill(change: change, text: "\(percent) YoY")
+                                    .accessibilityLabel("\(percent) year over year")
+                            }
+                        }
+                    }
+                    if !typeSize.isAccessibilitySize {
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.faint)
+                            .accessibilityHidden(true)
                     }
                 }
                 .foregroundStyle(Palette.ink)
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -617,7 +696,7 @@ private struct TodayFilingSection: View {
         if let first = filings.first, first.isCurrent(connected: owner.isConnected, session: owner.sessionID) {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: "What changed")
-                TodayFilingCard(filing: first, briefTitle: briefTitle(first), notRefreshed: notRefreshed) {
+                TodayFilingCard(filing: first, briefTitle: briefTitle(first), notRefreshed: notRefreshed, hero: true) {
                     open(first)
                 }
                 ForEach(filings.dropFirst(), id: \.item.id) { filing in
@@ -625,14 +704,6 @@ private struct TodayFilingSection: View {
                         open(filing)
                     }
                 }
-                Button {
-                    router.updates = [.investorDigest]
-                    router.show(.updates)
-                } label: {
-                    Label("Watchlist digest", systemImage: "list.bullet.rectangle")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("today.watchlistDigest")
             }
             .transition(.opacity)
         }
@@ -663,7 +734,10 @@ struct TodayFilingCard: View {
     var compact = false
     var eyebrow = "Watchlist filing"
     var featured = false
+    /// Today's lead: the brand field and one large Light focal figure. Same content, routes and label.
+    var hero = false
     let open: () -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 52
 
     private struct Reported {
         let text: String
@@ -727,8 +801,68 @@ struct TodayFilingCard: View {
     }
 
     var body: some View {
+        if hero { heroBody } else { cardBody }
+    }
+
+    private var spokenLabel: String {
+        [eyebrow, title, reported?.spoken, detail, showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
+            .compactMap { $0 }.joined(separator: ". ")
+    }
+
+    /// The lead change on the brand field: kicker, headline, one focal figure, then the filing identity.
+    private var heroBody: some View {
         let reported = reported
-        Button(action: open) {
+        return Button(action: open) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(eyebrow) · \(item.symbol)")
+                        .font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.focus)
+                        .accessibilityHidden(true)
+                }
+                Text(title).font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if let reported {
+                    VStack(alignment: .leading, spacing: 2) {
+                        FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
+                            .font(.display(size: heroSize, weight: .light)).foregroundStyle(Palette.ink)
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                        Text(reported.caption).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if showsBriefTitle {
+                    Label("AI-generated brief · review not verified", systemImage: "sparkles")
+                        .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                } else if reported != nil {
+                    Label("Reported in the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
+                        .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                }
+                if let stale {
+                    Text(stale).font(.kea(.caption)).foregroundStyle(Palette.caution).monospacedDigit()
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .keaFluidField()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityHint("Opens this filing in Updates")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("today.latestFiling")
+    }
+
+    private var cardBody: some View {
+        let reported = reported
+        return Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
                 // Decorative mark at a fixed size, so it never outgrows its circle at accessibility sizes.
                 Image(systemName: featured && reported != nil ? "chart.line.uptrend.xyaxis" : "bell")
@@ -776,9 +910,7 @@ struct TodayFilingCard: View {
         .buttonStyle(.plain)
         // One element on the button itself: the whole card reads and activates as a single control.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([eyebrow, title, reported?.spoken, detail,
-                             showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
-            .compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel(spokenLabel)
         .accessibilityHint("Opens this filing in Updates")
         // A replaced element does not inherit the button's role.
         .accessibilityAddTraits(.isButton)
@@ -790,7 +922,7 @@ struct TodayFilingCard: View {
     @ViewBuilder private func figure(_ reported: Reported) -> some View {
         // First display is the final exact string; only a same-filing, same-period change animates.
         FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
-            .font(featured ? .display(.title2, weight: .regular) : .subheadline.weight(.semibold))
+            .font(featured ? .display(.title2, weight: .regular) : .kea(.subheadline, weight: .semibold))
             .foregroundStyle(Palette.ink)
         Text(reported.caption).font(.kea(.caption)).foregroundStyle(Palette.muted)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)

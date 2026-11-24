@@ -1,0 +1,13 @@
+# Claude leads Kea’s Today watchlist design
+
+Dylan has asked Claude to lead native design and UX. This is an implementation task in `claude/kea-today-watchlist-design-109`, based on your full Geist typography at `84fb1d7`. Use Opus and included allowance. Root is integrating fonts, testing the combined app and implementing SEC financials and comparisons. Take ownership of Today’s visual hierarchy and watchlist interaction in `App/TodayViews.swift`, `App/PrivateWatchlistViews.swift` and directly related native view components.
+
+Review the Cosmos finance board and the 20 Robinhood screenshots previously supplied by Dylan. Both screenshot sets are under `/tmp/codex-remote-attachments/01a1f4b2-0696-7391-8a87-8ad7d55217f3/`. Use the composition and interaction patterns as evidence. Keep Kea’s original interface, color system, iconography and text. Treat account values in the references as private and do not reproduce them. Consult the existing `research/reference-apps/robinhood-seeking-alpha-kea-2026-11-23.md` audit, and use REA where inspecting public runtime behavior answers a concrete design question.
+
+## Outcome
+
+Opening Today should make it immediately apparent what changed for the companies the reader follows and where to tap next. Choose a clear hierarchy for one lead disclosure and a compact scan of followed names, ticker, verified price or filed figure, the exact change and what period it covers. Provide direct access to companies and to the supporting source. Keep Edit and the established sorting behavior easy to discover. Named watchlists and new provider wiring are lower priority.
+
+Apply Geist Sans and Geist Mono throughout. Use one restrained Cosmos-inspired ultramarine-to-cyan feature field and a single large Light focal figure where the data supports it. Keep reading rows crisp. Choose the motion and grouping that make the screen feel fast without hiding evidence. Quotes, charts and price direction need actual data or a clearly labeled sample. When a provider is absent, keep useful filing facts and readable navigation visible. Preserve exact issuer identity, sort semantics, position after return, source routes, light and dark appearance and Reduce Motion.
+
+Make the actual SwiftUI changes and verify a connected and an unavailable-data path, plus a company/source round trip. A simulator pass and one small screenshot per main state are useful when disk and simulator are available. Report any limits and commit the scoped work with your reference decisions and test evidence. Keep publication, device install, paid calls and provider configuration out of this pass. Send the branch, commit and result note to root for integration.
