@@ -35,7 +35,7 @@ The implemented column describes the current development checkout. Device and se
 | Private native research | Company research, source-backed briefs, typed comparisons, financials, earnings records, evidence sheets and exact-version save/resume | The five priority tickers have original-source briefs and company pages. Available periods and source types are shown in each reader. |
 | Private assistant | Authenticated capability, question, research and job endpoints, connected to native filing actions and question sheets | The installed pilot demonstrated a cited question and exact saved brief recovery. Questions use the acquired source excerpts. |
 | Source-to-brief pipeline | Exact SEC metadata, bounded primary/exhibit acquisition, provenance, model synthesis, deterministic validation and private projection | Optional curated layouts can select complete bounded passages without old character offsets. Unknown layouts refuse selection. Current live coverage is recorded in BUILD-STATUS, not inferred from a registry entry or passing fixture. |
-| Return continuity | Original saved snapshots, local origin and version read markers, opt-in local filing notifications and reporting reminders | Filing alerts read retained watches on foreground checks. Cloud sync and remote push delivery remain separate development work. |
+| Return continuity | Original saved snapshots, local origin and version read markers, opt-in local filing notifications and reporting reminders | Filing alerts read retained watches in the foreground and can request a background refresh while the private connection is active. Recent notifications link to the exact document. Cloud sync and remote push delivery remain separate development work. |
 | Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 19 installed and launched on the pilot iPhone | Individual simulator and live-provider checks are tracked separately. The development profile expires November 27, 2026. |
 | Verification | Offline contracts/state tests, actual source/model evaluations and macOS native HTTP round trips | Each proves its own scope. Generic builds and transport tests do not establish physical-device gestures, broad investment quality, retention or payment. |
 | Broader connectors | SEC submissions/EDGAR, selected issuer feeds and earnings documents, and configured OpenAI Responses are in the private pipeline | The quote and read-only brokerage interfaces need their provider configurations. Independent news, broad transcript access and licensed analyst data need their own sources. |
@@ -121,6 +121,8 @@ flowchart TD
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
+    Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
+    MiniPlayer --> Evidence
     Audio --> AudioCalendar["Optional upcoming reports · selected holdings and original calendars"]
     Digest --> Audio
     Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
@@ -204,7 +206,11 @@ flowchart TD
     Calendar --> IssuerEvents["Published investor events · exact title, time and original issuer page"]
     ReportingReminder --> ReportingEvent["Exact reporting event · issuer schedule and research"]
     ReportingEvent --> Research
-    News --> FilingAlert["Opt-in filing notifications · new followed disclosures on foreground check"]
+    News --> FilingAlert["Opt-in filing notifications · new followed disclosures"]
+    UpdatesNow --> FilingAlertHistory["Filing notifications · recent items scheduled on this device"]
+    FilingAlert --> FilingAlertHistory
+    FilingAlertHistory --> FilingUpdate
+    FilingAlertHistory --> ListedFilingNotice
     ListedFilingFeed --> FilingAlert
     FilingAlert --> FilingUpdate
     FilingAlert --> ListedFilingNotice["Exact followed listing and SEC accession · original filing"]
@@ -263,7 +269,7 @@ flowchart TD
 | Companies and ResearchAPI | Browse exact listings and follow from the company page. Connected Follow shares the Today selection. The separate reader batches larger feed requests within eight tickers and groups share classes before sending | Bundled and private company directories, local selection, and account-free reader GETs |
 | EarningsCalendarView | Published earnings releases, statement dates, reported revenue and diluted EPS, and confirmed upcoming dates for covered, followed or held issuers | Filing monitor, archived SEC earnings exhibits, Financials receipts and `/owner/v1/reporting-calendar` with exact TSMC, Broadcom and AMD issuer dates. The named portfolio stays on the phone. |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open its exact symbol and event from a notification response | iOS pending notifications. TSMC’s monthly releases and Broadcom’s next earnings call use the same reminder path |
-| FilingAlertDelivery and ReportingNotificationDelegate | Track eligible filing IDs across the monitored watchlist and individually followed listings. Deliver new qualifying filings on a verified foreground read after opt-in | Local preferences, a saved record per private origin and iOS notifications. The original listing notification retains its issuer, exchange, accession and SEC document |
+| FilingAlertDelivery and ReportingNotificationDelegate | Track eligible filing IDs across the monitored watchlist and individually followed listings. Deliver new qualifying filings after opt-in and show device scheduling history, from verified foreground reads or an iOS-granted refresh | Local preferences, a saved record per private origin and iOS notifications. The original listing notification retains its issuer, exchange, accession and SEC document |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | Screener scope | Apply existing presets and saved criteria to all covered, followed or portfolio listings | Local preferences for the selected scope, exact private watchlist identities and local portfolio ticker membership. The screener filters existing comparison data |
 | ReportedStockScreenView | Rank recent company fundamentals and optionally choose a verified SEC industry. Open an individual result and its original filing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from SQLite. `/owner/v1/screen-industries` reads the dated issuer classification index for archived current listings |
@@ -401,7 +407,7 @@ During the target pilot, use one worker with concurrency one. A persistent per-p
 
 The private Mac service checks the configured research issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. An independent listing watch stores up to 20 explicitly selected ticker, issuer and venue identities. It checks one due follow per minute at most and retains verified original filings across outages. The listing watch itself submits no generation jobs. The public feed refreshes independently.
 
-News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Filing notifications use the device’s permission and the reader's selected filing types. After opt-in, Kea reads both retained watch receipts on opening or returning to the foreground. The first verified check for each newly followed issuer or exact listing establishes a quiet baseline. The shared record keys filings by SEC issuer and accession and keeps track of filings seen while a topic is off. Daily delivery while Kea is closed needs remote push infrastructure.
+News & alerts saves in-app rules by followed company or topic and matches them to retained disclosures. Matches lead to the original filing or the exact Kea brief when available. Filing notifications use the device’s permission and the reader's selected filing types. After opt-in, Kea reads both retained watch receipts on opening or returning to the foreground. With an active in-memory connection, the app may repeat those same reads when iOS grants a background refresh. The history uses entries accepted for scheduling by iOS. The first verified check for each newly followed issuer or exact listing establishes a quiet baseline. The shared record keys filings by SEC issuer and accession and keeps track of filings seen while a topic is off. Delivery on a fixed cadence or after a cold launch without an active connection needs a different delivery path.
 
 Model/provider keys stay server-side and are explicitly configured. No model identifier or paid data subscription is guessed from a developer's machine. Bound each call and each day's total spend; unknown timeout charges remain reserved until reconciled. Cost, latency, extraction/validation failures, oldest queued job and last successful source checks are operational measurements, not promotional quality scores.
 

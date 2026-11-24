@@ -76,6 +76,11 @@ struct UpdatesView: View {
                     MarketNewsEntry()
                     Hairline()
                     updateTool("Price alerts", detail: "Set and check share-price thresholds", route: .priceAlerts(symbol: nil))
+                    if store.mode != .demo {
+                        Hairline()
+                        updateTool("Filing notifications", detail: "Recent SEC alerts for your followed companies", route: .filingNotifications)
+                            .accessibilityIdentifier("updates.filingNotifications")
+                    }
                     if owner.isConnected && store.mode != .demo {
                         Hairline()
                         NavigationLink { FollowedListingFilingsView() } label: {

@@ -613,6 +613,25 @@ import MediaPlayer
 
     func isCurrent(_ key: String) -> Bool { self.key == key && state != .idle }
 
+    var playbackTitle: String { script?.isSample == true ? "Sample briefing" : "Kea briefing" }
+
+    var playbackAction: String {
+        switch state {
+        case .speaking: "Pause briefing"
+        case .paused: "Resume briefing"
+        case .finished, .idle: "Play briefing"
+        }
+    }
+
+    func togglePlayback() {
+        switch state {
+        case .speaking: pause()
+        case .paused: resume()
+        case .finished, .idle:
+            if let script, let key { play(script, key: key) }
+        }
+    }
+
     /// Explicit Play only. Replaces anything already speaking.
     func play(_ script: DigestBriefingScript, key: String) {
         stop()
@@ -657,11 +676,6 @@ import MediaPlayer
         state = .idle
         clearRemoteControls()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    /// Stops speech that belongs to another scope or day.
-    func stop(unless key: String) {
-        if self.key != nil, self.key != key { stop() }
     }
 
     private func activate() -> Bool {
@@ -749,6 +763,128 @@ import MediaPlayer
             self.currentSegment = nil
             self.clearRemoteControls()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+}
+
+private struct BriefingTranscript: View {
+    let script: DigestBriefingScript
+    let currentSegment: String?
+
+    var body: some View {
+        ForEach(script.segments) { segment in
+            VStack(alignment: .leading, spacing: 4) {
+                Text(segment.text).font(.kea(.footnote, weight: currentSegment == segment.id ? .semibold : .regular))
+                    .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                if let url = segment.source {
+                    if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") {
+                        CompactSECFilingLink(title: "Original SEC filing", url: url)
+                    } else if segment.id.hasPrefix("upcoming:") {
+                        SafariLinkButton(title: "Original issuer schedule", url: url, prominent: false)
+                    } else {
+                        Link("Read issuer update", destination: url).font(.kea(.footnote))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(segment.id)
+        }
+    }
+}
+
+struct BriefingMiniPlayer: View {
+    @ObservedObject var speech: DigestSpeechSession
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: open) {
+                Label(speech.playbackTitle, systemImage: "waveform")
+                    .font(.kea(.subheadline, weight: .semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("briefing.mini.open")
+
+            Button(action: speech.togglePlayback) {
+                Image(systemName: speech.state == .speaking ? "pause.fill" : "play.fill")
+                    .font(.kea(.headline))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(speech.playbackAction)
+            .accessibilityIdentifier("briefing.mini.playback")
+        }
+        .padding(.horizontal, 16)
+        .foregroundStyle(Palette.ink)
+        .buttonStyle(.plain)
+    }
+}
+
+struct BriefingBarBackport<Bar: View>: ViewModifier {
+    let shown: Bool
+    let bar: Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if shown {
+                    bar.padding(.vertical, 4)
+                        .background(Palette.raised)
+                        .overlay(alignment: .top) { Hairline() }
+                }
+            }
+        }
+    }
+}
+
+struct PlayingBriefingView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var speech: DigestSpeechSession
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let script = speech.script {
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(ResearchDate.display(script.day))
+                                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                            Text("\(script.itemCount) \(script.itemCount == 1 ? "item" : "items")")
+                                .font(.display(.largeTitle, weight: .light)).foregroundStyle(Palette.ink)
+                            HStack(spacing: 16) {
+                                Button(speech.playbackAction, action: speech.togglePlayback)
+                                    .buttonStyle(PrimaryButtonStyle())
+                                Button("Stop briefing", role: .destructive) {
+                                    speech.stop()
+                                    dismiss()
+                                }
+                                    .buttonStyle(SecondaryButtonStyle())
+                            }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .keaFluidField()
+
+                        if let problem = speech.problem {
+                            Text(problem).font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                        }
+                        SectionHeader(title: "Transcript")
+                        BriefingTranscript(script: script, currentSegment: speech.currentSegment)
+                    }
+                    .padding(20).readableWidth()
+                }
+            }
+            .canvasBackground()
+            .navigationTitle(speech.playbackTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+            .onChange(of: speech.key) { _, key in if key == nil { dismiss() } }
         }
     }
 }
@@ -1092,10 +1228,9 @@ struct InvestorDigestView: View {
             else { calendarRead = nil }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
-        // Speech belongs to one scope and day: changing either stops it, and it never restarts by itself.
-        .onChange(of: speechKey) { _, key in speech.stop(unless: key) }
-        .onAppear { speech.stop(unless: speechKey) }
-        .onDisappear { speech.stop() }
+        .onChange(of: speechKey) { previous, _ in
+            if speech.isCurrent(previous) { speech.stop() }
+        }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
     }
 
@@ -1223,18 +1358,7 @@ struct InvestorDigestView: View {
                 if let problem = speech.problem { Text(problem).font(.kea(.footnote)).foregroundStyle(Palette.caution) }
                 DisclosureGroup("Transcript") {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(script.segments) { segment in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(segment.text).font(.kea(.footnote))
-                                    .fontWeight(live && speech.currentSegment == segment.id ? .semibold : .regular)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                if let url = segment.source {
-                                    if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
-                                    else if segment.id.hasPrefix("upcoming:") { SafariLinkButton(title: "Original issuer schedule", url: url, prominent: false) }
-                                    else { Link("Read issuer update", destination: url).font(.kea(.footnote)) }
-                                }
-                            }
-                        }
+                        BriefingTranscript(script: script, currentSegment: live ? speech.currentSegment : nil)
                     }
                     .padding(.top, 6)
                 }

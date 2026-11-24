@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import BackgroundTasks
 
 @main
 struct KeaApp: App {
@@ -10,6 +11,7 @@ struct KeaApp: App {
     @ObservedObject private var filingAlerts = FilingAlertStore.shared
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
+    private static let filingRefreshID = "com.dylanszeto.kea.filing-refresh"
 
     init() { KeaChrome.applyTypography() }
 
@@ -41,6 +43,62 @@ struct KeaApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
             else { ownerStore.refreshAccess() }
+            if phase == .background { Task { await scheduleFilingRefresh() } }
+        }
+        .onChange(of: filingRefreshEnabled) { _, enabled in
+            if !enabled { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.filingRefreshID) }
+        }
+        .backgroundTask(.appRefresh(Self.filingRefreshID)) {
+            await checkFilingsInBackground()
+        }
+    }
+
+    private var filingRefreshEnabled: Bool {
+        filingAlerts.enabled && !filingAlerts.topics.isEmpty && ownerStore.isConnected
+            && store.onboardingComplete && store.mode != .demo
+    }
+
+    @MainActor private func scheduleFilingRefresh(keepPending: Bool = true) async {
+        guard filingRefreshEnabled, UIApplication.shared.backgroundRefreshStatus == .available else { return }
+        let scheduler = BGTaskScheduler.shared
+        if keepPending {
+            let pending = await scheduler.pendingTaskRequests()
+            if pending.contains(where: { $0.identifier == Self.filingRefreshID }) { return }
+        }
+        guard !Task.isCancelled, filingRefreshEnabled else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.filingRefreshID)
+        request.earliestBeginDate = .now.addingTimeInterval(30 * 60)
+        if #available(iOS 27, *) { try? await scheduler.submitTaskRequest(request) }
+        else { try? scheduler.submit(request) }
+        if !filingRefreshEnabled { scheduler.cancel(taskRequestWithIdentifier: Self.filingRefreshID) }
+    }
+
+    @MainActor private final class BackgroundCheck {
+        var cancelled = false
+    }
+
+    @MainActor private func checkFilingsInBackground() async {
+        guard filingRefreshEnabled, UIApplication.shared.applicationState != .active,
+              let scope = Self.alertScope(owner: ownerStore, reader: store, foregroundOnly: false) else { return }
+        let session = ownerStore.sessionID
+        let check = BackgroundCheck()
+        let isCurrent: () -> Bool = {
+            !check.cancelled && filingRefreshEnabled && ownerStore.sessionID == session
+                && UIApplication.shared.applicationState != .active
+                && Self.alertScope(owner: ownerStore, reader: store, foregroundOnly: false) == scope
+        }
+        await withTaskCancellationHandler {
+            await filingAlerts.refresh()
+            guard !Task.isCancelled, isCurrent(), filingAlerts.authorization == .allowed else { return }
+            Task { await scheduleFilingRefresh(keepPending: false) }
+            async let monitored = try? ownerStore.readFilingWatch()
+            async let listed = try? ownerStore.readListingWatch()
+            let (current, wider) = await (monitored, listed)
+            guard !Task.isCancelled, isCurrent() else { return }
+            if let current { await filingAlerts.observe(current, scope: scope, isCurrent: isCurrent) }
+            if let wider { await filingAlerts.observeListed(wider, scope: scope, isCurrent: isCurrent) }
+        } onCancel: {
+            Task { @MainActor in check.cancelled = true }
         }
     }
 
@@ -72,8 +130,8 @@ struct KeaApp: App {
         }
     }
 
-    private static func alertScope(owner: OwnerResearchStore, reader: ResearchStore) -> FilingAlert.Scope? {
-        guard UIApplication.shared.applicationState == .active else { return nil }
+    private static func alertScope(owner: OwnerResearchStore, reader: ResearchStore, foregroundOnly: Bool = true) -> FilingAlert.Scope? {
+        guard !foregroundOnly || UIApplication.shared.applicationState == .active else { return nil }
         let watchlist = UserDefaults.standard.data(forKey: PrivateWatchlistSelection.storageKey) ?? Data()
         let followed = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
         return FilingAlert.Scope.make(origin: owner.returnOrigin, connected: owner.isConnected,
@@ -135,6 +193,7 @@ enum Route: Hashable, Codable {
     case reportingEvent(symbol: String, eventID: String)
     case filingUpdate(symbol: String, eventID: String)
     case listedFilingNotice(FilingAlert.ListedReport)
+    case filingNotifications
     case investorDigest
     case priceAlerts(symbol: String?)
     case companyNotebook(symbol: String)
@@ -228,10 +287,13 @@ final class AppRouter: ObservableObject {
 
 struct ResearchRootView: View {
     @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var reportingNotifications: ReportingNotificationDelegate
     @SceneStorage("research.navigation") private var navigationData: Data?
     @State private var restored = false
+    @State private var showPlayingBriefing = false
+    @ObservedObject private var speech = DigestSpeechSession.shared
 
     var body: some View {
         Group {
@@ -247,7 +309,13 @@ struct ResearchRootView: View {
             openReportingReminder()
         }
         .onChange(of: reportingNotifications.pendingRoute) { _, _ in openReportingReminder() }
-        .onChange(of: store.onboardingComplete) { _, _ in openReportingReminder() }
+        .onChange(of: store.onboardingComplete) { _, complete in
+            if !complete && speech.script != nil { speech.stop() }
+            openReportingReminder()
+        }
+        .onChange(of: owner.sessionID) { _, _ in if speech.script != nil { speech.stop() } }
+        .onChange(of: store.mode) { _, _ in if speech.script != nil { speech.stop() } }
+        .sheet(isPresented: $showPlayingBriefing) { PlayingBriefingView(speech: speech) }
         .onChange(of: router.portfolio) { _, _ in persistNavigation() }
         .onChange(of: router.today) { _, _ in persistNavigation() }
         .onChange(of: router.companies) { _, _ in persistNavigation() }
@@ -256,39 +324,56 @@ struct ResearchRootView: View {
         .onChange(of: router.tab) { _, _ in persistNavigation() }
     }
 
-    private var tabs: some View {
+    @ViewBuilder private var tabs: some View {
+        if #available(iOS 26.1, *) {
+            tabStacks.tabViewBottomAccessory(isEnabled: speech.script != nil) { briefingBar }
+        } else {
+            tabStacks
+        }
+    }
+
+    private var tabStacks: some View {
         TabView(selection: $router.tab) {
             NavigationStack(path: $router.portfolio) {
                 PortfolioHomeView().withRouteDestinations(in: .portfolio)
             }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Portfolio", systemImage: "chart.pie") }
             .tag(AppTab.portfolio)
 
             NavigationStack(path: $router.today) {
                 TodayView().withRouteDestinations(in: .today)
             }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Today", systemImage: "newspaper") }
             .tag(AppTab.today)
 
             NavigationStack(path: $router.companies) {
                 CompaniesView().withRouteDestinations(in: .companies)
             }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Companies", systemImage: "list.bullet") }
             .tag(AppTab.companies)
 
             NavigationStack(path: $router.updates) {
                 UpdatesView().withRouteDestinations(in: .updates)
             }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Updates", systemImage: "bell") }
             .tag(AppTab.updates)
 
             NavigationStack(path: $router.saved) {
                 SavedView().withRouteDestinations(in: .saved)
             }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Saved", systemImage: "bookmark") }
             .badge(store.saved.count)
             .tag(AppTab.saved)
         }
+    }
+
+    private var briefingBar: some View {
+        BriefingMiniPlayer(speech: speech) { showPlayingBriefing = true }
     }
 
     private func restoreNavigation() {
@@ -319,6 +404,7 @@ extension View {
             case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
             case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID)
             case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)
+            case .filingNotifications: FilingNotificationsView()
             case .investorDigest: InvestorDigestView()
             case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
             case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)

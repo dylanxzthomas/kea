@@ -422,6 +422,15 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         defaults.set(value, forKey: Self.enabledKey)
     }
 
+    func recentNotifications(origin: String?) -> [FilingAlert.Baseline.Entry] {
+        guard let origin, let baseline, baseline.origin == origin, baseline.version == 1 else { return [] }
+        return Array(baseline.entries.filter { $0.state == .sent }.sorted {
+            let a = OwnerFilingCheckValidator.timestamp($0.publishedAt, dateAllowed: true) ?? .distantPast
+            let b = OwnerFilingCheckValidator.timestamp($1.publishedAt, dateAllowed: true) ?? .distantPast
+            return (a, $0.eventID) > (b, $1.eventID)
+        }.prefix(40))
+    }
+
     /// Call after a successful, validated `readFilingWatch()`. A failed read should not call this, so the record is kept.
     /// Reads are processed one at a time.
     func observe(_ receipt: OwnerFilingWatch, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool = { true }) async {
@@ -515,11 +524,11 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         case .delivered(let count, let at): return "Sent \(count == 1 ? "1 notification" : "\(count) notifications") at \(time(at)). New filings notify when Kea next checks the monitor on this iPhone."
         case .notificationsOff: return "Notifications are off for Kea, so new filings were recorded without notifying."
         case .baselineRecorded(let at), .nothingNew(let at):
-            return "On. Current filings recorded at \(time(at)). Kea notifies you about new ones when it next checks the monitor on this iPhone, not in the background."
+            return "On. Current filings recorded at \(time(at)). Kea notifies you about new ones when it next checks the monitor on this iPhone."
         case nil:
             return baseline == nil
                 ? "On. Kea records current filings at its next monitor check on this iPhone and notifies you only about later ones."
-                : "On. Kea notifies you about new filings when it next checks the monitor on this iPhone, not in the background."
+                : "On. Kea notifies you about new filings when it next checks the monitor on this iPhone."
         }
     }
 }
@@ -528,6 +537,66 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 import SwiftUI
 import UIKit
 import UserNotifications
+
+struct FilingNotificationsView: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var reader: ResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var alerts = FilingAlertStore.shared
+
+    var body: some View {
+        let entries = owner.isConnected && reader.mode != .demo ? alerts.recentNotifications(origin: owner.returnOrigin) : []
+        let rows = entries.compactMap { entry in destination(entry).map { (entry: entry, route: $0) } }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if rows.isEmpty {
+                    SectionHeader(title: "No filing notifications yet")
+                    Text(owner.isConnected ? "New filing notifications from your followed companies will appear here."
+                         : "Connect Kea to see filing notifications from your followed companies.")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    if !owner.isConnected {
+                        Button("Connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                    }
+                } else {
+                    SectionHeader(title: "Recent SEC alerts", detail: "Scheduled by Kea on this iPhone")
+                    ForEach(rows, id: \.entry.eventID) { row in
+                        Button { router.push(row.route, in: .updates) } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(FilingAlert.notice(for: row.entry).title).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                                    Text("Filed \(ResearchDate.display(String(row.entry.publishedAt.prefix(10))))")
+                                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityIdentifier("filingNotifications.\(row.entry.eventID)")
+                        Hairline()
+                    }
+                }
+                FilingAlertSetting(sampleMode: reader.mode == .demo, connected: owner.isConnected)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Filing notifications")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func destination(_ entry: FilingAlert.Baseline.Entry) -> Route? {
+        if let report = entry.listedReport {
+            guard report.valid, report.eventID == entry.eventID, report.listing.symbol == entry.symbol else { return nil }
+            return .listedFilingNotice(report)
+        }
+        guard let event = FilingAlert.route(from: FilingAlert.routing(symbol: entry.symbol, eventID: entry.eventID)),
+              owner.companies.contains(where: { $0.symbol == event.symbol && $0.cik == FilingAlert.issuer(of: event.eventID) }) else { return nil }
+        return .filingUpdate(symbol: event.symbol, eventID: event.eventID)
+    }
+}
 
 struct ListedFilingNotificationPage: View {
     let report: FilingAlert.ListedReport
@@ -616,6 +685,10 @@ struct FilingAlertSetting: View {
             Text(store.status(sampleMode: sampleMode, connected: connected))
                 .font(.kea(.footnote)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if store.enabled && connected && !sampleMode && !store.topics.isEmpty {
+                Text("With an active connection, iOS may also check filings in the background.")
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
+            }
             if store.enabled && !sampleMode {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Notify about").font(.kea(.footnote, weight: .semibold)).accessibilityAddTraits(.isHeader)

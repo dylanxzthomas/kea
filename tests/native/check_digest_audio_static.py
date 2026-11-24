@@ -15,6 +15,8 @@ def main():
     source = (ROOT / "App/InvestorDigestViews.swift").read_text()
     session = source[source.index("final class DigestSpeechSession"):source.index("struct InvestorDigestView")]
     view = source[source.index("struct InvestorDigestView"):]
+    root = (ROOT / "App/KeaApp.swift").read_text()
+    player = session[session.index("struct BriefingMiniPlayer"):]
 
     # One app-wide on-device synthesizer using the shared session's playback/spoken-audio category.
     assert "static let shared = DigestSpeechSession()" in session and "override private init()" in session
@@ -43,9 +45,14 @@ def main():
     assert "MPNowPlayingInfoPropertyExcludeFromSuggestions" in now_playing
     assert "script." not in now_playing and "account." not in now_playing
 
-    # Stops on scope or date change and when the digest goes away; one briefing per scope and day.
-    assert ".onChange(of: speechKey) { _, key in speech.stop(unless: key) }" in view
-    assert ".onDisappear { speech.stop() }" in view
+    # Leaving the digest can keep playing. Only a change to its own scope or explicit playback controls affect it.
+    assert ".onChange(of: speechKey) { previous, _ in" in view
+    assert "if speech.isCurrent(previous) { speech.stop() }" in view
+    assert not re.search(r"\.on(?:Appear|Disappear).*speech", view)
+    assert "Button(action: speech.togglePlayback)" in player
+    assert '"Stop briefing"' in player and "speech.stop()" in player
+    for boundary in ("owner.sessionID", "store.mode"):
+        assert f".onChange(of: {boundary}) {{ _, _ in if speech.script != nil {{ speech.stop() }} }}" in root
     key = view[view.index("private var speechKey"):view.index("private var scopeName")]
     for part in ("owner.sessionID", "isSample", "portfolio", "watched", "selectedDay"):
         assert part in key, f"speech key includes {part}"
@@ -55,10 +62,10 @@ def main():
     # Lock-screen listening: audio background mode, and no microphone permission.
     with open(ROOT / "App/Info.plist", "rb") as handle:
         info = plistlib.load(handle)
-    assert info.get("UIBackgroundModes") == ["audio"]
+    assert "audio" in info.get("UIBackgroundModes", [])
     assert "NSMicrophoneUsageDescription" not in info and "NSSpeechRecognitionUsageDescription" not in info
     print("Digest audio static checks passed: one playback/spoken-audio synthesizer, Play-only start, no automatic resume, "
-          "stop on scope/date change and dismissal, audio background mode, no microphone or recording. Source-only.")
+          "stop on briefing scope and connection changes, audio background mode, no microphone or recording. Source-only.")
 
 
 if __name__ == "__main__":
