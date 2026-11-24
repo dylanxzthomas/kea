@@ -3,11 +3,13 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
+from backend.owner_industry import SCREEN_INDUSTRIES_ROUTE, SECIndustryIndex
 from backend.owner_listings import LISTINGS_SOURCE, OwnerSECListings
 from backend.owner_stock_screen import STOCK_SCREEN_ROUTE, read_reported_screen
 from backend.research_api import SECClient
@@ -52,6 +54,36 @@ class ReportedStockScreenTests(unittest.TestCase):
 
     def _route(self, metric, period="quarterly"):
         return STOCK_SCREEN_ROUTE + f"?metric={metric}&period={period}"
+
+    def test_industry_scope_composes_with_filed_criteria_and_keeps_original_assignment(self):
+        index = SECIndustryIndex(self.archive.database)
+        for cik, code, checked in [(PLTR, "7372", NOW), (BRK, "6331", NOW), (ASML, "7372", "2025-11-01T16:00:00Z"),
+                                   (UNLISTED, "7372", NOW)]:
+            dates = observation(cik, 200), observation(cik, 100, start="2025-07-01", end="2025-09-30")
+            self._retain(cik, us_gaap={REVENUE: {"units": {"USD": list(dates)}},
+                                      OPERATING_INCOME: {"units": {"USD": [{**dates[0], "val": 40}]}}})
+            snapshot = SimpleNamespace(payload={"cik": int(cik), "sic": code, "sicDescription": f"Authored {code}"},
+                                       retrieved_at=checked, acquisition="network")
+            index.retain(cik, snapshot, now=NOW)
+        self.assertEqual(request(self.owner, SCREEN_INDUSTRIES_ROUTE, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, SCREEN_INDUSTRIES_ROUTE + "?industry=7372")[0], 400)
+        status, catalog, _ = request(self.owner, SCREEN_INDUSTRIES_ROUTE)
+        self.assertEqual(status, 200)
+        self.assertEqual([(group["code"], group["archived_listings"]) for group in catalog["industries"]], [("6331", 1), ("7372", 1)])
+
+        base = self._route("operating_margin") + "&industry=7372"
+        criteria = "&minimum_growth=75&minimum_margin=10"
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 4"]
+        for invalid in (base.replace("7372", "7a72"), base + "&industry=6331", base + "&minimum_growth=10"):
+            self.assertEqual(request(self.owner, invalid, headers=headers)[0], 400)
+        self.assertEqual(request(self.owner, base)[0], 400)
+        status, screen, _ = request(self.owner, base + criteria, headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual((screen["schema_version"], screen["industry_code"], screen["matched"]), ("sec-reported-screen-v4", "7372", 1))
+        result, = screen["results"]
+        self.assertEqual((result["listing"]["symbol"], result["percent"], result["revenue_growth_percent"]), ("PLTR", "20.000000", "100.000000"))
+        self.assertEqual(result["industry_assignment"]["source_url"], f"https://data.sec.gov/submissions/CIK{PLTR}.json")
+        self.assertEqual(request(self.owner, base.replace("7372", "9999"), headers=headers)[1]["results"], [])
 
     def test_exact_period_growth_with_an_archive_only_data_read(self):
         current = observation(PLTR, 180)

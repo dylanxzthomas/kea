@@ -342,6 +342,29 @@ struct ReportedScreenCriteria: Decodable, Equatable {
     var valid: Bool { Self.growthRange.contains(minimumGrowth) && Self.marginRange.contains(minimumMargin) }
 }
 
+struct ReportedScreenIndustries: Decodable {
+    struct Option: Decodable, Identifiable {
+        let code: String
+        let name: String
+        let archivedListings: Int
+        var id: String { code }
+        var displayName: String { name.localizedCapitalized }
+        var valid: Bool { SECIndustryPeers.validCode(code) && SECIndustryPeers.validName(name) && (1...100_000).contains(archivedListings) }
+    }
+
+    let schemaVersion: String
+    let asOf: String
+    let sourceUrl: String
+    let industries: [Option]
+
+    func validate(now: Date) throws {
+        guard schemaVersion == "sec-reported-screen-industries-v1", sourceUrl == SECIndustryPeers.source.absoluteString,
+              let checked = OwnerFilingCheckValidator.timestamp(asOf), checked <= now.addingTimeInterval(300),
+              industries.count <= 1_000, Set(industries.map(\.code)).count == industries.count,
+              industries.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 struct ReportedStockScreenReceipt: Decodable {
     struct Result: Decodable, Identifiable {
         let listing: SECListing
@@ -365,6 +388,7 @@ struct ReportedStockScreenReceipt: Decodable {
         let freeCashFlow: String?
         var revenueGrowthPercent: String? = nil
         var operatingMarginPercent: String? = nil
+        var industryAssignment: SECIndustryPeers.Assignment? = nil
 
         var id: String { listing.id }
         var filing: URL? { listing.originalURL(sourceUrl, accession: accession) }
@@ -456,13 +480,17 @@ struct ReportedStockScreenReceipt: Decodable {
     let matched: Int
     let results: [Result]
     var criteria: ReportedScreenCriteria? = nil
+    var industryCode: String? = nil
 
     func validate(metric requested: ReportedScreenMetric, period requestedPeriod: ReportedScreenPeriod, now: Date,
-                  criteria requestedCriteria: ReportedScreenCriteria? = nil) throws {
-        let filtered = schemaVersion == "sec-reported-screen-v3"
-        let wide = filtered || schemaVersion == "sec-reported-screen-v2"
+                  criteria requestedCriteria: ReportedScreenCriteria? = nil, industry requestedIndustry: String? = nil) throws {
+        let scoped = schemaVersion == "sec-reported-screen-v4"
+        let filtered = schemaVersion == "sec-reported-screen-v3" || (scoped && criteria != nil)
+        let wide = scoped || filtered || schemaVersion == "sec-reported-screen-v2"
         guard (wide || schemaVersion == "sec-reported-screen-v1"), metric == requested, period == requestedPeriod,
               criteria == requestedCriteria, filtered == (criteria != nil),
+              industryCode == requestedIndustry, scoped == (industryCode != nil),
+              industryCode.map(SECIndustryPeers.validCode) ?? true,
               criteria == nil || (criteria?.valid == true && metric.supportsGrowthAndMargin),
               !metric.annualOnly || (wide && period == .annual),
               let checked = OwnerFilingCheckValidator.timestamp(asOf), checked <= now.addingTimeInterval(300),
@@ -471,7 +499,13 @@ struct ReportedStockScreenReceipt: Decodable {
               archivedIssuers >= 0, consideredIssuers == min(archivedIssuers, wide ? 350 : 150),
               (0...consideredIssuers).contains(evaluatedListed), (0...evaluatedListed).contains(matched),
               results.count == min(matched, 50), Set(results.map(\.listing.cik)).count == results.count,
-              results.allSatisfy({ $0.validate(metric: metric, period: period, minimumDay: lower, asOf: checked, criteria: criteria) }) else {
+              results.allSatisfy({ row in
+                  guard row.validate(metric: metric, period: period, minimumDay: lower, asOf: checked, criteria: criteria) else { return false }
+                  if let industryCode, let assignment = row.industryAssignment {
+                      return assignment.code == industryCode && assignment.valid(issuer: row.listing.cik, now: checked)
+                  }
+                  return industryCode == nil && row.industryAssignment == nil
+              }) else {
             throw OwnerResearchError.invalidResponse
         }
         let ranked = results.compactMap(\.signedRate)
@@ -552,12 +586,19 @@ struct SECIndustryPeers: Decodable {
         let sourceUrl: String
 
         func valid(issuer: String, now: Date) -> Bool {
-            code != "0000" && code.range(of: #"\A[0-9]{4}\z"#, options: .regularExpression) != nil
-                && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 160
-                && !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+            SECIndustryPeers.validCode(code) && SECIndustryPeers.validName(name)
                 && sourceUrl == "https://data.sec.gov/submissions/CIK\(issuer).json"
                 && OwnerFilingCheckValidator.timestamp(checkedAt).map { $0 <= now.addingTimeInterval(300) && now.timeIntervalSince($0) <= 180 * 86_400 + 300 } == true
         }
+    }
+
+    static func validCode(_ code: String) -> Bool {
+        code != "0000" && code.range(of: #"\A[0-9]{4}\z"#, options: .regularExpression) != nil
+    }
+
+    static func validName(_ name: String) -> Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 160
+            && !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     }
 
     struct Candidate: Decodable, Identifiable {

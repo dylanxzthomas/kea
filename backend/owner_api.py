@@ -21,7 +21,7 @@ from .insider_history import INSIDER_ROUTE
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_dividends import DIVIDEND_ROUTE, IssuerDividends
 from .owner_treasury import TREASURY_ROUTE, OwnerTreasury
-from .owner_industry import INDUSTRY_PEERS_ROUTE
+from .owner_industry import INDUSTRY_PEERS_ROUTE, SCREEN_INDUSTRIES_ROUTE, valid_industry_code
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
@@ -455,22 +455,43 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     return
                 if target.path == STOCK_SCREEN_ROUTE:
                     version = self.headers.get_all("Kea-Stock-Screen", [])
-                    filtered = version == ["3"]
-                    keys = {"metric", "period", "minimum_growth", "minimum_margin"} if filtered else {"metric", "period"}
-                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=len(keys))
+                    scoped = version == ["4"]
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
+                    filtered = version == ["3"] or (scoped and ("minimum_growth" in values or "minimum_margin" in values))
+                    keys = {"metric", "period"}
+                    if scoped:
+                        keys.add("industry")
+                    if filtered:
+                        keys.update({"minimum_growth", "minimum_margin"})
                     if set(values) != keys or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
                     metric, period = values["metric"][0], values["period"][0]
-                    expanded = filtered or version == ["2"]
+                    expanded = scoped or filtered or version == ["2"]
                     if not supported_screen(metric, period, expanded=expanded) or (filtered and metric not in SCREEN_FIELDS):
                         raise ValueError()
                     criteria = GrowthAndMargin.parse(values["minimum_growth"][0], values["minimum_margin"][0]) if filtered else None
+                    scope = {}
+                    if scoped:
+                        industry_code = values["industry"][0]
+                        if not valid_industry_code(industry_code):
+                            raise ValueError()
+                        scope = {"industry_code": industry_code}
                     try:
                         if service.listings is None:
                             raise ResearchError("The SEC stock screen requires an archive.")
-                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria))
+                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria, **scope))
                     except ResearchError:
                         self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
+                    return
+                if target.path == SCREEN_INDUSTRIES_ROUTE:
+                    if target.query:
+                        raise ValueError()
+                    try:
+                        if service.listings is None:
+                            raise ResearchError("The SEC industry catalog requires a financial archive.")
+                        self.send_json(200, service.listings.stock_screen_industries())
+                    except ResearchError:
+                        self.send_json(503, {"error": "The stock screener’s industry list is temporarily unavailable."})
                     return
                 if target.path == INDUSTRY_PEERS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)

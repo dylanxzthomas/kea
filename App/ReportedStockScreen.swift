@@ -10,8 +10,11 @@ struct ReportedStockScreenView: View {
     @AppStorage("reportedStockScreen.filterGrowthAndMargin") private var useCriteria = false
     @AppStorage("reportedStockScreen.minimumGrowth") private var minimumGrowth = 10
     @AppStorage("reportedStockScreen.minimumMargin") private var minimumMargin = 10
+    @AppStorage("reportedStockScreen.industry") private var savedIndustry = ""
     @State private var retry = 0
     @State private var shown: (Request, Phase)?
+    @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
+    @State private var industryPicker = false
 
     private struct Request: Equatable {
         let session: UUID
@@ -19,6 +22,7 @@ struct ReportedStockScreenView: View {
         let metric: ReportedScreenMetric
         let period: ReportedScreenPeriod
         let criteria: ReportedScreenCriteria?
+        let industry: String?
         let retry: Int
     }
 
@@ -30,9 +34,15 @@ struct ReportedStockScreenView: View {
 
     private var request: Request {
         .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
-              criteria: criteria, retry: retry)
+              criteria: criteria, industry: selectedIndustry?.code, retry: retry)
     }
 
+    private var industryOptions: [ReportedScreenIndustries.Option] {
+        guard industries?.session == owner.sessionID else { return [] }
+        return industries?.value?.industries ?? []
+    }
+    private var selectedIndustry: ReportedScreenIndustries.Option? { industryOptions.first { $0.code == savedIndustry } }
+    private var resolvingSavedIndustry: Bool { !savedIndustry.isEmpty && industries?.session != owner.sessionID }
     private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
     private var criteria: ReportedScreenCriteria? {
         guard useCriteria, metric.supportsGrowthAndMargin else { return nil }
@@ -55,6 +65,15 @@ struct ReportedStockScreenView: View {
                     .accessibilityIdentifier("screen.period")
                 }
                 Text(metric.explanation).font(.footnote).foregroundStyle(Palette.muted)
+                if !industryOptions.isEmpty {
+                    Button { industryPicker = true } label: {
+                        Label(selectedIndustry?.displayName ?? "All industries", systemImage: "line.3.horizontal.decrease")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("screen.industry")
+                }
                 if metric.supportsGrowthAndMargin {
                     Toggle("Filter growth and margin together", isOn: $useCriteria)
                         .accessibilityIdentifier("screen.growthAndMargin")
@@ -68,12 +87,15 @@ struct ReportedStockScreenView: View {
                 if !owner.isConnected {
                     SectionHeader(title: "Connect for reported figures", detail: "Kea ranks companies from its retained SEC archive.")
                     Button("Open connection settings") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                } else if resolvingSavedIndustry {
+                    ProgressView("Loading saved industry…")
                 } else if let shown, shown.0 == request {
                     switch shown.1 {
                     case .available(let receipt): results(receipt)
                     case .unsupported:
                         SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                         if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
+                        if selectedIndustry != nil { Button("Show all industries") { savedIndustry = "" }.buttonStyle(SecondaryButtonStyle()) }
                     case .failed:
                         SectionHeader(title: "The SEC archive couldn’t be read.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -88,8 +110,19 @@ struct ReportedStockScreenView: View {
         .navigationTitle("Stock screener")
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
-        .refreshable { await fetch(request) }
+        .refreshable {
+            await loadIndustries(for: owner.sessionID)
+            await fetch(request)
+        }
+        .task(id: owner.sessionID) { await loadIndustries(for: owner.sessionID) }
         .task(id: request) { await fetch(request) }
+        .sheet(isPresented: $industryPicker) {
+            StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code) { code in
+                savedIndustry = code ?? ""
+                industryPicker = false
+            }
+        }
+        .onChange(of: owner.sessionID) { _, _ in industryPicker = false }
     }
 
     private func threshold(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
@@ -102,6 +135,9 @@ struct ReportedStockScreenView: View {
     @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt) -> some View {
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
+        if let selectedIndustry {
+            Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.caption).foregroundStyle(Palette.muted)
+        }
         Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
             .font(.caption).foregroundStyle(Palette.muted)
         if receipt.consideredIssuers < receipt.archivedIssuers {
@@ -156,6 +192,9 @@ struct ReportedStockScreenView: View {
                             CompactSECFilingLink(title: "Original \(row.form)", url: source)
                                 .accessibilityIdentifier("screen.filing.\(row.accession)")
                         }
+                        if let industry = row.industryAssignment, let url = URL(string: industry.sourceUrl) {
+                            CompactSECFilingLink(title: "Original SEC industry record", url: url)
+                        }
                     }
                     .padding(.top, 6)
                 } label: {
@@ -201,7 +240,7 @@ struct ReportedStockScreenView: View {
     private func fetch(_ key: Request) async {
         guard key.connected, key == request else { return }
         do {
-            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period, criteria: key.criteria)
+            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period, criteria: key.criteria, industry: key.industry)
             guard !Task.isCancelled, key == request else { return }
             shown = (key, result.map(Phase.available) ?? .unsupported)
         } catch is CancellationError {
@@ -210,5 +249,62 @@ struct ReportedStockScreenView: View {
             guard !Task.isCancelled, key == request else { return }
             shown = (key, .failed)
         }
+    }
+
+    private func loadIndustries(for session: UUID) async {
+        guard owner.isConnected, owner.sessionID == session else { return }
+        do {
+            let receipt = try await owner.readStockScreenIndustries()
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            industries = (session, receipt)
+        } catch {
+            guard !Task.isCancelled, owner.sessionID == session, industries?.session != session else { return }
+            industries = (session, nil)
+        }
+    }
+}
+
+private struct StockScreenIndustryPicker: View {
+    let options: [ReportedScreenIndustries.Option]
+    let selectedCode: String?
+    let select: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    var body: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = options.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.code.hasPrefix(query) }
+        NavigationStack {
+            List {
+                Button { select(nil) } label: { choice("All industries", detail: nil, selected: selectedCode == nil) }
+                ForEach(matches) { option in
+                    Button { select(option.code) } label: {
+                        choice(option.displayName, detail: "\(option.archivedListings) archived \(option.archivedListings == 1 ? "listing" : "listings")", selected: selectedCode == option.code)
+                    }
+                    .accessibilityIdentifier("screen.industry.\(option.code)")
+                }
+                if matches.isEmpty {
+                    Text("No supported industries match this search.").foregroundStyle(Palette.muted)
+                }
+            }
+            .searchable(text: $search, prompt: "Industry name or SEC code")
+            .navigationTitle("Industry")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .tint(Palette.focus)
+    }
+
+    private func choice(_ title: String, detail: String?, selected: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(Palette.ink)
+                if let detail { Text(detail).font(.caption).foregroundStyle(Palette.muted) }
+            }
+            Spacer()
+            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        }
+        .frame(minHeight: 44)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from .financial_history import METRICS, _BASIS, _CASH_FLOW_TAGS, _filed_comparison, _latest_points
+from .owner_industry import industry_window, valid_industry_code, _evidence
 from .research_api import COMPANIES, ResearchError
 
 
@@ -200,11 +201,13 @@ def _filtered_signal(groups, listing, *, metric, period, as_of, cutoff, criteria
                    "observed_at": max(result["observed_at"], operating["observed_at"])}
 
 
-def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None):
+def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None, industry_code=None):
     if not supported_screen(metric, period, expanded=expanded):
         raise ValueError("Choose a supported reported metric and fiscal period.")
     if criteria is not None and (not expanded or metric not in SCREEN_FIELDS or not isinstance(criteria, GrowthAndMargin)):
         raise ValueError("Growth and margin criteria require a compatible screen.")
+    if industry_code is not None and (not expanded or not valid_industry_code(industry_code)):
+        raise ValueError("Choose a four-digit SEC industry code.")
     captured_at, records = catalog
     as_of = date.fromisoformat(now[:10])
     cutoff = (as_of - timedelta(days=SCREEN_PERIODS[period])).isoformat()
@@ -212,15 +215,19 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
     start = (as_of - timedelta(days=SCREEN_PERIODS[period] + 390)).isoformat()
     concepts = sorted(_CONCEPTS | _CASH_CONCEPTS if metric in CASH_SCREEN_FIELDS else _CONCEPTS)
     limit = _WIDE_ISSUER_LIMIT if expanded else _ISSUER_LIMIT
+    scope = {} if industry_code is None else {"industry": (industry_code, *industry_window(now))}
     try:
-        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=concepts, limit=limit)
+        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=concepts, limit=limit, **scope)
     except sqlite3.Error as error:
         raise ResearchError("The reported archive could not be read.") from error
     primary_listings = _primary_listings(records)
     coverage = defaultdict(lambda: defaultdict(list))
+    assignments = {}
     for fact in facts:
         if fact["cik"] in primary_listings and _CURRENCY.fullmatch(fact["unit"]):
             coverage[fact["cik"]][(fact["taxonomy"], fact["concept"], fact["unit"])].append(_sourced_row(fact))
+            if industry_code is not None and fact["cik"] not in assignments:
+                assignments[fact["cik"]] = {"code": industry_code, **_evidence(fact["cik"], fact["industry_name"], fact["industry_checked_at"])}
     rows = []
     ranking = _reported_signal if criteria is None else _filtered_signal
     conditions = {} if criteria is None else {"criteria": criteria}
@@ -228,12 +235,21 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
         signal = ranking(groups, primary_listings[cik], metric=metric, period=period, as_of=as_of.isoformat(),
                          cutoff=cutoff, **conditions)
         if signal is not None:
+            if industry_code is not None:
+                signal[1]["industry_assignment"] = assignments[cik]
             rows.append(signal)
     rows.sort(key=lambda item: (-item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
-    version = "sec-reported-screen-v3" if criteria is not None else ("sec-reported-screen-v2" if expanded else "sec-reported-screen-v1")
+    version = "sec-reported-screen-v1"
+    if industry_code is not None:
+        version = "sec-reported-screen-v4"
+    elif criteria is not None:
+        version = "sec-reported-screen-v3"
+    elif expanded:
+        version = "sec-reported-screen-v2"
     return {"schema_version": version, "metric": metric, "period": period,
             "catalog_retrieved_at": captured_at, "as_of": now, "oldest_period_end": cutoff,
             "archived_issuers": universe, "considered_issuers": min(universe, limit), "evaluated_listed": len(coverage),
             "matched": len(rows), "results": [row for _, row in rows[:_RESULT_LIMIT]],
+            **({"industry_code": industry_code} if industry_code is not None else {}),
             **({"criteria": {"minimum_growth": criteria.minimum_growth, "minimum_margin": criteria.minimum_margin}}
                if criteria is not None else {})}

@@ -411,12 +411,18 @@ class OwnerSECListings:
         captured_at, listings = catalog
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
-    def stock_screen(self, metric, period, *, expanded=False, criteria=None):
+    def stock_screen(self, metric, period, *, expanded=False, criteria=None, industry_code=None):
         catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
         if catalog is None or self._history_archive is None:
             raise ResearchError("The reported screen cannot verify SEC listings and history.")
         return read_reported_screen(self._history_archive, catalog, metric=metric, period=period, now=self._now(),
-                                    expanded=expanded, criteria=criteria)
+                                    expanded=expanded, criteria=criteria, industry_code=industry_code)
+
+    def stock_screen_industries(self):
+        catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
+        if catalog is None or self._industry_index is None:
+            raise ResearchError("SEC industry coverage is temporarily unavailable.")
+        return self._industry_index.screen_options(catalog[1], now=self._now())
 
     def dcf_reference(self, company):
         return valuation_reference(self._history_archive, company, now=self._now())

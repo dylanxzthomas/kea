@@ -33,6 +33,8 @@ struct OwnerResearchLoaders {
     var listingInsider: ((SECListing) async throws -> SECInsiderHistory?)?
     var reportedStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt?)?
     var filteredStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod, ReportedScreenCriteria) async throws -> ReportedStockScreenReceipt?)?
+    var industryStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod, ReportedScreenCriteria?, String) async throws -> ReportedStockScreenReceipt?)?
+    var stockScreenIndustries: (() async throws -> ReportedScreenIndustries?)?
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
@@ -76,6 +78,8 @@ struct OwnerResearchLoaders {
         listingInsider = { try await client.listingInsider($0) }
         reportedStockScreen = { try await client.reportedStockScreen(metric: $0, period: $1) }
         filteredStockScreen = { try await client.reportedStockScreen(metric: $0, period: $1, criteria: $2) }
+        industryStockScreen = { try await client.reportedStockScreen(metric: $0, period: $1, criteria: $2, industry: $3) }
+        stockScreenIndustries = { try await client.stockScreenIndustries() }
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         brokerageHistory = { try await client.brokerageHistory(account: $0) }
@@ -122,6 +126,8 @@ struct OwnerResearchLoaders {
          listingInsider: ((SECListing) async throws -> SECInsiderHistory?)? = nil,
          reportedStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod) async throws -> ReportedStockScreenReceipt?)? = nil,
          filteredStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod, ReportedScreenCriteria) async throws -> ReportedStockScreenReceipt?)? = nil,
+         industryStockScreen: ((ReportedScreenMetric, ReportedScreenPeriod, ReportedScreenCriteria?, String) async throws -> ReportedStockScreenReceipt?)? = nil,
+         stockScreenIndustries: (() async throws -> ReportedScreenIndustries?)? = nil,
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
@@ -148,6 +154,8 @@ struct OwnerResearchLoaders {
         self.listingInsider = listingInsider
         self.reportedStockScreen = reportedStockScreen
         self.filteredStockScreen = filteredStockScreen
+        self.industryStockScreen = industryStockScreen
+        self.stockScreenIndustries = stockScreenIndustries
         self.heldSECFilings = heldSECFilings
         self.brokeragePortfolio = brokeragePortfolio
         self.brokerageHistory = brokerageHistory
@@ -925,12 +933,15 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     func readReportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
-                                 criteria: ReportedScreenCriteria? = nil) async throws -> ReportedStockScreenReceipt? {
+                                 criteria: ReportedScreenCriteria? = nil, industry: String? = nil) async throws -> ReportedStockScreenReceipt? {
         try Task.checkCancellation()
         guard isConnected else { return nil }
         let session = sessionID
         let receipt: ReportedStockScreenReceipt?
-        if let criteria {
+        if let industry {
+            guard SECIndustryPeers.validCode(industry), let loader = loaders?.industryStockScreen else { return nil }
+            receipt = try await loader(metric, period, criteria, industry)
+        } else if let criteria {
             guard let loader = loaders?.filteredStockScreen else { return nil }
             receipt = try await loader(metric, period, criteria)
         } else {
@@ -939,7 +950,18 @@ final class OwnerResearchStore: ObservableObject {
         }
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
-        try receipt?.validate(metric: metric, period: period, now: now(), criteria: criteria)
+        try receipt?.validate(metric: metric, period: period, now: now(), criteria: criteria, industry: industry)
+        return receipt
+    }
+
+    func readStockScreenIndustries() async throws -> ReportedScreenIndustries? {
+        try Task.checkCancellation()
+        guard isConnected, let load = loaders?.stockScreenIndustries else { return nil }
+        let session = sessionID
+        let receipt = try await load()
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try receipt?.validate(now: now())
         return receipt
     }
 

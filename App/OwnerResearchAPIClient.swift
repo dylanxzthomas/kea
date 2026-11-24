@@ -273,7 +273,7 @@ final class OwnerResearchAPIClient {
     }
 
     func reportedStockScreen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
-                             criteria: ReportedScreenCriteria? = nil) async throws -> ReportedStockScreenReceipt? {
+                             criteria: ReportedScreenCriteria? = nil, industry: String? = nil) async throws -> ReportedStockScreenReceipt? {
         guard !metric.annualOnly || period == .annual else { throw OwnerResearchError.invalidResponse }
         var query = [URLQueryItem(name: "metric", value: metric.rawValue), .init(name: "period", value: period.rawValue)]
         if let criteria {
@@ -281,14 +281,25 @@ final class OwnerResearchAPIClient {
             query.append(.init(name: "minimum_growth", value: String(criteria.minimumGrowth)))
             query.append(.init(name: "minimum_margin", value: String(criteria.minimumMargin)))
         }
+        if let industry {
+            guard SECIndustryPeers.validCode(industry) else { throw OwnerResearchError.invalidResponse }
+            query.append(.init(name: "industry", value: industry))
+        }
         do {
+            let schema = industry == nil ? (criteria == nil ? "2" : "3") : "4"
             let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: query,
-                                                                                   headers: ["Kea-Stock-Screen": criteria == nil ? "2" : "3"])
-            try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria)
+                                                                                   headers: ["Kea-Stock-Screen": schema])
+            try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria, industry: industry)
             return receipt
-        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || criteria != nil {
+        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || criteria != nil || industry != nil {
             return nil
         }
+    }
+
+    func stockScreenIndustries() async throws -> ReportedScreenIndustries? {
+        let receipt: ReportedScreenIndustries? = try await optionalOwnerRead(path: "owner/v1/screen-industries", query: [])
+        try receipt?.validate(now: .now)
+        return receipt
     }
 
     func heldSECFilings(_ listings: [HeldSECListing]) async throws -> HeldSECFilingReceipt? {

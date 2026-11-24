@@ -5,11 +5,12 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .research_api import valid_iso_timestamp
+from .research_api import ResearchError, valid_iso_timestamp
 from .source_documents import _stamp
 
 
 INDUSTRY_PEERS_ROUTE = "/owner/v1/industry-peers"
+SCREEN_INDUSTRIES_ROUTE = "/owner/v1/screen-industries"
 INDUSTRY_CLASSIFICATION_SOURCE = "https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list"
 _SUBMISSIONS = "https://data.sec.gov/submissions/CIK"
 _CODE = re.compile(r"[0-9]{4}\Z", re.ASCII)
@@ -26,10 +27,19 @@ CREATE INDEX IF NOT EXISTS sec_current_industry_by_code ON sec_current_industry 
 """
 
 
+def valid_industry_code(code):
+    return isinstance(code, str) and code != "0000" and _CODE.fullmatch(code) is not None
+
+
+def industry_window(now):
+    current = _stamp(now)
+    return tuple(clock.isoformat(timespec="microseconds").replace("+00:00", "Z") for clock in (current - _MAX_AGE, current))
+
+
 def industry_metadata(payload):
     code = payload.get("sic")
     title = payload.get("sicDescription")
-    if (not isinstance(code, str) or not _CODE.fullmatch(code) or code == "0000"
+    if (not valid_industry_code(code)
             or not isinstance(title, str) or not 0 < len(title) <= 160 or not title.isprintable() or not title.strip()):
         return None
     return {"code": code, "name": " ".join(title.split())}
@@ -67,9 +77,7 @@ class SECIndustryIndex:
     def peers(self, listing, catalog, *, now):
         reply = {"schema_version": "sec-industry-peers-v1", "listing": listing, "classification": None,
                  "classification_source_url": INDUSTRY_CLASSIFICATION_SOURCE, "candidates": [], "status": "unavailable"}
-        moment = _stamp(now)
-        latest = moment.isoformat(timespec="microseconds").replace("+00:00", "Z")
-        oldest = (moment - _MAX_AGE).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        oldest, latest = industry_window(now)
         cik = listing["cik"]
         try:
             with closing(sqlite3.connect(self._path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
@@ -103,3 +111,26 @@ class SECIndustryIndex:
                       for other in available[:6]]
         return {**reply, "status": "available", "classification": {"code": code, **_evidence(cik, name, checked)},
                 "candidates": candidates}
+
+    def screen_options(self, catalog, *, now):
+        """Only offer classifications with original SEC metadata, archived facts and a current listing."""
+        available_issuers = {item["cik"] for item in catalog.values()}
+        oldest, latest = industry_window(now)
+        options = {}
+        try:
+            with closing(sqlite3.connect(self._path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
+                rows = connection.execute("""
+                    SELECT i.cik, i.code, i.name FROM sec_current_industry i
+                    WHERE i.code IS NOT NULL AND i.checked_at BETWEEN ? AND ?
+                      AND EXISTS (SELECT 1 FROM sec_company_snapshot f WHERE f.cik = i.cik AND f.retrieved_at <= ?)
+                    ORDER BY i.checked_at DESC, i.cik
+                """, (oldest, latest, now))
+                for cik, code, name in rows:
+                    if cik in available_issuers:
+                        option = options.setdefault(code, {"code": code, "name": name, "archived_listings": 0})
+                        option["archived_listings"] += 1
+        except sqlite3.Error as error:
+            raise ResearchError("SEC industry coverage could not be read.") from error
+        return {"schema_version": "sec-reported-screen-industries-v1", "as_of": now,
+                "source_url": INDUSTRY_CLASSIFICATION_SOURCE,
+                "industries": sorted(options.values(), key=lambda item: (item["name"].casefold(), item["code"]))}

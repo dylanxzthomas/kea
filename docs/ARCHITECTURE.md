@@ -66,6 +66,8 @@ flowchart TD
     Directory --> ReportedScreen["Stock screener · reported revenue growth and operating margin"]
     ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
     GrowthAndMargin --> ScreenArchive
+    ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
+    ScreenIndustry --> ScreenArchive
     ReportedScreen --> ScreenArchive["Retained SEC facts · SQLite and verified issuer directory"]
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
@@ -217,7 +219,7 @@ flowchart TD
 | FilingAlertDelivery and ReportingNotificationDelegate | Track previously seen eligible filing IDs per private origin and deliver new followed filings from validated foreground reads after the user opts in | Local preferences and iOS notifications. A notification opens the exact filing route with a reconnect action when needed |
 | Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
 | Screener scope | Apply existing presets and saved criteria to all covered, followed or portfolio listings | Local preferences for the selected scope, exact private watchlist identities and local portfolio ticker membership. The screener filters existing comparison data |
-| ReportedStockScreenView | Rank recent company fundamentals with source periods, units and original report links. Open an individual result as its exact listing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from the existing SQLite archive and resolves current listing identity using the verified SEC directory |
+| ReportedStockScreenView | Rank recent company fundamentals and optionally choose a verified SEC industry. Open an individual result and its original filing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from SQLite. `/owner/v1/screen-industries` reads the dated issuer classification index for archived current listings |
 | Saved comparisons | Reopen, rename and remove named sets of up to four listings with their Annual or Quarterly period | Local preferences store exact tickers, SEC issuer identities and the chosen period. Current private data fills the reopened comparison |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
 | OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |

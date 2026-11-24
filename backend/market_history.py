@@ -276,26 +276,35 @@ class MarketHistory:
                 FROM sec_reported_fact GROUP BY cik ORDER BY cik
             """).fetchall()
 
-    def screen_inputs(self, *, observed_through, since, concepts, limit):
+    def screen_inputs(self, *, observed_through, since, concepts, limit, industry=None):
         """Read recent normalized facts in one snapshot, without individual SEC requests."""
         placeholders = ','.join('?' for _ in concepts)
+        sources = "sec_company_snapshot a"
+        eligible = "a.retrieved_at <= ?"
+        selection = (observed_through,)
+        industry_fields = ""
+        if industry is not None:
+            sources += " JOIN sec_current_industry i ON i.cik = a.cik"
+            eligible += " AND i.code = ? AND i.checked_at BETWEEN ? AND ?"
+            selection += industry
+            industry_fields = ",s.industry_name,s.industry_checked_at"
+        scope_fields = "a.cik, i.name AS industry_name, i.checked_at AS industry_checked_at" if industry else "a.cik"
         with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN")
-            universe = connection.execute("SELECT count(DISTINCT cik) FROM sec_company_snapshot WHERE retrieved_at <= ?",
-                                          (observed_through,)).fetchone()[0]
+            universe = connection.execute(f"SELECT count(DISTINCT a.cik) FROM {sources} WHERE {eligible}", selection).fetchone()[0]
             inputs = connection.execute(f"""
                 WITH selected AS (
-                    SELECT cik FROM sec_company_snapshot WHERE retrieved_at <= ?
-                    GROUP BY cik ORDER BY max(retrieved_at) DESC,cik LIMIT ?
+                    SELECT {scope_fields} FROM {sources} WHERE {eligible}
+                    GROUP BY a.cik ORDER BY max(a.retrieved_at) DESC,a.cik LIMIT ?
                 )
                 SELECT f.cik,f.taxonomy,f.concept,f.unit,f.period_start,f.period_end,
-                       f.accession,f.form,f.filed_at,f.value,f.observed_at
+                       f.accession,f.form,f.filed_at,f.value,f.observed_at{industry_fields}
                 FROM selected s JOIN sec_reported_fact f ON f.cik = s.cik
                 WHERE f.concept IN ({placeholders}) AND f.period_end >= ? AND f.period_start != ''
                     AND f.observed_at <= ?
                 ORDER BY f.cik,f.taxonomy,f.concept,f.unit,f.period_end DESC,f.filed_at DESC
-            """, (observed_through, limit, *concepts, since, observed_through)).fetchall()
+            """, (*selection, limit, *concepts, since, observed_through)).fetchall()
         return universe, inputs
 
     def latest_snapshot(self, cik, now):
