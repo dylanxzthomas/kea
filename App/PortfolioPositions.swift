@@ -2484,7 +2484,7 @@ struct PortfolioPositionsView: View {
                         Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
                             .foregroundStyle(Palette.muted)
                     }
-                    if !showsAll && !availableCompanies.isEmpty {
+                    if !showsAll && (!availableCompanies.isEmpty || canSearchListings) {
                         addPositionButton.accessibilityIdentifier("portfolio.add")
                     }
                     if positions.isEmpty && !showsAll && !isSample {
@@ -2555,10 +2555,14 @@ struct PortfolioPositionsView: View {
         }
         .sheet(item: $editor) { form in
             PositionEditor(existing: form.existing, choices: availableCompanies, placement: form.placement,
-                           portfolios: book.portfolios, initialPortfolio: book.activeID) { updated, target, replacing in
+                           portfolios: book.portfolios, initialPortfolio: book.activeID, canSearchListings: canSearchListings,
+                           heldSymbols: Set(positions.map(\.symbol))) { updated, target, replacing in
                 if let request = form.placement, let target {
                     try recordQuickAdd(request, updated, in: target, replacing: replacing)
                     return
+                }
+                guard positions.first(where: { $0.symbol == updated.symbol }) == form.existing else {
+                    throw PositionBook.Failure.changed
                 }
                 let rows = positions.filter { $0.symbol != updated.symbol } + [updated]
                 if save(rows) { editor = nil }
@@ -2845,6 +2849,8 @@ struct PortfolioPositionsView: View {
     private var availableCompanies: [ResearchCompany] {
         store.companies.filter { company in !positions.contains { $0.symbol == company.symbol } }
     }
+
+    private var canSearchListings: Bool { !isSample && store.mode != .demo }
 
     private func save(_ rows: [PortfolioPosition]) -> Bool {
         if isSample { samplePositions = rows.sorted { $0.symbol < $1.symbol }; return true }
@@ -3571,12 +3577,15 @@ private struct PositionEditor: View {
     var placement: PositionQuickAdd? = nil
     var portfolios: [NamedPortfolio] = []
     var initialPortfolio = ""
+    var canSearchListings = false
+    var heldSymbols: Set<String> = []
     /// (position, target portfolio for a placement, the saved position the reader chose to edit)
     let commit: (PortfolioPosition, String?, PortfolioPosition?) throws -> Void
     @State private var started = false
     @State private var portfolioID = ""
     @State private var editingSaved = false
     @State private var ticker = ""
+    @State private var selectedListing: SECListing?
     @State private var shares = ""
     @State private var price = ""
     @State private var currency = "USD"
@@ -3589,7 +3598,7 @@ private struct PositionEditor: View {
         let previous = placement != nil ? saved : existing
         let imported = previous.flatMap { $0.shares == units && $0.currency == currency ? $0.importedValue : nil }
         let position = PortfolioPosition(symbol: ticker, shares: units, averageCost: cost, currency: currency,
-                                         listing: placement?.listing ?? existing?.listing, importedValue: imported)
+                                         listing: placement?.listing ?? existing?.listing ?? selectedListing, importedValue: imported)
         return position.valid ? position : nil
     }
 
@@ -3646,8 +3655,25 @@ private struct PositionEditor: View {
                     }
                 } else if let existing { LabeledContent("Stock", value: existing.symbol) }
                 else {
-                    Picker("Stock", selection: $ticker) {
-                        ForEach(choices) { company in Text("\(company.symbol) · \(company.displayName)").tag(company.symbol) }
+                    if let selectedListing {
+                        LabeledContent("Stock", value: "\(selectedListing.symbol) · \(selectedListing.name)")
+                        LabeledContent("Exchange", value: selectedListing.exchange)
+                    } else if !choices.isEmpty {
+                        Picker("Stock", selection: $ticker) {
+                            ForEach(choices) { company in Text("\(company.symbol) · \(company.displayName)").tag(company.symbol) }
+                        }
+                    }
+                    if canSearchListings {
+                        NavigationLink {
+                            PositionStockSearch(heldSymbols: heldSymbols) { listing in
+                                selectedListing = listing
+                                ticker = listing.symbol
+                            }
+                        } label: {
+                            Label(selectedListing == nil ? "Find a stock" : "Choose a different stock", systemImage: "magnifyingglass")
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("portfolio.add.findStock")
                     }
                 }
                 if !blocked {
@@ -3690,6 +3716,95 @@ private struct PositionEditor: View {
                 ticker = placement?.company.symbol ?? existing?.symbol ?? choices.first?.symbol ?? ""
                 if placement != nil { portfolioID = initialPortfolio }
                 if let existing { load(existing) }
+            }
+        }
+    }
+}
+
+private struct PositionStockSearch: View {
+    let heldSymbols: Set<String>
+    let select: (SECListing) -> Void
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var text = ""
+    @State private var response: (request: Query, listings: [SECListing], available: Bool)?
+
+    private struct Query: Hashable {
+        let text: String
+        let session: UUID
+    }
+
+    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var request: Query? {
+        guard owner.isConnected, SECListing.validQuery(query) else { return nil }
+        return Query(text: query, session: owner.sessionID)
+    }
+    private var matchingResponse: (request: Query, listings: [SECListing], available: Bool)? {
+        response.flatMap { $0.request == request ? $0 : nil }
+    }
+    private var results: [SECListing] {
+        let included = IncludedReportedScreens.listings(matching: query)
+        var seen = Set<String>()
+        let exact = query.uppercased()
+        let merged = (included + (matchingResponse?.listings ?? []))
+            .filter { seen.insert($0.id).inserted }
+        return Array(merged.sorted { left, right in
+            if (left.symbol == exact) != (right.symbol == exact) { return left.symbol == exact }
+            return (left.symbol, left.exchange, left.cik) < (right.symbol, right.exchange, right.cik)
+        }.prefix(12))
+    }
+
+    var body: some View {
+        List {
+            TextField("Ticker or company name", text: $text)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($focused).accessibilityIdentifier("portfolio.add.stockQuery")
+            ForEach(results) { listing in
+                let held = heldSymbols.contains(listing.symbol)
+                Button {
+                    select(listing)
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(listing.symbol).font(.mono(.subheadline, weight: .semibold))
+                        Text(listing.name).font(.kea(.subheadline))
+                        Text(held ? "\(listing.exchange) · Already in this portfolio" : listing.exchange)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .disabled(held)
+                .accessibilityIdentifier("portfolio.add.stock.\(listing.id)")
+            }
+            if !query.isEmpty {
+                if !SECListing.validQuery(query) {
+                    Text("Enter a ticker or company name using up to 96 characters.").foregroundStyle(Palette.muted)
+                } else if request != nil && matchingResponse == nil {
+                    ProgressView("Checking SEC listings")
+                } else if results.isEmpty {
+                    Text(matchingResponse?.available == true ? "No SEC listings match your search."
+                         : "No listings in the included archive match your search.")
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+        }
+        .navigationTitle("Find a stock").navigationBarTitleDisplayMode(.inline)
+        .onAppear { focused = true }
+        .task(id: request) {
+            guard let key = request else { response = nil; return }
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+                let receipt = try await owner.searchSECListings(key.text)
+                try Task.checkCancellation()
+                guard key == request else { return }
+                response = (key, receipt?.listings ?? [], receipt?.status == .available)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, key == request else { return }
+                response = (key, [], false)
             }
         }
     }
