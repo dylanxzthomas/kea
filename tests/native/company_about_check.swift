@@ -21,6 +21,17 @@ import Foundation
             precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: "0000000001", exchange: "Nasdaq") == nil)
         }
 
+        for (symbol, cik, business, latest) in [
+            ("SCHW", "0000316709", "schw-20251231.htm", "schw-20260930.htm"),
+            ("PATH", "0001734722", "path-20260131.htm", "path-20260731.htm"),
+            ("BKSY", "0001753539", "bksy-20251231.htm", "bksy-20260930.htm"),
+        ] {
+            let profile = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "NYSE")!
+            precondition(profile.filingURL.hasSuffix(business) && profile.currentFocus?.sourceURL.hasSuffix(latest) == true)
+            precondition(!profile.whatItDoes.isEmpty && profile.howItMakesMoney.count == 2 && !profile.whoPays.isEmpty && profile.background != nil)
+            precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Nasdaq") == nil)
+        }
+
         for company in covered {
             let profile = CompanyAboutProfile.lookup(company)!
             let name = company.symbol

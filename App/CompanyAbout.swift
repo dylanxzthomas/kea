@@ -120,9 +120,29 @@ struct CompanyAboutProfile {
                             sourceTitle: "HPE FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1645590/000164559025000130/hpe-20251031.htm"),
         "0001713683": .init(text: "Zscaler started in 2007 as SafeChannel and adopted its current name in 2008.",
                             sourceTitle: "Zscaler FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1713683/000171368326000157/zs-20260731.htm"),
+        "0000316709": .init(text: "Schwab began as a brokerage in 1971 and introduced discount commissions after U.S. brokerage commissions were deregulated in 1975.",
+                            sourceTitle: "Charles Schwab corporate history", sourceURL: "https://www.aboutschwab.com/history"),
+        "0001734722": .init(text: "UiPath began in Bucharest, Romania, in 2005. It incorporated in Delaware in 2015 and built its business around software automation.",
+                            sourceTitle: "UiPath FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000012/path-20260131.htm"),
+        "0001753539": .init(text: "BlackSky began trading under its current ticker after its 2021 merger with a subsidiary of Osprey Technology Acquisition Corp.",
+                            sourceTitle: "BlackSky FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1753539/000175353926000032/bksy-20251231.htm"),
     ]
 
     private static let listedProfiles: [String: Self] = [
+        "0000316709:SCHW:NYSE": .init(
+            cik: "0000316709",
+            whatItDoes: "Schwab provides brokerage, banking, investment advice and account services for independent financial advisers.",
+            howItMakesMoney: ["Earns interest on securities and loans, including margin loans, after subtracting what it pays to fund those assets.",
+                              "Earns asset management and administration fees, trading revenue and fees on certain client deposits held at partner banks."],
+            operations: [.init(label: "Reported segments", value: "Investor Services and Advisor Services")], listing: [],
+            report: "Charles Schwab FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/316709/000031670926000009/schw-20251231.htm",
+            whoPays: ["Individual investors, employers that sponsor retirement plans, and independent advisers that use Schwab’s account services."],
+            currentFocus: .init(text: "Schwab reported higher quarterly net interest revenue and said it had moved some partner-bank deposits onto its own balance sheet during the year.",
+                                report: "Charles Schwab Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/316709/000031670926000038/schw-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
         "0000006281:ADI:Nasdaq": .init(
             cik: "0000006281",
             whatItDoes: "Analog Devices makes chips that sense and process real-world signals such as sound, motion and temperature, and control power in electronic devices.",
@@ -260,6 +280,34 @@ struct CompanyAboutProfile {
             currentFocus: .init(text: "Astera Labs reported that stronger demand for its Scorpio, Aries and Taurus products helped lift shipments in the September quarter.",
                                 report: "Astera Labs Q3 2026 quarterly report",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/1736297/000173629726000045/alab-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
+        "0001734722:PATH:NYSE": .init(
+            cik: "0001734722",
+            whatItDoes: "UiPath makes software that automates repetitive office tasks and coordinates work across people, software robots and AI agents.",
+            howItMakesMoney: ["Sells software licenses, cloud subscriptions, and maintenance and support.",
+                              "Charges for services such as setting up automation and training customers."],
+            operations: [], listing: [],
+            report: "UiPath FY2026 annual report", source: .annual(periodEnd: "2026-01-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000012/path-20260131.htm",
+            whoPays: ["Companies and public-sector organizations in fields such as finance, health care, manufacturing and retail."],
+            currentFocus: .init(text: "UiPath is expanding from rule-based task automation into software that uses AI agents to carry out larger workflows across an organization.",
+                                report: "UiPath Q2 FY2027 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000050/path-20260731.htm",
+                                dated: .periodEnded("2026-07-31"))
+        ),
+        "0001753539:BKSY:NYSE": .init(
+            cik: "0001753539",
+            whatItDoes: "BlackSky operates Earth-imaging satellites and sells software that helps customers review imagery and track changes over time.",
+            howItMakesMoney: ["Sells new and archived satellite imagery and analytics through subscriptions and on-demand purchases.",
+                              "Sells satellite systems and related services to customers that want to operate their own equipment."],
+            operations: [], listing: [],
+            report: "BlackSky FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1753539/000175353926000032/bksy-20251231.htm",
+            whoPays: ["U.S. and international government agencies account for much of its business. Commercial organizations also buy its services."],
+            currentFocus: .init(text: "BlackSky reported continued investment in its newer satellites, imagery software and internal infrastructure.",
+                                report: "BlackSky Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1753539/000175353926000161/bksy-20260930.htm",
                                 dated: .periodEnded("2026-09-30"))
         ),
         "0001878848:IREN:Nasdaq": .init(
