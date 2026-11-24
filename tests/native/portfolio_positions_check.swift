@@ -491,6 +491,9 @@ private extension PortfolioPositionsCheck {
         try book.confirmAccounts(review, names: ["Taxable": "Checking valuation", "Retirement": "Other valuation"])
         let saved = PositionBook(files: files)
         precondition(!saved.loadError && saved.positions.count == 2)
+        let latest = PortfolioImportSnapshot(day: "2024-02-29", currency: "USD", amount: 2280.50, holdingsCount: 2)
+        precondition(saved.portfolios.first { $0.name == "Checking valuation" }?.importedSnapshots == [latest])
+        precondition(saved.portfolios.first { $0.name == "Other valuation" }?.importedSnapshots == nil)
         precondition(PortfolioPosition.importedValues(saved.positions)["USD"] == .init(amount: 2280.50, day: "2024-02-29", fileID: filesPerImport))
         precondition(PortfolioPosition.costs(saved.positions)["USD"] == 1000)
         precondition(PortfolioPosition.marketValues(saved.positions, quotes: ["AAPL": (250, "USD")]).isEmpty)
@@ -506,6 +509,33 @@ private extension PortfolioPositionsCheck {
         let unmarked = try book.review(export, directory: directory)
         try book.confirm(unmarked)
         precondition(PortfolioPosition.importedValues(book.positions).isEmpty)
+        precondition(book.portfolios.first { $0.id == book.activeID }?.importedSnapshots == [latest])
+
+        let early = try HoldingsCSVMapping.parse(Data("""
+        Ticker,Quantity,Current Value,Currency
+        AAPL,2,250,USD
+        NVDA,1,50,USD
+        """.utf8))
+        var historyMapping = HoldingsCSVMapping.suggest(early.header)
+        historyMapping.marketValue = 2
+        historyMapping.valuationDay = "2023-12-31"
+        historyMapping.valuationFileID = UUID()
+        let archive = try book.review(mapped: early, mapping: historyMapping, directory: directory)
+        precondition(archive.canSaveHistory)
+        let positionsBeforeArchive = book.positions
+        try book.confirmHistory(archive)
+        precondition(book.positions == positionsBeforeArchive)
+        let prior = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 300, holdingsCount: 2)
+        precondition(book.portfolios.first { $0.id == book.activeID }?.importedSnapshots == [prior, latest])
+        do { try book.confirmHistory(archive); fatalError("An old report review wrote over a newer file revision") }
+        catch PositionBook.Failure.changed { }
+        let reload = PositionBook(files: files)
+        precondition(!reload.loadError && reload.portfolios.first { $0.id == reload.activeID }?.importedSnapshots == [prior, latest])
+        let revised = try HoldingsCSVMapping.parse(Data("Ticker,Quantity,Current Value,Currency\nAAPL,2,200,USD\n".utf8))
+        let corrected = try book.review(mapped: revised, mapping: historyMapping, directory: directory)
+        try book.confirmHistory(corrected)
+        let revision = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 200, holdingsCount: 1)
+        precondition(book.portfolios.first { $0.id == book.activeID }?.importedSnapshots == [revision, latest])
     }
 
     static func verifyAccountImport(files: ResearchFileStore) throws {

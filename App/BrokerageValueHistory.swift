@@ -274,21 +274,25 @@ struct ValueHistoryChart: View {
     let selected: ValueHistorySample
     @Binding var picked: Date?
     var accessibilityText = "Estimated account value by date"
+    var amountLabel = "Estimated value"
+    var pointsOnly = false
     @Environment(\.locale) private var locale
 
     var body: some View {
         let utc = ValueHistoryRange.utc
         Chart {
             ForEach(values) { value in
-                LineMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue),
-                         series: .value("Reported interval", value.segment))
-                    .foregroundStyle(MarketTint.line)
-                if values.count <= 12 {
-                    PointMark(x: .value("Date", value.day), y: .value("Estimated value", NSDecimalNumber(decimal: value.amount).doubleValue))
+                if !pointsOnly {
+                    LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
+                             series: .value("Reported interval", value.segment))
+                        .foregroundStyle(MarketTint.line)
+                }
+                if pointsOnly || values.count <= 12 {
+                    PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
                         .foregroundStyle(MarketTint.line)
                 }
             }
-            PointMark(x: .value("Date", selected.day), y: .value("Estimated value", NSDecimalNumber(decimal: selected.amount).doubleValue))
+            PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
                 .foregroundStyle(MarketTint.dot)
         }
         .chartXSelection(value: $picked)

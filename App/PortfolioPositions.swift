@@ -4,11 +4,12 @@ import SwiftUI
 #endif
 
 struct ImportedPositionValue: Codable, Equatable {
+    static let maximumAmount: Decimal = 1_000_000_000_000_000
     let amount: Decimal
     let day: String
     let fileID: UUID
 
-    var valid: Bool { amount >= 0 && amount <= 1_000_000_000_000_000 && Self.validDay(day) }
+    var valid: Bool { amount >= 0 && amount <= Self.maximumAmount && Self.validDay(day) }
 
     static func day(for date: Date) -> String {
         let formatter = ISO8601DateFormatter()
@@ -541,7 +542,7 @@ enum HoldingsCSVMapping {
             guard PortfolioPosition.currencies.contains(currency) else { throw Issue(message: "Line \(line) needs a supported currency code.") }
             var position = PortfolioPosition(symbol: symbol, shares: shares, averageCost: cost, currency: currency, listing: listing)
             if let column = mapping.marketValue, let day = mapping.valuationDay, let file = mapping.valuationFileID, !row[column].isEmpty {
-                guard let value = numericField(row[column]), value >= 0, value <= 1_000_000_000_000_000 else {
+                guard let value = numericField(row[column]), value >= 0, value <= ImportedPositionValue.maximumAmount else {
                     throw Issue(message: "Line \(line) needs a nonnegative market value written with a decimal point, or a blank value.")
                 }
                 position.importedValue = .init(amount: value, day: day, fileID: file)
@@ -580,6 +581,44 @@ struct NamedPortfolio: Codable, Equatable, Identifiable {
     let id: String
     var name: String
     var positions: [PortfolioPosition]
+    var importedSnapshots: [PortfolioImportSnapshot]? = nil
+
+    mutating func captureImportedValues(from holdings: [PortfolioPosition], fileID: UUID?) {
+        guard let fileID else { return }
+        let newEntries = PortfolioPosition.importedValues(holdings).compactMap { currency, value -> PortfolioImportSnapshot? in
+            guard value.fileID == fileID else { return nil }
+            let count = holdings.filter { $0.currency == currency }.count
+            return .init(day: value.day, currency: currency, amount: value.amount, holdingsCount: count)
+        }
+        guard !newEntries.isEmpty else { return }
+        let revised = Set(newEntries.map(\.id))
+        let prior = importedSnapshots ?? []
+        let merged = prior.filter { !revised.contains($0.id) } + newEntries
+        importedSnapshots = Dictionary(grouping: merged, by: \.currency).values.flatMap { series in
+            series.sorted { $0.day < $1.day }.suffix(PortfolioImportSnapshot.maximumPerCurrency)
+        }.sorted { $0.id < $1.id }
+    }
+}
+
+struct PortfolioImportSnapshot: Codable, Equatable, Identifiable {
+    static let maximumPerCurrency = 240
+    let day: String
+    let currency: String
+    let amount: Decimal
+    let holdingsCount: Int
+    var id: String { "\(currency)|\(day)" }
+
+    var valid: Bool {
+        ImportedPositionValue.validDay(day) && PortfolioPosition.currencies.contains(currency)
+            && (1...PositionsCSV.limit).contains(holdingsCount)
+            && amount >= 0 && amount <= ImportedPositionValue.maximumAmount * Decimal(holdingsCount)
+    }
+
+    static func valid(_ entries: [Self]) -> Bool {
+        entries.count <= maximumPerCurrency * PortfolioPosition.currencies.count && entries.allSatisfy(\.valid)
+            && Set(entries.map(\.id)).count == entries.count
+            && Dictionary(grouping: entries, by: \.currency).values.allSatisfy { $0.count <= maximumPerCurrency }
+    }
 }
 
 /// Changes are checked against the exact file revision before an atomic local write.
@@ -601,6 +640,7 @@ struct PositionBook {
                 !portfolio.id.isEmpty && PositionBook.cleanName(portfolio.name) == portfolio.name
                 && portfolio.positions.allSatisfy(\.valid)
                 && Set(portfolio.positions.map(\.symbol)).count == portfolio.positions.count
+                && PortfolioImportSnapshot.valid(portfolio.importedSnapshots ?? [])
             }
         }
     }
@@ -662,9 +702,14 @@ struct PositionBook {
         revision = bytes
     }
     mutating func replace(with rows: [PortfolioPosition]) throws {
+        try replace(with: rows, capturing: nil)
+    }
+
+    private mutating func replace(with rows: [PortfolioPosition], capturing fileID: UUID?) throws {
         var next = data
         guard let index = next.portfolios.firstIndex(where: { $0.id == activeID }) else { throw Failure.invalid }
         next.portfolios[index].positions = rows.sorted { $0.symbol < $1.symbol }
+        next.portfolios[index].captureImportedValues(from: rows, fileID: fileID)
         try write(next)
     }
     struct ImportReview: Identifiable {
@@ -685,6 +730,8 @@ struct PositionBook {
             Set(previous.keys).subtracting(rows.map(\.symbol)).sorted()
         }
         var canReplacePortfolio: Bool { !rows.isEmpty && unknown.isEmpty && !absentSymbols.isEmpty }
+        fileprivate var valuationFileID: UUID? { unknown.isEmpty ? rows.compactMap(\.importedValue).first?.fileID : nil }
+        var canSaveHistory: Bool { valuationFileID != nil && !PortfolioPosition.importedValues(rows).isEmpty }
     }
 
     struct AccountsImportReview: Identifiable {
@@ -765,7 +812,12 @@ struct PositionBook {
             guard let value = names[account.id], let name = Self.cleanName(value),
                   usedNames.insert(Self.nameKey(name)).inserted else { throw Failure.invalid }
             let sorted = account.result.positions.sorted { $0.symbol < $1.symbol }
-            return .init(id: UUID().uuidString, name: name, positions: sorted)
+            var portfolio = NamedPortfolio(id: UUID().uuidString, name: name, positions: sorted)
+            // Unverified stocks may be missing from the selected account's report coverage.
+            if account.result.unknown.isEmpty {
+                portfolio.captureImportedValues(from: sorted, fileID: sorted.compactMap(\.importedValue).first?.fileID)
+            }
+            return portfolio
         }
         guard let first = imported.first else { throw Failure.invalid }
         var next = data
@@ -776,13 +828,22 @@ struct PositionBook {
 
     mutating func confirm(_ review: ImportReview, replacingAbsent: Bool = false) throws {
         guard activeID == review.portfolioID, revision == review.revision else { throw Failure.changed }
+        let fileID = review.valuationFileID
         if replacingAbsent {
             guard review.canReplacePortfolio else { throw Failure.invalid }
-            try replace(with: review.rows)
+            try replace(with: review.rows, capturing: fileID)
         } else {
             let incoming = Set(review.rows.map(\.symbol))
-            try replace(with: positions.filter { !incoming.contains($0.symbol) } + review.rows)
+            try replace(with: positions.filter { !incoming.contains($0.symbol) } + review.rows, capturing: fileID)
         }
+    }
+
+    mutating func confirmHistory(_ review: ImportReview) throws {
+        guard activeID == review.portfolioID, revision == review.revision else { throw Failure.changed }
+        var next = data
+        guard review.canSaveHistory, let index = next.portfolios.firstIndex(where: { $0.id == activeID }) else { throw Failure.invalid }
+        next.portfolios[index].captureImportedValues(from: review.rows, fileID: review.valuationFileID)
+        try write(next)
     }
     mutating func select(_ id: String) throws {
         var next = data
@@ -2343,6 +2404,13 @@ struct PortfolioPositionsView: View {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                     }.accessibilityIdentifier("portfolio.updates")
                     if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
+                        if let history = book.portfolios.first(where: { $0.id == book.activeID })?.importedSnapshots, !history.isEmpty {
+                            NavigationLink {
+                                ImportedPortfolioHistory(name: portfolioName, history: history).id(book.activeID)
+                            } label: {
+                                Label("Imported value history", systemImage: "chart.xyaxis.line").frame(minHeight: 44)
+                            }.accessibilityIdentifier("portfolio.importedHistory")
+                        }
                         NavigationLink {
                             ImportedBrokerageActivityView(portfolioID: book.activeID, portfolioName: portfolioName)
                                 .id(book.activeID)
@@ -2482,6 +2550,14 @@ struct PortfolioPositionsView: View {
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                     } header: { Text(review.portfolioName) }
+                    if review.canSaveHistory {
+                        Section {
+                            Button("Save historical values only") { confirmImportHistory(review) }
+                                .accessibilityIdentifier("portfolio.csv.historyOnly")
+                        } footer: {
+                            Text("Add the report to this portfolio’s value history and keep today’s saved holdings.")
+                        }
+                    }
                     if review.canReplacePortfolio {
                         Section("Missing from this file") {
                             Text(review.absentSymbols.joined(separator: ", "))
@@ -2646,6 +2722,18 @@ struct PortfolioPositionsView: View {
                 : "Imported \(review.rows.count) positions into \(review.portfolioName)."
         } catch {
             self.error = "The saved portfolio could not be updated. Reload portfolios and review the file again."
+        }
+    }
+
+    private func confirmImportHistory(_ review: PositionBook.ImportReview) {
+        do {
+            try book.confirmHistory(review)
+            transferMessage = "Saved the dated values in \(review.portfolioName)."
+            importReview = nil
+            error = nil
+        } catch {
+            importReview = nil
+            self.error = "Couldn’t save this report. Reload portfolios and open the file again."
         }
     }
 
@@ -2982,32 +3070,11 @@ private struct HoldingsMappingSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let choices, !choices.isEmpty {
-                    Section {
-                        ForEach(choices.keys.sorted(by: { ($0.account ?? "", $0.symbol) < ($1.account ?? "", $1.symbol) }), id: \.self) { id in
-                            Picker(id.account.map { "\(id.symbol) · \($0)" } ?? id.symbol,
-                                   selection: Binding(get: { verified[id] }, set: { verified[id] = $0 })) {
-                                Text("Leave out").tag(SECListing?.none)
-                                ForEach(choices[id] ?? []) { listing in
-                                    Text("\(listing.name) · \(listing.exchange)").tag(SECListing?.some(listing))
-                                }
-                            }
-                            .accessibilityIdentifier("portfolio.csv.listing.\(id.symbol)")
-                        }
-                    } header: {
-                        Text("Match listings")
-                    } footer: {
-                        Text(owner.isConnected ? "Choose the exact listing for each stock you want to include."
-                             : "Choose the exact listing from Kea’s included SEC archive for each stock you want to include.")
+            ScrollViewReader { proxy in
+                mappingForm
+                    .onChange(of: issue) { _, issue in
+                        if issue != nil { proxy.scrollTo("holdingsMappingIssue", anchor: .top) }
                     }
-                } else {
-                    mappingFields
-                    if lookup != nil { ProgressView("Checking stock listings") }
-                }
-                if let issue {
-                    Section { Text(issue).foregroundStyle(Palette.caution) }
-                }
             }
             .navigationTitle(isMatching ? "Match stocks" : "Map columns").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3027,6 +3094,37 @@ private struct HoldingsMappingSheet: View {
             .onChange(of: valuationDateConfirmed) { _, _ in resetLookup() }
             .onChange(of: owner.sessionID) { _, _ in resetLookup() }
             .onDisappear { lookup?.cancel() }
+        }
+    }
+
+    private var mappingForm: some View {
+        Form {
+            if let issue {
+                Section { Text(issue).foregroundStyle(Palette.caution) }
+                    .id("holdingsMappingIssue")
+            }
+            if let choices, !choices.isEmpty {
+                Section {
+                    ForEach(choices.keys.sorted(by: { ($0.account ?? "", $0.symbol) < ($1.account ?? "", $1.symbol) }), id: \.self) { id in
+                        Picker(id.account.map { "\(id.symbol) · \($0)" } ?? id.symbol,
+                               selection: Binding(get: { verified[id] }, set: { verified[id] = $0 })) {
+                            Text("Leave out").tag(SECListing?.none)
+                            ForEach(choices[id] ?? []) { listing in
+                                Text("\(listing.name) · \(listing.exchange)").tag(SECListing?.some(listing))
+                            }
+                        }
+                        .accessibilityIdentifier("portfolio.csv.listing.\(id.symbol)")
+                    }
+                } header: {
+                    Text("Match listings")
+                } footer: {
+                    Text(owner.isConnected ? "Choose the exact listing for each stock you want to include."
+                         : "Choose the exact listing from Kea’s included SEC archive for each stock you want to include.")
+                }
+            } else {
+                mappingFields
+                if lookup != nil { ProgressView("Checking stock listings") }
+            }
         }
     }
 
@@ -3395,6 +3493,67 @@ private struct PositionEditor: View {
                 if let existing { load(existing) }
             }
         }
+    }
+}
+
+private struct ImportedPortfolioHistory: View {
+    let name: String
+    let history: [PortfolioImportSnapshot]
+    @State private var currency: String?
+    @State private var picked: Date?
+
+    var body: some View {
+        let currencies = Set(history.map(\.currency)).sorted()
+        let active = currency ?? currencies.first ?? "USD"
+        let entries = history.filter { $0.currency == active }.sorted { $0.day < $1.day }
+        let samples = entries.compactMap { entry -> ValueHistorySample? in
+            guard let day = OwnerFilingCheckValidator.timestamp(entry.day, dateAllowed: true) else { return nil }
+            return .init(date: entry.day, day: day, amount: entry.amount, segment: 0)
+        }
+        let selected = picked.flatMap { target in
+            samples.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
+        } ?? samples.last
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let selected, let entry = entries.first(where: { $0.day == selected.date }) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(name).font(.kea(.headline)).foregroundStyle(Palette.muted)
+                        PortfolioHeadlineValue(label: "Imported holdings value", text: amount(entry), value: entry.amount,
+                                               context: "history|\(name)|\(active)")
+                        Text("\(ResearchDate.display(entry.day)) · \(entry.holdingsCount) \(entry.holdingsCount == 1 ? "holding" : "holdings")")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("portfolio.history.selectedDate")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16).keaFluidField()
+                    if currencies.count > 1 {
+                        Picker("Currency", selection: Binding(get: { active }, set: { currency = $0; picked = nil })) {
+                            ForEach(currencies, id: \.self) { Text($0).tag($0) }
+                        }
+                    }
+                    if samples.count > 1 {
+                        ValueHistoryChart(values: samples, selected: selected, picked: $picked,
+                                          accessibilityText: "Imported holdings value in \(active) on report dates",
+                                          amountLabel: "Imported value", pointsOnly: true)
+                        Picker("Report date", selection: Binding(get: { selected.day }, set: { picked = $0 })) {
+                            ForEach(samples.reversed()) { Text(ResearchDate.display($0.date)).tag($0.day) }
+                        }
+                        .accessibilityIdentifier("portfolio.history.datePicker")
+                    } else {
+                        Text("Import another dated report to start comparing values across dates.")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    }
+                }
+                Text("Each point comes from one report of your securities. Changes can reflect trades as well as market moves.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Imported value history").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func amount(_ entry: PortfolioImportSnapshot) -> String {
+        "\(entry.currency) \(entry.amount.formatted(.number.precision(.fractionLength(2...4))))"
     }
 }
 
