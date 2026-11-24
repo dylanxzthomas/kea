@@ -17,6 +17,7 @@ from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, MET
 from .insider_history import InsiderHistory
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
+from .owner_industry import SECIndustryIndex, industry_metadata
 from .owner_insider_recent import refresh_recent_insider
 from .owner_report_context import ListedReportContext
 from .owner_stock_screen import read_reported_screen
@@ -207,9 +208,7 @@ def _name_day(value, checked_through):
 
 def _company_profile(snapshot, filings):
     data = snapshot.payload
-    sic = data.get("sic")
-    label = _profile_text(data.get("sicDescription"), 160)
-    industry = {"code": sic, "name": label} if label and isinstance(sic, str) and re.fullmatch(r"[0-9]{4}", sic, re.ASCII) else None
+    industry = industry_metadata(data)
     business_report = next((row for row in filings if row["form"] in _BUSINESS_REPORTS), None)
     checked_through = _clock(snapshot.retrieved_at).date().isoformat()
     raw_names = data.get("formerNames")
@@ -330,6 +329,7 @@ class OwnerSECListings:
         self._sec = sec_client
         self._now = now
         self._history_archive = history_archive
+        self._industry_index = None if history_archive is None else SECIndustryIndex(history_archive.database)
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._business = ListedBusinessSources(sec_client.cache_dir)
         self._management = ListedReportContext(sec_client.cache_dir)
@@ -419,6 +419,15 @@ class OwnerSECListings:
 
     def dcf_reference(self, company):
         return valuation_reference(self._history_archive, company, now=self._now())
+
+    def industry_peers(self, symbol, cik, exchange):
+        deadline = self._sec.monotonic() + _SEARCH_SECONDS
+        current = self._current(deadline)
+        if current is None or self._industry_index is None:
+            raise ResearchError("Industry suggestions are temporarily unavailable.")
+        _, catalog = current
+        listing = self._confirmed(symbol, cik, exchange, deadline)
+        return self._industry_index.peers(listing, catalog, now=self._now())
 
     def trailing_financials(self, company):
         return trailing_financials(self._history_archive, company, now=self._now())
@@ -526,6 +535,11 @@ class OwnerSECListings:
             record["filings"] = filings[:_LISTING_LIMIT]
             record["filings_retrieved_at"] = snapshot.retrieved_at
             record["company_profile"] = _company_profile(snapshot, filings)
+            if self._industry_index is not None:
+                try:
+                    self._industry_index.retain(cik, snapshot, now=self._now())
+                except (OSError, ValueError, sqlite3.Error):
+                    pass  # A missing index must not hide the original issuer profile.
             report = record["company_profile"]["business_report"]
             if report is not None and (passages := self._business.read(cik, report, now=self._now())) is not None:
                 record["company_profile"]["business_passages"] = passages

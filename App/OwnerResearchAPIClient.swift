@@ -292,6 +292,15 @@ final class OwnerResearchAPIClient {
         try await optionalOwnerRead(path: "owner/v1/brokerage-options", query: [])
     }
 
+    func industryPeers(_ listing: SECListing) async throws -> SECIndustryPeers? {
+        guard listing.valid else { return nil }
+        let receipt: SECIndustryPeers? = try await optionalOwnerRead(path: "owner/v1/industry-peers", query: [
+            .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange)
+        ])
+        try receipt?.validate(expected: listing, now: .now)
+        return receipt
+    }
+
     /// Starts a private, read-only portal after an explicit connection choice. The nil option opens the provider's list.
     func brokerageConnect(broker: BrokerageConnectionOptions.Broker? = nil) async throws -> BrokerageConnectReceipt? {
         do {

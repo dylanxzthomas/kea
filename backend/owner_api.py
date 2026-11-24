@@ -21,6 +21,7 @@ from .insider_history import INSIDER_ROUTE
 from .issuer_calendar import CALENDAR_SOURCES, IssuerCalendar
 from .issuer_dividends import DIVIDEND_ROUTE, IssuerDividends
 from .owner_treasury import TREASURY_ROUTE, OwnerTreasury
+from .owner_industry import INDUSTRY_PEERS_ROUTE
 from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
@@ -465,6 +466,20 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria))
                     except ResearchError:
                         self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
+                    return
+                if target.path == INDUSTRY_PEERS_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    required = ("symbol", "cik", "exchange")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    try:
+                        if service.listings is None:
+                            raise ResearchError("Industry suggestions are not configured.")
+                        self.send_json(200, service.listings.industry_peers(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "The SEC did not confirm this exact stock listing."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "Industry suggestions are temporarily unavailable."})
                     return
                 if target.path == LISTING_REPORT_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)

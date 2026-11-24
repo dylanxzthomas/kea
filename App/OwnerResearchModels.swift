@@ -542,6 +542,54 @@ struct SECListingSearchReceipt: Decodable {
     }
 }
 
+struct SECIndustryPeers: Decodable {
+    enum Status: String, Decodable { case available, unclassified, unavailable }
+
+    struct Assignment: Decodable {
+        let code: String
+        let name: String
+        let checkedAt: String
+        let sourceUrl: String
+
+        func valid(issuer: String, now: Date) -> Bool {
+            code != "0000" && code.range(of: #"\A[0-9]{4}\z"#, options: .regularExpression) != nil
+                && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 160
+                && !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+                && sourceUrl == "https://data.sec.gov/submissions/CIK\(issuer).json"
+                && OwnerFilingCheckValidator.timestamp(checkedAt).map { $0 <= now.addingTimeInterval(300) && now.timeIntervalSince($0) <= 180 * 86_400 + 300 } == true
+        }
+    }
+
+    struct Candidate: Decodable, Identifiable {
+        let listing: SECListing
+        let assignment: Assignment
+        var id: String { listing.id }
+    }
+
+    static let source = URL(string: "https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list")!
+    let schemaVersion: String
+    let listing: SECListing
+    let status: Status
+    let classification: Assignment?
+    let classificationSourceUrl: String
+    let candidates: [Candidate]
+
+    func validate(expected: SECListing, now: Date) throws {
+        guard schemaVersion == "sec-industry-peers-v1", listing.id == expected.id, listing.valid,
+              classificationSourceUrl == Self.source.absoluteString else { throw OwnerResearchError.invalidResponse }
+        if status != .available {
+            guard classification == nil, candidates.isEmpty else { throw OwnerResearchError.invalidResponse }
+            return
+        }
+        guard let classification, classification.valid(issuer: listing.cik, now: now), candidates.count <= 6,
+              Set(candidates.map(\.listing.cik)).count == candidates.count,
+              candidates.allSatisfy({ entry in
+                  entry.listing.valid && entry.listing.cik != listing.cik && entry.assignment.code == classification.code
+                      && entry.assignment.valid(issuer: entry.listing.cik, now: now)
+              }) else { throw OwnerResearchError.invalidResponse }
+    }
+}
+
 struct SECListingDetailReceipt: Decodable {
     enum FinancialsDepth: String, Decodable { case extended }
     struct Filing: Decodable, Identifiable, Equatable {

@@ -825,6 +825,7 @@ private struct SECPeerComparisonSection: View {
     @State private var metricID: String?
     @State private var selectedEnd: Date?
     @State private var attempt = 0
+    @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
     private enum PeerRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
@@ -860,6 +861,14 @@ private struct SECPeerComparisonSection: View {
         }
         .task(id: "\(query)|\(attempt)|\(peer == nil)") { await runSearch() }
         .task(id: "\(peer?.id ?? "")|\(attempt)") { await readPeer() }
+        .task(id: "\(owner.sessionID)|\(first.id)|\(owner.isConnected)|\(peer == nil)") {
+            guard peer == nil, owner.isConnected else { return }
+            let session = owner.sessionID
+            if let industry, industry.session == session, industry.receipt.listing.id == first.id { return }
+            industry = nil
+            guard let receipt = try? await owner.readIndustryPeers(first), !Task.isCancelled, owner.sessionID == session else { return }
+            industry = (session, receipt)
+        }
     }
 
     @ViewBuilder private var results: some View {
@@ -867,6 +876,16 @@ private struct SECPeerComparisonSection: View {
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported annual figures.")
                 .font(.footnote).foregroundStyle(Palette.muted)
+            if let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
+               let assignment = industry.receipt.classification, !industry.receipt.candidates.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeader(title: "Same SEC industry", detail: "\(assignment.name) · SIC \(assignment.code)")
+                    ForEach(industry.receipt.candidates) { entry in
+                        peerOption(entry.listing)
+                    }
+                    SafariLinkButton(title: "How the SEC classifies industries", url: SECIndustryPeers.source, prominent: false)
+                }
+            }
         } else {
             switch search {
             case .idle, .searching: ProgressView("Searching SEC listings")
@@ -877,21 +896,27 @@ private struct SECPeerComparisonSection: View {
             case .found(let listings):
                 if listings.isEmpty { Text("No SEC listings match “\(trimmed)”.").font(.footnote) }
                 ForEach(listings) { listing in
-                    let rejected = SECPeerComparison.rejection(first: first, candidate: listing)
-                    Button { if rejected == nil { setPeer(listing) } } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(listing.symbol) · \(listing.exchange)").font(.subheadline.weight(.semibold))
-                            Text(listing.name).font(.footnote).foregroundStyle(Palette.ink)
-                            if let rejected { Text(rejected.message).font(.caption).foregroundStyle(Palette.muted) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(RowPressStyle())
-                    .disabled(rejected != nil)
-                    .accessibilityIdentifier("sec.peer." + listing.id)
-                    Hairline()
+                    peerOption(listing)
                 }
             }
+        }
+    }
+
+    private func peerOption(_ listing: SECListing) -> some View {
+        let rejected = SECPeerComparison.rejection(first: first, candidate: listing)
+        return VStack(alignment: .leading, spacing: 6) {
+            Button { if rejected == nil { setPeer(listing) } } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(listing.symbol) · \(listing.exchange)").font(.subheadline.weight(.semibold))
+                    Text(listing.name).font(.footnote).foregroundStyle(Palette.ink)
+                    if let rejected { Text(rejected.message).font(.caption).foregroundStyle(Palette.muted) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .disabled(rejected != nil)
+            .accessibilityIdentifier("sec.peer." + listing.id)
+            Hairline()
         }
     }
 

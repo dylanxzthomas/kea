@@ -22,6 +22,7 @@ struct OwnerResearchLoaders {
     var listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
+    var industryPeers: ((SECListing) async throws -> SECIndustryPeers?)?
     var listingWatch: (() async throws -> SECListingWatchReceipt?)?
     var listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)?
     var setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)?
@@ -62,6 +63,7 @@ struct OwnerResearchLoaders {
         listingQuotes = { try await client.listingQuotes($0) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
+        industryPeers = { try await client.industryPeers($0) }
         listingWatch = { try await client.listingWatch() }
         listingStatement = { try await client.listingStatement($0, filing: $1) }
         setListingWatch = { try await client.setListingWatch($0, followed: $1) }
@@ -105,6 +107,7 @@ struct OwnerResearchLoaders {
          listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
+         industryPeers: ((SECListing) async throws -> SECIndustryPeers?)? = nil,
          listingWatch: (() async throws -> SECListingWatchReceipt?)? = nil,
          listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)? = nil,
          setListingWatch: ((SECListing, Bool) async throws -> SECListingWatchReceipt?)? = nil,
@@ -129,6 +132,7 @@ struct OwnerResearchLoaders {
         self.listingQuotes = listingQuotes
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
+        self.industryPeers = industryPeers
         self.listingWatch = listingWatch
         self.listingStatement = listingStatement
         self.setListingWatch = setListingWatch
@@ -931,6 +935,17 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate()
         return result
+    }
+
+    func readIndustryPeers(_ listing: SECListing) async throws -> SECIndustryPeers? {
+        try Task.checkCancellation()
+        guard listing.valid, isConnected, let loader = loaders?.industryPeers else { return nil }
+        let session = sessionID
+        let peers = try await loader(listing)
+        try Task.checkCancellation()
+        guard isConnected, session == sessionID else { throw CancellationError() }
+        try peers?.validate(expected: listing, now: now())
+        return peers
     }
 
     /// Starts SnapTrade's read-only Connection Portal for the current session, only from an explicit tap.
