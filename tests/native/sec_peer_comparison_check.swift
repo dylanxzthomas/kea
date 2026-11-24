@@ -55,6 +55,26 @@
         precondition(SECPeerComparison.revenueGrowth(differentRevenue + rows).map(\.id) == growth.map(\.id))
         let zero = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("0", "2024-01-01", "2024-12-31", issuer: "2488")])
         precondition(SECPeerComparison.revenueGrowth(SECPeerComparison.rows(first: calendarA, second: zero, firstListing: nvda, secondListing: amd)).isEmpty)
+        let marginA = SECPeerComparison.includingMargins([calendarA, metric("operating_income", [
+            point("140", "2025-01-01", "2025-12-31"), point("-50", "2024-01-01", "2024-12-31")
+        ])]).first { $0.id == "operating_margin" }!
+        let marginB = SECPeerComparison.includingMargins([metric("revenue", unit: "EUR", calendarB.points), metric("operating_income", unit: "EUR", [
+            point("40", "2025-01-01", "2025-12-31", issuer: "2488"), point("100", "2024-01-01", "2024-12-31", issuer: "2488")
+        ])]).first { $0.id == "operating_margin" }!
+        precondition(marginA.points.map(\.decimal) == [20, -10] && marginB.points.map(\.decimal) == [10, 20])
+        precondition(marginB.points[0].filingUrl == calendarB.points[0].filingUrl && marginB.unit == "%")
+        precondition(SECPeerComparison.sharedMetrics([marginA], [marginB]) == ["operating_margin"])
+        let margins = SECPeerComparison.rows(first: marginA, second: marginB, firstListing: nvda, secondListing: amd)
+        precondition(margins.map(\.status) == [.comparable(difference: 10, higher: nvda), .comparable(difference: -30, higher: amd)])
+        let orphanedIncome = metric("operating_income", [point("140", "2025-01-01", "2025-12-31", accession: "0000000000-25-000002")])
+        precondition(!SECPeerComparison.includingMargins([calendarA, orphanedIncome]).contains { $0.unit == "%" })
+        let differentBasisIncome = metric("operating_income", basis: "IFRS", [point("140", "2025-01-01", "2025-12-31")])
+        precondition(!SECPeerComparison.includingMargins([calendarA, differentBasisIncome]).contains { $0.unit == "%" })
+        let netMargin = SECPeerComparison.includingMargins([net, metric("operating_income", [
+            point("40", "2025-01-01", "2025-12-31", issuer: "1818874")
+        ])]).first { $0.id == "operating_margin" }!
+        precondition(netMargin.displayLabel == "Operating margin on net revenue")
+        precondition(SECPeerComparison.rows(first: marginA, second: netMargin, firstListing: nvda, secondListing: sofi)[0].status == .differentRevenue)
         // A 52/53-week year closing within a week counts as the same year.
         let weekly = metric("revenue", [point("410", "2024-12-29", "2025-12-27", issuer: "2488")])
         precondition(SECPeerComparison.rows(first: calendarA, second: weekly, firstListing: nvda, secondListing: amd)[0].status

@@ -762,7 +762,7 @@ struct SECListingDetailReceipt: Decodable {
         let accountingBasis: String
         let points: [OwnerFinancialHistory.Point]
         var revenueConcept: ReportedRevenueConcept? = nil
-        var displayLabel: String { ReportedRevenueConcept.label(label, concept: revenueConcept) }
+        var displayLabel: String { unit == "%" ? label : ReportedRevenueConcept.label(label, concept: revenueConcept) }
         var isNetRevenue: Bool { revenueConcept == .netOfInterest }
     }
     let schemaVersion: String

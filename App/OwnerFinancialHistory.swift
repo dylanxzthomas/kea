@@ -91,6 +91,7 @@ struct ReportedMarginSeries: Identifiable {
         let exact = amounts.filter {
             $0.periodStart == revenue.periodStart && $0.periodEnd == revenue.periodEnd && $0.accession == revenue.accession
                 && $0.form == revenue.form && $0.filedAt == revenue.filedAt && $0.filingUrl == revenue.filingUrl
+                && $0.sourceSha256 == revenue.sourceSha256
         }
         guard exact.count == 1, let income = exact.first?.decimal else { return nil }
         let rate = income / total

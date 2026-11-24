@@ -352,8 +352,43 @@ enum SECPeerComparison {
         }
     }
 
-    /// Order for shared metrics: revenue first, then the other reported lines.
-    static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue)
+    private static let marginMetrics: [(String, ReportedMarginSeries.Kind)] = [
+        ("gross_margin", .gross), ("operating_margin", .operating), ("net_margin", .net),
+    ]
+
+    /// Keep reported lines first, then calculated margins from exact same-filing pairs.
+    static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + marginMetrics.map(\.0)
+
+    static func includingMargins(_ metrics: [SECListingDetailReceipt.Metric]) -> [SECListingDetailReceipt.Metric] {
+        guard let revenue = metrics.first(where: { $0.id == "revenue" }) else { return metrics }
+        let ratios = marginMetrics.compactMap { id, kind -> SECListingDetailReceipt.Metric? in
+            guard let operand = metrics.first(where: {
+                $0.id == kind.metric.rawValue && $0.unit == revenue.unit && $0.accountingBasis == revenue.accountingBasis
+            }),
+            let matched = ReportedMarginSeries(kind: kind, unit: revenue.unit, basis: revenue.accountingBasis,
+                                              revenues: revenue.points, amounts: operand.points) else { return nil }
+            let points = matched.points.map { point -> OwnerFinancialHistory.Point in
+                let source = point.revenue
+                return .init(value: NSDecimalNumber(decimal: point.rate * 100).stringValue,
+                             periodStart: source.periodStart, periodEnd: source.periodEnd, form: source.form,
+                             filedAt: source.filedAt, accession: source.accession, filingUrl: source.filingUrl,
+                             sourceSha256: source.sourceSha256, sourceRetrievedAt: source.sourceRetrievedAt)
+            }
+            let label = kind.rawValue + (revenue.isNetRevenue ? " on net revenue" : "")
+            return .init(id: id, label: label, unit: "%", accountingBasis: revenue.accountingBasis, points: points,
+                         revenueConcept: revenue.revenueConcept)
+        }
+        return metrics + ratios
+    }
+
+    static func marginFormula(_ id: String) -> String? {
+        switch id {
+        case "gross_margin": "Gross profit divided by revenue in the same filing."
+        case "operating_margin": "Operating income divided by revenue in the same filing."
+        case "net_margin": "Net income divided by revenue in the same filing."
+        default: nil
+        }
+    }
 
     static func rejection(first: SECListing, candidate: SECListing) -> Rejection? {
         guard first.valid, candidate.valid else { return .invalid }
@@ -1538,15 +1573,21 @@ private struct SECPeerComparisonSection: View {
 
     @ViewBuilder private func reportedComparison(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
                                                  period: ReportedScreenPeriod, peer: SECListing) -> some View {
-        let shared = SECPeerComparison.sharedMetrics(a, b)
+        let firstMetrics = SECPeerComparison.includingMargins(a)
+        let peerMetrics = SECPeerComparison.includingMargins(b)
+        let shared = SECPeerComparison.sharedMetrics(firstMetrics, peerMetrics)
         coverage(a, b, shared: shared, period: period, peer: peer)
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
-           let lhs = a.first(where: { $0.id == id }), let rhs = b.first(where: { $0.id == id }) {
+           let lhs = firstMetrics.first(where: { $0.id == id }), let rhs = peerMetrics.first(where: { $0.id == id }) {
             if shared.count > 1 {
                 Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = .reported })) {
-                    ForEach(shared, id: \.self) { key in Text(a.first { $0.id == key }?.displayLabel ?? key).tag(key) }
+                    ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
-                .pickerStyle(.menu).tint(Palette.accent)
+                .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
+            }
+            if let calculation = SECPeerComparison.marginFormula(id) {
+                Text(calculation).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.marginFormula")
             }
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
             if lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && lhs.isNetRevenue == rhs.isNetRevenue
@@ -1565,7 +1606,37 @@ private struct SECPeerComparisonSection: View {
                     chart(lhs, rhs, peer: peer)
                 }
             }
-            ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
+            if lhs.unit == "%" {
+                marginPeriods(rows, lhs, rhs, peer: peer, period: period)
+            } else {
+                ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
+            }
+        }
+    }
+
+    @ViewBuilder private func marginPeriods(_ rows: [SECPeerComparison.Row], _ a: SECListingDetailReceipt.Metric,
+                                           _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
+        let periods = rows.compactMap { row -> (row: SECPeerComparison.Row, date: Date)? in
+            guard let point = row.first ?? row.second,
+                  let date = OwnerFinancialHistory.calendarDay(point.periodEnd) else { return nil }
+            return (row, date)
+        }
+        let selected = selectedEnd.flatMap { target in
+            periods.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
+        } ?? periods.first
+        if let selected {
+            if periods.count > 1 {
+                Picker("Fiscal period shown", selection: Binding(get: { selected.date }, set: { selectedEnd = $0 })) {
+                    ForEach(periods, id: \.row.id) { point in
+                        if let end = (point.row.first ?? point.row.second)?.periodEnd {
+                            Text(ResearchDate.display(end)).tag(point.date)
+                        }
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("sec.peer.marginPeriod")
+            }
+            pair(selected.row, a, b, peer: peer, period: period)
         }
     }
 
@@ -1585,7 +1656,10 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func amountText(_ amount: Decimal, _ metric: SECListingDetailReceipt.Metric) -> String {
-        SECListingSeries.amountText(amount, unit: metric.unit, locale: locale)
+        if metric.unit == "%" {
+            return (amount / 100).formatted(.percent.precision(.fractionLength(1...2)).locale(locale))
+        }
+        return SECListingSeries.amountText(amount, unit: metric.unit, locale: locale)
     }
 
     private func chart(_ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric, peer: SECListing) -> some View {
@@ -1617,7 +1691,10 @@ private struct SECPeerComparisonSection: View {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { item in
                 AxisGridLine().foregroundStyle(Palette.hairline)
                 AxisValueLabel {
-                    if let number = item.as(Double.self) { Text(number.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))) }
+                    if let number = item.as(Double.self) {
+                        Text(a.unit == "%" ? (number / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
+                             : number.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(locale)))
+                    }
                 }.foregroundStyle(Palette.muted)
             }
         }
@@ -1697,7 +1774,9 @@ private struct SECPeerComparisonSection: View {
             side(first, row.first, a, period: period)
             side(peer, row.second, b, period: period)
             if case .comparable(let difference, let higher) = row.status {
-                let amount = amountText(difference < 0 ? -difference : difference, a)
+                let magnitude = abs(difference)
+                let amount = a.unit == "%" ? magnitude.formatted(.number.precision(.fractionLength(1...2)).locale(locale)) + " pp"
+                    : amountText(magnitude, a)
                 Text(higher.map { "\($0.symbol) higher by \(amount)" } ?? "Equal").font(.kea(.footnote, weight: .semibold))
             } else if let reason = SECPeerComparison.explanation(row, first: a, second: b, firstListing: first, secondListing: peer, period: period) {
                 Text(reason).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -1712,7 +1791,7 @@ private struct SECPeerComparisonSection: View {
                                    period: ReportedScreenPeriod) -> some View {
         if let point {
             VStack(alignment: .leading, spacing: 1) {
-                if metric.isNetRevenue { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
+                if metric.isNetRevenue && metric.unit != "%" { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
                 Text("\(listing.symbol) · \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 Text(value(point, metric)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
