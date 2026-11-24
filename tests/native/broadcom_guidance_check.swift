@@ -41,6 +41,7 @@ import Foundation
     }
 
     static func main() throws {
+        try checkAMD()
         guard CommandLine.arguments.count > 1 else { fatalError("Pass root's read-only capture path.") }
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let raw = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
@@ -140,5 +141,25 @@ import Foundation
         precondition(IssuerEarningsRelease.usd(34_800, locale: posix) == "USD 34.8B")
 
         print("Broadcom guidance: Q3 FY2026 USD 29.591B vs about USD 29.4B (+USD 191M) with both documents, separate dated Q4 outlook (about USD 34.8B, about 66% non-GAAP), exact quarter end, different and earlier release, issued before quarter end, conflicting points and copies, USD only, other companies and formatting passed.")
+    }
+
+    private static func checkAMD() throws {
+        let amd = ResearchCompany(symbol: "AMD", name: "AMD", cik: "0000002488")
+        let history = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: Data(contentsOf:
+            URL(fileURLWithPath: "App/IncludedFinancials/AMD.json")))
+        let checked = OwnerFilingCheckValidator.timestamp("2026-11-24T15:00:00Z")!
+        let results = IssuerEarningsRelease.recent(for: amd, history: history, watch: nil, now: checked)
+        let q3 = release(results, "2026-09-26")!, q2 = release(results, "2026-06-27")!
+        let September = AMDPublishedOutlook.comparison(for: q3)!
+        precondition(September.actualMillions == 13_377 && September.forecastMillions == 12_700...13_300 && September.differenceFromRange == 77)
+        precondition(September.exhibit.absoluteString.hasSuffix("/000000248826000121/q22026991.htm"))
+        let June = AMDPublishedOutlook.comparison(for: q2)!
+        precondition(June.actualMillions == 11_536 && June.forecastMillions == 10_900...11_500 && June.differenceFromRange == 36)
+        precondition(June.exhibit.absoluteString.hasSuffix("/000000248826000072/q12026991.htm"))
+        let forward = AMDPublishedOutlook.next(for: q3)!
+        precondition(forward.targetQuarter == 4 && forward.revenueMillions == 16_490...17_510 && forward.nonGAAPGrossMargin == 55)
+        let displaced = IssuerEarningsRelease(item: q2.item, revenue: q3.revenue, eps: nil, outlook: nil)
+        precondition(AMDPublishedOutlook.next(for: displaced) == nil && AMDPublishedOutlook.comparison(for: displaced) == nil)
+        print("AMD matched published ranges to the exact quarter and exhibit for its two included actuals.")
     }
 }

@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+AMD’s earnings reader compares actual revenue with its earlier published outlook and shows the next quarter’s range. The signed-out iPhone simulator verified September revenue landed USD 77 million above the high end of management’s range, showed the next quarter’s USD 16.49–17.51 billion range and opened the original August earnings exhibit used for the comparison. [AMD September results](https://ir.amd.com/news-events/press-releases/detail/1303/amd-reports-third-quarter-2026-financial-results) · [AMD August SEC exhibit](https://www.sec.gov/Archives/edgar/data/2488/000000248826000121/q22026991.htm)
+
 News & alerts now opens published issuer releases and included SEC filings before connecting. The iPhone simulator opened Anthropic’s IPO-close announcement, read the USD 83 issue price and opened the original publisher page inside Kea. The app still offers fictional articles in sample mode. [Anthropic IPO-close announcement](https://www.anthropic.com/news/ipo-close)
 
 The consolidated unsigned iPhone Release compiled at `02c25bf`, covering the company research, activity and Updates workflows below. The paired iPhone remains on build 19.

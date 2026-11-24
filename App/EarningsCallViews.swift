@@ -282,6 +282,59 @@ struct IssuerEarningsRelease: Identifiable {
     }
 }
 
+struct AMDPublishedOutlook {
+    let filedAt: String
+    let exhibit: URL
+    let targetQuarter: Int
+    let revenueMillions: ClosedRange<Decimal>
+    let nonGAAPGrossMargin: Decimal?
+
+    private struct Source {
+        let accession: String
+        let published: String
+        let reportedEnd: String
+        let upcoming: AMDPublishedOutlook
+
+        init(accession: String, filename: String, published: String, reportedEnd: String,
+             quarter: Int, midpoint: Decimal, spread: Decimal, margin: Decimal?) {
+            self.accession = accession
+            self.published = published
+            self.reportedEnd = reportedEnd
+            let folder = accession.replacingOccurrences(of: "-", with: "")
+            let original = URL(string: "https://www.sec.gov/Archives/edgar/data/2488/\(folder)/\(filename)")!
+            upcoming = AMDPublishedOutlook(filedAt: published, exhibit: original, targetQuarter: quarter,
+                                          revenueMillions: (midpoint - spread)...(midpoint + spread), nonGAAPGrossMargin: margin)
+        }
+
+        func matches(_ release: IssuerEarningsRelease) -> Bool {
+            release.item.symbol == "AMD" && release.id == "sec:0000002488:\(accession)"
+                && release.revenue.currency == "USD" && release.revenue.current.periodEnd == reportedEnd
+                && release.revenue.exhibit == upcoming.exhibit && release.item.publishedAt.prefix(10) == published
+        }
+    }
+
+    private static let sources = [
+        Source(accession: "0000002488-26-000014", filename: "q42025991.htm", published: "2026-02-03", reportedEnd: "2025-12-27",
+               quarter: 1, midpoint: 9_800, spread: 300, margin: nil),
+        Source(accession: "0000002488-26-000072", filename: "q12026991.htm", published: "2026-05-05", reportedEnd: "2026-03-28",
+               quarter: 2, midpoint: 11_200, spread: 300, margin: 56),
+        Source(accession: "0000002488-26-000121", filename: "q22026991.htm", published: "2026-08-04", reportedEnd: "2026-06-27",
+               quarter: 3, midpoint: 13_000, spread: 300, margin: 56),
+        Source(accession: "0000002488-26-000188", filename: "q32026991.htm", published: "2026-11-03", reportedEnd: "2026-09-26",
+               quarter: 4, midpoint: 17_000, spread: 510, margin: 55),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> Self? { sources.first { $0.matches(release) }?.upcoming }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        guard let index = sources.firstIndex(where: { $0.matches(release) }), index > 0 else { return nil }
+        let forecast = sources[index - 1].upcoming
+        guard forecast.filedAt < release.revenue.current.periodEnd else { return nil }
+        return .init(actualMillions: release.revenue.current.amountMillions, forecastMillions: forecast.revenueMillions,
+                     periodEnd: release.revenue.current.periodEnd, currency: "USD", issuedAt: forecast.filedAt, exhibit: forecast.exhibit)
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -542,13 +595,15 @@ private struct EarningsDocumentReader: View {
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
-            if let comparison = selected.priorOutlook {
-                NVIDIAOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
+            if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected) {
+                RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
                 IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
             } else if let guidance = selected.guidance {
                 BroadcomOutlookSection(guidance: guidance)
+            } else if let outlook = AMDPublishedOutlook.next(for: selected) {
+                AMDOutlookSection(outlook: outlook)
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
@@ -726,7 +781,7 @@ struct IssuerOutlookSection: View {
     }
 }
 
-private struct NVIDIAOutlookComparisonSection: View {
+private struct RevenueOutlookComparisonSection: View {
     let comparison: IssuerEarningsRelease.OutlookComparison
     let exhibit: URL
     @Environment(\.locale) private var locale
@@ -735,6 +790,8 @@ private struct NVIDIAOutlookComparisonSection: View {
         let excess = comparison.differenceFromRange
         let range = comparison.forecastMillions
         let units = comparison.currency ?? "reported dollars"
+        let difference = comparison.currency == "USD" ? IssuerEarningsRelease.usd(abs(excess), locale: locale)
+            : "\(billions(abs(excess))) billion \(units)"
         VStack(alignment: .leading, spacing: 6) {
             Hairline()
             SectionHeader(title: "Revenue vs. earlier outlook", detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
@@ -742,7 +799,7 @@ private struct NVIDIAOutlookComparisonSection: View {
             LabeledContent("Forecast on \(ResearchDate.display(comparison.issuedAt))",
                            value: "\(billions(range.lowerBound))–\(billions(range.upperBound)) billion \(units)").monospacedDigit()
             Text(excess == 0 ? "Within management’s range."
-                 : "\(billions(abs(excess))) billion \(excess > 0 ? "above" : "below") management’s range.")
+                 : "\(difference) \(excess > 0 ? "above" : "below") management’s range.")
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
             CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
@@ -753,6 +810,27 @@ private struct NVIDIAOutlookComparisonSection: View {
 
     private func billions(_ millions: Decimal) -> String {
         (millions / 1_000).formatted(.number.locale(locale).precision(.fractionLength(0...3)))
+    }
+}
+
+private struct AMDOutlookSection: View {
+    let outlook: AMDPublishedOutlook
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Hairline()
+            SectionHeader(title: "Management outlook", detail: "Q\(outlook.targetQuarter) FY2026 · Issued \(ResearchDate.display(outlook.filedAt))")
+            let billions = (outlook.revenueMillions.lowerBound / 1_000).formatted(.number.locale(locale))
+                + "–" + (outlook.revenueMillions.upperBound / 1_000).formatted(.number.locale(locale))
+            LabeledContent("Revenue", value: "USD \(billions) billion").monospacedDigit()
+            if let margin = outlook.nonGAAPGrossMargin {
+                LabeledContent("Non-GAAP gross margin", value: "about \(margin.formatted(.number.locale(locale)))%")
+            }
+            CompactSECFilingLink(title: "Open the original AMD earnings release", url: outlook.exhibit)
+        }
+        .font(.kea(.subheadline))
+        .accessibilityIdentifier("company.earnings.amdOutlook")
     }
 }
 
