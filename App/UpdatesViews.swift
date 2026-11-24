@@ -681,7 +681,7 @@ enum UpdatesSection: String { case now, upcoming }
 
 /// Upcoming: confirmed reporting events for the companies the reader follows, then each one's latest
 /// verified release. Dates come only from the issuer calendars Kea checks (AMD, Broadcom, TSMC) and
-/// results only from SEC releases in the filing monitor's retained receipt; nothing is estimated.
+/// results come from SEC releases and TSMC monthly filings kept by the filing monitor.
 struct UpdatesUpcomingSection: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -805,7 +805,7 @@ struct UpdatesUpcomingSection: View {
         .accessibilityIdentifier("updates.upcoming")
         if !plan.latest.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Last reported", detail: "Each company’s latest earnings release in the filings Kea checked.")
+                SectionHeader(title: "Last reported", detail: "The latest earnings releases and monthly sales in the filings Kea checked.")
                 ForEach(plan.latest, id: \.id) { entry in
                     if let event = byID[entry.id] { reportedRow(event); Hairline() }
                 }
@@ -841,7 +841,7 @@ struct UpdatesUpcomingSection: View {
             .accessibilityIdentifier("updates.upcoming.event.\(event.id)")
             actions(event)
         }
-        .surface(padding: 18)
+        .padding(18).background { FilingPreviewSurface(featured: event.scheduleIsCurrent) }
         .accessibilityIdentifier("updates.upcoming.featured")
     }
 
@@ -926,7 +926,12 @@ struct UpdatesUpcomingSection: View {
                     Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                         .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
                     Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
-                    if let result = event.result {
+                    if let month = event.monthlyReport {
+                        Text(monthlyRevenueSummary(month)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .monospacedDigit()
+                        Text("Month ended \(ResearchDate.display(month.currentEnd))")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    } else if let result = event.result {
                         Text(result.summary(locale: locale)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                     } else if event.resultWithheld {
@@ -939,9 +944,19 @@ struct UpdatesUpcomingSection: View {
             if let result = event.result {
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: result.exhibit)
             } else if let url = event.source {
-                CompactSECFilingLink(title: "Original SEC document", url: url)
+                CompactSECFilingLink(title: event.monthlyReport == nil ? "Original SEC document" : "Original SEC monthly filing", url: url)
             }
         }
+    }
+
+    private func monthlyRevenueSummary(_ report: OwnerFilingWatch.VerifiedMonthlyRevenue) -> String {
+        let figure = WatchlistRevenue(period: .month, end: report.currentEnd, amount: report.currentTWD,
+                                      currency: "TWD", change: report.change, source: report.filing)
+        let revenue = "Revenue \(figure.displayAmount(locale: locale))"
+        guard let change = report.change else { return revenue }
+        let percent = change.formatted(.percent.precision(.fractionLength(1))
+            .sign(strategy: .always(includingZero: false)).locale(locale))
+        return "\(revenue), \(percent) year over year"
     }
 
     private var calendarLink: some View {
@@ -983,6 +998,7 @@ struct UpdatesUpcomingSection: View {
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
         let reported = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
+            + EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
         read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }
