@@ -159,8 +159,21 @@ import Foundation
         precondition(uiPathRevenue.points.count == 20 && uiPathRevenue.points.first?.decimal == 410_256_000
                      && uiPathRevenue.points.first?.filingUrl == "https://www.sec.gov/Archives/edgar/data/1734722/000173472226000050/0001734722-26-000050-index.html")
         let spotify = listed["0001639920:SPOT:NYSE"]!
-        precondition(spotify.annualMetrics.first { $0.id == "revenue" }?.points.count == 10
-                     && spotify.validatedQuarterlyMetrics(now: now).isEmpty)
+        precondition(spotify.annualMetrics.first { $0.id == "revenue" }?.points.count == 10)
+        let spotifyInterim = spotify.validatedQuarterlyMetrics(now: now)
+        precondition(spotifyInterim.count == 5 && spotifyInterim.allSatisfy { $0.points.count == 6 && $0.accountingBasis == "IFRS" })
+        let spotifyRevenue = spotifyInterim.first { $0.id == "revenue" }!
+        precondition(spotifyRevenue.unit == "EUR" && spotifyRevenue.points.first?.decimal == 4_969_000_000
+                     && spotifyRevenue.points[3].decimal == 4_272_000_000
+                     && spotifyRevenue.points[3].sourceSha256 == spotifyRevenue.points.first?.sourceSha256)
+        let spotifyEPS = spotifyInterim.first { $0.id == "diluted_eps" }!
+        precondition(spotifyEPS.unit == "EUR/shares" && spotifyEPS.points[4].decimal == Decimal(string: "-0.42"))
+        var wrongSpotify = spotify
+        let badQuarter = OwnerFinancialHistory.Point(value: "14279000000", periodStart: "2026-01-01", periodEnd: "2026-09-30", form: "6-K",
+            filedAt: spotifyRevenue.points[0].filedAt, accession: spotifyRevenue.points[0].accession, filingUrl: spotifyRevenue.points[0].filingUrl,
+            sourceSha256: spotifyRevenue.points[0].sourceSha256, sourceRetrievedAt: spotifyRevenue.points[0].sourceRetrievedAt)
+        wrongSpotify.quarterlyMetrics = .init([.init(id: "revenue", label: "Revenue", unit: "EUR", accountingBasis: "IFRS", points: [badQuarter])])
+        precondition(wrongSpotify.validatedQuarterlyMetrics(now: now).isEmpty)
         let sofi = listed["0001818874:SOFI:Nasdaq"]!
         let sofiRevenue = sofi.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         precondition(sofiRevenue.isNetRevenue && sofiRevenue.displayLabel == "Net revenue"

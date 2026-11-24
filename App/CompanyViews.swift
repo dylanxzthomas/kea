@@ -613,8 +613,11 @@ private struct IncludedSECListingReader: View {
     var body: some View {
         let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
         let release = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd, now: .now)
+        let interim = listing.id == SECListingDetailReceipt.spotifyListingID
+            ? EarningsCalendarEvent.includedFiledResult(for: listing, now: .now) : nil
         let available = ReportedScreenPeriod.allCases.filter {
-            ($0 == .quarterly && release != nil) || !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty
+            ($0 == .quarterly && (release != nil || interim?.fiscalPeriod == "Fiscal quarter"))
+                || !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty
         }
         let period = available.contains(selection) ? selection : available.first ?? .quarterly
         let facts = IncludedReportedScreens.facts(for: listing, period: period)
@@ -637,6 +640,8 @@ private struct IncludedSECListingReader: View {
                 }
                 if period == .quarterly, let (item, revenue) = release {
                     releaseFigure(item, revenue: revenue)
+                } else if period == .quarterly, let interim, interim.fiscalPeriod == "Fiscal quarter" {
+                    interimFigure(interim)
                 } else if let latest {
                     figure(latest, comparison: filings[latest.filingPeriod]?.first { $0.metric == .revenueGrowth && $0.sameRevenue(as: latest) })
                 }
@@ -653,7 +658,7 @@ private struct IncludedSECListingReader: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("company.included.addPosition")
-                if !available.isEmpty {
+                if ReportedScreenPeriod.allCases.contains(where: { IncludedReportedScreens.hasFigures(listing, period: $0) }) {
                     NavigationLink(value: Route.includedSECComparison(listing)) {
                         Label("Compare financials", systemImage: "square.split.2x1")
                     }
@@ -684,6 +689,30 @@ private struct IncludedSECListingReader: View {
         .navigationTitle(listing.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
+    }
+
+    @ViewBuilder private func interimFigure(_ event: EarningsCalendarEvent) -> some View {
+        if let figures = event.filedFigures, let periodEnd = event.periodEnd {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Form 6-K · \(ResearchDate.display(figures.filedAt))")
+                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                Text("Quarterly revenue").font(.kea(.subheadline, weight: .semibold))
+                FinancialNumberText(text: EarningsCalendarResult.revenueText(figures.revenue / 1_000_000, currency: figures.currency, locale: locale),
+                                    value: figures.revenue, contextID: event.id)
+                    .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
+                    .accessibilityLabel("\(figures.currency) \(figures.revenue.formatted(.number.locale(locale)))")
+                ForEach(figures.details(locale: locale), id: \.self) { detail in
+                    Text(detail).font(.kea(.footnote)).monospacedDigit()
+                }
+                Text("Quarter ended \(ResearchDate.display(periodEnd)) · \(figures.basis)")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if let source = event.source {
+                    CompactSECFilingLink(title: "Original Form 6-K", url: source)
+                        .accessibilityIdentifier("company.included.originalInterim")
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+        }
     }
 
     private func releaseFigure(_ item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue) -> some View {
@@ -883,10 +912,12 @@ private struct SECListingFinancials: View {
         let now = Date()
         let resolved = SECListingSeries.resolve(selection, receipt: receipt, now: now)
         let quarterly = !SECListingSeries.metrics(receipt, period: .quarterly, now: now).isEmpty
+        let foreignInterim = resolved.metric?.points.first?.form == "6-K"
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Financials", detail: resolved.period == .annual
                           ? "Up to \(receipt.annualLimit) fiscal years from SEC Company Facts."
-                          : "Up to \(receipt.quarterlyLimit) standalone quarters reported in 10-Q filings.")
+                          : foreignInterim ? "Standalone fiscal quarters from original Forms 6-K."
+                            : "Up to \(receipt.quarterlyLimit) standalone quarters reported in 10-Q filings.")
             if let time = receipt.financialsRetrievedAt {
                 Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
@@ -922,7 +953,8 @@ private struct SECListingFinancials: View {
                     detail(selected, metric: metric, period: resolved.period)
                 }
                 if resolved.period == .quarterly {
-                    Text("Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
+                    Text(foreignInterim ? "Gaps mark quarters without a verified standalone result. The prior-year figures use the comparison columns of the same filings."
+                         : "Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 ReportedMarginTrend(series: receipt.profitMargins(quarterly: resolved.period == .quarterly, now: now),

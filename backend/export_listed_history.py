@@ -11,6 +11,7 @@ from .market_history import MarketHistory
 from .owner_business import ListedBusinessSources
 from .owner_listings import OwnerSECListings, _clock, _company_profile, _filed_records, _issuer_financials
 from .research_api import MAX_LISTING_SUBMISSIONS_BYTES, SubmissionsSnapshot, utc_now
+from .spotify_interim import SPOTIFY_LISTING, load_spotify_metrics
 
 
 # Match IncludedListedFinancialHistory's bounds in the iPhone app.
@@ -37,7 +38,7 @@ def _included_submissions(sec_cache, listing, now):
     return {"filings_retrieved_at": snapshot.retrieved_at, "filings": filings[:12], "company_profile": profile}
 
 
-def export_history(sec_cache, included_screens, symbols, now):
+def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources=None):
     if not 1 <= len(symbols) <= _HISTORY_LIMIT or len(set(symbols)) != len(symbols):
         raise ValueError(f"Choose one to {_HISTORY_LIMIT} distinct ticker symbols.")
     database = sec_cache / "market-history.sqlite3"
@@ -81,6 +82,13 @@ def export_history(sec_cache, included_screens, symbols, now):
             "quarterly_metrics": quarterly,
             **{field: fields[field] for field in ("balance_sheets", "cash_flow_statements") if field in fields},
         }
+        if key == SPOTIFY_LISTING and spotify_sources is not None:
+            capture = json.loads((sec_cache / f"{cik}.json").read_text(encoding="utf-8"))
+            submissions = SubmissionsSnapshot(capture["payload"], capture["retrieved_at"], "cached_snapshot")
+            original_filings = _filed_records(listing, submissions)
+            metrics, checked_at = load_spotify_metrics(spotify_sources, original_filings, now=now)
+            histories[key]["quarterly_metrics"] = metrics
+            histories[key]["financials_retrieved_at"] = max(checked_at, fields["financials_retrieved_at"], key=_clock)
     encoded = json.dumps(histories, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
     if len(encoded) > _MAX_INCLUDED_BYTES:
         raise ValueError("The selected listing histories exceed the iPhone bundle limit.")
@@ -93,11 +101,12 @@ def main():
     parser.add_argument("--included-screens", required=True, type=Path)
     parser.add_argument("--symbol", required=True, action="append")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--spotify-sources", type=Path, help="Directory of retained original Spotify 6-Ks and their acquisition receipts.")
     args = parser.parse_args()
     if args.output.resolve() == args.included_screens.resolve() or args.output.resolve().is_relative_to(args.sec_cache.resolve()):
         parser.error("Choose an output path separate from the verified SEC source files.")
     try:
-        data = export_history(args.sec_cache, args.included_screens, args.symbol, utc_now())
+        data = export_history(args.sec_cache, args.included_screens, args.symbol, utc_now(), spotify_sources=args.spotify_sources)
         args.output.write_bytes(data)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.error(str(error))

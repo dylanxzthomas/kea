@@ -722,6 +722,7 @@ struct SECIndustryPeers: Decodable {
 }
 
 struct SECListingDetailReceipt: Decodable {
+    static let spotifyListingID = "0001639920:SPOT:NYSE"
     enum FinancialsDepth: String, Decodable { case extended }
     struct Filing: Decodable, Identifiable, Equatable {
         let form: String
@@ -774,8 +775,8 @@ struct SECListingDetailReceipt: Decodable {
     /// Optional `company_profile`. Absent or null from older servers; an unreadable value is ignored
     /// rather than failing the receipt, so financials and filings always remain usable.
     var companyProfile: LossyCompanyProfile? = nil
-    /// Optional `quarterly_metrics`: up to twelve standalone 10-Q quarters per supported metric. Older
-    /// servers omit it; an unreadable value is ignored so annual figures always remain usable.
+    /// Optional standalone quarterly metrics. US issuers use 10-Q; selected explicitly
+    /// verified foreign issuer statements use 6-K with an original source receipt.
     var quarterlyMetrics: LossyMetrics? = nil
     /// Optional as-filed statements in the Company Financials shapes. Each section is independent and
     /// unreadable values are ignored, so annual, quarterly and About stay usable.
@@ -1012,6 +1013,7 @@ struct SECListingDetailReceipt: Decodable {
             return OwnerFilingCheckValidator.timestamp(text, dateAllowed: true)
         }
         let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
+            + (listing.id == Self.spotifyListingID ? [.grossProfit] : [])
         let counts = Dictionary(grouping: metrics, by: \.id).mapValues(\.count)
         return metrics.filter { metric in
             guard counts[metric.id] == 1, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
@@ -1023,12 +1025,34 @@ struct SECListingDetailReceipt: Decodable {
             return metric.points.allSatisfy { point in
                 guard let start = date(point.periodStart), let end = date(point.periodEnd), let filed = date(point.filedAt),
                       (77...105).contains(Int((end.timeIntervalSince(start) / 86_400).rounded()) + 1),
-                      end <= filed, filed <= clock, ["10-Q", "10-Q/A"].contains(point.form),
+                      end <= filed, filed <= clock,
                       point.value.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil,
-                      point.decimal != nil, listing.originalURL(point.filingUrl, accession: point.accession) != nil else { return false }
-                return true
+                      point.decimal != nil, let source = listing.originalURL(point.filingUrl, accession: point.accession) else { return false }
+                if Self.interimForms.contains(point.form) { return true }
+                return verifiedSpotifyQuarter(point, metric: metric, source: source, filed: filed, clock: clock)
             }
         }
+    }
+
+    private func verifiedSpotifyQuarter(_ point: OwnerFinancialHistory.Point, metric: Metric,
+                                        source: URL, filed: Date, clock: Date) -> Bool {
+        let monthDay = String(point.periodEnd.suffix(5))
+        let starts = ["03-31": "01-01", "06-30": "04-01", "09-30": "07-01"]
+        let periodYear = Int(point.periodEnd.prefix(4))
+        let filename = source.lastPathComponent
+        let fileYear = Int(filename.dropFirst(5).prefix(4))
+        guard point.form == "6-K", listing.id == Self.spotifyListingID, metric.accountingBasis == "IFRS",
+              metric.id != OwnerFinancialHistory.Metric.ID.cashFlow.rawValue,
+              metric.unit == (metric.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue ? "EUR/shares" : "EUR"),
+              let periodYear, let fileYear, fileYear == periodYear || fileYear == periodYear + 1,
+              let start = starts[monthDay], point.periodStart == "\(periodYear)-\(start)",
+              filename == "spot-\(fileYear)\(monthDay.replacingOccurrences(of: "-", with: ""))x6xk.htm",
+              let reportEnd = OwnerFilingCheckValidator.timestamp("\(fileYear)-\(monthDay)", dateAllowed: true),
+              (0...90 * 86_400).contains(filed.timeIntervalSince(reportEnd)),
+              point.sourceSha256?.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+              let acquired = point.sourceRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+              filed <= acquired, acquired <= clock else { return false }
+        return true
     }
 
     /// Official SEC EDGAR company record fields. It inherits `filingsRetrievedAt` as its retrieval time.

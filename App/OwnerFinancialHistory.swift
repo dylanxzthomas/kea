@@ -139,6 +139,8 @@ struct OwnerFinancialHistory: Decodable {
         let filedAt: String
         let accession: String
         let filingUrl: String
+        var sourceSha256: String? = nil
+        var sourceRetrievedAt: String? = nil
         var id: String { periodEnd }
         var decimal: Decimal? { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) }
     }

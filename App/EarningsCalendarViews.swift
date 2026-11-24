@@ -575,7 +575,7 @@ struct EarningsCalendarEvent: Identifiable {
                   amount > 0, let date = ResearchDate.parse(point.filedAt) else { return nil }
             let filing = receipt.filings.first { $0.accession == point.accession && $0.filedAt == point.filedAt && $0.form == point.form }
             guard let source = listing.originalURL(filing?.documentUrl ?? point.filingUrl, accession: point.accession) else { return nil }
-            let change = growth(period).flatMap { candidate -> Decimal? in
+            let screenedChange = growth(period).flatMap { candidate -> Decimal? in
                 guard candidate.listing.id == listing.id, candidate.accession == point.accession,
                       candidate.filedAt == point.filedAt, candidate.form == point.form,
                       candidate.periodStart == point.periodStart, candidate.periodEnd == point.periodEnd,
@@ -583,6 +583,8 @@ struct EarningsCalendarEvent: Identifiable {
                       candidate.revenueConcept == revenue.revenueConcept, candidate.reportedRevenue == amount else { return nil }
                 return candidate.signedRate
             }
+            // The foreign interim receipt already bound each column to the same original 6-K.
+            let change = screenedChange ?? sameFilingInterimGrowth(for: point, in: revenue, amount: amount)
             let eps = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue
                 && $0.unit == "\(revenue.unit)/shares" && $0.accountingBasis == revenue.accountingBasis })?
                 .points.first { $0.accession == point.accession && $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd }
@@ -594,6 +596,18 @@ struct EarningsCalendarEvent: Identifiable {
                                             changePercent: change, dilutedEPS: eps, basis: revenue.accountingBasis))
         }
         return events.max { ($0.periodEnd ?? "", $0.date) < ($1.periodEnd ?? "", $1.date) }
+    }
+
+    private static func sameFilingInterimGrowth(for current: OwnerFinancialHistory.Point,
+                                               in revenue: SECListingDetailReceipt.Metric, amount: Decimal) -> Decimal? {
+        guard current.form == "6-K", let year = Int(current.periodEnd.prefix(4)),
+              let prior = revenue.points.first(where: { point in
+                  point.form == current.form && point.accession == current.accession && point.filingUrl == current.filingUrl
+                      && point.sourceSha256 == current.sourceSha256 && point.filedAt == current.filedAt
+                      && point.periodEnd == "\(year - 1)\(current.periodEnd.dropFirst(4))"
+                      && point.periodStart == "\(year - 1)\(current.periodStart.dropFirst(4))"
+              })?.decimal, prior > 0 else { return nil }
+        return (amount - prior) / prior * 100
     }
 
     struct FiledFigures {
