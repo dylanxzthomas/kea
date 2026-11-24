@@ -2347,40 +2347,8 @@ private struct HoldingsMappingSheet: View {
     }
 
     var body: some View {
-        let accounts = HoldingsCSVMapping.accounts(table, mapping: mapping)
         NavigationStack {
             Form {
-                Section {
-                    column("Ticker", selection: $mapping.symbol, optional: false)
-                    column("Quantity", selection: $mapping.quantity, optional: false)
-                    column("Cost", selection: $mapping.cost, optional: false)
-                    Picker("Cost means", selection: $mapping.costMode) {
-                        ForEach(HoldingsCSVMapping.CostMode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    column("Currency", selection: $mapping.currency, optional: true)
-                    column("Account", selection: $mapping.account, optional: true)
-                    column("Exchange", selection: $mapping.exchange, optional: true)
-                } header: { Text("Columns in this file") } footer: {
-                    Text("Kea uses ticker, quantity and cost. Its private service can look up tickers to verify listings. Account names and financial values stay on this device.")
-                }
-                if mapping.currency == nil {
-                    Section("Currency for this file") {
-                        Picker("Currency", selection: $mapping.defaultCurrency) {
-                            Text("Choose").tag(String?.none)
-                            ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag(String?.some($0)) }
-                        }
-                    }
-                }
-                if accounts.count > 1 {
-                    Section("Account to import") {
-                        Picker("Account", selection: $mapping.accountFilter) {
-                            Text("Choose one").tag(String?.none)
-                            ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
-                        }
-                        Text("One account per import, so the same stock in two accounts isn’t combined.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                }
-                if lookup != nil { ProgressView("Checking stock listings") }
                 if let choices, !choices.isEmpty {
                     Section {
                         ForEach(choices.keys.sorted(), id: \.self) { ticker in
@@ -2397,14 +2365,20 @@ private struct HoldingsMappingSheet: View {
                     } footer: {
                         Text("Choose the exact listing for each stock you want to include.")
                     }
+                } else {
+                    mappingFields
+                    if lookup != nil { ProgressView("Checking stock listings") }
                 }
                 if let issue {
                     Section { Text(issue).foregroundStyle(Palette.caution) }
                 }
             }
-            .navigationTitle("Map columns").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(isMatching ? "Match stocks" : "Map columns").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if isMatching { Button("Back", action: resetLookup) }
+                    else { Button("Cancel") { dismiss() } }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Review") { review() }
                     .disabled(lookup != nil)
@@ -2414,6 +2388,42 @@ private struct HoldingsMappingSheet: View {
             .onChange(of: mapping) { _, _ in resetLookup() }
             .onChange(of: owner.sessionID) { _, _ in resetLookup() }
             .onDisappear { lookup?.cancel() }
+        }
+    }
+
+    private var isMatching: Bool { choices?.isEmpty == false }
+
+    @ViewBuilder private var mappingFields: some View {
+        let accounts = HoldingsCSVMapping.accounts(table, mapping: mapping)
+        Section {
+            column("Ticker", selection: $mapping.symbol, optional: false)
+            column("Quantity", selection: $mapping.quantity, optional: false)
+            column("Cost", selection: $mapping.cost, optional: false)
+            Picker("Cost means", selection: $mapping.costMode) {
+                ForEach(HoldingsCSVMapping.CostMode.allCases) { Text($0.rawValue).tag($0) }
+            }
+            column("Currency", selection: $mapping.currency, optional: true)
+            column("Account", selection: $mapping.account, optional: true)
+            column("Exchange", selection: $mapping.exchange, optional: true)
+        } header: { Text("Columns in this file") } footer: {
+            Text("Kea uses ticker, quantity and cost. Its private service can look up tickers to verify listings. Account names and financial values stay on this device.")
+        }
+        if mapping.currency == nil {
+            Section("Currency for this file") {
+                Picker("Currency", selection: $mapping.defaultCurrency) {
+                    Text("Choose").tag(String?.none)
+                    ForEach(PortfolioPosition.currencies, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+            }
+        }
+        if accounts.count > 1 {
+            Section("Account to import") {
+                Picker("Account", selection: $mapping.accountFilter) {
+                    Text("Choose one").tag(String?.none)
+                    ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+                Text("One account per import, so the same stock in two accounts isn’t combined.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
         }
     }
 
