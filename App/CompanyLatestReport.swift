@@ -100,8 +100,13 @@ struct CompanyLatestReport: Equatable {
 
     static func latestEarningsRevenue(in watch: OwnerFilingWatch, for company: ResearchCompany,
                                       now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
+        latestEarningsRevenue(in: watch.items, for: company, now: now)
+    }
+
+    static func latestEarningsRevenue(in items: [OwnerFilingWatch.Item], for company: ResearchCompany,
+                                      now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
         guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return nil }
-        return watch.items.compactMap { item -> (report: OwnerFilingWatch.VerifiedRevenue, published: Date)? in
+        return items.compactMap { item -> (report: OwnerFilingWatch.VerifiedRevenue, published: Date)? in
             guard item.symbol == company.symbol, let report = item.verifiedRevenue(now: now),
                   let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { return nil }
             return (report, published)

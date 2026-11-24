@@ -31,6 +31,15 @@ struct CompanyLatestReportSection: View {
                 earningsRelease(release.figure)
             } else if let latest {
                 content(latest)
+            } else if current == nil {
+                let included = includedReport
+                let releases = IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? []
+                if let figure = CompanyLatestReport.latestEarningsRevenue(in: releases, for: company, now: Date()),
+                   figure.current.periodEnd > (included?.current.end ?? "") {
+                    earningsRelease(figure, included: true)
+                } else if let included {
+                    content(included, included: true)
+                }
             }
         }
         .task(id: current) {
@@ -39,13 +48,27 @@ struct CompanyLatestReportSection: View {
         }
     }
 
-    private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue) -> some View {
+    private var includedReport: CompanyLatestReport? {
+        switch (company.symbol, company.cik) {
+        case ("ANT", "0002130357"):
+            return IncludedFinancialHistory.antQuarter.flatMap { CompanyLatestReport.from($0, for: company) }
+        case ("TSM", "0001046179"):
+            if let report = IncludedFinancialHistory.tsmQuarter.flatMap({ CompanyLatestReport.from($0, for: company) }) {
+                return report
+            }
+        default: break
+        }
+        return IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
+    }
+
+    private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue, included: Bool = false) -> some View {
         let amount = format(figure.current.amountMillions)
         let context = "\(owner.sessionID)|\(company.symbol)|earnings-revenue|\(figure.current.periodEnd)|\(figure.sourceSHA256)"
         let units = figure.currency.map { "\($0) millions" } ?? "Reported millions"
         let change = figure.changePercent.formatted(.percent.scale(1).precision(.fractionLength(1))
             .sign(strategy: .always(includingZero: false)).locale(locale))
         return VStack(alignment: .leading, spacing: 7) {
+            if included { IncludedSECSourceLabel() }
             Text("Earnings release revenue").font(.headline).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
                 .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount), \(units)"))
@@ -70,7 +93,7 @@ struct CompanyLatestReportSection: View {
         .padding(14).background { FilingPreviewSurface(featured: true) }
     }
 
-    private func content(_ report: CompanyLatestReport) -> some View {
+    private func content(_ report: CompanyLatestReport, included: Bool = false) -> some View {
         let amount = format(report.current.amount)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
         let changeText = report.change.map {
@@ -79,6 +102,7 @@ struct CompanyLatestReportSection: View {
         let periodLabel = report.quarterly ? "Fiscal quarter" : "Fiscal year"
         let basis = "\(report.currency) · \(report.basis)" + (report.isUnaudited ? " · Unaudited" : "")
         return VStack(alignment: .leading, spacing: 7) {
+            if included { IncludedSECSourceLabel() }
             Button {
                 openFinancials(report.quarterly)
             } label: {

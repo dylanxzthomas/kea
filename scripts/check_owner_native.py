@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the private-owner Foundation regressions with authored data only."""
+"""Run the private-owner Foundation regressions offline."""
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "App/ResearchModels.swift", "App/ResearchAPI.swift", "App/ResearchPersistence.swift", "App/AutomatedFilingFigures.swift",
-    "App/OwnerResearchModels.swift", "App/OwnerFinancialHistory.swift", "App/CompanyMarket.swift", "App/OwnerResearchAPIClient.swift",
+    "App/OwnerResearchModels.swift", "App/OwnerFinancialHistory.swift", "App/IncludedFinancialHistory.swift", "App/CompanyMarket.swift", "App/OwnerResearchAPIClient.swift",
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift", "App/BrokerageValueHistory.swift",
     "App/OwnerFilingChecks.swift", "App/OwnerFilingWatch.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
 )
@@ -50,7 +50,7 @@ def main() -> int:
             )
             subprocess.run([str(executable), str(fixtures)], cwd=ROOT, check=True, timeout=60)
             executable.unlink()
-    print("Private-owner Foundation checks passed; authored fixtures, no source/model/network calls.")
+    print("Private-owner Foundation checks passed with no source, model or network calls.")
     return 0
 
 

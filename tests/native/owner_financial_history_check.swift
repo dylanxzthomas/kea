@@ -69,8 +69,36 @@ import Foundation
         try mustReject(untrusted)
         try verifyFiledQuarter()
         try verifyAnnualProspectus()
+        try verifyIncludedFinancials()
         try await verifySessionCache(history)
         print("Native Financials receipt and comparison checks passed.")
+    }
+
+    private static func verifyIncludedFinancials() throws {
+        let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
+        let now = ISO8601DateFormatter().date(from: "2026-11-25T06:00:00Z")!
+        let coverage = ["AAPL", "GOOG", "GOOGL", "NVDA", "TSM"]
+        for symbol in coverage {
+            let company = ResearchCompany.initial.first { $0.symbol == symbol }!
+            let bytes = try Data(contentsOf: root.appendingPathComponent("\(symbol).json"))
+            let history = IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: now)
+            precondition(history?.metrics.first?.annual.count == 5, symbol)
+            precondition(history?.metrics.first?.quarterly.count == (symbol == "TSM" ? 0 : 8), symbol)
+            if symbol == "NVDA" {
+                precondition(history?.earningsReleases?.first?.verifiedRevenue(now: now)?.current.periodEnd == "2026-10-25")
+            }
+            let incorrectIssuer = ResearchCompany(symbol: symbol, name: company.name, cik: "0000000001")
+            precondition(IncludedFinancialHistory.validatedHistory(for: incorrectIssuer, data: bytes, now: now) == nil)
+            precondition(IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: now.addingTimeInterval(-172_800)) == nil)
+        }
+        let tsm = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self,
+                                                  from: Data(contentsOf: root.appendingPathComponent("TSM-quarter-report.json")))
+        try tsm.validate(now: now)
+        precondition(tsm.report?.current.periodEnd == "2026-09-30" && tsm.historyPoints(now: now).count >= 4)
+        let ant = try ResearchJSON.decoder.decode(OwnerProspectusFinancials.self,
+                                                  from: Data(contentsOf: root.appendingPathComponent("ANT-prospectus-financials.json")))
+        try ant.validate(now: now)
+        precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
     }
 
     private static func verifyTSMPlatformMix() throws {

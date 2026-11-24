@@ -47,12 +47,14 @@ launch_ref = obj("launch-screen", 'isa = PBXFileReference; lastKnownFileType = f
 launch_build = obj("launch-screen-build", f"isa = PBXBuildFile; fileRef = {launch_ref};")
 fonts_ref = obj("fonts", 'isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>";')
 fonts_build = obj("fonts-build", f"isa = PBXBuildFile; fileRef = {fonts_ref};")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref])}; path = App; sourceTree = \"<group>\";")
+financials_ref = obj("included-financials", 'isa = PBXFileReference; lastKnownFileType = folder; path = IncludedFinancials; sourceTree = "<group>";')
+financials_build = obj("included-financials-build", f"isa = PBXBuildFile; fileRef = {financials_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref, financials_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build])}; runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build, financials_build])}; runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []

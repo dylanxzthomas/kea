@@ -118,6 +118,8 @@ flowchart TD
     Hub --> RevenueMix["Overview · revenue breakdown by company business or category"]
     Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]
     Financials --> RevenueMix
+    Financials --> IncludedSEC["Included SEC history · dated filing figures available without a connection"]
+    IncludedSEC --> Evidence
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Financials --> Trailing["Trailing 12 months · full-year and like interim amounts"]
     Trailing --> FilingBrowser
@@ -236,7 +238,7 @@ flowchart TD
 | ReportedStockScreenView | Rank recent company fundamentals and optionally choose a verified SEC industry. Open an individual result and its original filing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from SQLite. `/owner/v1/screen-industries` reads the dated issuer classification index for archived current listings |
 | Saved comparisons | Reopen, rename and remove named sets of up to four listings with their Annual or Quarterly period | Local preferences store exact tickers, SEC issuer identities and the chosen period. Current private data fills the reopened comparison |
 | SavedCompanyScreen and CompanyScorecardView | Named saved screens, reporting period, and filters and ranking for revenue growth, operating margin and free cash flow margin | Local screen preferences and validated company history. Cash flow margin matches all inputs to one filing, interval, currency and accounting basis |
-| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | Private SEC Company Facts and a retained original TSMC 20-F. TSMC’s audited annual revenue and operating cash flow are linked to that report. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |
+| OwnerFinancialHistorySection | Income, balance sheet and cash flow views with exact filing and interval | The connected service reads SEC Company Facts and retained original filings. Without a connection, covered issuers use the included, dated public SEC history. TSMC’s audited annual revenue and operating cash flow link to the original 20-F. Different IFRS revenue concepts stay in separate series. Interim cash flow keeps the filed interval |
 | Revenue breakdown | Annual and selected quarterly totals, business or product shares of company sales, year-over-year change, and the original report | Original NVIDIA, Apple and Alphabet 10-Ks, Apple’s earnings exhibit, Alphabet’s 10-Q and NVIDIA’s quarterly CFO exhibit. Each period reconciles to consolidated revenue at the source's reported precision |
 | TSMC monthly revenue | Twelve reported months in TWD, with tap or picker selection, same-month prior-year sales, and links to the exact filing | Approved original SEC 6-K receipts retain their own units, reporting periods and checks under the filing monitor's source policy |
 | CashFlowComparisonSection | Compare operating cash flow, spending and calculated free cash flow across comparable periods | Validated reports already loaded by Financials. Each column opens its original report |

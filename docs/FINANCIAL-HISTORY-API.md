@@ -2,6 +2,10 @@
 
 `GET /owner/v1/financials?symbol=NVDA` retrieves reported financial history for one company. It uses the private owner server's existing authentication, origin controls and request limits. The endpoint accepts exactly one case-sensitive symbol from the company registry. The assistant runtime uses its existing SEC client. For the standalone owner server, enable it with `--enable-financial-history` and configure the genuine `SEC_USER_AGENT` on the server.
 
+## Included SEC history
+
+`App/IncludedFinancials` packages a dated copy of public SEC figures for the signed-out app. The Company Facts projections for Apple, NVIDIA, Alphabet and TSMC were checked November 24, 2026 UTC. The bundle also includes NVIDIA’s retained earnings exhibits, TSMC’s original quarterly reports and Anthropic’s unaudited prospectus quarters with their own source dates. The app validates the exact issuer, reporting intervals, source links and units using the same checks as a connected read. It labels bundled figures explicitly and shows the acquisition date in Financials. With a working connection the reader uses the connected response.
+
 ## Response
 
 | Field | Shape |

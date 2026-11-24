@@ -1,6 +1,19 @@
 import Charts
 import SwiftUI
 
+struct IncludedSECSourceLabel: View {
+    var retrievedAt: String? = nil
+
+    var body: some View {
+        let date = retrievedAt.flatMap(ResearchDate.parse)
+        Text(date.map { "Included SEC figures · checked \($0.formatted(.dateTime.year().month(.abbreviated).day()))" }
+            ?? "Included SEC figures")
+            .font(.caption).foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("financials.includedSource")
+    }
+}
+
 struct OwnerFinancialHistoryView: View {
     let company: ResearchCompany
     @State private var selection = FinancialHistorySelection()
@@ -67,13 +80,29 @@ struct OwnerFinancialHistorySection: View {
         return result.phase
     }
 
+    private var included: OwnerFinancialHistory? { IncludedFinancialHistory.recent(for: company) }
+
+    private var includedAnthropic: OwnerProspectusFinancials? {
+        guard company.symbol == "ANT", company.cik == "0002130357" else { return nil }
+        return IncludedFinancialHistory.antQuarter
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !owner.isConnected {
-                SectionStatusView(status: .unavailable, title: "Connect for reported financials",
-                                  message: "Your private desk can load SEC history for \(company.symbol).")
-                Button("Connect private desk") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
-                originalLink
+                if let included {
+                    includedContent(included)
+                    Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+                } else if let includedAnthropic {
+                    IncludedSECSourceLabel(retrievedAt: includedAnthropic.report?.retrievedAt)
+                    OwnerANTQuarterlyView(included: includedAnthropic)
+                    Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    SectionStatusView(status: .unavailable, title: "Connect for reported financials",
+                                      message: "Your private desk can load SEC history for \(company.symbol).")
+                    Button("Connect private desk") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
+                    originalLink
+                }
             } else {
                 if company.symbol == "ANT" {
                     // The latest unaudited quarters lead; the audited annual path stays for older or failed servers.
@@ -91,16 +120,24 @@ struct OwnerFinancialHistorySection: View {
                     SkeletonCard()
                     originalLink
                 case .failed:
-                    SectionStatusView(status: .unavailable, title: "Financials couldn't load",
-                                      message: "Try the SEC history again or open the issuer's filing index.")
+                    if let included {
+                        includedContent(included)
+                    } else {
+                        SectionStatusView(status: .unavailable, title: "Financials couldn't load",
+                                          message: "Try the SEC history again or open the issuer's filing index.")
+                        originalLink
+                    }
                     Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                    originalLink
                 case .loaded(let history, let recentOnly):
                     if recentOnly {
                         Text("The connected service returned recent history.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
-                    content(history, depth: recentOnly ? .recent : depth)
+                    if history.status == .unavailable, let included {
+                        includedContent(included)
+                    } else {
+                        content(history, depth: recentOnly ? .recent : depth)
+                    }
                 }
             }
         }
@@ -110,7 +147,14 @@ struct OwnerFinancialHistorySection: View {
         .task(id: request) { if let request { await load(request) } }
     }
 
-    @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth) -> some View {
+    private func includedContent(_ history: OwnerFinancialHistory) -> some View {
+        Group {
+            IncludedSECSourceLabel(retrievedAt: history.retrievedAt)
+            content(history, depth: .recent, isIncluded: true)
+        }
+    }
+
+    @ViewBuilder private func content(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth, isIncluded: Bool = false) -> some View {
         let metrics = history.allMetrics.map { history.chartMetric($0, depth: depth, period: period) }
         let currentID = selection.metric ?? metrics.first(where: { $0.status == .available })?.id ?? .revenue
         if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
@@ -126,7 +170,7 @@ struct OwnerFinancialHistorySection: View {
             let showsOriginal = period == .annual && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
             } == true
-            series(metric, originalRetrievedAt: showsOriginal ? original?.retrievedAt : nil)
+            series(metric, originalRetrievedAt: showsOriginal ? original?.retrievedAt : nil, isIncluded: isIncluded)
             if showsOriginal, let earlier = history.earlierCompanyFactsRevenue(before: metric, depth: depth) {
                 DisclosureGroup("Earlier SEC Company Facts revenue") {
                     series(earlier, originalRetrievedAt: nil)
@@ -344,10 +388,14 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
-    @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric, originalRetrievedAt: String?) -> some View {
+    @ViewBuilder private func series(_ metric: OwnerFinancialHistory.Metric, originalRetrievedAt: String?, isIncluded: Bool = false) -> some View {
         let points = period == .annual ? metric.annual : metric.quarterly
         if points.isEmpty, period == .quarterly, metric.id == .revenue, company.symbol == "TSM" {
-            OwnerTSMFiledQuarterView().id(owner.sessionID)
+            if !isIncluded || IncludedFinancialHistory.tsmQuarter != nil {
+                OwnerTSMFiledQuarterView(included: isIncluded ? IncludedFinancialHistory.tsmQuarter : nil).id(owner.sessionID)
+            } else {
+                originalLink
+            }
         } else if points.isEmpty {
             SectionStatusView(status: .empty, title: "No \(period.rawValue.lowercased()) figures for \(metric.label.lowercased())",
                               message: "This view shows only comparable periods reported by the issuer. See the original filings for other figures.")
@@ -936,6 +984,7 @@ private struct OwnerTSMFiledQuarterView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
+    var included: OwnerTSMQuarterReport? = nil
 
     private enum Phase { case loading, loaded(OwnerTSMQuarterReport), failed }
     @State private var phase = Phase.loading
@@ -944,7 +993,7 @@ private struct OwnerTSMFiledQuarterView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Filed quarterly revenue", detail: "TSMC’s consolidated interim reports filed with the SEC.")
-            switch phase {
+            switch included.map(Phase.loaded) ?? phase {
             case .loading:
                 ProgressView("Checking the filed report").tint(Palette.accent).foregroundStyle(Palette.muted)
             case .failed:
@@ -969,6 +1018,7 @@ private struct OwnerTSMFiledQuarterView: View {
             if let company = owner.ownerCompany("TSM") { OwnerInvestorRelationsLink(company: company) }
         }
         .task(id: attempt) {
+            guard included == nil else { return }
             phase = .loading
             do {
                 let value = try await owner.readTSMQuarterReport()
@@ -1089,6 +1139,7 @@ struct ANTQuarterReading {
 private struct OwnerANTQuarterlyView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
+    var included: OwnerProspectusFinancials? = nil
     private enum Phase { case loading, loaded(OwnerProspectusFinancials?), failed }
     @State private var phase = Phase.loading
     @State private var attempt = 0
@@ -1096,7 +1147,7 @@ private struct OwnerANTQuarterlyView: View {
 
     var body: some View {
         Group {
-            switch phase {
+            switch included.map({ .loaded($0) }) ?? phase {
             case .loading:
                 ProgressView("Opening quarterly figures").tint(Palette.accent).foregroundStyle(Palette.muted)
             case .failed:
@@ -1110,6 +1161,7 @@ private struct OwnerANTQuarterlyView: View {
             }
         }
         .task(id: attempt) {
+            guard included == nil else { return }
             phase = .loading
             do {
                 let value = try await owner.readANTQuarterlyProspectus()
