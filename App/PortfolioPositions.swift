@@ -1242,6 +1242,7 @@ struct CompanyPositionsEntry: View {
     let context: CompanyPositionContext
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
     @State private var showPositions = false
     @State private var book = PositionBook()
 
@@ -1250,15 +1251,31 @@ struct CompanyPositionsEntry: View {
     }
 
     var body: some View {
+        let manual = context.manual(book.portfolios, directory: directory)
         Group {
-            if store.mode != .demo && (owner.isConnected || !context.manual(book.portfolios, directory: directory).isEmpty) {
+            if store.mode != .demo && (owner.isConnected || !manual.isEmpty) {
                 Button {
                     showPositions = true
                 } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Your positions").font(.kea(.headline)).foregroundStyle(Palette.ink)
-                            Text("Shares and cost by account").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            if manual.count == 1, let holding = manual.first {
+                                let position = holding.position
+                                let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
+                                let amount = position.shares.formatted(digits)
+                                Text("\(amount) \(position.shares == 1 ? "share" : "shares") · \(holding.name)")
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+                                if let cost = position.averageCost {
+                                    Text("Avg. cost \(position.currency) \(cost.formatted(digits)) per share")
+                                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                                }
+                            } else if !manual.isEmpty {
+                                Text("Held in \(manual.count) manual portfolios")
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            } else {
+                                Text("Shares and cost by account").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            }
                         }
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1268,6 +1285,7 @@ struct CompanyPositionsEntry: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowPressStyle())
+                .privacySensitive()
                 .accessibilityIdentifier("company.yourPositions")
                 .sheet(isPresented: $showPositions, onDismiss: refreshBook) {
                     NavigationStack {
@@ -2739,50 +2757,62 @@ struct PortfolioPositionsView: View {
     }
 
     private var portfolioSelector: some View {
-        HStack {
-            Menu {
-                if book.portfolios.count > 1 && addingCompany == nil {
-                    Button { showAll = true } label: {
-                        if showsAll { Label("All portfolios", systemImage: "checkmark") }
-                        else { Text("All portfolios") }
-                    }
-                    Divider()
+        let selection = Menu {
+            if book.portfolios.count > 1 && addingCompany == nil {
+                Button { showAll = true } label: {
+                    if showsAll { Label("All portfolios", systemImage: "checkmark") }
+                    else { Text("All portfolios") }
                 }
-                ForEach(book.portfolios) { portfolio in
-                    Button {
-                        do { try book.select(portfolio.id); showAll = false; error = nil }
-                        catch { self.error = "Couldn’t switch portfolio. Reload portfolios and try again." }
-                    } label: {
-                        if !showsAll && portfolio.id == book.activeID { Label(portfolio.name, systemImage: "checkmark") }
-                        else { Text(portfolio.name) }
-                    }
-                }
-            } label: {
-                HStack {
-                    Text(scopeName).font(.kea(.headline))
-                    Image(systemName: "chevron.down").font(.kea(.caption))
+                Divider()
+            }
+            ForEach(book.portfolios) { portfolio in
+                Button {
+                    do { try book.select(portfolio.id); showAll = false; error = nil }
+                    catch { self.error = "Couldn’t switch portfolio. Reload portfolios and try again." }
+                } label: {
+                    if !showsAll && portfolio.id == book.activeID { Label(portfolio.name, systemImage: "checkmark") }
+                    else { Text(portfolio.name) }
                 }
             }
-            Spacer()
-            Menu("Manage portfolios") {
-                Button("Import positions from CSV", action: openCSVImport)
-                    .disabled(showsAll)
-                Button("Export positions to CSV") {
-                    do {
-                        exportDocument = .init(data: try PositionsCSV.encode(book.positions))
-                        transferMessage = nil
-                        exporting = true
-                    } catch { transferMessage = error.localizedDescription }
-                }.disabled(showsAll || book.positions.isEmpty)
-                Button("CSV format") { formatVisible = true }
-                Divider()
-                Button("New portfolio") { proposedName = ""; nameAction = .create }
-                Button("Rename current portfolio") {
-                    proposedName = book.portfolios.first { $0.id == book.activeID }?.name ?? ""
-                    nameAction = .rename
-                }
-                .disabled(showsAll)
-            }.font(.kea(.footnote))
+        } label: {
+            HStack(spacing: 8) {
+                Text(scopeName).font(.kea(.headline)).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.down").font(.kea(.caption)).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        let manage = Menu {
+            Button("Import positions from CSV", action: openCSVImport).disabled(showsAll)
+            Button("Export positions to CSV") {
+                do {
+                    exportDocument = .init(data: try PositionsCSV.encode(book.positions))
+                    transferMessage = nil
+                    exporting = true
+                } catch { transferMessage = error.localizedDescription }
+            }.disabled(showsAll || book.positions.isEmpty)
+            Button("CSV format") { formatVisible = true }
+            Divider()
+            Button("New portfolio") { proposedName = ""; nameAction = .create }
+            Button("Rename current portfolio") {
+                proposedName = book.portfolios.first { $0.id == book.activeID }?.name ?? ""
+                nameAction = .rename
+            }
+            .disabled(showsAll)
+        } label: {
+            Text("Manage portfolios").font(.kea(.footnote)).multilineTextAlignment(.leading)
+                .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                selection.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 12)
+                manage.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                selection
+                manage
+            }
         }
     }
 
@@ -2999,11 +3029,11 @@ struct PortfolioPositionsView: View {
         return "\(shares) at \(position.currency) \(PositionsCSV.canonical(average))"
     }
 
-    private func quote(_ position: PortfolioPosition) -> (price: Decimal, currency: String, attribution: String)? {
+    private func quote(_ position: PortfolioPosition) -> (price: Decimal, currency: String, feed: String, attribution: String)? {
         let expected = isSample ? "sample" : market?.id
         guard let expected, quotedSession == expected, let snapshot = quotes[position.quoteID],
               let price = snapshot.price?.value, let feed = snapshot.feed, let date = snapshot.asOf else { return nil }
-        return (price, snapshot.currency, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
+        return (price, snapshot.currency, feed, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
     }
 
     @ViewBuilder private var addPositionButton: some View {
@@ -3057,7 +3087,7 @@ struct PortfolioPositionsView: View {
         let context = "\(scope)|\(position.quoteID)|\(position.currency)"
         if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
             return .init(basis: "Market value", text: money(value.market, position.currency), value: value.market,
-                         context: "\(context)|market|\(quotedSession ?? "")")
+                         context: "\(context)|market|\(quotedSession ?? "")|\(quote.feed)")
         }
         if let reported = position.importedValue {
             return .init(basis: "CSV · \(ResearchDate.display(reported.day))", text: money(reported.amount, position.currency),
@@ -3112,7 +3142,6 @@ struct PortfolioPositionsView: View {
     }
 
     @MainActor private func fetchQuotes() async {
-        quotes = [:]
         if isSample {
             quotedSession = "sample"
             quotes = Dictionary(uniqueKeysWithValues: positions.map {
@@ -3120,25 +3149,34 @@ struct PortfolioPositionsView: View {
             })
             return
         }
-        quotedSession = market?.id
-        guard let market else { return }
-        for symbol in quoteSymbols {
+        guard let market else { quotes = [:]; quotedSession = nil; return }
+        if quotedSession != market.id {
+            quotes = [:]
+            quotedSession = market.id
+        }
+        let symbols = quoteSymbols
+        let listed = quoteListings
+        // Preserve checked values during a refresh of the same session. Every result below is
+        // accumulated for this selection before it replaces the prior selection's quote cache.
+        var refreshed: [String: MarketSnapshot] = [:]
+        for symbol in symbols {
             let snapshot = try? await market.load(symbol, .day)
             guard !Task.isCancelled, quotedSession == market.id else { return }
             if let snapshot, snapshot.ticker == symbol, snapshot.availability == .available {
-                quotes[symbol] = snapshot
+                refreshed[symbol] = snapshot
             }
         }
-        let listed = quoteListings
         let expected = Set(listed.map(\.id))
         for batch in LinkedAccountPricing.batches(listedPortfolioScope(listed).holdings) {
             let returned = try? await owner.readListingQuotes(batch)
             guard !Task.isCancelled, quotedSession == market.id else { return }
             guard let returned else { continue }
             for response in returned.values where expected.contains(response.listing.id) && response.snapshot.availability == .available {
-                quotes[response.listing.id] = response.snapshot
+                refreshed[response.listing.id] = response.snapshot
             }
         }
+        guard !Task.isCancelled, quotedSession == market.id, symbols == quoteSymbols, listed == quoteListings else { return }
+        quotes = refreshed
     }
 
     private func listedPortfolioScope(_ listings: [SECListing]) -> (holdings: [HeldSECListing], issuers: [String: String]) {
@@ -3933,6 +3971,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var scope = "all"
     @State private var pass = 0
     @State private var showConnection = false
+    @State private var detailedHolding: HoldingSelection?
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
     @State private var connect: ConnectState = .idle
@@ -3946,6 +3985,11 @@ private struct LinkedBrokerageAccounts: View {
     @State private var portal: PortalLink?
 
     private struct PortalLink: Identifiable { let id = UUID(); let url: URL }
+    private struct HoldingSelection: Identifiable {
+        let accountID: String
+        let positionID: String
+        var id: String { "\(accountID)|\(positionID)" }
+    }
 
     private enum ConnectState: Equatable {
         case idle, opening, returned, tryAgain, unavailable, failed, notConfigured, unsupported
@@ -3960,6 +4004,8 @@ private struct LinkedBrokerageAccounts: View {
         let sourceID: String
         let tickers: [String]
         let refresh: Int
+
+        func covers(_ other: Self) -> Bool { sourceID == other.sourceID && tickers == other.tickers }
     }
 
     /// One batch per distinct exact share class in the current account selection.
@@ -3967,6 +4013,8 @@ private struct LinkedBrokerageAccounts: View {
         let session: UUID
         let listings: [HeldSECListing]
         let refresh: Int
+
+        func covers(_ other: Self) -> Bool { session == other.session && listings == other.listings }
     }
 
     private var listedQuoteRequest: ListedQuoteRequest? {
@@ -4043,6 +4091,9 @@ private struct LinkedBrokerageAccounts: View {
             }
         }
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        .sheet(item: $detailedHolding) { selection in
+            linkedHoldingDetails(selection)
+        }
         // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
         // counts as success: the accounts are simply read again.
         .fullScreenCover(item: $portal, onDismiss: {
@@ -4116,7 +4167,8 @@ private struct LinkedBrokerageAccounts: View {
 
     @MainActor private func readQuotes(for request: QuoteRequest) async -> Bool {
         guard let market, market.id == request.sourceID, quoteRequest == request, !request.tickers.isEmpty else { return false }
-        if quotedRequest != request { quotes = [:]; quotedRequest = request }
+        if quotedRequest?.covers(request) != true { quotes = [:] }
+        quotedRequest = request
         do {
             if let batch = try await owner.readMarketQuotes(request.tickers) {
                 guard !Task.isCancelled, quoteRequest == request else { return false }
@@ -4147,12 +4199,15 @@ private struct LinkedBrokerageAccounts: View {
     /// leaves every listed holding unpriced, exactly as before.
     @MainActor private func readListedQuotes(for request: ListedQuoteRequest) async -> Bool {
         guard listedQuoteRequest == request else { return false }
-        if listedQuotes?.request != request { listedQuotes = nil }
+        if listedQuotes?.request.covers(request) != true { listedQuotes = nil }
         var received = listedQuotes?.quotes ?? [:]
         for batch in LinkedAccountPricing.batches(request.listings) {
+            for listing in batch { received.removeValue(forKey: listing.id) }
             do {
-                guard let quotes = try await owner.readListingQuotes(batch) else { return false }
-                for listing in batch { received.removeValue(forKey: listing.id) }
+                guard let quotes = try await owner.readListingQuotes(batch) else {
+                    if !Task.isCancelled, listedQuoteRequest == request { listedQuotes = nil }
+                    return false
+                }
                 received.merge(quotes.filter { $0.value.snapshot.availability == .available && $0.value.snapshot.price != nil }) { _, latest in latest }
             } catch {
                 if Task.isCancelled || error is CancellationError { return false }
@@ -4221,6 +4276,18 @@ private struct LinkedBrokerageAccounts: View {
                 Button("Show all accounts") { scope = "all" }
             }
             marketSummary(selected)
+            if scope == "all" && receipt.accounts.count > 1 {
+                NavigationLink {
+                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
+                                                 sampleRead: sample.map { sample in { sample.history($0) } })
+                } label: {
+                    Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("brokerage.history.all")
+            } else if let account = selected.first {
+                accountHistory(account)
+            }
             // Keep verified disclosure context with the selected account's headline.
             if sample == nil {
                 let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
@@ -4236,6 +4303,11 @@ private struct LinkedBrokerageAccounts: View {
                 .accessibilityIdentifier("brokerage.calendar")
             }
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            if scope == "all" && receipt.accounts.count > 1 {
+                positionsByStock(stockPositions)
+            } else if let account = selected.first {
+                accountHoldings(account)
+            }
             if let exposure = LinkedStockExposure.make(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
             }
@@ -4244,24 +4316,10 @@ private struct LinkedBrokerageAccounts: View {
                                                        securities: FundPortfolioOverlap.linked(selected)) {
                 FundPortfolioOverlapCard(overlap: overlap)
             }
-            if scope == "all" && receipt.accounts.count > 1 {
-                positionsByStock(stockPositions)
-            }
             if sample == nil {
                 let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
                 PortfolioFilingFollowEntry(scope: changesScope,
                                            holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
-            }
-            // Confirmed accounts only; one series per reported currency, never a conversion.
-            if scope == "all" && receipt.accounts.count > 1 {
-                NavigationLink {
-                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
-                                                 sampleRead: sample.map { sample in { sample.history($0) } })
-                } label: {
-                    Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
-                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("brokerage.history.all")
             }
             let heldSymbols = coveredSymbols(in: selected)
             let otherHoldings = expandedHoldings(in: selected)
@@ -4278,17 +4336,11 @@ private struct LinkedBrokerageAccounts: View {
             }
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(account.name).font(.kea(.title3, weight: .semibold))
-                    NavigationLink {
-                        BrokerageValueHistoryView(accountName: account.name, accountID: account.id, isSample: sample != nil) {
-                            if let sample { return sample.history(account.id) }
-                            return try await owner.readBrokerageHistory(account: account.id)
-                        }
-                    } label: {
-                        Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
-                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 36)
+                    SectionHeader(title: account.name)
+                    if scope == "all" && receipt.accounts.count > 1 {
+                        accountHoldings(account)
+                        accountHistory(account)
                     }
-                    .accessibilityIdentifier("brokerage.history.\(account.id)")
                     NavigationLink {
                         BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: sample != nil)
                     } label: {
@@ -4296,21 +4348,6 @@ private struct LinkedBrokerageAccounts: View {
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("brokerage.activity.\(account.id)")
-                    SectionHeader(title: "Positions", detail: asOf(account.positionsAsOf))
-                    if let positions = account.positions {
-                        if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }
-                        ForEach(positions) { position in
-                            holding(position)
-                            Hairline()
-                        }
-                    } else {
-                        Text("Positions unavailable.")
-                    }
-                    if account.unsupportedPositions > 0 {
-                        Text(account.unsupportedPositions == 1 ? "1 position has an unsupported security type." :
-                                "\(account.unsupportedPositions) positions have unsupported security types.")
-                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
                     SectionHeader(title: "Cash", detail: asOf(account.cashAsOf))
                     if let balances = account.cash {
                         if balances.isEmpty { Text("No cash balances reported.") }
@@ -4448,8 +4485,10 @@ private struct LinkedBrokerageAccounts: View {
         if let sample {
             return LinkedAccountPricing.quote(for: position, directory: ResearchCompany.initial, known: sample.quotes, listed: [:])
         }
-        let known = quotedRequest == quoteRequest ? quotes : [:]
-        let listed = listedQuotes.flatMap { owner.isConnected && $0.request == listedQuoteRequest ? $0.quotes : nil } ?? [:]
+        let known = quoteRequest.map { quotedRequest?.covers($0) == true ? quotes : [:] } ?? [:]
+        let listed = listedQuotes.flatMap { result in
+            listedQuoteRequest.map { result.request.covers($0) ? result.quotes : [:] }
+        } ?? [:]
         return LinkedAccountPricing.quote(for: position, directory: owner.companies, known: known, listed: listed)
     }
 
@@ -4589,54 +4628,132 @@ private struct LinkedBrokerageAccounts: View {
         "USD " + value.formatted(.number.precision(.fractionLength(2)))
     }
 
-    @ViewBuilder private func holding(_ position: BrokeragePortfolioReceipt.Position) -> some View {
-        let caption = "\(position.ticker) · \(position.name)"
-        if sample != nil {
-            // Fictional holdings never open research, SEC reads or alerts.
-            Text(caption).font(.kea(.headline))
-        } else if let openCompany, let listing = position.researchCompany(in: owner.companies) {
-            Button { openCompany(listing.symbol) } label: {
-                HStack {
-                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
+    private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "Holdings", detail: asOf(account.positionsAsOf)).padding(.bottom, 4)
+            if let positions = account.positions {
+                if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }
+                ForEach(positions) { position in
+                    linkedHolding(position, account: account)
+                    Hairline()
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                Text("Positions unavailable.")
             }
-            .accessibilityHint("Open company research")
-        } else if let exchange = secExchange(for: position) {
-            NavigationLink {
-                BrokerageListingResearch(ticker: position.ticker, exchange: exchange).id(owner.sessionID)
-            } label: {
-                HStack {
-                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            if account.unsupportedPositions > 0 {
+                Text(account.unsupportedPositions == 1 ? "1 position has an unsupported security type." :
+                        "\(account.unsupportedPositions) positions have unsupported security types.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.top, 8)
             }
-            .accessibilityHint("Find SEC research for this holding")
-        } else {
-            Text(caption).font(.kea(.headline))
         }
-        LabeledContent("Quantity", value: position.quantity).monospacedDigit()
+    }
+
+    private func accountHistory(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+        NavigationLink {
+            BrokerageValueHistoryView(accountName: account.name, accountID: account.id, isSample: sample != nil) {
+                if let sample { return sample.history(account.id) }
+                return try await owner.readBrokerageHistory(account: account.id)
+            }
+        } label: {
+            Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("brokerage.history.\(account.id)")
+    }
+
+    private func linkedHolding(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account) -> some View {
+        let selection = HoldingSelection(accountID: account.id, positionID: position.id)
+        let company = sample == nil ? position.researchCompany(in: owner.companies) : nil
+        let exchange = sample == nil ? secExchange(for: position) : nil
+        let canOpenCompany = exchange != nil || (openCompany != nil && company != nil)
+        let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
+        let amount = linkedAmount(position, selection: selection)
+        let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
+        return HStack(spacing: 4) {
+            Group {
+                if let openCompany, let company {
+                    Button { openCompany(company.symbol) } label: { summary }
+                } else if let exchange {
+                    NavigationLink {
+                        BrokerageListingResearch(ticker: position.ticker, exchange: exchange).id(owner.sessionID)
+                    } label: { summary }
+                } else {
+                    Button { detailedHolding = selection } label: { summary }
+                }
+            }
+            .buttonStyle(RowPressStyle())
+            .foregroundStyle(Palette.ink)
+            .accessibilityLabel("\(position.ticker) · \(position.name)")
+            .accessibilityValue([shares, amount.map { "\($0.basis) \($0.text)" }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint(canOpenCompany ? "Open company research" : "Show position details")
+            if canOpenCompany {
+                Button { detailedHolding = selection } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.kea(.body, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(position.ticker) position details")
+            }
+        }
+    }
+
+    private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, selection: HoldingSelection) -> HoldingRowAmount? {
+        let context = "linked|\(owner.sessionID)|\(selection.id)"
         if let mark = mark(position) {
-            LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
-                .monospacedDigit()
-            if let percent = mark.dailyPercent {
-                LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
-                    .monospacedDigit()
-            }
-            LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
-            if let change = mark.change, !change.isNaN {
-                LabeledContent("Unrealized change", value: markAmount(change)).monospacedDigit()
-            }
-            Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
-                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
+                         context: "\(context)|USD|\(mark.feed)")
         }
-        if let cost = position.averageCost {
-            LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
-                .monospacedDigit()
-        } else {
-            Text("Average cost unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        if let cost = position.averageCost, let currency = position.currency,
+           let amount = Decimal(string: cost, locale: Locale(identifier: "en_US_POSIX")) {
+            return .init(basis: "Average cost / share", text: "\(currency) \(cost)", value: amount,
+                         context: "\(context)|\(currency)|average")
+        }
+        return nil
+    }
+
+    private func linkedHoldingDetails(_ selection: HoldingSelection) -> some View {
+        NavigationStack {
+            List {
+                if case .received(let session, let receipt) = state, session == owner.sessionID,
+                   let account = receipt.accounts.first(where: { $0.id == selection.accountID }),
+                   let position = account.positions?.first(where: { $0.id == selection.positionID }) {
+                    Section(account.name) {
+                        Text("\(position.ticker) · \(position.name)").font(.kea(.headline))
+                        LabeledContent("Shares", value: position.quantity)
+                        if let cost = position.averageCost {
+                            LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
+                        } else {
+                            LabeledContent("Average cost", value: "Unavailable")
+                        }
+                    }
+                    if let mark = mark(position) {
+                        Section {
+                            LabeledContent("Market value", value: markAmount(mark.value))
+                            LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
+                            if let percent = mark.dailyPercent {
+                                LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                            }
+                            if let change = mark.change, !change.isNaN {
+                                LabeledContent("Unrealized change", value: markAmount(change))
+                            }
+                        } footer: {
+                            Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                        }
+                    } else {
+                        Section("Market value") { Text("Price unavailable").foregroundStyle(Palette.muted) }
+                    }
+                } else {
+                    Text("This position is no longer available in the selected account.")
+                }
+            }
+            .monospacedDigit()
+            .navigationTitle("Position details").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }
+            }
         }
     }
 

@@ -303,8 +303,9 @@ struct ValueHistoryChart: View {
                 .foregroundStyle(MarketTint.dot)
         }
         .chartXSelection(value: $picked)
+        .chartXScale(range: .plotDimension(padding: 14))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 3)) {
+            AxisMarks(values: axisDates) {
                 AxisGridLine()
                 AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
                                                       calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day())
@@ -324,6 +325,18 @@ struct ValueHistoryChart: View {
             }
             if values.indices.contains(next) { picked = values[next].day }
         }
+    }
+
+    private var axisDates: [Date] {
+        guard let first = values.first?.day, let last = values.last?.day else { return [] }
+        let span = last.timeIntervalSince(first)
+        guard span > 0 else { return [first] }
+        if !typeSize.isAccessibilitySize, let middle = values.dropFirst().dropLast().min(by: {
+            abs($0.day.timeIntervalSince(first) - span / 2) < abs($1.day.timeIntervalSince(first) - span / 2)
+        }), (0.30...0.70).contains(middle.day.timeIntervalSince(first) / span) {
+            return [first, middle.day, last]
+        }
+        return [first, last]
     }
 }
 

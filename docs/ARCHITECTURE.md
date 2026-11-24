@@ -150,6 +150,10 @@ flowchart TD
     ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
+    LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
+    LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]
+    LinkedPositions --> HoldingDetails
+    LinkedPositions --> Hub
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC["Find another stock · ticker and exchange"]
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
