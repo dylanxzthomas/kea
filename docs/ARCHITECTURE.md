@@ -86,6 +86,11 @@ flowchart TD
     ScreenSnapshot --> Evidence
     ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
     Directory --> IncludedStock
+    Directory --> ETFResearch["ETF research · fund objective, expenses and dated holdings"]
+    ETFResearch --> FundSources["Original SEC prospectus and N-PORT · issuer’s newer holding weights"]
+    ETFResearch --> IncludedStock
+    ETFResearch --> AddPosition
+    FundSources --> Evidence
     IncludedStock --> Evidence
     IncludedStock --> IncludedWatch["Follow on this iPhone · exact ticker, issuer and venue"]
     IncludedWatch --> Today

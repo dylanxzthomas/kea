@@ -221,6 +221,23 @@ private struct SECListingSearchSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if SECListing.validQuery(query) {
+                let funds = FundResearch.localMatches(query)
+                if !funds.isEmpty {
+                    SectionHeader(title: "Funds")
+                    ForEach(funds) { fund in
+                        Button { router.push(.includedSECListing(fund), in: .companies) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(fund.symbol).font(.mono(.headline, weight: .semibold))
+                                    Text(fund.name).font(.kea(.subheadline))
+                                    Text("\(fund.exchange) · ETF").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(RowPressStyle()).accessibilityIdentifier("companies.fund." + fund.id)
+                    }
+                }
                 switch included ? .found(IncludedReportedScreens.listings(matching: query)) : state {
                 case .searching:
                     ProgressView("Searching SEC listings")
@@ -231,7 +248,8 @@ private struct SECListingSearchSection: View {
                     Button("Retry SEC search") { attempt += 1 }
                 case .found(let listings):
                     let extra = listings.filter { listing in
-                        !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
+                        !funds.contains { $0.id == listing.id }
+                            && !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
                     }
                     if !extra.isEmpty {
                         SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
@@ -260,7 +278,7 @@ private struct SECListingSearchSection: View {
                             .accessibilityIdentifier("companies.sec." + listing.id)
                             Hairline()
                         }
-                    } else if listings.isEmpty && !curated.contains(where: { $0.matchesDirectoryQuery(query) }) {
+                    } else if funds.isEmpty && listings.isEmpty && !curated.contains(where: { $0.matchesDirectoryQuery(query) }) {
                         Text(included ? "No included SEC listings match “\(query)”."
                              : "No SEC listings match “\(query)”. Try another ticker or company name.")
                     }
@@ -626,7 +644,9 @@ struct SECListingView: View {
     @EnvironmentObject private var store: ResearchStore
 
     var body: some View {
-        if listing.valid && store.mode != .demo && owner.isConnected && !prefersIncluded {
+        if store.mode != .demo, let fund = FundResearch.matches(listing) {
+            FundResearchView(fund: fund)
+        } else if listing.valid && store.mode != .demo && owner.isConnected && !prefersIncluded {
             SECListingReader(listing: listing).id(owner.sessionID)
         } else if listing.valid && store.mode != .demo,
                   IncludedListedFinancialHistory.history(for: listing) != nil

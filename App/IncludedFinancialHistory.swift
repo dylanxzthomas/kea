@@ -321,11 +321,13 @@ enum IncludedReportedScreens {
     }
 
     static func exactListings(symbol: String) -> [SECListing] {
-        listings.filter { $0.symbol == symbol }
+        let matches = listings.filter { $0.symbol == symbol }
+        let known = Set(matches.map(\.id))
+        return matches + FundResearch.listings.filter { $0.symbol == symbol && !known.contains($0.id) }
     }
 
     static func listing(id: String) -> SECListing? {
-        listings.first { $0.id == id }
+        listings.first { $0.id == id } ?? FundResearch.listings.first { $0.id == id }
     }
 
     static func hasFigures(_ listing: SECListing, period: ReportedScreenPeriod) -> Bool {
