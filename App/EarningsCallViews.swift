@@ -70,6 +70,12 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Call prepared remarks", "static-files/14fd85ae-ff29-4756-879c-c899da301ae6"),
                 ]),
             ]
+        case ("ALAB", "0001736297"):
+            return [
+                .init("Fiscal 2026 Q3", date: "2026-11-03", origin: "ir.asteralabs.com", reportedEnd: "2026-09-30", paths: [
+                    ("Issuer webcast", "events/event-details/astera-labs-third-quarter-2026-earnings-call"),
+                ]),
+            ]
         case ("CRWD", "0001535527"):
             return [
                 .init("Fiscal 2027 Q3", date: "2026-11-23", origin: "ir.crowdstrike.com", reportedEnd: "2026-10-31", paths: [
@@ -623,6 +629,35 @@ enum AppliedMaterialsPublishedOutlook {
     }
 }
 
+enum AsteraLabsPublishedOutlook {
+    private static let sources = [
+        PublishedManagementOutlookSource(symbol: "ALAB", cik: "0001736297", "0001736297-26-000005", filename: "q425exhibit991.htm",
+            issued: "2026-02-10", reportedEnd: "2025-12-31", targetEnd: "2026-03-31",
+            sha256: "a225c4659f92a83efb0280d161076c2d42c85f9745b20824e22e00a33a340729",
+            target: .init("Fiscal 2026 Q1", revenue: 286...297, epsCents: 36...38)),
+        PublishedManagementOutlookSource(symbol: "ALAB", cik: "0001736297", "0001736297-26-000017", filename: "q126exhibit991.htm",
+            issued: "2026-05-05", reportedEnd: "2026-03-31", targetEnd: "2026-06-30",
+            sha256: "5f025b6af084da0ff76298b3d38f8df1ba2cc0d8498740a7da596462c2cce433",
+            target: .init("Fiscal 2026 Q2", revenue: 355...365, epsCents: 44...46)),
+        PublishedManagementOutlookSource(symbol: "ALAB", cik: "0001736297", "0001736297-26-000033", filename: "q226exhibit991.htm",
+            issued: "2026-08-04", reportedEnd: "2026-06-30", targetEnd: "2026-09-30",
+            sha256: "d4d53c589754af8fd080d8c938c2bbc0236ddcb560070a6433636850f304155a",
+            target: .init("Fiscal 2026 Q3", revenue: 540...560, epsCents: 87...92)),
+        PublishedManagementOutlookSource(symbol: "ALAB", cik: "0001736297", "0001736297-26-000044", filename: "q326exhibit991.htm",
+            issued: "2026-11-03", reportedEnd: "2026-09-30", targetEnd: nil,
+            sha256: "2a8ff8493372b9680f29e402098d7bcfef0c58d8121e1cd10bb93ef3230321ad",
+            target: .init("Fiscal 2026 Q4", revenue: 730...750, epsCents: 113...117)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -962,6 +997,7 @@ private struct EarningsDocumentReader: View {
             if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
                 ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
                 ?? LamResearchPublishedOutlook.comparison(for: selected) ?? AppliedMaterialsPublishedOutlook.comparison(for: selected)
+                ?? AsteraLabsPublishedOutlook.comparison(for: selected)
                 ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
@@ -979,6 +1015,8 @@ private struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "Lam Research", accessibilityID: "company.earnings.lamOutlook")
             } else if let outlook = AppliedMaterialsPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Applied Materials", accessibilityID: "company.earnings.appliedMaterialsOutlook")
+            } else if let outlook = AsteraLabsPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: "Astera Labs", accessibilityID: "company.earnings.asteraLabsOutlook")
             } else {
                 CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
@@ -1228,16 +1266,19 @@ private struct ManagementOutlookSection: View {
     }
 
     private func range(_ period: PublishedManagementOutlook.Period) -> some View {
-        let billions = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(1))
+        let inBillions = period.revenueMillions.lowerBound >= 1_000
+        let scale: Decimal = inBillions ? 1_000 : 1
+        let unit = inBillions ? "billion" : "million"
+        let revenue = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength((inBillions ? 1 : 0)...3))
         let eps = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
-        let low = (period.revenueMillions.lowerBound / 1_000).formatted(billions)
-        let high = (period.revenueMillions.upperBound / 1_000).formatted(billions)
+        let low = (period.revenueMillions.lowerBound / scale).formatted(revenue)
+        let high = (period.revenueMillions.upperBound / scale).formatted(revenue)
         let lowEPS = period.dilutedEPS.lowerBound.formatted(eps)
         let highEPS = period.dilutedEPS.upperBound.formatted(eps)
         let epsLabel = period.epsBasis == .gaap ? "GAAP diluted EPS" : "Non-GAAP diluted EPS"
         return VStack(alignment: .leading, spacing: 4) {
             Text(period.label).font(.kea(.subheadline, weight: .semibold))
-            LabeledContent("Revenue", value: "USD \(low == high ? low : "\(low)–\(high)") billion").monospacedDigit()
+            LabeledContent("Revenue", value: "USD \(low == high ? low : "\(low)–\(high)") \(unit)").monospacedDigit()
             LabeledContent(epsLabel, value: "USD \(lowEPS == highEPS ? lowEPS : "\(lowEPS)–\(highEPS)")")
                 .monospacedDigit()
         }

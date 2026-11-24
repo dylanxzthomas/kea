@@ -165,6 +165,40 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_astera_labs_matches_the_year_ago_quarter_without_importing_annual_eps(self):
+        source = _source("0001736297", published_at="2026-02-10")
+
+        def row(*cells):
+            return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+
+        def dollar_row(label, *amounts):
+            return row(label, *(cell for amount in amounts for cell in ("$", amount)))
+
+        table = "".join((
+            row("Three Months Ended", "Years Ended"),
+            row("December 31,<br>2025", "September 30,<br>2025", "December 31,<br>2024",
+                "December 31,<br>2025", "December 31,<br>2024"),
+            dollar_row("Revenue", "270,583", "230,575", "141,096", "852,525", "396,290"),
+            row("Cost of revenue", "66,108", "54,763", "36,648", "207,264", "93,591"),
+            row("Gross profit", "204,475", "175,812", "104,448", "645,261", "302,699"),
+            dollar_row("Net income (loss)", "44,982", "91,114", "24,713", "219,134", "(83,421)"),
+            row("Net income (loss) per share attributable to common stockholders:"),
+            dollar_row("Diluted", "0.25", "0.50", "0.14", "1.22", "(0.64)"),
+            row("Weighted-average shares used in calculating net income (loss) per share attributable to common stockholders:"),
+            row("Diluted", "181,181", "180,631", "177,559", "179,551", "131,262"),
+        ))
+        statement = ("<p>ASTERA LABS, INC.</p><p>CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)</p>"
+                     f"<p>(In thousands, except per share amounts)</p><table>{table}</table><p>ASTERA LABS, INC.</p>")
+
+        def read(html):
+            return extract_earnings_headline(source, _response(source, html), retrieved_at=_ACQUIRED)
+
+        report = read(statement)
+        self.assertEqual((report.current.amount, report.prior.amount), (Decimal("270.583"), Decimal("141.096")))
+        self.assertEqual((report.diluted_eps.current.amount, report.diluted_eps.prior.amount), (Decimal("0.25"), Decimal("0.14")))
+        self.assertIsNone(read(statement.replace("Years Ended", "Nine Months Ended").replace("302,699", "302,698")))
+        self.assertIsNone(read(statement.replace("0.25", "0.75")).diluted_eps)
+
     def test_applied_materials_reads_the_quarter_and_does_not_take_adjusted_eps(self):
         source = _source("0000006951", published_at="2026-11-12")
 

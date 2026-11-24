@@ -430,6 +430,24 @@ import Foundation
         precondition(nextApplied.target.revenueMillions == 10_600...11_600 && nextApplied.target.epsBasis == .nonGAAP)
         precondition(nextApplied.target.dilutedEPS == (Decimal(415) / 100)...(Decimal(455) / 100))
 
+        let astera = histories["0001736297:ALAB:Nasdaq"]!.listing
+        let asteraCompany = ResearchCompany(symbol: astera.symbol, name: astera.name, cik: astera.cik)
+        let asteraCheckTime = ResearchDate.parse("2026-11-24T20:00:00Z")!
+        let asteraItems = IncludedListedEarnings.verified(earnings[astera.id]!, for: astera, now: asteraCheckTime)
+        let asteraReports = IssuerEarningsRelease.recent(for: asteraCompany, history: nil, watch: nil,
+                                                        now: asteraCheckTime, listedArchive: asteraItems)
+        precondition(asteraReports.map(\.revenue.current.periodEnd) == ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31"])
+        let asteraQ3 = asteraReports[0]
+        precondition(asteraQ3.revenue.current.amountMillions == Decimal(string: "584.899"))
+        precondition(asteraQ3.revenue.prior.amountMillions == Decimal(string: "230.575"))
+        precondition(asteraQ3.eps?.current.amount == Decimal(string: "0.99"))
+        let asteraPriorOutlook = AsteraLabsPublishedOutlook.comparison(for: asteraQ3)!
+        precondition(asteraPriorOutlook.differenceFromRange == Decimal(string: "24.899") && asteraPriorOutlook.eps?.position == "Above")
+        precondition(asteraPriorOutlook.exhibit.lastPathComponent == "q226exhibit991.htm")
+        precondition(AsteraLabsPublishedOutlook.next(for: asteraQ3)?.target.revenueMillions == 730...750)
+        precondition(IssuerEarningsPeriod.forCompany(asteraCompany).first?.documents.first?.url.lastPathComponent ==
+                     "astera-labs-third-quarter-2026-earnings-call")
+
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
         let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)
