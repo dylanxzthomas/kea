@@ -73,7 +73,7 @@ import Foundation
 
         // NVIDIA only: declared USD per common share, published date and exhibit, no ex-dividend date.
         let nvidiaRead = Dividend.nvidiaRows(try nvidiaHistory(), company: nvda, now: now)
-        precondition(nvidiaRead.state == .checked(at: "2026-11-23T23:00:00Z") && nvidiaRead.rows.count == 1)
+        precondition(nvidiaRead.state == .checked(at: "2026-11-23T23:50:00Z") && nvidiaRead.rows.count == 1)
         let declared = nvidiaRead.rows[0]
         precondition(declared.amount == Decimal(string: "0.25") && declared.unit == .perShare && !declared.estimated
                      && declared.exDividendDay == nil && declared.publishedAt == "2026-11-17T21:00:00Z" && declared.paymentDay == "2026-12-23"

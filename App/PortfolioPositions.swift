@@ -209,6 +209,7 @@ enum HoldingsCSVMapping {
         guard var text = String(data: data, encoding: .utf8) else { throw Issue(message: "Save the CSV as UTF-8 text.") }
         if text.first == "\u{FEFF}" { text.removeFirst() }
         var records: [[String]] = [], field = "", record: [String] = [], quoted = false, line = 1, lines: [Int] = [], start = 1
+        var closedQuote = false
         var characters = Array(text.unicodeScalars)
         if characters.last != "\n" && characters.last != "\r" { characters.append("\n") }
         var index = 0
@@ -217,20 +218,28 @@ enum HoldingsCSVMapping {
             if quoted {
                 if c == "\"" {
                     if index + 1 < characters.count && characters[index + 1] == "\"" { field.unicodeScalars.append("\""); index += 1 }
-                    else { quoted = false }
+                    else { quoted = false; closedQuote = true }
                 } else {
                     if c == "\n" { line += 1 }
                     field.unicodeScalars.append(c)
                 }
-            } else if c == "\"" && field.isEmpty {
-                quoted = true
             } else if c == "," {
                 record.append(field); field = ""
+                closedQuote = false
             } else if c == "\r" || c == "\n" {
                 if c == "\r" && index + 1 < characters.count && characters[index + 1] == "\n" { index += 1 }
                 record.append(field); field = ""
                 records.append(record); lines.append(start)
                 record = []; line += 1; start = line
+                closedQuote = false
+            } else if closedQuote {
+                guard c == " " || c == "\t" else { throw Issue(message: "Line \(line) has text outside a quoted value.") }
+            } else if c == "\"" {
+                guard field.trimmingCharacters(in: .whitespaces).isEmpty else {
+                    throw Issue(message: "Line \(line) has an unexpected quote in an unquoted value.")
+                }
+                field = ""
+                quoted = true
             } else {
                 field.unicodeScalars.append(c)
             }
@@ -272,7 +281,7 @@ enum HoldingsCSVMapping {
         mapping.quantity = column(["Quantity", "Shares", "Share Quantity", "Qty"])
         if let average = column(["Average Cost", "Average Cost Basis", "Avg Cost", "Cost Basis Per Share", "Average Cost Per Share", "Cost Per Share"]) {
             mapping.cost = average; mapping.costMode = .perShare
-        } else if let total = column(["Total Cost Basis", "Cost Basis Total", "Cost Basis"]) {
+        } else if let total = column(["Total Cost Basis", "Cost Basis Total"]) {
             mapping.cost = total; mapping.costMode = .totalBasis
         }
         mapping.currency = column(["Currency", "Currency Code"])
@@ -284,7 +293,8 @@ enum HoldingsCSVMapping {
     private static let transactionHeaders: Set<String> = ["action", "transactiontype", "transcode", "activitytype", "activity",
                                                          "transaction", "tradedate", "settledate", "settlementdate"]
     /// Headers that must never be read as a cost basis.
-    private static let priceHeaders = ["lastprice", "currentprice", "price", "marketvalue", "currentvalue", "lastpricechange", "todaysgainlossdollar"]
+    private static let priceHeaders: Set<String> = ["lastprice", "currentprice", "price", "marketprice", "closingprice", "quote",
+                                                     "marketvalue", "currentvalue", "lastpricechange", "todaysgainlossdollar"]
 
     /// Distinct source accounts in the mapped account column, in file order.
     static func accounts(_ table: Table, mapping: Mapping) -> [String] {
@@ -338,6 +348,11 @@ enum HoldingsCSVMapping {
                 throw Issue(message: "Choose the currency for this file, since it has no currency column.")
             }
         }
+        let suggestedMapping = suggest(table.header)
+        if let originalAccount = suggestedMapping.account, accounts(table, mapping: suggestedMapping).count > 1,
+           mapping.account != originalAccount {
+            throw Issue(message: "Keep \(table.header[originalAccount]) as the account column so you can import one account at a time.")
+        }
         let accounts = accounts(table, mapping: mapping)
         if accounts.count > 1 && !(mapping.accountFilter.map(accounts.contains) ?? false) {
             throw Issue(message: "This file has \(accounts.count) accounts. Choose one account to import.")
@@ -351,7 +366,7 @@ enum HoldingsCSVMapping {
                 guard column < row.count, row[column] == filter else { otherAccounts += 1; continue }
             }
             let symbol = symbolColumn < row.count ? row[symbolColumn].uppercased() : ""
-            if nonHolding(symbol) || !PositionsCSV.safeSymbol(symbol) { skipped += 1; continue }
+            if !PositionsCSV.safeSymbol(symbol) || (!valid.contains(symbol) && nonHolding(symbol)) { skipped += 1; continue }
             guard row.count == table.header.count else { throw Issue(message: "Line \(line) has \(row.count) columns; the header has \(table.header.count).") }
             guard valid.contains(symbol) else { unknown.append(symbol); continue }
             guard seen.insert(symbol).inserted else {
@@ -366,7 +381,10 @@ enum HoldingsCSVMapping {
             var cost = rawCost
             if mapping.costMode == .totalBasis {
                 var quotient = Decimal(), total = rawCost, units = shares
-                guard NSDecimalDivide(&quotient, &total, &units, .bankers) == .noError else { throw Issue(message: "Line \(line) has a cost that can’t be divided by its shares.") }
+                let division = NSDecimalDivide(&quotient, &total, &units, .bankers)
+                guard division == .noError || division == .lossOfPrecision else {
+                    throw Issue(message: "Line \(line) has a cost that can’t be divided by its shares.")
+                }
                 var rounded = Decimal()
                 NSDecimalRound(&rounded, &quotient, 8, .bankers)
                 cost = rounded
@@ -1086,6 +1104,7 @@ struct PortfolioPositionsView: View {
     @State private var importReview: PositionBook.ImportReview?
     /// A holdings export in another layout, waiting for the reader's column choices. Nothing is saved meanwhile.
     @State private var mappingDraft: MappingDraft?
+    @State private var reviewedMapping: PositionBook.ImportReview?
 
     private struct MappingDraft: Identifiable {
         let id = UUID()
@@ -1208,7 +1227,8 @@ struct PortfolioPositionsView: View {
                     NavigationLink {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
                         let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample,
-                                                         extraListings: listed.holdings, expectedListedIssuers: listed.issuers)
+                                                         extraListings: listed.holdings, expectedListedIssuers: listed.issuers,
+                                                         selectionID: showsAll ? "local:all" : "local:\(book.activeID)")
                         InvestorDigestView(portfolio: scope, openHolding: openCompany)
                     } label: {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
@@ -1280,10 +1300,13 @@ struct PortfolioPositionsView: View {
                 transferMessage = "Couldn’t export positions. Choose another location in Files."
             }
         }
-        .sheet(item: $mappingDraft) { draft in
+        .sheet(item: $mappingDraft, onDismiss: {
+            importReview = reviewedMapping
+            reviewedMapping = nil
+        }) { draft in
             HoldingsMappingSheet(table: draft.table, book: draft.book, directory: store.companies) { review in
+                reviewedMapping = review
                 mappingDraft = nil
-                importReview = review
             }
         }
         .sheet(item: $importReview) { review in
@@ -2249,7 +2272,8 @@ private struct LinkedBrokerageAccounts: View {
             if sample == nil, !heldSymbols.isEmpty || !otherHoldings.isEmpty {
                 NavigationLink {
                     let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                      symbols: heldSymbols, isSample: false, extraListings: otherHoldings)
+                                                      symbols: heldSymbols, isSample: false, extraListings: otherHoldings,
+                                                      selectionID: "linked:\(scope)")
                     InvestorDigestView(portfolio: digest, openHolding: openCompany)
                 } label: {
                     Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)

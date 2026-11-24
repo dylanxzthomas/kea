@@ -199,8 +199,8 @@ struct EarningsCalendarDividend: Identifiable, Equatable {
 
     /// Held tickers without a dividend source in Kea.
     static func uncovered(_ held: [ResearchCompany]) -> [String] {
-        let covered = Set(supported(held).map(\.cik))
-        return Array(Set(held.filter { !covered.contains($0.cik) }.map(\.symbol))).sorted()
+        let covered = supported(held)
+        return Array(Set(held.filter { issue in !covered.contains { $0.symbol == issue.symbol && $0.cik == issue.cik } }.map(\.symbol))).sorted()
     }
 
     private static func upcoming(_ day: String, today: Date) -> Bool {
@@ -227,14 +227,17 @@ struct EarningsCalendarDividend: Identifiable, Equatable {
     }
 
     /// NVIDIA rows from the Financials earnings releases' verified declared distributions: USD per common share,
-    /// its published date and exhibit, and no ex-dividend date. The state uses the Financials read time.
+    /// Its published date and exhibit remain distinct from the disclosure’s acquisition time.
     static func nvidiaRows(_ history: OwnerFinancialHistory?, company: ResearchCompany, now: Date) -> (rows: [Self], state: SourceState) {
-        guard company.symbol == nvidia.symbol, company.cik == nvidia.cik, let history else { return ([], .failed) }
-        guard let releases = history.earningsReleases, let checked = history.retrievedAt else { return ([], .unavailable) }
+        guard company.symbol == nvidia.symbol, company.cik == nvidia.cik, let history,
+              history.symbol == company.symbol, history.cik == company.cik else { return ([], .failed) }
+        let distributions = (history.earningsReleases ?? []).compactMap { item in
+            item.symbol == company.symbol ? item.verifiedCashDistribution(now: now) : nil
+        }
+        guard let checked = distributions.first?.retrievedAt else { return ([], .unavailable) }
         var seen = Set<String>()
-        let rows = releases.compactMap { item -> Self? in
-            guard item.symbol == company.symbol, let paid = item.verifiedCashDistribution(now: now), upcoming(paid.paymentDay, today: now),
-                  seen.insert(paid.paymentDay).inserted else { return nil }
+        let rows = distributions.compactMap { paid -> Self? in
+            guard upcoming(paid.paymentDay, today: now), seen.insert(paid.paymentDay).inserted else { return nil }
             return Self(id: "nvda-\(paid.paymentDay)", company: company, amount: paid.amountPerShare, currency: paid.currency, estimated: false,
                         unit: .perShare, recordDay: paid.recordDay, paymentDay: paid.paymentDay, exDividendDay: nil,
                         publishedAt: paid.publishedAt, stale: false, source: paid.exhibit)
@@ -556,6 +559,7 @@ struct EarningsCalendarView: View {
     private enum PortfolioRead { case loading, loaded([CalendarPortfolio]), unreadable }
     private enum Mode: Hashable { case reports, dividends }
     @State private var mode = Mode.reports
+    @State private var dividendAttempt = 0
     private struct DividendRequest: Equatable {
         let session: UUID
         let companies: [ResearchCompany]
@@ -567,7 +571,7 @@ struct EarningsCalendarView: View {
     /// One source read per exact held dividend issuer, for the live linked scope only. Nothing about the account is sent.
     private var dividendRequest: DividendRequest? {
         guard dividendsShown, let linked, !sample, owner.isConnected else { return nil }
-        return .init(session: owner.sessionID, companies: EarningsCalendarDividend.supported(linked.held), attempt: attempt)
+        return .init(session: owner.sessionID, companies: EarningsCalendarDividend.supported(linked.held), attempt: dividendAttempt)
     }
     @State private var portfolioRead = PortfolioRead.loading
 
@@ -864,7 +868,7 @@ struct EarningsCalendarView: View {
 
     /// Declared per-share or per-ADS cash distributions for the held issuers, grouped by payment day.
     @ViewBuilder private func dividends(_ linked: EarningsCalendarLinkedScope) -> some View {
-        let uncovered = EarningsCalendarDividend.uncovered(linked.held)
+        let uncovered = Set(EarningsCalendarDividend.uncovered(linked.held) + linked.unbound).sorted()
         if sample {
             Text("Linked holdings don’t scope the fictional sample calendar.").foregroundStyle(Palette.muted)
         } else if !owner.isConnected {
@@ -884,17 +888,17 @@ struct EarningsCalendarView: View {
                 if !uncovered.isEmpty {
                     Text("No dividend source in Kea: \(uncovered.joined(separator: ", ")).").font(.caption).foregroundStyle(Palette.muted)
                 }
-                Text("Amounts are per share or per ADS as the issuer declared them, not what your accounts will receive.")
+                Text("Issuer-declared amounts are shown per share or ADS. The payment you receive depends on your broker and eligibility.")
                     .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("calendar.dividendCoverage")
             if read.rows.isEmpty {
                 Text("No upcoming declared dividends for these holdings.").foregroundStyle(Palette.muted)
-                if read.states.values.contains(.failed) { Button("Try again") { attempt += 1 } }
+                if read.states.values.contains(.failed) { Button("Try again") { dividendAttempt += 1 } }
             }
             ForEach(Dictionary(grouping: read.rows, by: \.paymentDay).keys.sorted(), id: \.self) { day in
                 Hairline()
-                Text("Paid \(ResearchDate.display(day))").font(.subheadline.weight(.semibold))
+                Text("Scheduled for \(ResearchDate.display(day))").font(.subheadline.weight(.semibold))
                 ForEach(read.rows.filter { $0.paymentDay == day }) { row in dividendRow(row) }
             }
         } else {

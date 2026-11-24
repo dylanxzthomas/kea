@@ -1,7 +1,7 @@
 import Foundation
 
 /// Upcoming reports in the portfolio briefing (CLAUDE-95): first-party issuer calendar events for the scope's
-/// issuers only, checked sources only, the next three within fourteen days, local dates without times, the
+/// issuers only, checked sources only, the next three within thirty days, local dates without times, the
 /// same words in the transcript and the voice, and no real events in a sample. Authored receipts only.
 @main enum DigestUpcomingReportsCheck {
     static let now = OwnerFilingCheckValidator.timestamp("2026-11-23T12:00:00Z")!
@@ -44,7 +44,7 @@ import Foundation
         let block = DigestBriefingScript.UpcomingReport.block(full, scope: [amd, avgo, tsm, apple], briefingDay: "2026-11-23", now: now, timeZone: utc)
         precondition(block.reports.map(\.id) == ["amd-fy2027-q1-call", "amd-fy2026-q4-call", "avgo-fy2026-q3-call"], "\(block.reports.map(\.id))")
         precondition(block.incomplete == ["TSM"], "a stale TSM calendar is incomplete and its event isn't spoken")
-        precondition(!block.reports.contains { $0.id == "avgo-fy2027-q1-call" }, "beyond fourteen days")
+        precondition(!block.reports.contains { $0.id == "avgo-fy2027-q1-call" }, "beyond thirty days")
         precondition(block.reports[0].day == "2026-11-30" && block.reports[0].source.absoluteString.hasPrefix("https://ir.amd.com/"))
 
         // Only the scope's issuers; companies without an issuer calendar add nothing.
@@ -75,7 +75,7 @@ import Foundation
         precondition(upcoming.last?.text == "The issuer calendar for TSM couldn’t be confirmed for this briefing.")
         let none = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio Main", isSample: false,
                                              upcoming: .init(reports: [], incomplete: []))!
-        precondition(none.segments.contains { $0.text == "Upcoming reports: no verified upcoming dates in the next two weeks." })
+        precondition(none.segments.contains { $0.text == "Upcoming reports: no verified upcoming dates in the next 30 days." })
         let monthly = DigestBriefingScript.UpcomingReport(id: "tsm-sales-2026-11-30", name: "TSMC", symbol: "TSM", kind: .monthlySales, day: "2026-12-10",
                                                            fiscalPeriod: nil, periodEnd: "2026-11-30", source: URL(string: IssuerCalendarReceipt.sourcesBySymbol["TSM"]!)!)
         precondition(monthly.sentence(locale: Locale(identifier: "en_US")).hasPrefix("Upcoming: TSMC monthly revenue report on "))
@@ -87,6 +87,6 @@ import Foundation
         let off = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio Main", isSample: false)
         precondition(off == nil)
 
-        print("Digest upcoming reports: next three first-party dates within fourteen days, stale and failed sources reported, scope-only issuers, one issuer across listings, identical transcript and speech without times, empty, sample and opt-out cases passed.")
+        print("Digest upcoming reports: next three first-party dates within thirty days, stale and failed sources reported, scope-only issuers, one issuer across listings, identical transcript and speech without times, empty, sample and opt-out cases passed.")
     }
 }

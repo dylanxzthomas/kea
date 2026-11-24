@@ -87,6 +87,7 @@ import Foundation
         let afterFailure = try Data(contentsOf: file)
         precondition(afterFailure == corrupted)
         try verifyCSV(at: dir)
+        try verifyMappedCSV(at: dir)
         try verifyQuickAdd(at: dir)
         try verifyListedPosition(at: dir)
         print("Portfolio migrations, separate positions, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
@@ -115,6 +116,55 @@ import Foundation
         let updated = try book.review(Data((PositionsCSV.header + "\nPLTR,5,30,USD").utf8), directory: [])
         try book.confirm(updated)
         precondition(PositionBook(files: files).positions.first?.listing == listing && book.positions.first?.shares == 5)
+    }
+
+    private static func verifyMappedCSV(at directory: URL) throws {
+        let registry = ResearchCompany.initial
+        let authored = "\u{FEFF}Holdings as of Nov 23, 2026\r\nAccount,Total Cost Basis,Quantity,Symbol,Currency,Last Price\r\n"
+            + "\"Family, long-term\",\"$1,234.50\",3,AAPL,usd,210\r\nSecond,900,6,AAPL,USD,210\r\n"
+            + "\"Family, long-term\",1,3,NVDA,usd,180\r\n\"Family, long-term\",1,2,ZZZZ,usd,1\r\n"
+            + "\"Family, long-term\",390,0,Total,usd,\r\n"
+        let bytes = Data(authored.utf8)
+        let table = try HoldingsCSVMapping.parse(bytes)
+        precondition(!HoldingsCSVMapping.isKeaFormat(bytes) && table.lines == [3, 4, 5, 6, 7])
+        var mapping = HoldingsCSVMapping.suggest(table.header)
+        precondition(mapping.costMode == .totalBasis && mapping.symbol == 3 && mapping.quantity == 2)
+        precondition(HoldingsCSVMapping.accounts(table, mapping: mapping) == ["Family, long-term", "Second"])
+        func refuses(_ candidate: HoldingsCSVMapping.Mapping, table candidateTable: HoldingsCSVMapping.Table, _ reason: String) throws {
+            do { _ = try HoldingsCSVMapping.decode(candidateTable, mapping: candidate, directory: registry); preconditionFailure("Accepted invalid mapped CSV") }
+            catch let error as PositionsCSV.Issue { precondition(error.message.contains(reason)) }
+        }
+        try refuses(mapping, table: table, "Choose one account")
+        mapping.accountFilter = "Family, long-term"
+        var bypass = mapping
+        bypass.account = nil
+        try refuses(bypass, table: table, "account column")
+        var price = mapping
+        price.cost = 5
+        try refuses(price, table: table, "price or value")
+        let files = ResearchFileStore(directory: directory.appendingPathComponent("mapped-holdings"))
+        var book = PositionBook(files: files)
+        try book.rename("Mapped test")
+        let original = PortfolioPosition(symbol: "AAPL", shares: 1, averageCost: 10, currency: "USD")
+        try book.replace(with: [original])
+        let review = try book.review(mapped: table, mapping: mapping, directory: registry)
+        precondition(review.rows.count == 2 && review.adds == 1 && review.unknown == ["ZZZZ"])
+        precondition(review.skipped == 1 && review.otherAccounts == 1 && review.account == "Family, long-term")
+        precondition(review.rows[0].averageCost == Decimal(string: "411.5"))
+        precondition(review.rows[1].averageCost == Decimal(string: "0.33333333"))
+        precondition(PositionBook(files: files).positions == [original])
+        try book.confirm(review)
+        precondition(PositionBook(files: files).positions == review.rows)
+        let ambiguous = try HoldingsCSVMapping.parse(Data("Ticker,Shares,Cost Basis,Currency\nAAPL,2,1,USD".utf8))
+        precondition(HoldingsCSVMapping.suggest(ambiguous.header).cost == nil)
+        let transaction = try HoldingsCSVMapping.parse(Data("Ticker,Shares,Total Cost Basis,Currency,Trade Date\nAAPL,2,1,USD,2026-11-23".utf8))
+        try refuses(HoldingsCSVMapping.suggest(transaction.header), table: transaction, "transaction history")
+        precondition(HoldingsCSVMapping.amount("1,50") == nil)
+        do { _ = try HoldingsCSVMapping.parse(Data("Ticker,Shares\nAAPL,\"1\"0".utf8)); preconditionFailure("Accepted trailing unquoted digits") }
+        catch is PositionsCSV.Issue { }
+        let duplicate = try HoldingsCSVMapping.parse(Data((authored + "\"Family, long-term\",3,4,AAPL,USD,210\r\n").utf8))
+        try refuses(mapping, table: duplicate, "repeats AAPL")
+        print("Mapped CSV verified multiple accounts, exact total basis, import preview and malformed or ambiguous inputs.")
     }
     private static func verifyCSV(at directory: URL) throws {
         let registry = ResearchCompany.initial

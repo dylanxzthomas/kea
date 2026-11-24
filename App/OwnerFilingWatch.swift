@@ -108,6 +108,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let recordDay: String
         let paymentDay: String
         let publishedAt: String
+        let retrievedAt: String
         let exhibit: URL
     }
 
@@ -496,7 +497,7 @@ extension OwnerFilingWatch.Item {
               let amount = Decimal(string: wire.amountPerShare, locale: Locale(identifier: "en_US_POSIX")),
               0 < amount, amount <= 100 else { return nil }
         return .init(amountPerShare: amount, currency: wire.currency, recordDay: wire.recordDate,
-                     paymentDay: wire.paymentDate, publishedAt: publishedAt, exhibit: revenue.exhibit)
+                     paymentDay: wire.paymentDate, publishedAt: publishedAt, retrievedAt: wire.retrievedAt, exhibit: revenue.exhibit)
     }
 
     /// An ISO calendar date and a positive decimal: 1–14 digits, no leading zero, up to 4 decimals.

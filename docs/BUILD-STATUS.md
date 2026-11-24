@@ -2,6 +2,12 @@
 
 ## November 23 stock research development
 
+The simulator imported a fictional brokerage holdings export through Files. It required one of the export’s two accounts, verified the per-share conversion of total cost, previewed one replacement and one addition, preserved the original book on Cancel, and reopened both confirmed positions after relaunch. The linked-account provider was outside this file-import check. [Claude’s mapped import](../tasks/CLAUDE-94-BROKERAGE-CSV-MAPPING-RESULT.md)
+
+NVIDIA’s original earnings exhibit confirms USD 0.25 per common share, a December 2 record date and a December 23 scheduled payment. Private Financials and Updates return that same declaration. The simulator reached it through Financials and opened the original exhibit. [NVIDIA announcement](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
+The active SEC archive contains 579,330 reported observations across 250 issuers. The current company reader verified original business and revenue passages for CVS, Moderna and Johnson Controls. The same check verified original business passages for Uber and Oracle. [Historical archive and source coverage](MARKET-HISTORY.md)
+
 The private dividend reader uses TSMC’s official schedule. The simulator showed the next two NYSE ADS distributions, including the estimated USD 1.08 and USD 1.37 amounts and their scheduled payment dates, expanded the distinct Taiwan share record date and amount, and opened the issuer’s original schedule. [TSMC distribution dates](https://investor.tsmc.com/english/latest-dividend)
 
 The TSMC DCF walkthrough loaded the original FY2025 Form 20-F inputs. The filed cash-flow proxy is TWD 1,002.5651 billion and the selected borrowings less cash give a net-debt proxy of −TWD 1,599.0627 billion. Kea uses 5,186,504,904.2 ADS-equivalent units from the reported common shares and five-to-one ratio. The simulator seeded the inputs, saved a case, restored the exact ADS basis and opened the original SEC index. The model uses TWD per ADS. [TSMC Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)

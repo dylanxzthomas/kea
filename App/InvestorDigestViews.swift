@@ -6,6 +6,8 @@ struct PortfolioDigestScope {
     let isSample: Bool
     var extraListings: [HeldSECListing] = []
     var expectedListedIssuers: [String: String] = [:]
+    /// An in-memory scope identifier. Two accounts may have the same name and holdings.
+    var selectionID: String? = nil
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -325,7 +327,7 @@ struct DigestBriefingScript: Equatable {
         }
 
         static let limit = 3
-        static let windowDays = 14
+        static let windowDays = 30
 
         let id: String
         let name: String
@@ -343,7 +345,7 @@ struct DigestBriefingScript: Equatable {
             return IssuerCalendarReceipt.issuersBySymbol.filter { issuers.contains($0.value) }.map(\.key).sorted()
         }
 
-        /// The next events within fourteen days of the briefing day, from checked sources only. The receipt must
+        /// The next events within thirty days of the briefing day, from checked sources only. The receipt must
         /// already have passed `validate`.
         static func block(_ receipt: IssuerCalendarReceipt?, scope: [ResearchCompany], briefingDay: String, now: Date,
                           timeZone: TimeZone = .current) -> Block {
@@ -458,7 +460,7 @@ struct DigestBriefingScript: Equatable {
         }
         if let upcoming {
             if upcoming.reports.isEmpty {
-                let none = "Upcoming reports: no verified upcoming dates in the next two weeks."
+                let none = "Upcoming reports: no verified upcoming dates in the next \(UpcomingReport.windowDays) days."
                 segments.append(Segment(id: "upcoming", text: none, speech: none, source: nil))
             }
             for report in upcoming.reports {
@@ -772,8 +774,9 @@ struct InvestorDigestView: View {
         let session: UUID
         let companies: [ResearchCompany]
         let day: String
+        let selectionID: String?
     }
-    @State private var calendarRead: (scope: CalendarScope, receipt: IssuerCalendarReceipt?, readAt: Date)?
+    @State private var calendarRead: (scope: CalendarScope, receipt: IssuerCalendarReceipt?)?
 
     private struct CheckScope: Hashable { let session: UUID; let symbols: [String] }
     @State private var lookup: (scope: CheckScope, result: PortfolioFilingLookup)?
@@ -810,18 +813,20 @@ struct InvestorDigestView: View {
     private var calendarScope: CalendarScope? {
         guard includeUpcoming, !isSample, owner.isConnected, selectedDay == InvestorDigest.day(Date()) else { return nil }
         let supported = watched.filter { company in IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik) }
-        return .init(session: owner.sessionID, companies: supported, day: selectedDay)
+        return .init(session: owner.sessionID, companies: supported, day: selectedDay, selectionID: portfolio?.selectionID)
     }
     private var upcomingBlock: DigestBriefingScript.UpcomingReport.Block? {
         guard let calendarScope, !calendarScope.companies.isEmpty, let calendarRead, calendarRead.scope == calendarScope else { return nil }
         return DigestBriefingScript.UpcomingReport.block(calendarRead.receipt, scope: calendarScope.companies,
-                                                          briefingDay: calendarScope.day, now: calendarRead.readAt)
+                                                          briefingDay: calendarScope.day, now: .now)
     }
     private func readUpcoming(_ scope: CalendarScope) async {
         guard !scope.companies.isEmpty else { calendarRead = nil; return }
-        let receipt = try? await owner.readReportingCalendar(for: scope.companies)
+        let symbols = Set(DigestBriefingScript.UpcomingReport.symbols(for: scope.companies))
+        let issuers = owner.companies.filter { symbols.contains($0.symbol) && IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
+        let receipt = try? await owner.readReportingCalendar(for: issuers)
         guard !Task.isCancelled, calendarScope == scope else { return }
-        calendarRead = (scope, receipt, Date())
+        calendarRead = (scope, receipt)
     }
 
     private var screenSession: UUID? {
@@ -988,7 +993,7 @@ struct InvestorDigestView: View {
                         } else if calendarRead?.scope != calendarScope {
                             ProgressView("Reading issuer calendars")
                         } else if let block = upcomingBlock {
-                            Text(block.reports.isEmpty ? "No verified upcoming dates in the next two weeks."
+                            Text(block.reports.isEmpty ? "No verified upcoming dates in the next \(DigestBriefingScript.UpcomingReport.windowDays) days."
                                  : "Adds the next \(block.reports.count == 1 ? "date" : "\(block.reports.count) dates") from the issuers’ own calendars.")
                                 .font(.caption).foregroundStyle(Palette.muted)
                         }
@@ -1173,7 +1178,7 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
     }
 
     private func readBriefingIdeas(_ session: UUID) async {
@@ -1195,8 +1200,7 @@ struct InvestorDigestView: View {
                                                                          market: marketBriefingMoves, ideas: briefingIdeas,
                                                                          upcoming: upcomingBlock) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(isSample ? "Fictional sample briefing · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice"
-                              : "Listen · \(script.itemCount) \(script.itemCount == 1 ? "update" : "updates") · about \(script.estimatedMinutes) min · on-device voice")
+                Text("\(isSample ? "Fictional sample briefing" : "Listen") · \(script.itemCount) \(script.itemCount == 1 ? "item" : "items") · about \(script.estimatedMinutes) min · on-device voice")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 HStack(spacing: 16) {
                     switch live ? speech.state : .idle {
@@ -1222,6 +1226,7 @@ struct InvestorDigestView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let url = segment.source {
                                     if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
+                                    else if segment.id.hasPrefix("upcoming:") { SafariLinkButton(title: "Original issuer schedule", url: url, prominent: false) }
                                     else { Link("Read issuer update", destination: url).font(.footnote) }
                                 }
                             }
