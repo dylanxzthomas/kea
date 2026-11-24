@@ -98,12 +98,12 @@ struct CompanyAboutProfile {
             listing: [],
             report: "NVIDIA FY2026 annual report", source: .annual(periodEnd: "2026-01-25"),
             filingURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
-            whoPays: ["Cloud service providers, consumer internet companies and enterprises building data centers.",
+            whoPays: ["Cloud service providers, AI model developers and enterprises building data centers.",
                       "Computer makers, system integrators and distributors that build NVIDIA chips into their products."],
-            currentFocus: .init(text: "Accelerated computing and AI infrastructure for data centers, across chips, systems, networking and software.",
-                                report: "NVIDIA FY2026 annual report",
-                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
-                                dated: .filed("2026-02-25"))
+            currentFocus: .init(text: "NVIDIA began shipping its Vera Rubin AI systems, with early deployments at several cloud providers.",
+                                report: "NVIDIA Q3 FY2027 earnings release",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm",
+                                dated: .filed("2026-11-17"))
         ),
         "AAPL": .init(
             cik: "0000320193",
@@ -115,7 +115,11 @@ struct CompanyAboutProfile {
             report: "Apple FY2026 annual report", source: .annual(periodEnd: "2026-09-26"),
             filingURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
             whoPays: ["Consumers, businesses, schools and governments.",
-                      "Buyers reach Apple through its own stores and online, and through carriers, retailers and resellers."]
+                      "Buyers reach Apple through its own stores and online, and through carriers, retailers and resellers."],
+            currentFocus: .init(text: "Apple highlighted its new iPhone lineup, touch coming to Mac, and an updated Siri for the holiday season.",
+                                report: "Apple Q4 FY2026 earnings release",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm",
+                                dated: .filed("2026-11-02"))
         ),
         "GOOG": alphabet(shareClass: "Class C stock generally has no voting rights"),
         "GOOGL": alphabet(shareClass: "Class A stock carries one vote per share"),
@@ -129,10 +133,10 @@ struct CompanyAboutProfile {
             report: "TSMC FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
             filingURL: "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm",
             whoPays: ["Chip design companies without their own factories, and integrated device and system companies."],
-            currentFocus: .init(text: "Leading-edge process technologies and advanced packaging, especially for high-performance computing.",
-                                report: "TSMC FY2025 annual report",
-                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm",
-                                dated: .periodEnded("2025-12-31"))
+            currentFocus: .init(text: "TSMC is increasing production of its 2-nanometer chips. Management expects strong demand for its most advanced processes.",
+                                report: "TSMC Q3 2026 earnings release",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000726/a3q26e_withguidancexfinal.htm",
+                                dated: .filed("2026-10-15"))
         ),
         "ANT": .init(
             cik: "0002130357",
@@ -144,7 +148,11 @@ struct CompanyAboutProfile {
             report: "Anthropic final IPO prospectus", source: .prospectus,
             filingURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
             whoPays: ["People and organizations subscribing to Claude.",
-                      "Developers and businesses paying for API usage, directly or through a cloud partner."]
+                      "Developers and businesses paying for API usage, directly or through a cloud partner."],
+            currentFocus: .init(text: "The prospectus describes Anthropic’s push to expand computing capacity and put Claude into more enterprise workflows.",
+                                report: "Anthropic final IPO prospectus",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+                                dated: .filed("2026-11-19"))
         ),
         "MSFT": .init(
             cik: "0000789019",
@@ -228,10 +236,10 @@ struct CompanyAboutProfile {
             whoPays: ["Advertisers, from small businesses to large brands.",
                       "Consumers paying for subscriptions, apps and devices.",
                       "Businesses and developers using Google Cloud and Workspace."],
-            currentFocus: .init(text: "Bringing AI into Search, Cloud and its other products, and expanding the infrastructure behind them.",
-                                report: "Alphabet FY2025 annual report",
-                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm",
-                                dated: .filed("2026-02-05"))
+            currentFocus: .init(text: "Alphabet is increasing investment in servers, networking and data centers to expand computing capacity for its services.",
+                                report: "Alphabet Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm",
+                                dated: .filed("2026-10-29"))
         )
     }
 

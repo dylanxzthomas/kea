@@ -82,23 +82,18 @@ import Foundation
             let lines = profile.whoPays + profile.howItMakesMoney + [profile.currentFocus?.text].compactMap { $0 }
             precondition(lines.allSatisfy { !$0.isEmpty && $0.count <= 140 && $0.range(of: figure97, options: [.regularExpression, .caseInsensitive]) == nil },
                          "\(symbol): no figures, years, counts or percentages, and short enough for a phone")
-            if let focus = profile.currentFocus {
-                precondition(focus.sourceURL == profile.filingURL && focus.sourceURL.hasPrefix("https://www.sec.gov/Archives/edgar/data/\(UInt64(profile.cik)!)/"),
-                             "\(symbol) focus links its own cited report")
-                let day: String = { switch focus.dated { case .filed(let d), .periodEnded(let d): return d } }()
-                let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "yyyy-MM-dd"
-                precondition(formatter.date(from: day).map(formatter.string(from:)) == day, "\(symbol) focus is dated")
-            }
-        }
-        // Without a clearly dated issuer statement, no focus line: the About section routes to the original.
-        for symbol in ["AAPL", "ANT"] {
-            precondition(CompanyAboutProfile.lookup(directory.first { $0.symbol == symbol }!)!.currentFocus == nil, "\(symbol) has no unverified focus")
+            let focus = profile.currentFocus!
+            precondition(focus.sourceURL.hasPrefix("https://www.sec.gov/Archives/edgar/data/\(UInt64(profile.cik)!)/"),
+                         "\(symbol) focus links its own issuer’s cited report")
+            let day: String = { switch focus.dated { case .filed(let d), .periodEnded(let d): return d } }()
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "yyyy-MM-dd"
+            precondition(formatter.date(from: day).map(formatter.string(from:)) == day, "\(symbol) focus is dated")
         }
         let nvidiaFocus = CompanyAboutProfile.lookup(directory.first { $0.symbol == "NVDA" }!)!.currentFocus!
-        precondition(CompanyAboutProfile.focusDate(nvidiaFocus, locale: Locale(identifier: "en_US")) == "From the NVIDIA FY2026 annual report, filed Feb 25, 2026.")
+        precondition(CompanyAboutProfile.focusDate(nvidiaFocus, locale: Locale(identifier: "en_US")) == "From the NVIDIA Q3 FY2027 earnings release, filed Nov 17, 2026.")
         let tsmcFocus = CompanyAboutProfile.lookup(directory.first { $0.symbol == "TSM" }!)!.currentFocus!
-        precondition(CompanyAboutProfile.focusDate(tsmcFocus, locale: Locale(identifier: "en_US")) == "From the TSMC FY2025 annual report, fiscal year ended Dec 31, 2025.")
+        precondition(CompanyAboutProfile.focusDate(tsmcFocus, locale: Locale(identifier: "en_US")) == "From the TSMC Q3 2026 earnings release, filed Oct 15, 2026.")
         // Share classes: one identical business story, separate voting rights.
         let classC = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOG" }!)!
         let classA = CompanyAboutProfile.lookup(directory.first { $0.symbol == "GOOGL" }!)!
