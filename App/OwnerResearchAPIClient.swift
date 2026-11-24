@@ -286,12 +286,18 @@ final class OwnerResearchAPIClient {
             query.append(.init(name: "industry", value: industry))
         }
         do {
-            let schema = metric == .operatingMarginChange ? "5" : (industry == nil ? (criteria == nil ? "2" : "3") : "4")
+            let schema: String
+            switch metric {
+            case .operatingMarginChange: schema = "5"
+            case .liabilitiesToAssets: schema = "6"
+            default: schema = industry == nil ? (criteria == nil ? "2" : "3") : "4"
+            }
             let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: query,
                                                                                    headers: ["Kea-Stock-Screen": schema])
             try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria, industry: industry)
             return receipt
-        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || metric == .operatingMarginChange || criteria != nil || industry != nil {
+        } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || metric == .operatingMarginChange
+            || metric == .liabilitiesToAssets || criteria != nil || industry != nil {
             return nil
         }
     }
@@ -424,12 +430,13 @@ final class OwnerResearchAPIClient {
         catch { throw OwnerResearchError.invalidResponse }
     }
 
-    func marketBenchmark(range: MarketRange) async throws -> MarketSnapshot? {
-        let wire: MarketWire? = try await optionalOwnerRead(path: "owner/v1/market-benchmark", query: [
-            .init(name: "range", value: range.rawValue)
-        ])
+    func marketBenchmark(range: MarketRange, fund: MarketBenchmark.Fund = .spy) async throws -> MarketSnapshot? {
+        // Default requests still work with desks that shipped only SPY.
+        var query = [URLQueryItem(name: "range", value: range.rawValue)]
+        if fund != .spy { query.append(.init(name: "symbol", value: fund.rawValue)) }
+        let wire: MarketWire? = try await optionalOwnerRead(path: "owner/v1/market-benchmark", query: query)
         guard let wire else { return nil }
-        do { return try MarketSnapshotValidator.validate(wire, symbol: MarketBenchmark.ticker, range: range) }
+        do { return try MarketSnapshotValidator.validate(wire, symbol: fund.rawValue, range: range) }
         catch { throw OwnerResearchError.invalidResponse }
     }
 

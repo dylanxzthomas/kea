@@ -17,7 +17,7 @@ struct OwnerResearchLoaders {
     var antAnnualReport: (() async throws -> OwnerANTAnnualReport)?
     var antQuarterlyProspectus: (() async throws -> OwnerProspectusFinancials?)?
     var market: ((String, MarketRange) async throws -> MarketSnapshot)?
-    var marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)?
+    var marketBenchmark: ((MarketRange, MarketBenchmark.Fund) async throws -> MarketSnapshot?)?
     var marketQuotes: (([String]) async throws -> [MarketSnapshot]?)?
     var listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)?
     var listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)?
@@ -63,7 +63,7 @@ struct OwnerResearchLoaders {
         antAnnualReport = { try await client.antAnnualReport() }
         antQuarterlyProspectus = { try await client.antQuarterlyProspectus() }
         market = { try await client.market(symbol: $0, range: $1) }
-        marketBenchmark = { try await client.marketBenchmark(range: $0) }
+        marketBenchmark = { try await client.marketBenchmark(range: $0, fund: $1) }
         marketQuotes = { try await client.marketQuotes(symbols: $0) }
         listingMarket = { try await client.listingMarket($0, range: $1) }
         listingQuotes = { try await client.listingQuotes($0) }
@@ -112,7 +112,7 @@ struct OwnerResearchLoaders {
          antQuarterlyProspectus: (() async throws -> OwnerProspectusFinancials?)? = nil,
          filingWatch: (() async throws -> OwnerFilingWatch?)? = nil,
          market: ((String, MarketRange) async throws -> MarketSnapshot)? = nil,
-         marketBenchmark: ((MarketRange) async throws -> MarketSnapshot?)? = nil,
+         marketBenchmark: ((MarketRange, MarketBenchmark.Fund) async throws -> MarketSnapshot?)? = nil,
          marketQuotes: (([String]) async throws -> [MarketSnapshot]?)? = nil,
          listingMarket: ((SECListing, MarketRange) async throws -> SECListingMarketReceipt?)? = nil,
          listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)? = nil,
@@ -1163,12 +1163,12 @@ final class OwnerResearchStore: ObservableObject {
 
     var canReadMarketBenchmark: Bool { loaders?.marketBenchmark != nil }
 
-    func readMarketBenchmark(range: MarketRange, session: UUID) async throws -> MarketSnapshot? {
+    func readMarketBenchmark(range: MarketRange, fund: MarketBenchmark.Fund, session: UUID) async throws -> MarketSnapshot? {
         try Task.checkCancellation()
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard let read = loaders?.marketBenchmark else { return nil }
         let response: MarketSnapshot?
-        do { response = try await read(range) }
+        do { response = try await read(range, fund) }
         catch {
             try Task.checkCancellation()
             guard isConnected, sessionID == session else { throw CancellationError() }
@@ -1177,7 +1177,7 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard let snapshot = response else { return nil }
-        guard snapshot.ticker == MarketBenchmark.ticker, snapshot.range == range else {
+        guard snapshot.ticker == fund.rawValue, snapshot.range == range else {
             throw OwnerResearchError.invalidResponse
         }
         return snapshot

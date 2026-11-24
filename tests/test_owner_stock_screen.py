@@ -85,6 +85,31 @@ class ReportedStockScreenTests(unittest.TestCase):
         self.assertEqual(result["industry_assignment"]["source_url"], f"https://data.sec.gov/submissions/CIK{PLTR}.json")
         self.assertEqual(request(self.owner, base.replace("7372", "9999"), headers=headers)[1]["results"], [])
 
+    def test_liabilities_screen_joins_statement_date_and_exact_filing(self):
+        for cik, liabilities in ((PLTR, 50), (BRK, 110), (ASML, 1)):
+            revenue = observation(cik, 40)
+            instant = {key: value for key, value in revenue.items() if key != "start"}
+            liability = {**instant, "val": liabilities}
+            if cik == ASML:
+                liability["accn"] = cik + "-26-000002"
+            self._retain(cik, us_gaap={
+                REVENUE: {"units": {"USD": [revenue]}},
+                "Assets": {"units": {"USD": [{**instant, "val": 100}]}},
+                "Liabilities": {"units": {"USD": [liability, {**instant, "end": "2025-12-31", "val": 1}]}},
+            })
+
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 6"]
+        route = self._route("liabilities_to_assets")
+        self.assertEqual(request(self.owner, route)[0], 400)
+        self.assertEqual(request(self.owner, self._route("operating_margin"), headers=headers)[0], 400)
+        self.assertEqual(request(self.owner, route + "&minimum_growth=10&minimum_margin=10", headers=headers)[0], 400)
+        status, body, _ = request(self.owner, route, headers=headers)
+        self.assertEqual((status, body["schema_version"], body["matched"]), (200, "sec-reported-screen-v6", 2))
+        readings = [(row["listing"]["symbol"], row["percent"], row["reported_liabilities"], row["reported_assets"])
+                    for row in body["results"]]
+        self.assertEqual(readings, [("PLTR", "50.000000", "50", "100"), ("BRK-B", "110.000000", "110", "100")])
+        self.assertTrue(body["results"][0]["source_url"].endswith(f"{PLTR}-26-000001-index.html"))
+
     def test_exact_period_growth_with_an_archive_only_data_read(self):
         current = observation(PLTR, 180)
         prior = observation(PLTR, 120, start="2025-07-01", end="2025-09-30")

@@ -1747,7 +1747,11 @@ struct PortfolioPositionsView: View {
         guard !book.loadError else { return }
         let opened: Result<PositionQuickAdd, PositionQuickAdd.Problem>
         if let addingListing {
-            guard owner.isConnected && store.mode != .demo else { quickAddMessage = "Connect your private desk to add this verified stock."; return }
+            let included = IncludedReportedScreens.exactListings(symbol: addingListing.symbol)
+            guard store.mode != .demo, owner.isConnected || included.contains(where: { $0.id == addingListing.id }) else {
+                quickAddMessage = "Connect Kea to confirm this listing before adding it."
+                return
+            }
             opened = PositionQuickAdd.open(addingListing, connection: connection)
         } else if let addingCompany {
             opened = PositionQuickAdd.open(addingCompany, directory: quickAddDirectory, connection: connection)
@@ -2412,7 +2416,8 @@ private struct HoldingsMappingSheet: View {
                     } header: {
                         Text("Match listings")
                     } footer: {
-                        Text("Choose the exact listing for each stock you want to include.")
+                        Text(owner.isConnected ? "Choose the exact listing for each stock you want to include."
+                             : "Choose the exact listing from Kea’s included SEC archive for each stock you want to include.")
                     }
                 } else {
                     mappingFields
@@ -2492,7 +2497,7 @@ private struct HoldingsMappingSheet: View {
     private func review() {
         do {
             let draft = try book.review(mapped: table, mapping: mapping, directory: directory, verified: verified)
-            if choices == nil, owner.isConnected, !draft.listingCandidates.isEmpty {
+            if choices == nil, !draft.listingCandidates.isEmpty {
                 startLookup(draft.listingCandidates)
             } else {
                 onReview(draft)
@@ -2506,15 +2511,21 @@ private struct HoldingsMappingSheet: View {
 
     private func startLookup(_ candidates: [HoldingsCSVMapping.ListingCandidate]) {
         let session = owner.sessionID
+        let connected = owner.isConnected
         let requestMapping = mapping
         lookup = Task { @MainActor in
             var needsChoice: [String: [SECListing]] = [:]
             var automatic: [String: SECListing] = [:]
             for candidate in candidates.prefix(30) {
-                guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, mapping == requestMapping else { return }
-                guard let receipt = try? await owner.searchSECListings(candidate.symbol) else { continue }
+                guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping else { return }
+                let listings: [SECListing]
+                if connected {
+                    listings = (try? await owner.searchSECListings(candidate.symbol))?.listings ?? []
+                } else {
+                    listings = IncludedReportedScreens.exactListings(symbol: candidate.symbol)
+                }
                 let knownIssuer = directory.first(where: { $0.symbol == candidate.symbol })?.cik
-                let matches = receipt.listings.filter {
+                let matches = listings.filter {
                     $0.symbol == candidate.symbol && (candidate.exchange == nil || $0.exchange == candidate.exchange)
                         && (candidate.cik == nil || $0.cik == candidate.cik)
                         && (knownIssuer == nil || $0.cik == knownIssuer)
@@ -2525,7 +2536,7 @@ private struct HoldingsMappingSheet: View {
                     needsChoice[candidate.symbol] = matches
                 }
             }
-            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session, mapping == requestMapping else { return }
+            guard !Task.isCancelled, owner.sessionID == session, mapping == requestMapping else { return }
             choices = needsChoice
             verified = automatic
             lookup = nil
@@ -2601,6 +2612,7 @@ private struct PositionEditor: View {
                     Section {
                         LabeledContent("Stock", value: "\(placement.company.symbol) · \(placement.company.displayName)")
                         LabeledContent("SEC issuer", value: "CIK \(placement.company.cik)")
+                        if let listing = placement.listing { LabeledContent("Exchange", value: listing.exchange) }
                         Picker("Portfolio", selection: $portfolioID) {
                             ForEach(portfolios) { portfolio in Text(portfolio.name).tag(portfolio.id) }
                         }

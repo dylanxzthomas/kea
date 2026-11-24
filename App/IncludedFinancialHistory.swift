@@ -88,7 +88,7 @@ enum IncludedReportedScreens {
     static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
         guard data.count <= 2_400_000,
               let receipts = try? ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: data),
-              receipts.count <= 12 else { return [] }
+              receipts.count <= 14 else { return [] }
         return receipts.filter { receipt in
             (receipt.criteria == nil || receipt.criteria == baseline)
                 && (try? receipt.validate(metric: receipt.metric, period: receipt.period, now: now,
@@ -126,6 +126,20 @@ enum IncludedReportedScreens {
         return matches.sorted { ($0.0, $0.1.symbol, $0.1.id) < ($1.0, $1.1.symbol, $1.1.id) }.prefix(12).map(\.1)
     }
 
+    static func exactListings(symbol: String) -> [SECListing] {
+        listings.filter { $0.symbol == symbol }
+    }
+
+    static func listing(id: String) -> SECListing? {
+        listings.first { $0.id == id }
+    }
+
+    static func latestFact(for listing: SECListing, period: ReportedScreenPeriod) -> ListingFact? {
+        facts(for: listing, period: period).max {
+            ($0.result.periodEnd, $0.result.filedAt, $0.result.accession) < ($1.result.periodEnd, $1.result.filedAt, $1.result.accession)
+        }
+    }
+
     static func facts(for listing: SECListing, period: ReportedScreenPeriod) -> [ListingFact] {
         archive.compactMap { receipt in
             guard receipt.period == period, receipt.criteria == nil,
@@ -152,5 +166,30 @@ enum IncludedReportedScreens {
                                                     form: row.form, filedAt: row.filedAt, accession: row.accession, filingUrl: row.sourceUrl)
             return .init(id: metric.rawValue, label: metric.label, unit: row.unit, accountingBasis: row.basis, points: [point])
         }
+    }
+}
+
+/// Device-only bookmarks for exact SEC listings covered by the bundled archive.
+enum IncludedListingWatchlist {
+    static let storageKey = "kea.today.includedListings.v1"
+
+    static func listings(from data: Data) -> [SECListing] {
+        guard data.count <= 65_536, let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        var seen = Set<String>()
+        return ids.compactMap { id in
+            guard seen.insert(id).inserted else { return nil }
+            return IncludedReportedScreens.listing(id: id)
+        }
+    }
+
+    static func setting(_ listing: SECListing, followed: Bool, in data: Data) -> Data? {
+        guard IncludedReportedScreens.listing(id: listing.id) != nil else { return nil }
+        var ids = listings(from: data).map(\.id)
+        if followed {
+            if !ids.contains(listing.id) { ids.append(listing.id) }
+        } else {
+            ids.removeAll { $0 == listing.id }
+        }
+        return try? JSONEncoder().encode(ids)
     }
 }

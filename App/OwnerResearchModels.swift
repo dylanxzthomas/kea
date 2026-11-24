@@ -306,6 +306,7 @@ struct SECValuationReference: Decodable {
 enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
     case revenueGrowth = "revenue_growth", operatingMargin = "operating_margin"
     case operatingMarginChange = "operating_margin_change"
+    case liabilitiesToAssets = "liabilities_to_assets"
     case cashFlowMargin = "cash_flow_margin", freeCashFlowMargin = "free_cash_flow_margin"
     var id: Self { self }
     var annualOnly: Bool { self == .cashFlowMargin || self == .freeCashFlowMargin }
@@ -315,6 +316,7 @@ enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
         case .revenueGrowth: "Revenue growth"
         case .operatingMargin: "Operating margin"
         case .operatingMarginChange: "Operating margin change"
+        case .liabilitiesToAssets: "Liabilities / assets"
         case .cashFlowMargin: "Operating cash flow margin"
         case .freeCashFlowMargin: "Free cash flow margin"
         }
@@ -324,6 +326,7 @@ enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
         case .revenueGrowth: "Revenue compared with the matching period a year earlier, using both figures in one filing."
         case .operatingMargin: "Operating income as a share of revenue for the same reported period."
         case .operatingMarginChange: "Change in operating margin from a year earlier, in percentage points. Both periods come from one filing."
+        case .liabilitiesToAssets: "Total liabilities as a share of total assets at the same balance-sheet date. Lower ratios appear first."
         case .cashFlowMargin: "Annual operating cash flow as a share of revenue from the same filing."
         case .freeCashFlowMargin: "Annual operating cash flow less reported property and equipment purchases, as a share of revenue."
         }
@@ -393,6 +396,8 @@ struct ReportedStockScreenReceipt: Decodable {
         var operatingMarginPercent: String? = nil
         var industryAssignment: SECIndustryPeers.Assignment? = nil
         var previousOperatingIncome: String? = nil
+        var reportedAssets: String? = nil
+        var reportedLiabilities: String? = nil
 
         var id: String { listing.id }
         var filing: URL? { listing.originalURL(sourceUrl, accession: accession) }
@@ -404,6 +409,8 @@ struct ReportedStockScreenReceipt: Decodable {
         var reportedOperatingCashFlow: Decimal? { operatingCashFlow.flatMap(Self.amount) }
         var reportedCapitalExpenditure: Decimal? { capitalExpenditure.flatMap(Self.amount) }
         var reportedFreeCashFlow: Decimal? { freeCashFlow.flatMap(Self.amount) }
+        var totalAssets: Decimal? { reportedAssets.flatMap(Self.amount) }
+        var totalLiabilities: Decimal? { reportedLiabilities.flatMap(Self.amount) }
         var growthRate: Decimal? { revenueGrowthPercent.flatMap(Self.amount) }
         var operatingMarginRate: Decimal? { operatingMarginPercent.flatMap(Self.amount) }
 
@@ -431,7 +438,8 @@ struct ReportedStockScreenReceipt: Decodable {
             let forms = period == .annual ? ["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"] : ["10-Q", "10-Q/A"]
             let length = Self.days(from: start, to: end) + 1
             guard forms.contains(form), period.window.contains(length),
-                  metric == .operatingMarginChange || previousOperatingIncome == nil else { return false }
+                  metric == .operatingMarginChange || previousOperatingIncome == nil,
+                  metric == .liabilitiesToAssets || (reportedAssets == nil && reportedLiabilities == nil) else { return false }
             func comparablePriorRevenue() -> Decimal? {
                 guard let prior = priorRevenue, prior > 0,
                       let previousStart, let beforeStart = Self.day(previousStart),
@@ -463,6 +471,10 @@ struct ReportedStockScreenReceipt: Decodable {
                 guard noCash, let prior = comparablePriorRevenue(),
                       let income = reportedOperatingIncome, let priorIncome = priorOperatingIncome else { return false }
                 calculated = (income / amount - priorIncome / prior) * 100
+            case .liabilitiesToAssets:
+                guard noPrior, noCash, operatingIncome == nil, let assets = totalAssets, assets > 0,
+                      let liabilities = totalLiabilities, liabilities >= 0 else { return false }
+                calculated = liabilities / assets * 100
             case .cashFlowMargin:
                 guard period == .annual, noPrior, operatingIncome == nil, capitalExpenditure == nil, freeCashFlow == nil,
                       let cash = reportedOperatingCashFlow else { return false }
@@ -505,11 +517,12 @@ struct ReportedStockScreenReceipt: Decodable {
                   criteria requestedCriteria: ReportedScreenCriteria? = nil, industry requestedIndustry: String? = nil,
                   includesAllResults: Bool = false) throws {
         let marginChange = schemaVersion == "sec-reported-screen-v5"
-        let scoped = schemaVersion == "sec-reported-screen-v4" || (marginChange && industryCode != nil)
+        let liabilityRatio = schemaVersion == "sec-reported-screen-v6"
+        let scoped = schemaVersion == "sec-reported-screen-v4" || ((marginChange || liabilityRatio) && industryCode != nil)
         let filtered = schemaVersion == "sec-reported-screen-v3" || (scoped && criteria != nil)
-        let wide = marginChange || scoped || filtered || schemaVersion == "sec-reported-screen-v2"
+        let wide = marginChange || liabilityRatio || scoped || filtered || schemaVersion == "sec-reported-screen-v2"
         guard (wide || schemaVersion == "sec-reported-screen-v1"), metric == requested, period == requestedPeriod,
-              marginChange == (metric == .operatingMarginChange),
+              marginChange == (metric == .operatingMarginChange), liabilityRatio == (metric == .liabilitiesToAssets),
               criteria == requestedCriteria, filtered == (criteria != nil),
               industryCode == requestedIndustry, scoped == (industryCode != nil),
               industryCode.map(SECIndustryPeers.validCode) ?? true,
@@ -532,7 +545,9 @@ struct ReportedStockScreenReceipt: Decodable {
             throw OwnerResearchError.invalidResponse
         }
         let ranked = results.compactMap(\.signedRate)
-        guard zip(ranked, ranked.dropFirst()).allSatisfy({ $0.0 >= $0.1 }) else { throw OwnerResearchError.invalidResponse }
+        guard zip(ranked, ranked.dropFirst()).allSatisfy({ liabilityRatio ? $0.0 <= $0.1 : $0.0 >= $0.1 }) else {
+            throw OwnerResearchError.invalidResponse
+        }
     }
 }
 

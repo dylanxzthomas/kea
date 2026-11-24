@@ -134,7 +134,14 @@ struct MarketSnapshot: Equatable, Sendable {
 }
 
 struct MarketBenchmark: Equatable {
-    static let ticker = "SPY"
+    enum Fund: String, CaseIterable, Identifiable {
+        case spy = "SPY"
+        case qqq = "QQQ"
+
+        var id: String { rawValue }
+        var index: String { self == .spy ? "S&P 500" : "Nasdaq-100" }
+        var label: String { "\(index) · \(rawValue)" }
+    }
 
     struct Point: Identifiable, Equatable {
         let time: Date
@@ -144,9 +151,10 @@ struct MarketBenchmark: Equatable {
     }
 
     let points: [Point]
+    let benchmark: Fund
 
-    init?(stock: MarketSnapshot, fund: MarketSnapshot) {
-        guard stock.ticker != Self.ticker, fund.ticker == Self.ticker,
+    init?(stock: MarketSnapshot, fund: MarketSnapshot, benchmark: Fund = .spy) {
+        guard stock.ticker != benchmark.rawValue, fund.ticker == benchmark.rawValue,
               stock.availability == .available, fund.availability == .available,
               stock.range == fund.range, stock.currency == fund.currency,
               let feed = stock.feed, feed == fund.feed else { return nil }
@@ -156,6 +164,7 @@ struct MarketBenchmark: Equatable {
             return (point.time, point.price.value, fundPrice)
         }
         guard paired.count >= 2, let first = paired.first, first.1 > 0, first.2 > 0 else { return nil }
+        self.benchmark = benchmark
         points = paired.map { time, stockPrice, fundPrice in
             Point(time: time, stockChange: (stockPrice / first.1 - 1) * 100,
                   benchmarkChange: (fundPrice / first.2 - 1) * 100)

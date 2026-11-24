@@ -78,6 +78,8 @@ Set `Kea-Stock-Screen: 3` and add the two whole-percentage query parameters `min
 
 Set `Kea-Stock-Screen: 5` with `metric=operating_margin_change` and choose `period=quarterly` or `annual`. The optional `industry` applies the same SEC scope before ranking. The `sec-reported-screen-v5` row contains current and prior operating income and revenue from the same accession, accounting basis and currency, with the two fiscal intervals. `percent` is the current operating margin minus the prior-year margin, reported in percentage points. Both revenue amounts must be positive. The two existing filter thresholds are exclusive to their own rankings.
 
+Set `Kea-Stock-Screen: 6` for `liabilities_to_assets` and either fiscal period. The optional `industry` applies before ranking. The `sec-reported-screen-v6` result's `reported_assets` and `reported_liabilities` are decimal strings from the same accession, reporting-date balance sheet, accounting basis and currency. The `period_end` is the statement date. The `percent` equals liabilities divided by assets times 100. Liabilities can be zero or exceed assets. Results rank lowest ratio first. Missing or ambiguous operands exclude the issuer.
+
 ## Private annual DCF reference
 
 `GET /owner/v1/valuation-reference?symbol=AAPL&cik=0000320193` reads a retained annual reference for the exact curated SEC issuer. `sec-valuation-reference-v1` binds `symbol`, `cik` and `status`. `available` contains a `report`; `not_covered` and `unavailable` contain `report: null`. A ticker with the wrong issuer returns 404. The current layouts cover Apple, NVIDIA, Microsoft and both listed Alphabet share classes.
@@ -118,7 +120,7 @@ A watch result can include `statement_preview` for its newest statement filing. 
 
 ## Private batched market prices
 
-`GET /owner/v1/market-benchmark?range=1M` returns the same single-ticker price shape with fixed `ticker: "SPY"`. It accepts exactly one standard chart range and uses the existing private bearer and market cache, with no additional input. An unconfigured provider returns `not_configured` with no data. The app uses the historical bars for a price comparison and independently checks for the exact fund, currency, range and feed.
+`GET /owner/v1/market-benchmark?range=1M` returns the same single-ticker price shape for SPY by default. The optional `symbol` takes `SPY` or `QQQ`. The route accepts exactly one standard chart range and uses the existing private bearer and market cache. An unconfigured provider returns `not_configured` with no data. The app independently checks the exact fund, currency, range and feed. It normalizes both lines from the first matched bar and excludes dividends.
 
 `GET /owner/v1/quotes?symbols=AAPL,NVDA` returns `market-quote-batch-v1` with `quotes` in exactly the requested order. The request accepts distinct symbols from the private company directory and uses owner authentication. Each quote has the existing market fields, with `range: "1D"` and no chart points. A configured Alpaca IEX connector obtains missing snapshots in one provider call. A quote reports the trade timestamp and its feed. Change and change percentage use the provider's previous daily close when that basis is verified. Missing and unconfigured entries remain independently unavailable.
 

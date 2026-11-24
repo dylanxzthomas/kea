@@ -80,9 +80,10 @@ class MarketTests(TestCase):
         unconfigured = OwnerResearchService(None, owner_inspection=True)
         self.assertEqual([quote["status"] for quote in request(unconfigured, route)[1]["quotes"]], ["not_configured"] * 3)
 
-    def test_benchmark_only_reads_spy_on_the_private_route(self):
+    def test_benchmark_validates_only_supported_funds_on_the_private_route(self):
         self.assertEqual(request(self.owner, BENCHMARK_TARGET, headers=[])[0], 401)
-        for query in ("", "?range=bogus", "?range=1M&range=1Y", "?range=1M&symbol=QQQ"):
+        for query in ("", "?range=bogus", "?range=1M&range=1Y", "?range=1M&symbol=TSLA",
+                      "?range=1M&symbol=", "?range=1M&symbol=QQQ&symbol=SPY", "?range=1M&feed=other"):
             with self.subTest(query=query):
                 self.assertEqual(request(self.owner, "/owner/v1/market-benchmark" + query)[0], 400)
         self.assertEqual(self.client.calls, [])
@@ -92,9 +93,17 @@ class MarketTests(TestCase):
         self.assertIn(b"Cache-Control: no-store", headers)
         self.assertEqual(self.client.calls[0], ("snapshots", {"symbols": "SPY"}))
         self.assertEqual((self.client.calls[1][0], self.client.calls[1][1]["adjustment"]), ("SPY/bars", "split"))
+        nasdaq_target = BENCHMARK_TARGET + "&symbol=QQQ"
+        status, nasdaq, _ = request(self.owner, nasdaq_target)
+        self.assertEqual((status, nasdaq["ticker"], nasdaq["range"], nasdaq["feed"]), (200, "QQQ", "1M", "Alpaca IEX"))
+        self.assertEqual(self.client.calls[-2], ("snapshots", {"symbols": "QQQ"}))
+        self.assertEqual(self.client.calls[-1][0], "QQQ/bars")
         unconfigured = OwnerResearchService(None, owner_inspection=True)
         received = request(unconfigured, BENCHMARK_TARGET)[1]
         self.assertEqual((received["ticker"], received["status"], received["points"]), ("SPY", "not_configured", []))
+        absent_nasdaq = request(unconfigured, nasdaq_target)[1]
+        self.assertEqual((absent_nasdaq["ticker"], absent_nasdaq["status"], absent_nasdaq["points"]),
+                         ("QQQ", "not_configured", []))
 
     def test_weekend_chart_uses_last_trade_date_and_cache_retains_clock(self):
         status, body, headers = request(self.owner, TARGET)

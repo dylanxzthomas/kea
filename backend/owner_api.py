@@ -32,10 +32,10 @@ from .owner_listings import (
     DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
-from .owner_stock_screen import MARGIN_CHANGE_FIELD, STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
+from .owner_stock_screen import EXTENDED_SCREEN_VERSIONS, STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
 from .owner_trailing_financials import TRAILING_FINANCIALS_ROUTE
 from .owner_valuation_reference import VALUATION_REFERENCE_ROUTE
-from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER,
+from .owner_market import (LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, MARKET_BENCHMARK_ROUTE, MARKET_BENCHMARK_TICKER, MARKET_BENCHMARK_TICKERS,
                            MARKET_PREFIX, MARKET_RANGES,
                            OwnerMarketData, market_response, quote_batch_response)
 from .owner_projection import (
@@ -198,10 +198,10 @@ class OwnerResearchService:
             return quote_batch_response(market_response(ticker, "1D") for ticker in tickers)
         return self.market_data.read_quotes(tickers)
 
-    def market_benchmark(self, period):
+    def market_benchmark(self, period, symbol=MARKET_BENCHMARK_TICKER):
         if self.market_data is None:
-            return market_response(MARKET_BENCHMARK_TICKER, period)
-        return self.market_data.read_listing(MARKET_BENCHMARK_TICKER, period)
+            return market_response(symbol, period)
+        return self.market_data.read_listing(symbol, period)
 
     def listing_market(self, symbol, cik, exchange, period):
         if self.listings is None:
@@ -314,10 +314,13 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     self.send_json(200, service.market(symbol, values["range"][0]))
                     return
                 if target.path == MARKET_BENCHMARK_ROUTE:
-                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
-                    if set(values) != {"range"} or values["range"][0] not in MARKET_RANGES:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                    periods = values.get("range", [])
+                    symbols = values.get("symbol", [MARKET_BENCHMARK_TICKER])
+                    if (set(values) - {"range", "symbol"} or len(periods) != 1 or periods[0] not in MARKET_RANGES
+                            or len(symbols) != 1 or symbols[0] not in MARKET_BENCHMARK_TICKERS):
                         raise ValueError()
-                    self.send_json(200, service.market_benchmark(values["range"][0]))
+                    self.send_json(200, service.market_benchmark(periods[0], symbols[0]))
                     return
                 if target.path == "/owner/v1/quotes":
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
@@ -462,8 +465,8 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 if target.path == STOCK_SCREEN_ROUTE:
                     version = self.headers.get_all("Kea-Stock-Screen", [])
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
-                    margin_change = version == ["5"]
-                    scoped = version == ["4"] or (margin_change and "industry" in values)
+                    extended_metric = EXTENDED_SCREEN_VERSIONS.get(version[0]) if len(version) == 1 else None
+                    scoped = version == ["4"] or (extended_metric is not None and "industry" in values)
                     filtered = version == ["3"] or (version == ["4"] and ("minimum_growth" in values or "minimum_margin" in values))
                     keys = {"metric", "period"}
                     if scoped:
@@ -473,8 +476,9 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != keys or any(len(value) != 1 for value in values.values()):
                         raise ValueError()
                     metric, period = values["metric"][0], values["period"][0]
-                    expanded = margin_change or scoped or filtered or version == ["2"]
-                    if (margin_change != (metric == MARGIN_CHANGE_FIELD) or not supported_screen(metric, period, expanded=expanded)
+                    expanded = extended_metric is not None or scoped or filtered or version == ["2"]
+                    required_metric = metric if metric in EXTENDED_SCREEN_VERSIONS.values() else None
+                    if (extended_metric != required_metric or not supported_screen(metric, period, expanded=expanded)
                             or (filtered and metric not in SCREEN_FIELDS)):
                         raise ValueError()
                     criteria = GrowthAndMargin.parse(values["minimum_growth"][0], values["minimum_margin"][0]) if filtered else None

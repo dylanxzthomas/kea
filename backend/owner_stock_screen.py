@@ -16,6 +16,8 @@ STOCK_SCREEN_ROUTE = "/owner/v1/stock-screen"
 SCREEN_FIELDS = {"revenue_growth", "operating_margin"}
 CASH_SCREEN_FIELDS = {"cash_flow_margin", "free_cash_flow_margin"}
 MARGIN_CHANGE_FIELD = "operating_margin_change"
+LIABILITIES_FIELD = "liabilities_to_assets"
+EXTENDED_SCREEN_VERSIONS = {"5": MARGIN_CHANGE_FIELD, "6": LIABILITIES_FIELD}
 SCREEN_PERIODS = {"quarterly": 185, "annual": 540}
 _ISSUER_LIMIT = 150
 _WIDE_ISSUER_LIMIT = 350
@@ -30,6 +32,9 @@ _CAPEX_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "capital_e
                for taxonomy, tags in _CASH_FLOW_TAGS.items()}
 _CONCEPTS = {name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in group.values() for name in tags}
 _CASH_CONCEPTS = {name for group in (_OPERATING_CASH_TAGS, _CAPEX_TAGS) for tags in group.values() for name in tags}
+_ASSET_TAGS = {"us-gaap": ("Assets",), "ifrs-full": ("Assets",)}
+_LIABILITY_TAGS = {"us-gaap": ("Liabilities",), "ifrs-full": ("Liabilities",)}
+_BALANCE_CONCEPTS = {"Assets", "Liabilities"}
 _SYMBOL_RANK = {company["symbol"]: index for index, company in enumerate(COMPANIES)}
 _CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 _PERCENT_FLOOR = re.compile(r"-?(?:0|[1-9][0-9]{0,3})\Z", re.ASCII)
@@ -92,22 +97,24 @@ def _current_revenue(groups, cik, period, as_of, cutoff):
     return key, current
 
 
-def _matching_amount(groups, key, current, tags):
+def _matching_amount(groups, key, current, tags, *, instant=False):
     taxonomy, _, unit = key
+    start = "" if instant else current["period_start"]
     for concept in tags[taxonomy]:
         rows = groups.get((taxonomy, concept, unit), ())
         amounts = {row["val"] for row in rows if (row["accn"], row["start"], row["end"], row["form"], row["filed"]) == (
-            current["accession"], current["period_start"], current["period_end"], current["form"], current["filed_at"],
+            current["accession"], start, current["period_end"], current["form"], current["filed_at"],
         )}
         if amounts:
             return (next(iter(amounts)), rows) if len(amounts) == 1 else None
     return None
 
 
-def _observation_clock(rows, point, value):
+def _observation_clock(rows, point, value, *, instant=False):
+    start = "" if instant else point["period_start"]
     return min(row["observed_at"] for row in rows if (
         row["accn"], row["start"], row["end"], row["form"], row["filed"], row["val"],
-    ) == (point["accession"], point["period_start"], point["period_end"], point["form"], point["filed_at"], value))
+    ) == (point["accession"], start, point["period_end"], point["form"], point["filed_at"], value))
 
 
 def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
@@ -129,6 +136,17 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
         observed = max(observed, _observation_clock(groups[key], previous, prior_revenue))
     if metric == "revenue_growth":
         numerator, denominator = current_value, prior_revenue
+    elif metric == LIABILITIES_FIELD:
+        assets = _matching_amount(groups, key, current, _ASSET_TAGS, instant=True)
+        liabilities = _matching_amount(groups, key, current, _LIABILITY_TAGS, instant=True)
+        if assets is None or liabilities is None or assets[0] <= 0 or liabilities[0] < 0:
+            return None
+        denominator, asset_rows = assets
+        numerator, liability_rows = liabilities
+        inputs["reported_assets"] = format(denominator, "f")
+        inputs["reported_liabilities"] = format(numerator, "f")
+        observed = max(observed, _observation_clock(asset_rows, current, denominator, instant=True),
+                       _observation_clock(liability_rows, current, numerator, instant=True))
     elif metric in ("operating_margin", MARGIN_CHANGE_FIELD):
         operating = _matching_amount(groups, key, current, _OPERATING_TAGS)
         if operating is None:
@@ -186,7 +204,7 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
 
 def supported_screen(metric, period, *, expanded=False):
     return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and (
-        metric == MARGIN_CHANGE_FIELD or (period == "annual" and metric in CASH_SCREEN_FIELDS)
+        metric in EXTENDED_SCREEN_VERSIONS.values() or (period == "annual" and metric in CASH_SCREEN_FIELDS)
     )))
 
 
@@ -227,11 +245,17 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
     cutoff = (as_of - timedelta(days=SCREEN_PERIODS[period])).isoformat()
     # Include enough history for an exact comparison inside the original filing.
     start = (as_of - timedelta(days=SCREEN_PERIODS[period] + 390)).isoformat()
-    concepts = sorted(_CONCEPTS | _CASH_CONCEPTS if metric in CASH_SCREEN_FIELDS else _CONCEPTS)
+    concepts = set(_CONCEPTS)
+    if metric in CASH_SCREEN_FIELDS:
+        concepts.update(_CASH_CONCEPTS)
+    if metric == LIABILITIES_FIELD:
+        concepts.update(_BALANCE_CONCEPTS)
     limit = _WIDE_ISSUER_LIMIT if expanded else _ISSUER_LIMIT
     scope = {} if industry_code is None else {"industry": (industry_code, *industry_window(now))}
     try:
-        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=concepts, limit=limit, **scope)
+        if metric == LIABILITIES_FIELD:
+            scope["include_instants"] = True
+        universe, facts = archive.screen_inputs(observed_through=now, since=start, concepts=sorted(concepts), limit=limit, **scope)
     except sqlite3.Error as error:
         raise ResearchError("The reported archive could not be read.") from error
     primary_listings = _primary_listings(records)
@@ -252,9 +276,12 @@ def read_reported_screen(archive, catalog, *, metric, period, now, expanded=Fals
             if industry_code is not None:
                 signal[1]["industry_assignment"] = assignments[cik]
             rows.append(signal)
-    rows.sort(key=lambda item: (-item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
+    direction = 1 if metric == LIABILITIES_FIELD else -1
+    rows.sort(key=lambda item: (direction * item[0], item[1]["listing"]["symbol"], item[1]["listing"]["cik"]))
     version = "sec-reported-screen-v1"
-    if metric == MARGIN_CHANGE_FIELD:
+    if metric == LIABILITIES_FIELD:
+        version = "sec-reported-screen-v6"
+    elif metric == MARGIN_CHANGE_FIELD:
         version = "sec-reported-screen-v5"
     elif industry_code is not None:
         version = "sec-reported-screen-v4"

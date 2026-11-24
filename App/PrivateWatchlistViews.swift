@@ -182,6 +182,27 @@ struct CompanyFollowing: DynamicProperty {
     }
 }
 
+struct IncludedListingWatchButton: View {
+    let listing: SECListing
+    @AppStorage(IncludedListingWatchlist.storageKey) private var data = Data()
+
+    var body: some View {
+        let followed = IncludedListingWatchlist.listings(from: data).contains { $0.id == listing.id }
+        Button {
+            if let next = IncludedListingWatchlist.setting(listing, followed: !followed, in: data) { data = next }
+        } label: {
+            Label(followed ? "Following on this iPhone" : "Follow on this iPhone",
+                  systemImage: followed ? "checkmark" : "plus")
+                .font(.kea(.subheadline, weight: .semibold))
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.focus)
+        .accessibilityIdentifier("company.included.follow")
+        .accessibilityAddTraits(followed ? .isSelected : [])
+    }
+}
+
 struct PrivateWatchlistSection<Rows: View>: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize

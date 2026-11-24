@@ -580,9 +580,7 @@ private struct IncludedSECListingReader: View {
         let available = ReportedScreenPeriod.allCases.filter { !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty }
         let period = available.contains(selection) ? selection : available.first ?? .quarterly
         let facts = IncludedReportedScreens.facts(for: listing, period: period)
-        let latest = facts.max {
-            ($0.result.periodEnd, $0.result.filedAt, $0.result.accession) < ($1.result.periodEnd, $1.result.filedAt, $1.result.accession)
-        }
+        let latest = IncludedReportedScreens.latestFact(for: listing, period: period)
         let filings = Dictionary(grouping: facts) { fact in
             "\(fact.result.periodEnd):\(fact.result.periodStart):\(fact.result.accession):\(fact.result.basis):\(fact.result.unit)"
         }
@@ -598,6 +596,14 @@ private struct IncludedSECListingReader: View {
                     .accessibilityIdentifier("company.included.period")
                 }
                 if let latest { figure(latest) }
+                IncludedListingWatchButton(listing: listing)
+                NavigationLink {
+                    PortfolioPositionsView(addingListing: listing, embedded: true)
+                } label: {
+                    Label("Add to portfolio", systemImage: "plus")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("company.included.addPosition")
                 if available.contains(.annual) {
                     NavigationLink {
                         ScrollView {

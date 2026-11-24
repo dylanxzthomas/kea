@@ -79,6 +79,7 @@ struct TodayView: View {
                     }
                     if showsWatchedCompanies { watchedCompanies }
                     else if store.mode != .demo { includedWatchlist }
+                    if store.mode != .demo { IncludedListingWatchlistSection() }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
                     // label must sit with the feed it describes, not above the private entry.
                     if showOwnerDesk || owner.isConnected { OwnerDeskEntry() }
@@ -302,6 +303,57 @@ struct TodayView: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+        }
+    }
+}
+
+private struct IncludedListingWatchlistSection: View {
+    @AppStorage(IncludedListingWatchlist.storageKey) private var data = Data()
+    @Environment(\.locale) private var locale
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        let listings = IncludedListingWatchlist.listings(from: data)
+        if !listings.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeader(title: "Followed on this iPhone", detail: "Financials from Kea’s dated SEC archive")
+                ForEach(listings) { listing in
+                    HStack {
+                        Button { router.push(.secListing(listing), in: .today) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(listing.symbol) · \(listing.exchange)")
+                                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                                    Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                                    if let fact = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
+                                        ?? IncludedReportedScreens.latestFact(for: listing, period: .annual),
+                                       let revenue = fact.result.reportedRevenue {
+                                        let amount = revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
+                                        Text("\(fact.result.unit) \(amount) revenue · \(ResearchDate.display(fact.result.periodEnd))")
+                                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityIdentifier("today.includedWatch.\(listing.id)")
+                        Menu {
+                            Button("Remove from watchlist", role: .destructive) {
+                                if let next = IncludedListingWatchlist.setting(listing, followed: false, in: data) { data = next }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Manage \(listing.symbol)")
+                    }
+                    Hairline()
+                }
+            }
+            .padding(.top, 12)
         }
     }
 }

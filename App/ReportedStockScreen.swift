@@ -39,6 +39,7 @@ struct ReportedStockScreenView: View {
         case profitableGrowth = "Profitable growth"
         case expandingMargins = "Improving margins"
         case cashGeneration = "Cash generation"
+        case lowerLiabilities = "Lower liabilities"
 
         var id: Self { self }
         var metric: ReportedScreenMetric {
@@ -46,6 +47,7 @@ struct ReportedStockScreenView: View {
             case .profitableGrowth: .revenueGrowth
             case .expandingMargins: .operatingMarginChange
             case .cashGeneration: .freeCashFlowMargin
+            case .lowerLiabilities: .liabilitiesToAssets
             }
         }
         var period: ReportedScreenPeriod { self == .cashGeneration ? .annual : .quarterly }
@@ -57,6 +59,7 @@ struct ReportedStockScreenView: View {
             case .profitableGrowth: "At least 10% revenue growth and 10% operating margin"
             case .expandingMargins: "Quarterly operating margin change in percentage points"
             case .cashGeneration: "Annual free cash flow as a share of revenue"
+            case .lowerLiabilities: "Total liabilities as a share of assets"
             }
         }
     }
@@ -276,12 +279,17 @@ struct ReportedStockScreenView: View {
                     Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
                         .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                 }
-                Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
+                Text("\(receipt.metric == .liabilitiesToAssets ? "As of" : "Ended") \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
-                        figure("Revenue", row.reportedRevenue, unit: row.unit)
-                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        if receipt.metric == .liabilitiesToAssets {
+                            figure("Total liabilities", row.totalLiabilities, unit: row.unit)
+                            figure("Total assets", row.totalAssets, unit: row.unit)
+                        } else {
+                            figure("Revenue", row.reportedRevenue, unit: row.unit)
+                            figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        }
                         if let before = row.previousEnd {
                             figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
                             figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
@@ -291,7 +299,10 @@ struct ReportedStockScreenView: View {
                             figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
                             figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
                         }
-                        Text("\(ResearchDate.display(row.periodStart)) to \(ResearchDate.display(row.periodEnd)) · Filed \(ResearchDate.display(row.filedAt))")
+                        let statementDate = ResearchDate.display(row.periodEnd)
+                        let covered = receipt.metric == .liabilitiesToAssets ? "As of \(statementDate)"
+                            : "\(ResearchDate.display(row.periodStart)) to \(statementDate)"
+                        Text("\(covered) · Filed \(ResearchDate.display(row.filedAt))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         if let source = row.filing {
                             CompactSECFilingLink(title: "Original \(row.form)", url: source)
@@ -309,7 +320,7 @@ struct ReportedStockScreenView: View {
             }
         }
         if receipt.results.count < receipt.matched {
-            Text("Showing the highest \(receipt.results.count) of \(receipt.matched) ranked companies.")
+            Text("Showing the \(receipt.metric == .liabilitiesToAssets ? "lowest" : "highest") \(receipt.results.count) of \(receipt.matched) ranked companies.")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }

@@ -103,6 +103,14 @@ final class MarketStubProtocol: URLProtocol {
         let demoFund = SampleMarketSeries.snapshot(symbol: "SPY", range: .month)
         check(MarketBenchmark(stock: demoStock, fund: demoFund)?.points.count == demoStock.points.count &&
               MarketBenchmark(stock: demoStock, fund: otherFeed) == nil, "sample pair is offline and isolated")
+        MarketStubProtocol.body = Data(benchmarkBody.replacingOccurrences(of: "SPY", with: "QQQ").utf8)
+        let nasdaq = try await client.marketBenchmark(range: .month, fund: .qqq)
+        check(MarketStubProtocol.lastRequest?.url?.query == "range=1M&symbol=QQQ" &&
+              nasdaq?.ticker == "QQQ", "the selected second fund is requested and checked")
+        check(nasdaq.flatMap { MarketBenchmark(stock: nvda, fund: $0, benchmark: .qqq) }?.benchmark == .qqq,
+              "the chart keeps the exact fund identity with the same-time change calculation")
+        do { _ = try await client.marketBenchmark(range: .month); check(false, "QQQ accepted when SPY was requested") }
+        catch OwnerResearchError.invalidResponse { check(true, "one benchmark cannot stand in for another") }
         MarketStubProtocol.body = Data(available.utf8)
         do { _ = try await client.marketBenchmark(range: .month); check(false, "wrong benchmark fund accepted") }
         catch OwnerResearchError.invalidResponse { check(true, "exact fund identity validated") }

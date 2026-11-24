@@ -66,6 +66,8 @@ flowchart TD
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> ReportedScreen["Stock screener · growth, margins and cash flow"]
     ReportedScreen --> ScreenPreset["Starter screens · editable metrics and thresholds"]
+    ReportedScreen --> BalanceScreen["Liabilities / assets · both totals from one balance sheet"]
+    BalanceScreen --> Evidence
     ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
     GrowthAndMargin --> ScreenArchive
     ReportedScreen --> ScreenIndustry["Searchable industry scope · original SEC issuer classifications"]
@@ -77,6 +79,9 @@ flowchart TD
     ScreenSnapshot --> IncludedStock["Included stock page · exact listing, annual and quarterly figures"]
     Directory --> IncludedStock
     IncludedStock --> Evidence
+    IncludedStock --> IncludedWatch["Follow on this iPhone · exact ticker, issuer and venue"]
+    IncludedWatch --> Today
+    IncludedStock --> AddPosition
     IncludedStock --> IncludedPeer["Compare annual figures · included SEC issuers and matched periods"]
     IncludedPeer --> Evidence
     ReportedScreen --> SECCompany

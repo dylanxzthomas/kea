@@ -56,6 +56,18 @@ import Foundation
             precondition((try? read(invalid, metric: .operatingMarginChange)) == nil)
         }
 
+        let balanceSheet = ["schema_version": "sec-reported-screen-v6"]
+        let balance: [String: Any] = ["reported_assets": "1000000000", "reported_liabilities": "1100000000",
+                                      "percent": "110.000000"]
+        let ratio = try read(snapshot(metric: .liabilitiesToAssets, change: balanceSheet, rowChange: balance), metric: .liabilitiesToAssets)
+        precondition(ratio.results[0].totalAssets == 1_000_000_000 && ratio.results[0].totalLiabilities == 1_100_000_000)
+        for mutation in [["reported_assets": "0"], ["reported_liabilities": "-1"], ["percent": "100.000000"],
+                         ["reported_assets": NSNull()], ["operating_income": "100"]] as [[String: Any]] {
+            let invalid = snapshot(metric: .liabilitiesToAssets, change: balanceSheet,
+                                   rowChange: balance.merging(mutation) { _, newer in newer })
+            precondition((try? read(invalid, metric: .liabilitiesToAssets)) == nil)
+        }
+
         let annual: [String: Any] = ["schema_version": "sec-reported-screen-v2", "period": "annual",
                                      "oldest_period_end": "2025-06-01", "archived_issuers": 390, "considered_issuers": 350]
         let cash: [String: Any] = ["period_start": "2025-01-01", "period_end": "2025-12-31", "form": "10-K",
@@ -107,7 +119,12 @@ import Foundation
 
         let includedData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-screens.json"))
         let included = IncludedReportedScreens.validatedArchive(includedData, now: .now)
-        precondition(included.count == 12)
+        precondition(included.count == 14)
+        for period in ReportedScreenPeriod.allCases {
+            let screen = IncludedReportedScreens.screen(metric: .liabilitiesToAssets, period: period, criteria: nil, in: included)!
+            try screen.validate(metric: .liabilitiesToAssets, period: period, now: .now)
+            precondition(screen.results.count == 50 && screen.matched > 50)
+        }
         let fallback = included.first { $0.metric == .revenueGrowth && $0.period == .quarterly && $0.criteria != nil }!
         precondition(fallback.results.count == fallback.matched && fallback.results.count > 50)
         precondition((try? fallback.validate(metric: .revenueGrowth, period: .quarterly, now: .now, criteria: fallback.criteria)) == nil)

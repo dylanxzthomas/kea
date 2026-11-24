@@ -276,7 +276,7 @@ class MarketHistory:
                 FROM sec_reported_fact GROUP BY cik ORDER BY cik
             """).fetchall()
 
-    def screen_inputs(self, *, observed_through, since, concepts, limit, industry=None):
+    def screen_inputs(self, *, observed_through, since, concepts, limit, industry=None, include_instants=False):
         """Read recent normalized facts in one snapshot, without individual SEC requests."""
         placeholders = ','.join('?' for _ in concepts)
         sources = "sec_company_snapshot a"
@@ -289,6 +289,7 @@ class MarketHistory:
             selection += industry
             industry_fields = ",s.industry_name,s.industry_checked_at"
         scope_fields = "a.cik, i.name AS industry_name, i.checked_at AS industry_checked_at" if industry else "a.cik"
+        duration_filter = "" if include_instants else "AND f.period_start != ''"
         with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN")
@@ -301,7 +302,7 @@ class MarketHistory:
                 SELECT f.cik,f.taxonomy,f.concept,f.unit,f.period_start,f.period_end,
                        f.accession,f.form,f.filed_at,f.value,f.observed_at{industry_fields}
                 FROM selected s JOIN sec_reported_fact f ON f.cik = s.cik
-                WHERE f.concept IN ({placeholders}) AND f.period_end >= ? AND f.period_start != ''
+                WHERE f.concept IN ({placeholders}) AND f.period_end >= ? {duration_filter}
                     AND f.observed_at <= ?
                 ORDER BY f.cik,f.taxonomy,f.concept,f.unit,f.period_end DESC,f.filed_at DESC
             """, (*selection, limit, *concepts, since, observed_through)).fetchall()
