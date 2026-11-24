@@ -2462,7 +2462,7 @@ struct PortfolioPositionsView: View {
                     if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
                         if let history = book.portfolios.first(where: { $0.id == book.activeID })?.importedSnapshots, !history.isEmpty {
                             NavigationLink {
-                                ImportedPortfolioHistory(name: portfolioName, history: history).id(book.activeID)
+                                ImportedPortfolioHistory(portfolioID: book.activeID, name: portfolioName, history: history).id(book.activeID)
                             } label: {
                                 Label("Imported value history", systemImage: "chart.xyaxis.line").frame(minHeight: 44)
                             }.accessibilityIdentifier("portfolio.importedHistory")
@@ -3553,9 +3553,11 @@ private struct PositionEditor: View {
 }
 
 private struct ImportedPortfolioHistory: View {
+    let portfolioID: String
     let name: String
     let history: [PortfolioImportSnapshot]
     @EnvironmentObject private var store: ResearchStore
+    @State private var activity = BrokerageActivityBook()
     @State private var currency: String?
     @State private var picked: Date?
 
@@ -3613,6 +3615,9 @@ private struct ImportedPortfolioHistory: View {
                         Text("This report has a saved total only.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
+                    if let earlier {
+                        intervalActivity(.init(after: earlier.day, through: entry.day, currency: entry.currency))
+                    }
                 }
                 Text("Each point comes from one report of your securities. Changes can reflect trades as well as market moves.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -3620,6 +3625,7 @@ private struct ImportedPortfolioHistory: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("Imported value history").navigationBarTitleDisplayMode(.inline)
+        .onAppear { activity = BrokerageActivityBook() }
     }
 
     private func amount(_ entry: PortfolioImportSnapshot) -> String {
@@ -3654,6 +3660,29 @@ private struct ImportedPortfolioHistory: View {
                     }.foregroundStyle(Palette.muted).padding(.vertical, 8)
                 }
             }
+        }
+    }
+
+    private func intervalActivity(_ interval: ImportedActivityInterval) -> some View {
+        let rows = interval.records(in: activity.rows(in: portfolioID))
+        let trades = rows.filter { $0.matches(.trades) }.count
+        let dividends = rows.filter { $0.matches(.dividends) }.count
+        let cash = rows.filter { $0.matches(.cash) }.count
+        return VStack(alignment: .leading, spacing: 9) {
+            SectionHeader(title: "Activity between reports")
+            if !activity.canRead {
+                Text("Kea couldn’t read the saved activity.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            } else if rows.isEmpty {
+                Text("No matching activity imported.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            } else {
+                Text("\(trades) \(trades == 1 ? "trade" : "trades") · \(dividends) \(dividends == 1 ? "dividend" : "dividends") · \(cash) \(cash == 1 ? "cash entry" : "cash entries")")
+                    .font(.mono(.caption)).foregroundStyle(Palette.muted).accessibilityIdentifier("portfolio.history.intervalActivity")
+            }
+            NavigationLink {
+                ImportedBrokerageActivityView(portfolioID: portfolioID, portfolioName: name, interval: interval)
+            } label: {
+                Text(rows.isEmpty ? "Open imported activity" : "View activity between reports")
+            }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("portfolio.history.openActivity")
         }
     }
 

@@ -128,6 +128,8 @@ flowchart TD
     HoldingsReview --> ImportedHistory["Dated value and holdings breakdown · per portfolio and currency"]
     Portfolio --> ImportedHistory
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
+    ImportedHistory --> IntervalActivity["Activity between report dates · same portfolio and currency"]
+    IntervalActivity --> ImportedActivity
     ImportedActivity --> ActivityReview["Files CSV · explicit portfolio, date range and duplicate review"]
     ActivityReview --> ActivityStore["On-device history · exact signed amounts and transaction filters"]
     Portfolio --> IncludedHoldingDisclosures["Recent included reports · selected manual holdings"]

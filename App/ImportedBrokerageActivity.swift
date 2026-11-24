@@ -24,6 +24,8 @@ struct ImportedBrokerageActivity: Codable, Hashable {
         case "DEPOSIT": "Deposit"
         case "WITHDRAWAL": "Withdrawal"
         case "INT", "INTEREST": "Interest"
+        case "REINVEST": "Reinvestment"
+        case "OTHER": "Other activity"
         default: code
         }
     }
@@ -59,6 +61,16 @@ struct ImportedBrokerageActivity: Codable, Hashable {
         var key = self
         key.price = nil
         return key
+    }
+}
+
+struct ImportedActivityInterval {
+    let after: String
+    let through: String
+    let currency: String
+
+    func records(in activity: [ImportedBrokerageActivity]) -> [ImportedBrokerageActivity] {
+        activity.filter { $0.date > after && $0.date <= through && $0.currency == currency }
     }
 }
 
@@ -132,6 +144,7 @@ enum BrokerageActivityCSV {
         let detail: Int?
         let currency: Int?
         let account: Int?
+        let usesAction: Bool
 
         init?(_ header: [String]) {
             let names = header.map { $0.lowercased().filter(\.isLetter) }
@@ -141,18 +154,20 @@ enum BrokerageActivityCSV {
                 }
                 return nil
             }
-            guard let date = column("activitydate", "transactiondate", "date"),
-                  let code = column("transcode", "transactiontype", "activitytype"),
-                  let amount = column("amount", "netamount") else { return nil }
+            let coded = column("transcode", "transactiontype", "activitytype")
+            guard let date = column("activitydate", "transactiondate", "rundate", "date"),
+                  let code = coded ?? column("action"),
+                  let amount = column("amount", "netamount", "amountusd") else { return nil }
             self.date = date
             self.code = code
             self.amount = amount
+            usesAction = coded == nil
             symbol = column("instrument", "symbol", "ticker")
             units = column("quantity", "shares")
             price = column("price", "fillprice", "pricepershare")
             detail = column("description", "details")
             currency = column("currency", "currencycode")
-            account = column("account", "accountname", "accountnumber")
+            account = column("accountnumber", "account", "accountname")
         }
     }
 
@@ -174,6 +189,7 @@ enum BrokerageActivityCSV {
         }
         var transactions: [ImportedBrokerageActivity] = []
         var sourceAccount: String?
+        var sawUnassignedAction = false
         for (row, line) in zip(table.rows.prefix((last ?? -1) + 1), table.lines) {
             if row.allSatisfy(\.isEmpty) { continue }
             func cell(_ index: Int?) -> String { value(row, index) }
@@ -184,31 +200,70 @@ enum BrokerageActivityCSV {
             guard row.count == table.header.count else { throw invalid("column count") }
             guard let day = date(cell(columns.date)) else { throw invalid("activity date") }
             let account = cell(columns.account)
+            if columns.usesAction && columns.account != nil && account.isEmpty { sawUnassignedAction = true }
             if !account.isEmpty {
                 guard sourceAccount == nil || sourceAccount == account else {
                     throw PositionsCSV.Issue(message: "Choose a report for one brokerage account at a time.")
                 }
                 sourceAccount = account
             }
+            if sawUnassignedAction && sourceAccount != nil {
+                throw PositionsCSV.Issue(message: "Some rows do not name their brokerage account. Export one account and try again.")
+            }
             let amount = cell(columns.amount), quantity = cell(columns.units), quotedPrice = cell(columns.price)
             let currency = columns.currency == nil ? "USD" : cell(columns.currency).uppercased()
             let amountValue = decimal(amount, allowsDollar: currency == "USD")
             let units = decimal(quantity)
             let price = decimal(quotedPrice, allowsDollar: currency == "USD")
-            guard amount.isEmpty || amountValue != nil else { throw invalid("amount") }
-            guard quantity.isEmpty || units != nil else { throw invalid("quantity") }
-            guard quotedPrice.isEmpty || price != nil else { throw invalid("price") }
+            func absent(_ field: String) -> Bool {
+                field.isEmpty || (columns.usesAction && ["-", "--", "—", "N/A"].contains(field.uppercased()))
+            }
+            guard absent(amount) || amountValue != nil else { throw invalid("amount") }
+            guard absent(quantity) || units != nil else { throw invalid("quantity") }
+            guard absent(quotedPrice) || price != nil else { throw invalid("price") }
             let instrument = cell(columns.symbol).uppercased()
             let detail = cell(columns.detail)
             let normalizedDetail = detail.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            let transaction = ImportedBrokerageActivity(date: day, code: cell(columns.code).uppercased(),
-                symbol: ResearchCompanyValidator.validSymbol(instrument) ? instrument : nil, amount: amountValue,
-                currency: currency, units: units, price: price, detail: normalizedDetail.isEmpty ? nil : normalizedDetail)
+            let symbol = ResearchCompanyValidator.validSymbol(instrument) && instrument != "0" ? instrument : nil
+            let originalAction = cell(columns.code)
+            var code = originalAction.uppercased()
+            var description = normalizedDetail
+            if columns.usesAction {
+                guard !originalAction.isEmpty || (!description.isEmpty && amountValue != nil) else { throw invalid("action") }
+                code = actionCode(originalAction, hasSymbol: symbol != nil)
+                // Keep the original wording so stock, cash and unclassified events are distinguishable in review.
+                if !originalAction.isEmpty && originalAction != description {
+                    description = [originalAction, description].filter { !$0.isEmpty }.joined(separator: "\n")
+                }
+            }
+            let transaction = ImportedBrokerageActivity(date: day, code: code, symbol: symbol, amount: amountValue,
+                currency: currency, units: units, price: price, detail: description.isEmpty ? nil : description)
             guard transaction.valid else { throw invalid("transaction type, currency or description") }
             transactions.append(transaction)
         }
         guard !transactions.isEmpty else { throw PositionsCSV.Issue(message: "The report has no activity rows.") }
         return transactions
+    }
+
+    private static func actionCode(_ value: String, hasSymbol: Bool) -> String {
+        let action = value.split(whereSeparator: \.isWhitespace).joined(separator: " ").uppercased()
+        switch action {
+        case "BUY" where hasSymbol: return "BUY"
+        case "SELL" where hasSymbol: return "SELL"
+        case "CASH DIVIDEND", "QUALIFIED DIVIDEND", "NON-QUALIFIED DIVIDEND", "DIVIDEND": return "DIVIDEND"
+        case "INTEREST", "BANK INTEREST", "CREDIT INTEREST": return "INTEREST"
+        case "CASH DEPOSIT", "DEPOSIT": return "DEPOSIT"
+        case "CASH WITHDRAWAL", "WITHDRAWAL": return "WITHDRAWAL"
+        case "MONEYLINK TRANSFER", "BANK TRANSFER", "ELECTRONIC FUNDS TRANSFER": return "ACH"
+        case "REINVEST SHARES", "REINVEST DIVIDEND", "REINVESTMENT": return "REINVEST"
+        default:
+            if hasSymbol && action.hasPrefix("YOU BOUGHT ") { return "BUY" }
+            if hasSymbol && action.hasPrefix("YOU SOLD ") { return "SELL" }
+            if action.hasPrefix("DIVIDEND RECEIVED ") { return "DIVIDEND" }
+            if action.hasPrefix("INTEREST EARNED ") { return "INTEREST" }
+            if action.hasPrefix("ELECTRONIC FUNDS TRANSFER ") { return "ACH" }
+            return "OTHER"
+        }
     }
 
     private static func date(_ raw: String) -> String? {
@@ -347,6 +402,7 @@ import UniformTypeIdentifiers
 struct ImportedBrokerageActivityView: View {
     let portfolioID: String
     let portfolioName: String
+    var interval: ImportedActivityInterval? = nil
     @State private var book = BrokerageActivityBook()
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var summaryPeriod: ImportedCashActivity.Period = .year
@@ -362,17 +418,27 @@ struct ImportedBrokerageActivityView: View {
         let additions: Int
     }
 
-    private var transactions: [ImportedBrokerageActivity] { book.rows(in: portfolioID) }
+    private var transactions: [ImportedBrokerageActivity] {
+        let rows = book.rows(in: portfolioID)
+        return interval?.records(in: rows) ?? rows
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(portfolioName).font(.display(.largeTitle, weight: .light))
+                if let interval {
+                    Text("After \(ResearchDate.display(interval.after)) through \(ResearchDate.display(interval.through)) · \(interval.currency)")
+                        .font(.mono(.caption)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("activity.valuationInterval")
+                }
                 if !book.canRead {
                     Text("Kea couldn’t read the saved activity on this device.").foregroundStyle(Palette.muted)
                 } else {
                     if transactions.isEmpty {
-                        Text("Import your Robinhood account activity report to see trades, dividends and cash movements. Kea stores this history locally.")
+                        Text(interval == nil
+                             ? "Import a transaction history CSV from one brokerage account to see trades, dividends and cash movements. Kea stores it on this device."
+                             : "There are no imported activity records for these dates and currency.")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         Button("Import activity CSV") { importing = true }
                             .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("activity.import")
@@ -398,7 +464,7 @@ struct ImportedBrokerageActivityView: View {
         .overviewBackground()
         .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !transactions.isEmpty {
+            if interval == nil && !transactions.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Manage activity", systemImage: "ellipsis.circle") {
                         Button("Clear imported activity", role: .destructive) { clearing = true }
@@ -457,10 +523,12 @@ struct ImportedBrokerageActivityView: View {
         if transactions.contains(where: { ($0.matches(.cash) || $0.matches(.dividends)) && $0.amount != nil }) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Cash activity", detail: "From your imported statements")
-                Picker("Cash activity period", selection: $summaryPeriod) {
-                    ForEach(ImportedCashActivity.Period.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
-                let summary = ImportedCashActivity.summary(transactions, period: summaryPeriod)
+                if interval == nil {
+                    Picker("Cash activity period", selection: $summaryPeriod) {
+                        ForEach(ImportedCashActivity.Period.allCases) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                }
+                let summary = ImportedCashActivity.summary(transactions, period: interval == nil ? summaryPeriod : .all)
                 if let summary, !summary.currencies.isEmpty {
                     Text("Imported rows \(ResearchDate.display(summary.firstRecord)) – \(ResearchDate.display(summary.latestRecord))")
                         .font(.mono(.caption2)).foregroundStyle(Palette.muted)

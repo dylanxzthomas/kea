@@ -627,10 +627,43 @@ private extension PortfolioPositionsCheck {
         let annual = ImportedCashActivity.summary(decoded + extra, period: .year, now: now)
         precondition(annual?.currencies.last?.interest == 2 && annual?.firstRecord == "2026-09-01")
         precondition(ImportedCashActivity.summary(decoded + extra, period: .all, now: now)?.currencies.last?.dividends == 7)
+        let snapshotInterval = ImportedActivityInterval(after: "2026-11-19", through: "2026-11-22", currency: "USD")
+        precondition(snapshotInterval.records(in: decoded + extra) == [decoded[2], extra[0], extra[1]])
+        let nextInterval = ImportedActivityInterval(after: "2026-11-22", through: "2026-11-24", currency: "USD")
+        precondition(nextInterval.records(in: decoded + extra) == [decoded[0], decoded[1], extra[5]])
         let fullReport = Data(([header] + Array(repeating: fill, count: 1600)).joined(separator: "\n").utf8)
         precondition(fullReport.count > PositionsCSV.limit && fullReport.count < BrokerageActivityCSV.limit)
         let fullRows = try BrokerageActivityCSV.decode(fullReport)
         precondition(fullRows.count == 1600)
+
+        let fidelityStyle = Data("""
+        Run Date,Account,Account Number,Action,Symbol,Description,Quantity,Price,Currency,Amount
+        11/20/2026,Taxable,account-a,YOU BOUGHT APPLE INC,AAPL,APPLE INC,2,147.50,USD,-295
+        11/18/2026,Taxable,account-a,DIVIDEND RECEIVED APPLE INC,AAPL,APPLE INC,—,N/A,USD,0.54
+        11/16/2026,Taxable,account-a,ELECTRONIC FUNDS TRANSFER RECEIVED,,,--,,USD,250
+        """.utf8)
+        let fidelityRows = try BrokerageActivityCSV.decode(fidelityStyle)
+        precondition(fidelityRows.map(\.code) == ["BUY", "DIVIDEND", "ACH"])
+        precondition(fidelityRows.map(\.amount) == [-295, 0.54, 250])
+        precondition(fidelityRows[0].units == 2 && fidelityRows[0].price == 147.50)
+        precondition(fidelityRows.allSatisfy { $0.detail?.contains("account-a") == false })
+        let mixedActivity = String(decoding: fidelityStyle, as: UTF8.self)
+            .replacingOccurrences(of: "Taxable,account-a,DIVIDEND", with: "Taxable,account-b,DIVIDEND")
+        do { _ = try BrokerageActivityCSV.decode(Data(mixedActivity.utf8)); fatalError("Merged two account identifiers under the same display name") }
+        catch is PositionsCSV.Issue {}
+
+        let schwabStyle = Data("""
+        Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount
+        11/20/2026,Sell,AAPL,APPLE INC,1,$220.75,,$220.75
+        11/18/2026,Cash Dividend,AAPL,APPLE INC,—,—,,$0.27
+        11/16/2026,Reinvest Shares,AAPL,APPLE INC,0.0031,$218.31,,$0
+        11/12/2026,Journal,0,Journal transaction,—,$0.00,,$12.00
+        11/11/2026,,0,Monetary transaction,—,$0.00,,($15.00)
+        """.utf8)
+        let schwabRows = try BrokerageActivityCSV.decode(schwabStyle)
+        precondition(schwabRows.map(\.code) == ["SELL", "DIVIDEND", "REINVEST", "OTHER", "OTHER"])
+        precondition(schwabRows.last?.symbol == nil && schwabRows.last?.amount == -15 && schwabRows.last?.currency == "USD")
+        precondition(schwabRows[3].detail?.contains("Journal") == true && !schwabRows[3].matches(.cash))
 
         for invalid in [
             [header, fill, String(dividend.dropLast()) + "2"].joined(separator: "\n"),
