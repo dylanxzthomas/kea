@@ -74,7 +74,7 @@ struct BriefReader: View {
                     if let url = brief.filingURL, !brief.isDemo { originalFiling(url).id("filing") }
                     sourcesSection.id("sources")
                     Text("Kea frames questions; it doesn't tell you what to buy or sell. Check the full original source before deciding anything.")
-                        .font(.caption).foregroundStyle(Palette.muted).id("end")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).id("end")
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 20)
@@ -92,7 +92,7 @@ struct BriefReader: View {
                         Label("Resumed where you left off · Back to top", systemImage: "arrow.up")
                             // A transient pill: capped so it never covers the text it sits over.
                             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                            .font(.footnote.weight(.semibold))
+                            .font(.kea(.footnote, weight: .semibold))
                             .foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(Palette.accent, in: Capsule())
@@ -172,11 +172,11 @@ struct BriefReader: View {
             Button { router.push(.company(brief.symbol)) } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(brief.companyName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(brief.companyName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         Text(brief.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -191,7 +191,7 @@ struct BriefReader: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(brief.kindLabel) · Published \(ResearchDate.displayWithTime(brief.publishedAt)) · Retrieved \(ResearchDate.displayWithTime(brief.retrievedAt))")
-                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                 if !brief.isDemo { CoverageBadge(brief: brief) }
             }
@@ -210,8 +210,8 @@ struct BriefReader: View {
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showCoverage.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: brief.coverageSymbol).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                    Text("What this covers").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                    Text("What this covers").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(showCoverage ? 180 : 0))
                         .accessibilityHidden(true)
                 }
@@ -221,7 +221,7 @@ struct BriefReader: View {
             .buttonStyle(.plain)
             .accessibilityValue(showCoverage ? "Expanded" : "Collapsed")
             if showCoverage {
-                Text(brief.coverageExplanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(brief.coverageExplanation).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
@@ -252,12 +252,12 @@ struct BriefReader: View {
             // AI interpretation. Samples already carry the Sample banner directly above.
             if brief.facts.contains(where: { $0.text == brief.summary }) {
                 Text(brief.isMetadataOnly ? "Filing field" : "Source statement")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             } else if !brief.isDemo {
-                Text("Summary").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text("Summary").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityHint("Summary of this brief. Source statements are listed below with their citations.")
             }
-            Text(brief.summary).font(.title3).foregroundStyle(Palette.ink).lineSpacing(3)
+            Text(brief.summary).font(.kea(.title3)).foregroundStyle(Palette.ink).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
             let cited = Set(brief.facts.filter { $0.text == brief.summary }.flatMap(\.evidenceIds))
             let sourceIDs = brief.sources.map(\.id).filter(cited.contains) + cited.subtracting(brief.sources.map(\.id)).sorted()
@@ -270,7 +270,7 @@ struct BriefReader: View {
             } else if let firstSource = brief.sources.first {
                 Button { evidence = .init(evidenceID: firstSource.id) } label: {
                     Label("Sources in this brief", systemImage: "doc.text.magnifyingglass")
-                        .font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
                         .frame(minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -376,7 +376,7 @@ struct BriefReader: View {
             ForEach(Array(brief.watchNext.enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("\(index + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(minWidth: questionIndexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
-                    Text(text).font(.body).foregroundStyle(Palette.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.kea(.body)).foregroundStyle(Palette.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 10)
                 .overlay(alignment: .bottom) { if index < brief.watchNext.count - 1 { Hairline(inset: 28) } }
@@ -390,7 +390,7 @@ struct BriefReader: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Original filing", detail: "Not fetched or analyzed by the app.")
             if context.isPreview {
-                Text("Links in synthetic fixtures are disabled.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Links in synthetic fixtures are disabled.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
                 SafariLinkButton(title: "Open on sec.gov", url: url, prominent: false)
             }
@@ -440,13 +440,13 @@ struct ClaimRow: View {
                 Text("\(index)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(claim.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(2)
+                Text(claim.text).font(.kea(.body)).foregroundStyle(Palette.ink).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityLabel("\(label): \(claim.text)")
                 FlowLayout(spacing: 6) {
                     Text(claim.isFact ? factLabel : "Interpretation")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44)
                         .accessibilityHidden(true)
                     ForEach(claim.evidenceIds, id: \.self) { id in
@@ -496,7 +496,7 @@ struct ComparisonRow: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(comparison.current.metricLabel) · year over year")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 // The supplied string, whole and exact; it wraps at large sizes rather than shrinking.
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
@@ -505,16 +505,16 @@ struct ComparisonRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if collapsesInputs {
                     Text("Fiscal \(comparison.current.fiscalPeriod) · \(period(comparison.current))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Compared with \(period(comparison.previous))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Source figures: \(comparison.current.scaleLabel) · \(basisLabel(comparison.current.accountingBasis))")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Calculated from the two figures below").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Calculated from the two figures below").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -527,8 +527,8 @@ struct ComparisonRow: View {
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showMethod.toggle() } } label: {
                 HStack(spacing: 8) {
                     Text(collapsesInputs ? "Source figures and method" : "Definition and method")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(showMethod ? 180 : 0)).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
@@ -565,7 +565,7 @@ struct ComparisonRow: View {
             detail("Formula", comparison.formula, mono: true)
             detail("Rounding", comparison.rounding == "half_even_2dp" ? "Two decimal places, half-even" : comparison.rounding)
             Text("Calculated from the cited figures, not quoted from the source and not AI-written. The sources are the record; check their definitions before comparing elsewhere.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -579,7 +579,7 @@ struct ComparisonRow: View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(role) · Fiscal \(figure.fiscalPeriod) · \(period(figure))")
-                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                 // Scale sits beside every value: 112 at scale 1,000,000 is not 112 dollars.
                 ViewThatFits(in: .horizontal) {
@@ -590,7 +590,7 @@ struct ComparisonRow: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(role): \(figure.value) \(figure.scaleLabel), fiscal \(figure.fiscalPeriod), \(period(figure)). \(basisLabel(figure.accountingBasis)).")
             FlowLayout(spacing: 6) {
-                Text("Source figure").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text("Source figure").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     .frame(minHeight: 44).accessibilityHidden(true)
                 ForEach(uniqueIDs(figure), id: \.self) { id in
                     EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id) }
@@ -622,13 +622,13 @@ struct ComparisonRow: View {
     }
 
     private func figureScale(_ figure: ResearchComparisonFigure) -> some View {
-        Text(figure.scaleLabel).font(.subheadline).foregroundStyle(Palette.muted)
+        Text(figure.scaleLabel).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func detail(_ title: String, _ value: String, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Text(value).font(mono ? .mono(.footnote) : .footnote).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -669,10 +669,10 @@ struct ReadingBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Label(title, systemImage: symbol).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             if claims.isEmpty {
-                Text(emptyMessage).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(emptyMessage).font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(claims.enumerated()), id: \.offset) { index, claim in
                 ClaimRow(claim: claim, label: "\(title) reading", viewed: viewed, open: open)
@@ -698,18 +698,18 @@ struct SourceRow: View {
                 .frame(minWidth: 28, alignment: .leading)
                 .fixedSize()
             VStack(alignment: .leading, spacing: 4) {
-                Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
-                Text(source.excerpt).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2).multilineTextAlignment(.leading)
+                Text(source.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
+                Text(source.excerpt).font(.kea(.footnote)).foregroundStyle(Palette.muted).lineLimit(2).multilineTextAlignment(.leading)
                 HStack(spacing: 6) {
                     Text(isDemo ? "No real source" : source.ownerLabel)
                     Text("·")
                     Text(ResearchDate.display(source.publishedAt)).monospacedDigit()
                     if viewed { Text("· Viewed") }
                 }
-                .font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 3).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 3).accessibilityHidden(true)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())

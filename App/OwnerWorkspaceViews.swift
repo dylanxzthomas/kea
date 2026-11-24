@@ -35,7 +35,7 @@ struct OwnerDeskView: View {
                     // At accessibility sizes the first company row matters more than the preamble.
                     if !typeSize.isAccessibilitySize {
                         Text("Your own companies. Each row shows what is actually stored or saved for it, or where its original filings are.")
-                            .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 OwnerSyntheticBanner()
@@ -64,7 +64,7 @@ struct OwnerDeskView: View {
                 OwnerFilingCheckSection(companies: priority)
                 if !others.isEmpty { registry }
                 Text("Use the briefs to check a filing, ask a question, or pick up where you left off. Updates shows the latest filing check.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 32)
             .readableWidth()
@@ -189,15 +189,15 @@ struct OwnerDeskView: View {
             VStack(alignment: .leading, spacing: 3) {
                 // The original read time of what is on screen. It changes only when a read succeeds.
                 if let readLine {
-                    Text(readLine).font(.caption.weight(.medium)).foregroundStyle(Palette.ink).monospacedDigit()
+                    Text(readLine).font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.ink).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Pull down to reload your stored research. Use Check SEC filings for filing notices.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         case .connecting:
             Label("Connecting to the owner server…", systemImage: "arrow.triangle.2.circlepath")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         case .disconnected:
             connectPrompt(owner.saved.isEmpty ? "Connect to see your companies' briefs. The original filings are available now."
                                              : "Read your saved versions now, or reconnect for more research.",
@@ -218,8 +218,8 @@ struct OwnerDeskView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { showRegistry.toggle() } } label: {
                 HStack(spacing: 8) {
-                    Text("Other companies (\(others.count))").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                    Text("Other companies (\(others.count))").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(showRegistry ? 180 : 0)).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
@@ -231,7 +231,7 @@ struct OwnerDeskView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(owner.isConnected ? "Listed by the owner server. A listing is not coverage; each is checked when you open it."
                                            : "The built-in list. Nothing has been checked for these.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 4)
                     ForEach(others.filter { company in !savedElsewhere.contains { $0.symbol == company.symbol } }) { company in
                         OwnerDeskRow(item: OwnerDeskItem(company: company, coverage: owner.coverage(company.symbol), readable: nil, savedReadable: false))
@@ -254,14 +254,14 @@ struct OwnerResumeRow: View {
                 Image(systemName: "arrow.uturn.forward").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Continue reading").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                    Text(snapshot.draft.draft.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("Continue reading").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    Text(snapshot.draft.draft.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Text("\(snapshot.draft.company.symbol) · saved privately \(ResearchDate.age(snapshot.savedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 8).accessibilityHidden(true)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -392,7 +392,7 @@ struct OwnerDeskRow: View {
             if draftID != nil {
                 NavigationLink(value: OwnerRoute.company(company.symbol)) {
                     Text("Company & financials")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.accent)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(RowPressStyle())
@@ -410,10 +410,10 @@ struct OwnerDeskRow: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                            Text(company.name).font(.headline).foregroundStyle(Palette.ink)
+                            Text(company.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             if let headline {
-                                Text(headline).font(.subheadline).foregroundStyle(Palette.ink)
+                                Text(headline).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                     .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? 4 : 3)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -423,13 +423,13 @@ struct OwnerDeskRow: View {
                             if let figure {
                                 figureView(figure, alignment: .trailing)
                             } else {
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                                Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.faint)
                                     .padding(.top, 4).accessibilityHidden(true)
                             }
                         }
                     }
                     if typeSize.isAccessibilitySize, let figure { figureView(figure, alignment: .leading) }
-                    Text(status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text(status).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -453,12 +453,12 @@ struct OwnerDeskRow: View {
             FinancialNumberText(text: "\(figure.comparison.signedResult)%", value: Decimal(string: figure.comparison.result),
                                 contextID: "\(figure.context)|\(figure.comparison.id)|result")
                 .font(.system(size: min(figureSize, 44), weight: .light)).foregroundStyle(Palette.ink)
-            Text("\(figure.comparison.current.metricLabel) · YoY").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(figure.comparison.current.metricLabel) · YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
             // The named period is part of the number.
             Text("\(figure.comparison.current.periodType == "year" ? "Year" : "Quarter") to \(ResearchDate.display(figure.comparison.current.periodEnd))")
-                .font(.caption2).foregroundStyle(Palette.muted).monospacedDigit()
+                .font(.kea(.caption2)).foregroundStyle(Palette.muted).monospacedDigit()
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -656,12 +656,12 @@ struct OwnerCompanyPage: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Financials").font(.headline).foregroundStyle(Palette.ink)
-                    Text("Reported annual and quarterly figures").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text("Financials").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text("Reported annual and quarterly figures").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
+                Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.accent)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -719,7 +719,7 @@ struct OwnerCompanyPage: View {
 
     private func loading(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(text).font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
+            Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
             SkeletonCard()
         }
     }
@@ -767,7 +767,7 @@ struct OwnerCompanyPage: View {
         let rows = stored.count + savedNotListed.count
         if rows > 1 || (!hasLead && rows > 0) || list?.hasMore == true {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Versions").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Versions").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .padding(.top, 4).accessibilityAddTraits(.isHeader)
                 ForEach(Array(stored.enumerated()), id: \.element.id) { index, summary in
                     let saved = owner.availableSavedDraft(summary.versionId).flatMap { summary.matches($0, company: company) ? $0 : nil }
@@ -776,8 +776,8 @@ struct OwnerCompanyPage: View {
                     let date = "Generated \(ownerClock(summary.generatedAt))"
                     if summary.isAccessRedacted, saved == nil {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Brief unavailable").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                            Text(date).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                            Text("Brief unavailable").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text(date).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         }
                         .padding(.vertical, 10)
                         .accessibilityElement(children: .combine)
@@ -799,10 +799,10 @@ struct OwnerCompanyPage: View {
                 savedUnavailableRows
                 if list?.hasMore == true {
                     Text("Showing the three newest briefs. Your saved versions are also available.")
-                        .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.top, 8)
                 }
                 Text("Your saves reopen the exact version you read.")
-                    .font(.caption).foregroundStyle(Palette.muted).padding(.top, 8)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.top, 8)
             }
         }
     }
@@ -811,9 +811,9 @@ struct OwnerCompanyPage: View {
     @ViewBuilder private var savedUnavailableRows: some View {
         ForEach(savedHere.filter { owner.availableSavedDraft($0.id) == nil }) { snapshot in
             VStack(alignment: .leading, spacing: 4) {
-                Text("Saved version unavailable").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Saved version unavailable").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text("Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)). Preserved on this device; its text can't be shown now.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 12)
             .accessibilityElement(children: .combine)
@@ -829,7 +829,7 @@ struct OwnerCompanyPage: View {
                 OwnerOriginalLink(title: "Filing index on SEC EDGAR", company: company, prominent: !hasLead)
                 Text("SEC issuer (CIK) \(company.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
-                Text("No SEC issuer identifier is listed for \(company.symbol).").font(.footnote).foregroundStyle(Palette.muted)
+                Text("No SEC issuer identifier is listed for \(company.symbol).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             OwnerInvestorRelationsLink(company: company)
         }
@@ -856,7 +856,7 @@ struct OwnerOriginalLink: View {
 
     var body: some View {
         if fixture != nil {
-            Text("Links are disabled in synthetic fixtures.").font(.footnote).foregroundStyle(Palette.muted)
+            Text("Links are disabled in synthetic fixtures.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else if let url = company.edgarURL, !company.cik.isEmpty {
             SafariLinkButton(title: title, url: url, prominent: prominent)
         }
@@ -888,13 +888,13 @@ struct OwnerVersionRow: View {
     private var label: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                metaLine([detail] + marks).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                metaLine([detail] + marks).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint)
                 .padding(.top, 4).accessibilityHidden(true)
         }
         .padding(.vertical, 12)
@@ -914,8 +914,8 @@ struct OwnerLimitsDisclosure: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() } } label: {
                 HStack(spacing: 8) {
-                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                    Text(title).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
@@ -958,36 +958,36 @@ struct OwnerDraftHero: View {
                 case .interpretation(let claim):
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Possible interpretation · AI-written · not reviewed")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(claim.text).font(.subheadline).foregroundStyle(Palette.ink)
+                        Text(claim.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Text(claim.qualifier).font(.caption).foregroundStyle(Palette.muted)
+                        Text(claim.qualifier).font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 case .sourceStatement(let statement):
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Source statement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        Text("Source statement").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                         OwnerQuotedText(text: statement, font: .subheadline)
                     }
                 case .sourceOverview:
                     if draft.comparisons.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Selected source brief").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                            Text("Selected source brief").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                             Text("\(draft.sources.count) acquired \(draft.sources.count == 1 ? "excerpt" : "excerpts") · source statements only")
-                                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                             Text("Open the brief for quotations, source context and limits.")
-                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
-                metaLine(meta).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                metaLine(meta).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
                     Text(saved?.anchor == nil ? "Read brief" : "Continue reading")
                     Image(systemName: "arrow.right").accessibilityHidden(true)
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             }
             .surface()
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1034,7 +1034,7 @@ struct OwnerLeadFigure: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(comparison.current.metricLabel) · year over year")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(context)|\(comparison.id)|result")
@@ -1047,7 +1047,7 @@ struct OwnerLeadFigure: View {
                 input("Previous", comparison.previous)
             }
             Text("Calculated from two cited figures · \(comparison.current.accountingBasis == "not_applicable" ? "basis not applicable" : comparison.current.accountingBasis) · not reviewed")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -1056,17 +1056,17 @@ struct OwnerLeadFigure: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
             VStack(alignment: .leading, spacing: 1) {
-                Text(role).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                Text(role).font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.ink)
                 // The named period is part of the number.
                 Text("\(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             // Scale stays with the value: 5052 at scale 1,000,000 is not 5,052 dollars.
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
                 Text(figure.value).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text(figure.scaleLabel).font(.caption).foregroundStyle(Palette.muted)
+                Text(figure.scaleLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .fixedSize()
         }
@@ -1107,7 +1107,7 @@ struct OwnerConnectionView: View {
             Section {
                 Text("Research your companies").font(.display(.title2))
                 Text("Read source-backed briefs, ask cited questions and save useful research on this device. These AI-generated briefs are private.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.kea(.subheadline)).foregroundStyle(.secondary)
             }
             Section("Status") {
                 statusRow
@@ -1122,7 +1122,7 @@ struct OwnerConnectionView: View {
             if let warning = owner.rememberedConnectionWarning {
                 Section {
                     Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.subheadline).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     Button("Forget remembered connection", role: .destructive) { owner.forgetRememberedConnection() }
                 }
             }
@@ -1147,7 +1147,7 @@ struct OwnerConnectionView: View {
                 }
             }
             if let entryError {
-                Section { Label(entryError, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+                Section { Label(entryError, systemImage: "exclamationmark.triangle").font(.kea(.subheadline)).foregroundStyle(Palette.caution) }
             }
             if !owner.isConnected && owner.connection != .connecting && stagedImport == nil {
                 Section {
@@ -1166,7 +1166,7 @@ struct OwnerConnectionView: View {
                         .font(.mono(.body, weight: .regular))
                         .accessibilityLabel("Session token")
                     Text(token.isEmpty ? "64 hexadecimal characters." : "\(token.count) of 64 characters\(token.count == 64 && !tokenLooksValid ? " · not hexadecimal" : "").")
-                        .font(.caption).foregroundStyle(tokenLooksValid || token.isEmpty ? Color.secondary : Palette.caution).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(tokenLooksValid || token.isEmpty ? Color.secondary : Palette.caution).monospacedDigit()
                 } header: {
                     Text("Session token")
                 } footer: {
@@ -1185,7 +1185,7 @@ struct OwnerConnectionView: View {
                 Label("Versions you save privately are stored apart from saved research and the reading-data export", systemImage: "archivebox")
                 Label("Your owner session opens unpublished research", systemImage: "lock")
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.kea(.subheadline)).foregroundStyle(.secondary)
         }
         .scrollContentBackground(.hidden)
         .canvasBackground()
@@ -1260,7 +1260,7 @@ struct OwnerConnectionView: View {
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Server origin: " + choice.displayOrigin)
             Text("Connecting sends this private session token to this exact HTTPS origin. Continue only for your intended owner server. System certificate validation stays enabled and redirects are refused.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Connect") {
                 entryError = nil
                 stagedImport = nil
@@ -1349,7 +1349,7 @@ struct OwnerConnectionView: View {
             Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.caution)
             if usesRemoteHTTPS {
                 Text("Check that your research server is online and its computer is awake. If you use a private network, make sure this device and the server are both connected. Then try connecting again below.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.kea(.subheadline)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1376,7 +1376,7 @@ struct OwnerSettingsSection: View {
             .buttonStyle(RowPressStyle())
             .fullScreenCover(item: $start) { OwnerWorkspaceView(start: $0) }
             Toggle(isOn: $showOnToday) {
-                Text("Show on Today and company pages").font(.body).foregroundStyle(Palette.ink)
+                Text("Show on Today and company pages").font(.kea(.body)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // The app accent is ink; a switch needs a color its knob can be seen against.
@@ -1430,7 +1430,7 @@ struct OwnerSavedList: View {
     var body: some View {
         Form {
             if let warning = owner.persistenceWarning {
-                Section { Label(warning, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(Palette.caution) }
+                Section { Label(warning, systemImage: "externaldrive.badge.exclamationmark").font(.kea(.subheadline)).foregroundStyle(Palette.caution) }
             }
             Section {
                 if owner.saved.isEmpty {
@@ -1442,7 +1442,7 @@ struct OwnerSavedList: View {
                             HStack(alignment: .center, spacing: 8) {
                                 details(title: title, snapshot: snapshot)
                                 Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                             }
                             .contentShape(Rectangle())
                         }
@@ -1463,7 +1463,7 @@ struct OwnerSavedList: View {
                 Text("Each is the exact version you saved, with its original source and generation times. Opening one does not refresh it. Up to 20 are kept; nothing is removed automatically.")
             }
             if let failure {
-                Section { Label(failure, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+                Section { Label(failure, systemImage: "exclamationmark.triangle").font(.kea(.subheadline)).foregroundStyle(Palette.caution) }
             }
             if !owner.saved.isEmpty {
                 Section {
@@ -1489,9 +1489,9 @@ struct OwnerSavedList: View {
     private func details(title: String, snapshot: OwnerSavedSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
-            Text("\(snapshot.draft.company.symbol) · private brief · review not verified").font(.caption).foregroundStyle(.secondary)
+            Text("\(snapshot.draft.company.symbol) · private brief · review not verified").font(.kea(.caption)).foregroundStyle(.secondary)
             Text("Saved \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .font(.kea(.caption)).foregroundStyle(.secondary).monospacedDigit()
         }
     }
 
@@ -1558,9 +1558,9 @@ private struct OwnerReturnSection: View {
                 if let warning = ledger.warning { NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution) }
                 if !rows.isEmpty {
                     Text(rows.contains { $0.status == .differentFiling || $0.status == .sameFiling } ? "Since your last read" : "Research ready")
-                        .font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                        .font(.kea(.headline)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                     Text("Compares available briefs with the versions you opened on this device.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { item in
                             let saved = owner.availableSavedDraft(item.summary.versionId)
@@ -1571,14 +1571,14 @@ private struct OwnerReturnSection: View {
                                                                   preferSaved: saved != nil)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("\(item.company.symbol) · \(label(item.status))")
-                                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                         .fixedSize(horizontal: false, vertical: true)
                                     if let title = (saved ?? cached)?.draft.title {
-                                        Text(title).font(.subheadline).foregroundStyle(Palette.ink)
+                                        Text(title).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                             .multilineTextAlignment(.leading).lineLimit(2)
                                     }
                                     Text("AI brief generated \(ownerClock(item.summary.generatedAt))")
-                                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 .padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1591,11 +1591,11 @@ private struct OwnerReturnSection: View {
                     }
                     if additionalCount > 0 {
                         Text("\(additionalCount) more \(additionalCount == 1 ? "company has" : "companies have") stored research in the company list below.")
-                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Text("Private read markers stay on this device when you disconnect. Public reading-data export and reset do not include them.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

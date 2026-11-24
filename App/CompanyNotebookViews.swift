@@ -383,7 +383,7 @@ struct CompanyNotebookView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Notes unavailable").font(.display(.title3)).foregroundStyle(Palette.ink)
                         Text("Notes are kept by exact ticker and SEC issuer number. \(symbol) has no issuer number in this directory, so a note can’t be attached safely.")
-                            .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }.padding(20).frame(maxWidth: .infinity, alignment: .leading).readableWidth()
                 }.canvasBackground().navigationTitle("Notes").navigationBarTitleDisplayMode(.inline)
             }
@@ -424,7 +424,7 @@ private struct CompanyNotesPage: View {
                     .accessibilityIdentifier("notebook.new")
                 if notes.isEmpty {
                     Text("No notes for \(identity.symbol) yet. Write down why you’re watching, the evidence you trust and what would change your mind.")
-                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         Kicker(text: notes.count == 1 ? "1 note" : "\(notes.count) notes")
@@ -439,7 +439,7 @@ private struct CompanyNotesPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Kicker(text: "Same issuer, other tickers")
                         Text("These notes stay with the ticker they were written for.")
-                            .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 6)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.bottom, 6)
                         ForEach(related) { note in
                             Hairline()
                             NavigationLink { NoteDetail(id: note.id, notebook: notebook, sample: sample) } label: { NoteRow(note: note, showsTicker: true) }
@@ -461,7 +461,7 @@ private struct CompanyNotesPage: View {
             HStack(spacing: 8) {
                 TickerChip(symbol: identity.symbol, prominent: true)
                 if store.isFollowing(identity.symbol) {
-                    Text("Following").font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                    Text("Following").font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 }
             }
             Text(company.displayName).font(.display(.title2, weight: .bold)).foregroundStyle(Palette.ink)
@@ -507,7 +507,7 @@ private struct NotebookIndex: View {
                             Button("\(item.identity.symbol) · \(item.name)") { editing = .new(identity: item.identity, name: item.name) }
                         }
                     } label: {
-                        Label("New note for a followed company", systemImage: "square.and.pencil").font(.subheadline.weight(.semibold))
+                        Label("New note for a followed company", systemImage: "square.and.pencil").font(.kea(.subheadline, weight: .semibold))
                     }
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("notebook.index.new")
@@ -517,9 +517,9 @@ private struct NotebookIndex: View {
             Section {
                 if notebook.notebook.notes.isEmpty {
                     Text("No notes yet. Open a company you follow to write a thesis, evidence and open questions.")
-                        .font(.subheadline).foregroundStyle(Palette.muted)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 } else if results.isEmpty {
-                    Text("No notes match “\(query)”.").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text("No notes match “\(query)”.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 }
                 ForEach(results) { note in
                     NavigationLink { NoteDetail(id: note.id, notebook: notebook, sample: sample) } label: { NoteRow(note: note, showsTicker: true) }
@@ -552,7 +552,7 @@ private struct NotebookStatus: View {
                 NoticeView(text: warning, symbol: "externaldrive.badge.exclamationmark", tone: .caution)
             }
             Text("Your notes stay on this device and are never sent anywhere. They’re kept apart from Kea briefs.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -566,13 +566,13 @@ private struct NoteRow: View {
             if showsTicker {
                 HStack(spacing: 6) {
                     TickerChip(symbol: note.identity.symbol)
-                    Text(note.companyName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(note.companyName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
             }
-            Text(note.thesis).font(.body).foregroundStyle(Palette.ink).lineLimit(3).multilineTextAlignment(.leading)
+            Text(note.thesis).font(.kea(.body)).foregroundStyle(Palette.ink).lineLimit(3).multilineTextAlignment(.leading)
             metaLine(["Edited \(note.editedAt.formatted(date: .abbreviated, time: .shortened))",
                       note.evidence.count == 1 ? "1 source" : "\(note.evidence.count) sources"])
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -598,7 +598,7 @@ private struct NoteDetail: View {
         Group {
             if let note = notebook.notebook.note(id) { content(note) }
             else {
-                Text("This note was removed.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("This note was removed.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -619,17 +619,17 @@ private struct NoteDetail: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         TickerChip(symbol: note.identity.symbol, prominent: true)
-                        Text("Your note · not a Kea brief").font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                        Text("Your note · not a Kea brief").font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     }
                     Text(note.companyName).font(.display(.title3, weight: .bold)).foregroundStyle(Palette.ink)
                     Text("SEC issuer \(note.identity.cik)").font(.mono(.caption)).foregroundStyle(Palette.muted)
                     Text("Edited \(note.editedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).accessibilityIdentifier("notebook.editedAt")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).accessibilityIdentifier("notebook.editedAt")
                     if note.editedAt != note.createdAt {
-                        Text("Created \(note.createdAt.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(Palette.muted)
+                        Text("Created \(note.createdAt.formatted(date: .abbreviated, time: .shortened))").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
-                section("Thesis") { Text(note.thesis).font(.body).foregroundStyle(Palette.ink).textSelection(.enabled) }
+                section("Thesis") { Text(note.thesis).font(.kea(.body)).foregroundStyle(Palette.ink).textSelection(.enabled) }
                 section("Evidence") {
                     if note.evidence.isEmpty { empty("No sources linked yet.") }
                     ForEach(note.evidence) { link in SourceLinkRow(link: link) }
@@ -638,13 +638,13 @@ private struct NoteDetail: View {
                 section("Open questions") { bullets(note.questions, empty: "No open questions.") }
                 HStack(spacing: 12) {
                     Button("Edit note") { editing = .edit(note) }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("notebook.edit")
-                    Button("Delete", role: .destructive) { confirmingRemoval = true }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    Button("Delete", role: .destructive) { confirmingRemoval = true }.font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                 }
                 if let company = registeredCompany(note.identity) {
                     Button("Open \(company.symbol) research") {
                         router.push(.companySection(symbol: company.symbol, section: .research))
                     }
-                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                 }
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading).readableWidth()
@@ -660,19 +660,19 @@ private struct NoteDetail: View {
 
     private func section<Body: View>(_ title: String, @ViewBuilder _ body: () -> Body) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text(title).font(.kea(.headline)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             body()
         }
     }
 
-    private func empty(_ text: String) -> some View { Text(text).font(.subheadline).foregroundStyle(Palette.muted) }
+    private func empty(_ text: String) -> some View { Text(text).font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
 
     @ViewBuilder private func bullets(_ lines: [String], empty text: String) -> some View {
         if lines.isEmpty { empty(text) }
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("•").foregroundStyle(Palette.muted).accessibilityHidden(true)
-                Text(line).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.kea(.body)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -687,7 +687,7 @@ private struct SourceLinkRow: View {
             Link(destination: url) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(link.label.isEmpty ? (URLComponents(string: link.url)?.host ?? link.url) : link.label)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus).multilineTextAlignment(.leading)
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus).multilineTextAlignment(.leading)
                     Text(link.url).font(.mono(.caption2)).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
                         .lineLimit(3).truncationMode(.middle)
                 }
@@ -743,7 +743,7 @@ private struct NoteEditor: View {
                                 .font(.mono(.footnote))
                                 .accessibilityIdentifier("notebook.link.url")
                             if let message = draft.problem(for: link)?.message {
-                                Text(message).font(.caption).foregroundStyle(Palette.caution)
+                                Text(message).font(.kea(.caption)).foregroundStyle(Palette.caution)
                             }
                         }
                     }.onDelete { draft.evidence.remove(atOffsets: $0) }
@@ -760,7 +760,7 @@ private struct NoteEditor: View {
                     Section {
                         ForEach(problems.map(\.message), id: \.self) { Text($0).foregroundStyle(Palette.caution) }
                         if saveFailed { Text(notebook.warning ?? "This note couldn’t be saved.").foregroundStyle(Palette.caution) }
-                    }.font(.footnote)
+                    }.font(.kea(.footnote))
                 }
             }
             .navigationTitle(isNew ? "New \(identity.symbol) note" : "Edit \(identity.symbol) note")

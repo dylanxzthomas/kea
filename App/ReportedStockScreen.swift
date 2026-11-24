@@ -64,11 +64,11 @@ struct ReportedStockScreenView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("screen.period")
                 }
-                Text(metric.explanation).font(.footnote).foregroundStyle(Palette.muted)
+                Text(metric.explanation).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if !industryOptions.isEmpty {
                     Button { industryPicker = true } label: {
                         Label(selectedIndustry?.displayName ?? "All industries", systemImage: "line.3.horizontal.decrease")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(Palette.focus)
+                            .font(.kea(.subheadline, weight: .medium)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                     }
                     .buttonStyle(.plain)
@@ -136,20 +136,20 @@ struct ReportedStockScreenView: View {
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) with recent facts · \(receipt.archivedIssuers) in the archive")
         if let selectedIndustry {
-            Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.caption).foregroundStyle(Palette.muted)
+            Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
-            .font(.caption).foregroundStyle(Palette.muted)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted)
         if receipt.consideredIssuers < receipt.archivedIssuers {
             Text("The screen checked the \(receipt.consideredIssuers) most recently archived companies.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         if receipt.results.isEmpty {
             if receipt.criteria != nil {
-                Text("No companies with comparable archived figures meet both filters.").font(.subheadline)
+                Text("No companies with comparable archived figures meet both filters.").font(.kea(.subheadline))
                 Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle())
             } else {
-                Text("No recent filings supplied comparable figures for this screen.").font(.subheadline)
+                Text("No recent filings supplied comparable figures for this screen.").font(.kea(.subheadline))
             }
         }
         ForEach(receipt.results) { row in
@@ -170,15 +170,15 @@ struct ReportedStockScreenView: View {
                 .accessibilityIdentifier("screen.company.\(row.listing.id)")
                 if let growth = row.growthRate, let margin = row.operatingMarginRate {
                     Text("\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin")
-                        .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                        .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                 } else if receipt.metric == .operatingMarginChange, let revenue = row.reportedRevenue,
                           let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
                           let priorIncome = row.priorOperatingIncome {
                     Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
-                        .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                        .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                 }
                 Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         figure("Revenue", row.reportedRevenue, unit: row.unit)
@@ -193,7 +193,7 @@ struct ReportedStockScreenView: View {
                             figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
                         }
                         Text("\(ResearchDate.display(row.periodStart)) to \(ResearchDate.display(row.periodEnd)) · Filed \(ResearchDate.display(row.filedAt))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         if let source = row.filing {
                             CompactSECFilingLink(title: "Original \(row.form)", url: source)
                                 .accessibilityIdentifier("screen.filing.\(row.accession)")
@@ -206,19 +206,19 @@ struct ReportedStockScreenView: View {
                 } label: {
                     Text("Figures and source")
                 }
-                .font(.footnote.weight(.medium))
+                .font(.kea(.footnote, weight: .medium))
             }
         }
         if receipt.results.count < receipt.matched {
             Text("Showing the highest \(receipt.results.count) of \(receipt.matched) ranked companies.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
     private func issuer(_ row: ReportedStockScreenReceipt.Result) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(row.listing.symbol).font(.headline)
-            Text(row.listing.name).font(.subheadline).foregroundStyle(Palette.muted)
+            Text(row.listing.symbol).font(.kea(.headline))
+            Text(row.listing.name).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
         }.fixedSize(horizontal: false, vertical: true)
     }
 
@@ -228,7 +228,7 @@ struct ReportedStockScreenView: View {
                 Text(metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate))
                     .font(.display(.title3, weight: .semibold)).monospacedDigit()
             }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
         }.fixedSize()
     }
 
@@ -244,7 +244,7 @@ struct ReportedStockScreenView: View {
     @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
         if let value {
             Text("\(label) · \(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))")
-                .font(.subheadline).monospacedDigit()
+                .font(.kea(.subheadline)).monospacedDigit()
         }
     }
 
@@ -310,7 +310,7 @@ private struct StockScreenIndustryPicker: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).foregroundStyle(Palette.ink)
-                if let detail { Text(detail).font(.caption).foregroundStyle(Palette.muted) }
+                if let detail { Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted) }
             }
             Spacer()
             if selected { Image(systemName: "checkmark").accessibilityHidden(true) }

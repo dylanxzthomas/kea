@@ -92,7 +92,7 @@ struct AutomatedFilingUpdates: View {
                 switch phase {
                 case .loading:
                     ProgressView("Loading automatic updates…")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .accessibilityAddTraits(.updatesFrequently)
                 case .unavailable:
                     note("Automatic updates aren’t available on this private desk yet.")
@@ -163,10 +163,10 @@ struct AutomatedFilingUpdates: View {
         let scopeClock = issuerScope == nil ? receipt.lastCheckedAt : oldestCheck(issuers)
         if let line = FilingHero.statusLine(state, lastChecked: scopeClock.map(ownerClock)) {
             Label {
-                Text(line).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: state == .quiet ? "checkmark.circle" : "clock")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("updates.automatic.status")
@@ -235,15 +235,15 @@ struct AutomatedFilingUpdates: View {
             if let readable {
                 if let finding = readable.draft.updateFinding {
                     Text(finding)
-                        .font(.subheadline).foregroundStyle(Palette.ink)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Label("AI-generated Kea brief · review not verified", systemImage: "sparkles")
-                    .font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
             } else if hero != .none {
                 Label("Reported figures from the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
-                    .font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
             }
         }
@@ -282,7 +282,7 @@ struct AutomatedFilingUpdates: View {
             note("Revenue · month ended \(ResearchDate.display(report.currentEnd))")
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                Text("\(percent) year over year").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("\(percent) year over year").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -291,7 +291,7 @@ struct AutomatedFilingUpdates: View {
                 }
                 .padding(.top, 6)
             }
-            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+            .font(.kea(.footnote)).foregroundStyle(Palette.ink).tint(Palette.focus)
         }
     }
 
@@ -332,7 +332,7 @@ struct AutomatedFilingUpdates: View {
                     CompactSECFilingLink(title: "Prior period SEC source", url: figure.priorSource)
                 }
             }
-            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+            .font(.kea(.footnote)).foregroundStyle(Palette.ink).tint(Palette.focus)
         }
     }
 
@@ -362,7 +362,7 @@ struct AutomatedFilingUpdates: View {
             note("Quarter ended \(ResearchDate.display(revenue.current.periodEnd)) vs. quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
             VStack(alignment: .leading, spacing: 2) {
                 Text(millions(revenue.current.amountMillions, currency: revenue.currency))
-                    .font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.subheadline, weight: .semibold)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 note("vs. \(millions(revenue.prior.amountMillions, currency: revenue.currency))")
             }
             .accessibilityElement(children: .combine)
@@ -379,7 +379,7 @@ struct AutomatedFilingUpdates: View {
             note("Diluted EPS · \(unit) per share")
             FinancialNumberText(text: "\(current) vs. \(prior) year over year", value: eps.current.amount,
                                 contextID: "\(item.eventId)|release-eps|\(sourceHash)|\(eps.current.end)|\(eps.prior.end)")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if showPeriods {
                 note("Quarter ended \(ResearchDate.display(eps.current.end)) vs. quarter ended \(ResearchDate.display(eps.prior.end))")
@@ -391,9 +391,9 @@ struct AutomatedFilingUpdates: View {
 
     @ViewBuilder private func compactRevenueParts(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item, percent: String) -> some View {
         FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
         Text("revenue year over year · quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
-            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func compactRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
@@ -417,7 +417,7 @@ struct AutomatedFilingUpdates: View {
         VStack(alignment: .leading, spacing: 2) {
             note("\(title) · \(ResearchDate.display(period.start)) – \(ResearchDate.display(period.end))")
             let amount = period.amount.formatted(.number.precision(.fractionLength(0...8)).locale(locale))
-            Text("\(amount) \(currency)").font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text("\(amount) \(currency)").font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
         }
         .padding(.top, 6)
         .accessibilityElement(children: .combine)
@@ -433,10 +433,10 @@ struct AutomatedFilingUpdates: View {
                     Button { router.push(.company(item.symbol), in: .updates) } label: {
                         HStack(spacing: 8) {
                             Text("\(item.symbol) · \(monthly == nil ? item.filingTitle : "Monthly revenue")")
-                                .font(.headline).foregroundStyle(Palette.ink)
+                                .font(.kea(.headline)).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
                                 .foregroundStyle(Palette.muted).accessibilityHidden(true)
                         }
                         .frame(minHeight: 44, alignment: .leading)
@@ -506,12 +506,12 @@ struct AutomatedFilingUpdates: View {
                 }
                 .padding(.top, 8)
             }
-            .font(.footnote).foregroundStyle(Palette.muted).tint(Palette.focus)
+            .font(.kea(.footnote)).foregroundStyle(Palette.muted).tint(Palette.focus)
         }
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(Palette.muted)
+        Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 

@@ -392,7 +392,7 @@ struct CompanyFilingBrowserView: View {
     @ViewBuilder private func loaded(_ index: CompanyFilingIndex) -> some View {
         status(index)
         if let failure = state.failure {
-            Text(failure).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Text(failure).font(.kea(.footnote)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -412,7 +412,7 @@ struct CompanyFilingBrowserView: View {
             } else {
                 if parsed != .empty {
                     Text("\(rows.count) \(rows.count == 1 ? "match" : "matches")\(searchScope)")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("company.filingBrowser.matches")
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -448,14 +448,14 @@ struct CompanyFilingBrowserView: View {
             if elsewhere { Button("Search all types") { category = .all; form = nil } }
             Button("Clear search") { query = "" }
         }
-        .font(.subheadline.weight(.semibold))
+        .font(.kea(.subheadline, weight: .semibold))
         .buttonStyle(.borderless)
     }
 
     private func status(_ index: CompanyFilingIndex) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("\(index.entries.count) checked \(index.entries.count == 1 ? "filing" : "filings") · original SEC documents")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             if let checked = index.monitorCheckedAt { caption("Monitor last checked \(ownerClock(checked))") }
             if let retrieved = index.checkRetrievedAt { caption("SEC check retrieved \(ownerClock(retrieved))") }
             if index.checkHasMore { caption("The check returns the 100 most recent supported filings. Older ones are on the full SEC index.") }
@@ -520,7 +520,7 @@ struct CompanyFilingBrowserView: View {
         return VStack(alignment: .leading, spacing: 0) {
             CompactSECFilingLink(title: entry.title, url: entry.document)
                 .accessibilityLabel("\(entry.title), \(filed)")
-            Text("\(filed) · \(entry.accession)").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("\(filed) · \(entry.accession)").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             CompactSECFilingLink(title: "All documents in this filing", url: entry.index)
@@ -530,7 +530,7 @@ struct CompanyFilingBrowserView: View {
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+        Text(text).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
     }
 
     // MARK: Reads

@@ -30,7 +30,7 @@ struct OwnerFilingCheckSection: View {
                 }
                 if !snapshot.observations.isEmpty {
                     if let summary = summary(snapshot) {
-                        Text(summary).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(summary).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     let shared = sharedClock(snapshot)
@@ -43,14 +43,14 @@ struct OwnerFilingCheckSection: View {
                     // Said once, not under every filing.
                     VStack(alignment: .leading, spacing: 3) {
                         if let shared {
-                            Text(shared).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                            Text(shared).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                         }
                         if snapshot.observations.contains(where: { $0.state == .noNewWithinCheckedWindow }) {
                             Text("This covers the checked SEC filing window. Other company news may still have changed.")
-                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                         Text("See the original filing and any Kea brief based on that disclosure.")
-                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     if let receipt = snapshot.latestReceipt {
                         OwnerLimitsDisclosure(title: "What this check covers",
@@ -67,12 +67,12 @@ struct OwnerFilingCheckSection: View {
             Text("SEC filings").font(.display(.title3)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Text("Find recent SEC filings for your companies. Forms, publication dates and original documents; research briefs stay separate.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if snapshot.phase == .checking {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Checking SEC filings…")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(minHeight: 44)
                 .accessibilityElement(children: .combine)
@@ -148,13 +148,13 @@ struct OwnerFilingCompanyRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(observation.symbols.joined(separator: " · ")).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text(outcome).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(outcome).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             // A first look is explained once for the whole section.
             if observation.state != .firstSnapshot {
-                Text(explanation).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(explanation).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
 
             if !listed.isEmpty {
@@ -167,17 +167,17 @@ struct OwnerFilingCompanyRow: View {
                     Button(showAll ? "Show fewer" : "Show \(min(listed.count, expandedLimit) - limit) more") {
                         withMotion(Motion.disclose, reduceMotion: reduceMotion) { showAll.toggle() }
                     }
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
                 if showAll, listed.count > expandedLimit || record?.hasMore == true {
                     Text(record?.hasMore == true ? "The checked window contains 100 filings. Explore earlier filings in the SEC filing index."
                                                  : "\(listed.count - expandedLimit) more are in the SEC filing index.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             if showsClock, let clock = Self.clock(observation) {
-                Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                Text(clock).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
             // Every result leads to the company or existing research, including an empty first window.
             wayOn
@@ -258,7 +258,7 @@ struct OwnerFilingCompanyRow: View {
                     Text({ if case .draft = route { "Open the \(symbol) brief" } else { "Open \(symbol) research and filings" } }())
                     Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -320,7 +320,7 @@ struct OwnerFilingLinkRow: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Palette.raised, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     Text("Published \(ResearchDate.display(item.publishedAt))\(isNew ? " · new" : "")")
-                        .font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit()
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     if url != nil {
@@ -356,7 +356,7 @@ struct OwnerFilingLinkRow: View {
 
     private var draftLabel: some View {
         Label("Read the brief from this filing", systemImage: "lock.doc")
-            .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
             .multilineTextAlignment(.leading)
             .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())

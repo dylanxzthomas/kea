@@ -275,7 +275,7 @@ struct CashFlowComparisonSection: View {
                 }
                 .pickerStyle(.menu).labelsHidden()
             }
-            .font(.subheadline)
+            .font(.kea(.subheadline))
             if let prior {
                 LabeledContent("Compared with") {
                     Picker("Prior period", selection: Binding(get: { prior.periodEnd }, set: { priorEnd = $0 })) {
@@ -283,20 +283,20 @@ struct CashFlowComparisonSection: View {
                     }
                     .pickerStyle(.menu).labelsHidden()
                 }
-                .font(.subheadline)
+                .font(.kea(.subheadline))
             }
 
             receipt("Current", current, linkTitle: sharedSource ? "Filing for both periods" : "Current period filing")
             if let prior {
                 receipt("Prior", prior, linkTitle: sharedSource ? nil : "Prior period filing")
                 ForEach(notes(current: current, prior: prior), id: \.self) { note in
-                    Text(note).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(note).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(selection.reports.count == 1
                      ? "Only one cash flow report is available here, so there is nothing to compare yet."
                      : "No earlier report matches this period's currency, accounting basis and length.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
 
             Hairline()
@@ -310,7 +310,7 @@ struct CashFlowComparisonSection: View {
                 }
                 Text("Free cash flow is operating cash flow less capital expenditure within each filing.")
             }
-            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -323,14 +323,14 @@ struct CashFlowComparisonSection: View {
     private func receipt(_ role: String, _ report: Report, linkTitle: String?) -> some View {
         let length = CashFlowComparison.duration(report).map { " · \($0.label)" } ?? ""
         return VStack(alignment: .leading, spacing: 2) {
-            Text(role.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(role.uppercased()).font(.kea(.caption2, weight: .semibold)).foregroundStyle(Palette.muted)
             Text("\(ResearchDate.display(report.periodStart)) – \(ResearchDate.display(report.periodEnd))\(length)")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text("\(report.form) · filed \(ResearchDate.display(report.filedAt)) · \(report.unit) · \(report.accountingBasis)")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let retrieved = report.retrievedAt {
-                Text("Retrieved \(ownerClock(retrieved))").font(.caption).foregroundStyle(Palette.muted)
+                Text("Retrieved \(ownerClock(retrieved))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if let linkTitle, let url = CashFlowComparison.source(report) {
                 CompactSECFilingLink(title: linkTitle, url: url)
@@ -352,7 +352,7 @@ struct CashFlowComparisonSection: View {
 
     private func line(_ row: CashFlowComparison.Row, current: Report, prior: Report?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(row.line.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(row.line.label).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             pair(ResearchDate.display(current.periodEnd), value: row.current)
             if let prior {
                 pair(ResearchDate.display(prior.periodEnd), value: row.prior)
@@ -376,10 +376,10 @@ struct CashFlowComparisonSection: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return layout {
-            Text(label).font(.caption).foregroundStyle(Palette.muted)
+            Text(label).font(.kea(.caption)).foregroundStyle(Palette.muted)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Text(text)
-                .font(.subheadline).monospacedDigit()
+                .font(.kea(.subheadline)).monospacedDigit()
                 .foregroundStyle(muted ? Palette.muted : Palette.ink)
                 .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                 .fixedSize(horizontal: false, vertical: true)

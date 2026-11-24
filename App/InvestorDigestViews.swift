@@ -912,31 +912,31 @@ struct InvestorDigestView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
-                    Text(portfolio.name).font(.headline)
+                    Text(portfolio.name).font(.kea(.headline))
                     let symbols = portfolio.symbols.union(portfolio.extraListings.map(\.symbol))
-                    Text(symbols.sorted().joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
+                    Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDate = $0 }),
                            in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
                 if isSample {
-                    Text("Sample digest · fictional events").font(.subheadline.weight(.semibold))
+                    Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
                 } else if let checked = current?.lastCheckedAt {
                     Text("SEC monitor last checked \(ownerClock(checked))")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 if !isSample, let current, failed || current.status != .active || current.checkIsOverdue(at: Date()) {
                     Text("Showing earlier filings. Monitoring coverage may be out of date.")
-                        .font(.footnote).foregroundStyle(Palette.caution)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.caution)
                 }
                 if !isSample, owner.isConnected, failed, current == nil, digest != nil {
-                    Text("SEC filing updates are unavailable.").font(.footnote).foregroundStyle(Palette.caution)
+                    Text("SEC filing updates are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
                 }
                 if let headlineNotice {
-                    Text(headlineNotice).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(headlineNotice).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if !unconfirmedHoldings.isEmpty {
-                    Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let listedScope {
                     if let listed {
@@ -944,7 +944,7 @@ struct InvestorDigestView: View {
                         let missing = listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
                         if !missing.isEmpty {
                             Text("SEC filing lookup unavailable for \(missing.joined(separator: ", ")).")
-                                .font(.footnote).foregroundStyle(Palette.muted)
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                     } else {
                         ProgressView("Checking recent SEC filings for holdings")
@@ -963,42 +963,42 @@ struct InvestorDigestView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
-                        }.font(.footnote)
+                        }.font(.kea(.footnote))
                     }
                 }
                 let playing = speech.isCurrent(speechKey)
                 let onDay = digest?.groups(on: selectedDay) ?? []
                 if !isSample, owner.isConnected {
-                    Toggle("Include stock screen ideas", isOn: $includeScreenIdeas).font(.subheadline.weight(.medium))
+                    Toggle("Include stock screen ideas", isOn: $includeScreenIdeas).font(.kea(.subheadline, weight: .medium))
                     if let screenSession {
                         if screenRead?.session != screenSession {
                             ProgressView("Reading the current stock screen")
                         } else if screenRead?.screen == nil {
-                            Text("The current stock screen couldn’t be read.").font(.caption).foregroundStyle(Palette.muted)
+                            Text("The current stock screen couldn’t be read.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             Button("Try stock screen again") { Task { await readBriefingIdeas(screenSession) } }.buttonStyle(.borderless)
                         } else if briefingIdeas.isEmpty {
-                            Text("No additional rising-revenue companies were available from this screen.").font(.caption).foregroundStyle(Palette.muted)
+                            Text("No additional rising-revenue companies were available from this screen.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         } else {
                             Text("The current screen adds up to two companies outside this list, ranked by reported quarterly revenue growth.")
-                                .font(.caption).foregroundStyle(Palette.muted)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                     }
                 }
                 if !isSample, owner.isConnected {
-                    Toggle("Include upcoming reports", isOn: $includeUpcoming).font(.subheadline.weight(.medium))
+                    Toggle("Include upcoming reports", isOn: $includeUpcoming).font(.kea(.subheadline, weight: .medium))
                         .accessibilityIdentifier("digest.upcoming")
                     if let calendarScope {
                         if calendarScope.companies.isEmpty {
-                            Text("None of these companies has an issuer reporting calendar in Kea yet.").font(.caption).foregroundStyle(Palette.muted)
+                            Text("None of these companies has an issuer reporting calendar in Kea yet.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         } else if calendarRead?.scope != calendarScope {
                             ProgressView("Reading issuer calendars")
                         } else if let block = upcomingBlock {
                             Text(block.reports.isEmpty ? "No verified upcoming dates in the next \(DigestBriefingScript.UpcomingReport.windowDays) days."
                                  : "Adds the next \(block.reports.count == 1 ? "date" : "\(block.reports.count) dates") from the issuers’ own calendars.")
-                                .font(.caption).foregroundStyle(Palette.muted)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                     } else if includeUpcoming && selectedDay != InvestorDigest.day(Date()) {
-                        Text("Upcoming reports are added to today’s briefing only.").font(.caption).foregroundStyle(Palette.muted)
+                        Text("Upcoming reports are added to today’s briefing only.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
                 if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil { listen(onDay) }
@@ -1008,7 +1008,7 @@ struct InvestorDigestView: View {
                 } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty {
                     let groups = digest.groups(on: selectedDay)
                     if groups.isEmpty {
-                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : watched.isEmpty ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.headline)
+                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : watched.isEmpty ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.kea(.headline))
                         if let earlier = digest.earlier(than: selectedDay) {
                             dayButton("Previous update day", earlier)
                         } else if let newest = digest.days.first, newest != selectedDay {
@@ -1024,7 +1024,7 @@ struct InvestorDigestView: View {
                         }
                     } else {
                         Text("\(groups.reduce(0) { $0 + $1.entries.count }) events · \(groups.count) \(groups.count == 1 ? "company" : "companies")")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 9) {
                                 companyLink(group.company)
@@ -1100,13 +1100,13 @@ struct InvestorDigestView: View {
         if let listing = listed?.compactMap(\.listing).first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
            !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
             NavigationLink { SECListingView(listing: listing) } label: {
-                Text(title).font(.headline)
+                Text(title).font(.kea(.headline))
             }.foregroundStyle(Palette.focus)
         } else {
             Button {
                 if portfolio != nil { openHolding?(company.symbol) }
                 else { router.push(.company(company.symbol), in: .updates) }
-            } label: { Text(title).font(.headline) }
+            } label: { Text(title).font(.kea(.headline)) }
                 .foregroundStyle(Palette.focus)
         }
     }
@@ -1201,7 +1201,7 @@ struct InvestorDigestView: View {
                                                                          upcoming: upcomingBlock) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(isSample ? "Fictional sample briefing" : "Listen") · \(script.itemCount) \(script.itemCount == 1 ? "item" : "items") · about \(script.estimatedMinutes) min · on-device voice")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 HStack(spacing: 16) {
                     switch live ? speech.state : .idle {
                     case .speaking:
@@ -1214,33 +1214,33 @@ struct InvestorDigestView: View {
                         Button(live ? "Play again" : "Play briefing") { speech.play(script, key: key) }
                     }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.kea(.subheadline, weight: .semibold))
                 .buttonStyle(.borderless)
-                if let problem = speech.problem { Text(problem).font(.footnote).foregroundStyle(Palette.caution) }
+                if let problem = speech.problem { Text(problem).font(.kea(.footnote)).foregroundStyle(Palette.caution) }
                 DisclosureGroup("Transcript") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(script.segments) { segment in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(segment.text).font(.footnote)
+                                Text(segment.text).font(.kea(.footnote))
                                     .fontWeight(live && speech.currentSegment == segment.id ? .semibold : .regular)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let url = segment.source {
                                     if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
                                     else if segment.id.hasPrefix("upcoming:") { SafariLinkButton(title: "Original issuer schedule", url: url, prominent: false) }
-                                    else { Link("Read issuer update", destination: url).font(.footnote) }
+                                    else { Link("Read issuer update", destination: url).font(.kea(.footnote)) }
                                 }
                             }
                         }
                     }
                     .padding(.top, 6)
                 }
-                .font(.footnote.weight(.semibold))
+                .font(.kea(.footnote, weight: .semibold))
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
-            Text("Nothing to read aloud for this date.").font(.footnote).foregroundStyle(Palette.muted)
+            Text("Nothing to read aloud for this date.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -1255,16 +1255,16 @@ struct InvestorDigestView: View {
     }
 
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
-        Text(row.title).font(.subheadline.weight(.semibold))
-        if let detail = row.detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted) }
+        Text(row.title).font(.kea(.subheadline, weight: .semibold))
+        if let detail = row.detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
         if !isSample, let figures = row.figures {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(figures.lines, id: \.label) { line in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(line.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                        Text("\(line.current) vs \(line.prior)").font(.subheadline).monospacedDigit()
+                        Text(line.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        Text("\(line.current) vs \(line.prior)").font(.kea(.subheadline)).monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
-                        if let change = line.change { Text(change).font(.footnote).monospacedDigit() }
+                        if let change = line.change { Text(change).font(.kea(.footnote)).monospacedDigit() }
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -1277,7 +1277,7 @@ struct InvestorDigestView: View {
             if row.id.hasPrefix("sec:") { CompactSECFilingLink(title: "Original SEC filing", url: url) }
             else { Link("Read issuer update", destination: url) }
         } else if isSample, row.filing == nil {
-            Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.footnote.weight(.semibold))
+            Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.kea(.footnote, weight: .semibold))
         } else if let item = row.filing {
             if let source = row.source { CompactSECFilingLink(title: "Original filing · \(item.form)", url: source) }
             if item.status == .ready, let version = item.versionId {
@@ -1286,7 +1286,7 @@ struct InvestorDigestView: View {
                           || current?.retainedMonthlyItem(now: Date()) == item else { return }
                     let saved = owner.availableSavedDraft(version).map { item.matches($0, issuer: row.company) } ?? false
                     workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved))
-                }.font(.footnote.weight(.semibold))
+                }.font(.kea(.footnote, weight: .semibold))
             }
         }
     }

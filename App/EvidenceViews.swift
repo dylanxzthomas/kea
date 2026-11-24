@@ -65,7 +65,7 @@ struct EvidenceSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Label(brief.isDemo ? "No real source · fictional" : source.ownerLabel, systemImage: brief.isDemo ? "flask" : "doc.text")
-                .font(.footnote).foregroundStyle(brief.isDemo ? Palette.sample : Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(brief.isDemo ? Palette.sample : Palette.muted)
         }
 
         VStack(alignment: .leading, spacing: 12) {
@@ -87,7 +87,7 @@ struct EvidenceSheet: View {
         }
         .surface()
 
-        Text(scopeNote).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        Text(scopeNote).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
 
         let citing = brief.claims(citing: source.id)
         if !citing.isEmpty {
@@ -101,7 +101,7 @@ struct EvidenceSheet: View {
                            let comparison = brief.comparisons.first(where: { $0.id == comparisonID }) {
                             calculationBacklink(comparison, citing: source.id)
                         } else {
-                            Text(item.claim.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            Text(item.claim.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.leading, 12)
@@ -114,17 +114,17 @@ struct EvidenceSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Kicker(text: "Original")
             if brief.isDemo {
-                Text("There is no original document for fictional evidence.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("There is no original document for fictional evidence.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             } else if !linksEnabled {
-                Text("Links in synthetic fixtures are disabled.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("Links in synthetic fixtures are disabled.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             } else if let url = URL(string: source.url), url.scheme == "https" {
                 SafariLinkButton(title: "Open original", url: url)
                     .accessibilityLabel("Open original: \(source.title)")
                 Text("Opens in an in-app browser. Close it to come back to this sheet and your place in the brief.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 Text(source.url).font(.mono(.caption2)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
-                Text("The source link isn't a secure web address, so it isn't opened.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("The source link isn't a secure web address, so it isn't opened.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -137,22 +137,22 @@ struct EvidenceSheet: View {
         let supports = roles.count == 2 ? "Supports both the previous and current figures." : "Supports the \(roles.first ?? "cited") figure."
         return VStack(alignment: .leading, spacing: 4) {
             Text("\(comparison.current.metric): \(comparison.signedResult)% year over year")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
             ForEach([("Previous", comparison.previous), ("Current", comparison.current)], id: \.0) { role, figure in
                 Text("\(role): \(figure.value) \(figure.scaleLabel), \(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
-                    .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                    .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("\(supports) Calculated from the figures, not quoted.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func sourceDate(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Kicker(text: title)
-            Text(ResearchDate.displayWithTime(value)).font(.footnote).monospacedDigit()
+            Text(ResearchDate.displayWithTime(value)).font(.kea(.footnote)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
@@ -220,7 +220,7 @@ struct CompactSECFilingLink: View {
     var body: some View {
         Button { showingSource = true } label: {
             Label(title, systemImage: "arrow.up.right")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())

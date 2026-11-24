@@ -34,9 +34,9 @@ struct SavedView: View {
             Section {
                 NavigationLink { OwnerSavedList() } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Private research").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Private research").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text(owner.saved.count == 1 ? "1 saved brief" : "\(owner.saved.count) saved briefs")
-                            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44, alignment: .leading)
@@ -47,9 +47,9 @@ struct SavedView: View {
 
                 NavigationLink(value: Route.notebook) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Company notes").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Company notes").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text("Your theses and supporting evidence")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44, alignment: .leading)
@@ -76,9 +76,9 @@ struct SavedView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("No public or sample saves").font(.display(.title3)).foregroundStyle(Palette.ink)
                         Text("Bookmark a brief in the public or sample feed to read that version offline.")
-                            .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         Button("Find something to read") { router.today = []; router.show(.today) }
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 18).frame(minHeight: 44)
                             .background(Palette.accent, in: Capsule())
                             .buttonStyle(.plain)
@@ -146,9 +146,9 @@ struct SavedView: View {
                     Text("No saved research matches “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”")
                         .font(.display(.title3)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                     Text("Search covers tickers, company names and saved titles on this device. A private save you can’t open right now matches by ticker or company only.")
-                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Button("Clear search") { query = "" }
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                         .accessibilityIdentifier("saved.search.clear")
                 }
                 .padding(.vertical, 20)
@@ -205,13 +205,13 @@ struct SavedView: View {
         if let removed = store.recentlyRemoved {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Text("Removed “\(removed.brief.title)”").font(.footnote).foregroundStyle(Palette.ink)
+                Text("Removed “\(removed.brief.title)”").font(.kea(.footnote)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     Button("Undo") {
                         withMotion(reduceMotion: reduceMotion) { store.undoRemove() }
                         AccessibilityNotification.Announcement("Restored to Saved").post()
-                    }.font(.footnote.weight(.bold)).frame(minWidth: 44, minHeight: 44)
+                    }.font(.kea(.footnote, weight: .bold)).frame(minWidth: 44, minHeight: 44)
                     Button { store.dismissUndo() } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }
                         .accessibilityLabel("Dismiss removal notice")
                 }
@@ -242,24 +242,24 @@ struct SavedRow: View {
         layout {
             VStack(alignment: .leading, spacing: 5) {
                 metaLine([brief.symbol, brief.companyName, snapshot.savedAt.map { "Saved \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Saved · date not recorded"], emphasizeFirst: true)
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                Text(brief.title).font(.headline).foregroundStyle(Palette.ink)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(brief.title).font(.kea(.headline)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 // FlowLayout sizes children unwrapped; at AX sizes stack them so the date can wrap.
                 let badges = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(FlowLayout(spacing: 10))
                 badges {
                     CoverageBadge(brief: brief)
-                    Text("Published \(ResearchDate.display(brief.publishedAt))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text("Published \(ResearchDate.display(brief.publishedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if hasNewerVersion {
                     Label("Today has a different version", systemImage: "arrow.triangle.branch")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                        .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
                 }
             }
             if !typeSize.isAccessibilitySize {
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 14).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 14).accessibilityHidden(true)
             }
         }
         .padding(.vertical, 14)
@@ -287,20 +287,20 @@ struct PrivateSavedSearchRow: View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Label("Private research · review not verified", systemImage: "lock.fill")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
-                Text(candidate.title ?? "Saved version unavailable").font(.headline)
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
+                Text(candidate.title ?? "Saved version unavailable").font(.kea(.headline))
                     .foregroundStyle(candidate.title == nil ? Palette.muted : Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Text([candidate.symbol, candidate.company].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if let savedAt = candidate.savedAt {
                     Text("Saved \(savedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                 }
             }
             Spacer(minLength: 0)
             if candidate.kind == .privateBrief {
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint)
                     .padding(.top, 14).accessibilityHidden(true)
             }
         }

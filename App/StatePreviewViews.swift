@@ -10,7 +10,7 @@ struct StatePreviewGallery: View {
         List {
             Section {
                 Text("These wrap payloads in `{fixture_description, payload}`. Only the payload is rendered, under the fixture's own description. Accession numbers, dates and text are invented.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
             ForEach(ContractFixture.all) { fixture in
                 switch Result(catching: { try fixture.decode() }) {
@@ -19,7 +19,7 @@ struct StatePreviewGallery: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(fixture.name).font(.mono(.subheadline, weight: .semibold))
                             Text("mode \(envelope.payload.mode.rawValue) · \(envelope.payload.items.count) items · \(envelope.payload.warnings.count) warnings")
-                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                .font(.kea(.caption)).foregroundStyle(.secondary).monospacedDigit()
                             validation(envelope)
                         }
                     }
@@ -34,8 +34,8 @@ struct StatePreviewGallery: View {
 
     @ViewBuilder private func validation(_ envelope: ResearchFixtureEnvelope) -> some View {
         switch Result(catching: { try ResearchFeedValidator.validate(envelope.payload, requestedMode: envelope.payload.mode) }) {
-        case .success: Label("Passes app validation", systemImage: "checkmark.seal").font(.caption2).foregroundStyle(Palette.accent)
-        case .failure(let error): Label(error.localizedDescription, systemImage: "xmark.seal").font(.caption2).foregroundStyle(Palette.caution)
+        case .success: Label("Passes app validation", systemImage: "checkmark.seal").font(.kea(.caption2)).foregroundStyle(Palette.accent)
+        case .failure(let error): Label(error.localizedDescription, systemImage: "xmark.seal").font(.kea(.caption2)).foregroundStyle(Palette.caution)
         }
     }
 }

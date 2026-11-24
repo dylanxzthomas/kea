@@ -284,9 +284,9 @@ struct EarningsCallEntry: View {
             if isSample {
                 Button { reading = true } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Read sample earnings call").font(.subheadline.weight(.semibold))
+                        Text("Read sample earnings call").font(.kea(.subheadline, weight: .semibold))
                         Text("Fictional remarks and analyst Q&A")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 }
@@ -294,9 +294,9 @@ struct EarningsCallEntry: View {
             } else {
                 let periods = IssuerEarningsPeriod.forCompany(company)
                 Text(periods.first?.isFiling == false ? "Browse recent quarters on investor relations." : "Read available financial disclosures in the original filings.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("View earnings documents") { reading = true }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
+                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
             }
         }
         .sheet(isPresented: $reading) {
@@ -332,7 +332,7 @@ private struct EarningsDocumentReader: View {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionHeader(title: "Next earnings call", detail: nextCall.fiscalPeriod)
                             Text(nextCall.date.formatted(date: .abbreviated, time: .shortened) + " local time")
-                                .font(.subheadline).foregroundStyle(Palette.muted)
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             if let source = nextCall.source {
                                 SafariLinkButton(title: "Read the issuer announcement", url: source, prominent: false)
                             }
@@ -354,7 +354,7 @@ private struct EarningsDocumentReader: View {
                             }.pickerStyle(.segmented)
                         }
                         Text("\(period.isFiling ? "Filed" : "Released") \(ResearchDate.display(period.eventDate))")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         if owner.isConnected, let releases, releases.session == owner.sessionID,
                            let report = releases.tsm.first(where: { $0.filedAt == period.eventDate }) {
                             TSMEarningsSummary(report: report, earlier: report.earlierGuidance(in: releases.tsm))
@@ -408,7 +408,7 @@ private struct EarningsDocumentReader: View {
                     .accessibilityIdentifier("earnings.reported.quarter")
                 }
                 Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 reportedPair("Revenue · \(unit)", current: revenue.current.amountMillions, prior: revenue.prior.amountMillions,
                              priorEnd: revenue.prior.periodEnd, digits: 0...4)
                 if let eps = selected.eps {
@@ -435,10 +435,10 @@ private struct EarningsDocumentReader: View {
     private func reportedPair(_ title: String, current: Decimal, prior: Decimal, priorEnd: String, digits: ClosedRange<Int>) -> some View {
         let format = Decimal.FormatStyle.number.precision(.fractionLength(digits)).locale(locale)
         return VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(Palette.muted)
+            Text(title).font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text(current.formatted(format)).font(.display(.title3, weight: .semibold)).monospacedDigit()
             Text("\(prior.formatted(format)) · prior-year quarter ended \(ResearchDate.display(priorEnd))")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -459,7 +459,7 @@ private struct TSMEarningsSummary: View {
                         .monospacedDigit()
                     if let range = earlier?.outlook[measure] {
                         Text("Earlier range \(formatted(range, measure: measure)) · \(placement(value, in: range, measure: measure))")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
             }
@@ -475,10 +475,10 @@ private struct TSMEarningsSummary: View {
                 }
             }
             Text("Margin assumptions use \(number(report.twdPerUSD)) TWD per USD.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             CompactSECFilingLink(title: "Open the original TSMC earnings release", url: report.source)
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
     }
 
     private func number(_ value: Decimal) -> String {
@@ -518,17 +518,17 @@ struct IssuerOutlookSection: View {
             LabeledContent("Revenue", value: "\(revenue) billion \(outlook.currency ?? "reported dollars")")
             if let margin = outlook.grossMargin {
                 LabeledContent("Gross margin", value: range(margin.lowerBound, margin.upperBound) + "%")
-                Text("The issuer gave this range for both GAAP and non-GAAP.").font(.caption).foregroundStyle(Palette.muted)
+                Text("The issuer gave this range for both GAAP and non-GAAP.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if outlook.additionalWeek {
-                Text("Management included an extra reporting week.").font(.caption).foregroundStyle(Palette.muted)
+                Text("Management included an extra reporting week.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if outlook.excludesChinaDataCenterCompute {
-                Text("Management assumed zero Data Center compute revenue from China.").font(.caption).foregroundStyle(Palette.muted)
+                Text("Management assumed zero Data Center compute revenue from China.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             CompactSECFilingLink(title: "Open the original earnings release", url: outlook.exhibit)
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.outlook")
     }
 
@@ -555,11 +555,11 @@ private struct NVIDIAOutlookComparisonSection: View {
                            value: "\(billions(range.lowerBound))–\(billions(range.upperBound)) billion \(units)").monospacedDigit()
             Text(excess == 0 ? "Within management’s range."
                  : "\(billions(abs(excess))) billion \(excess > 0 ? "above" : "below") management’s range.")
-                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
             CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.outlookComparison")
     }
 
@@ -582,11 +582,11 @@ private struct BroadcomGuidanceComparisonSection: View {
             LabeledContent("Guided on \(ResearchDate.display(comparison.guidancePublishedAt))",
                            value: "about " + IssuerEarningsRelease.usd(comparison.guidedMillions, locale: locale)).monospacedDigit()
             Text("\(IssuerEarningsRelease.usd(comparison.differenceMillions, signed: true, locale: locale)) versus management’s approximate point.")
-                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
             CompactSECFilingLink(title: "Open the earlier release with the guidance", url: comparison.guidanceExhibit)
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.guidanceComparison")
     }
 }
@@ -601,16 +601,16 @@ private struct BroadcomOutlookSection: View {
             Hairline()
             SectionHeader(title: "Management outlook", detail: "Q\(guidance.fiscalQuarter) FY\(guidance.fiscalYear) · Issued \(ResearchDate.display(guidance.publishedAt))")
             LabeledContent("Revenue", value: "about " + IssuerEarningsRelease.usd(guidance.approximateRevenueMillions, locale: locale)).monospacedDigit()
-            Text("For the quarter ending \(ResearchDate.display(guidance.targetPeriodEnd)).").font(.caption).foregroundStyle(Palette.muted)
+            Text("For the quarter ending \(ResearchDate.display(guidance.targetPeriodEnd)).").font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let margin = guidance.nonGAAPOperatingMargin {
                 LabeledContent("Non-GAAP operating margin", value: "about \(margin.formatted(.number.precision(.fractionLength(0...3)).locale(locale)))%")
             }
             if IssuerEarningsRelease.expired(guidance, now: .now) {
-                Text("This forecast’s quarter has ended. It’s kept, with its date, for research.").font(.caption).foregroundStyle(Palette.muted)
+                Text("This forecast’s quarter has ended. It’s kept, with its date, for research.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             CompactSECFilingLink(title: "Open the original earnings release", url: guidance.exhibit)
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.broadcomOutlook")
     }
 }
@@ -678,19 +678,19 @@ private struct SampleCallReader: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Fictional sample for \(company.symbol). Kea wrote this example dialogue.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     Picker("Call section", selection: $section) {
                         ForEach(CallPart.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     ForEach(results) { passage in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(passage.role).font(.headline)
-                            Text(passage.text).font(.body).textSelection(.enabled)
+                            Text(passage.role).font(.kea(.headline))
+                            Text(passage.text).font(.kea(.body)).textSelection(.enabled)
                         }
                     }
                     if results.isEmpty {
-                        Text("No matching passages").font(.headline)
+                        Text("No matching passages").font(.kea(.headline))
                         Button("Clear search and filters") { query = ""; section = .all }
                     }
                 }

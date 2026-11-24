@@ -158,7 +158,7 @@ struct SettingsSection<Content: View>: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) { content }
             if let footer {
-                Text(footer).font(.footnote).foregroundStyle(Palette.muted)
+                Text(footer).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
         }
@@ -186,11 +186,11 @@ struct SettingsRow: View {
             }
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
             layout {
-                Text(title).font(.body).foregroundStyle(tint)
+                Text(title).font(.kea(.body)).foregroundStyle(tint)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 if case .value(let value) = trailing {
-                    Text(value).font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text(value).font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -241,7 +241,7 @@ struct SettingsView: View {
                     SettingsSection(title: "Appearance") {
                         TextTabs(options: [(AppAppearance.dark, "Dark"), (.light, "Light"), (.system, "Match system")], selection: appearanceBinding)
                             .accessibilityLabel("Theme")
-                        Text("Dark is the default.").font(.footnote).foregroundStyle(Palette.muted).padding(.top, 8)
+                        Text("Dark is the default.").font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.top, 8)
                     }
                     SettingsSection(title: "Help") {
                         NavigationLink { SupportHelpView() } label: {
@@ -283,9 +283,9 @@ struct SettingsView: View {
                     #endif
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
-                            .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
                         Text("Kea helps you read research. Nothing here is investment advice.")
-                            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 0).padding(.bottom, 40)
@@ -322,8 +322,8 @@ struct SettingsView: View {
         HStack {
             Button(action: close) {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
-                    Text("Back").font(.body)
+                    Image(systemName: "chevron.left").font(.kea(.body, weight: .semibold))
+                    Text("Back").font(.kea(.body))
                 }
                 .foregroundStyle(Palette.ink)
                 .frame(minWidth: 44, minHeight: 44, alignment: .leading)
@@ -396,7 +396,7 @@ struct SettingsView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(Palette.muted)
+        Text(text).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
     }
 
@@ -461,7 +461,7 @@ private struct LocalReadingDataView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(snapshot.brief.title)
                         Text(snapshot.brief.isDemo ? "Fictional sample snapshot" : "Connected research snapshot")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.kea(.caption)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -471,11 +471,11 @@ private struct LocalReadingDataView: View {
                     if let record = store.reads[id] {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(store.currentBrief(id)?.title ?? store.savedSnapshot(id)?.brief.title ?? "Research record")
-                            Text(id).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(id).font(.kea(.caption2)).foregroundStyle(.secondary).textSelection(.enabled)
                             Text("Last opened: \(record.lastOpenedAt.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.kea(.caption)).foregroundStyle(.secondary)
                             Text("Evidence passages opened: \(record.viewedEvidence.count)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.kea(.caption)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -484,11 +484,11 @@ private struct LocalReadingDataView: View {
                 LabeledContent("Mode", value: store.mode?.label ?? "Not chosen")
                 Text(store.server).textSelection(.enabled)
                 Text("The export includes this server address. A connected server may separately retain requests; local reset does not delete its records.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
             Section {
                 Text("Export covers the current readable state shown here. Downloaded feed cache, preserved unreadable recovery files, theme and scene-navigation settings are not exported. Reset also removes the app-owned cache and recovery files. Backups and prior exports are not controlled by this app.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
         }
         .scrollContentBackground(.hidden)
@@ -511,16 +511,16 @@ struct ConnectionView: View {
             Section {
                 Text("Connect a research server").font(.display(.title2))
                 Text("For development. On a simulator, the local address reaches a server on this Mac. A physical iPhone needs a hosted HTTPS address.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.kea(.subheadline)).foregroundStyle(.secondary)
             }
             Section("Server address") {
                 TextField("https://your-research-server.com", text: $address)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .font(.mono(.body, weight: .regular))
-                Text("HTTPS is required except on localhost or 127.0.0.1.").font(.caption).foregroundStyle(.secondary)
+                Text("HTTPS is required except on localhost or 127.0.0.1.").font(.kea(.caption)).foregroundStyle(.secondary)
             }
             if let error {
-                Section { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.caution) }
+                Section { Label(error, systemImage: "exclamationmark.triangle").font(.kea(.subheadline)).foregroundStyle(Palette.caution) }
             }
             Section {
                 Button("Load connected research") {

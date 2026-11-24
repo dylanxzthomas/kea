@@ -178,10 +178,10 @@ struct TodayView: View {
         } else if store.symbols.isEmpty {
             if showOwnerDesk {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Optional feed").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("Optional feed").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     Text("The Private desk above keeps its own companies and saves. This feed uses a separate follow list.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Button("Choose feed companies") { router.companies = []; router.show(.companies) }
                         .buttonStyle(SecondaryButtonStyle())
                 }
@@ -208,7 +208,7 @@ struct TodayView: View {
                 Text("Checking \(store.symbols.count) \(store.symbols.count == 1 ? "company" : "companies")…")
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            .font(.footnote).foregroundStyle(Palette.muted)
+            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             .padding(.top, 12)
             ForEach(0..<4, id: \.self) { _ in SkeletonCard() }
         } else if case .failed(let message) = store.phase, store.items.isEmpty {
@@ -238,7 +238,7 @@ struct TodayView: View {
         } else {
             if store.phase == .loading {
                 Label("Refreshing…", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .padding(.top, 10)
             }
             ForEach(filtered) { brief in
@@ -286,7 +286,7 @@ struct TodayView: View {
     @ViewBuilder private var footer: some View {
         if !store.items.isEmpty {
             Text(store.mode == .demo ? "Pull down to rebuild samples." : "Pull down to refresh. Nothing runs in the background.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
         }
@@ -330,13 +330,13 @@ private struct WatchlistMarketMoves: View {
                         Button { router.push(.company(company.symbol), in: .today) } label: {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(company.displayName) · \(company.symbol)").font(.subheadline.weight(.semibold))
+                                    Text("\(company.displayName) · \(company.symbol)").font(.kea(.subheadline, weight: .semibold))
                                     Text("\(feed) · \(ResearchDate.displayWithTimeZone(trade))")
-                                        .font(.caption).foregroundStyle(Palette.muted)
+                                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                                 }
                                 Spacer(minLength: 8)
                                 Text(change.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
-                                    .font(.headline).monospacedDigit().foregroundStyle(change >= 0 ? Palette.focus : Palette.caution)
+                                    .font(.kea(.headline)).monospacedDigit().foregroundStyle(change >= 0 ? Palette.focus : Palette.caution)
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
@@ -378,9 +378,9 @@ private struct WatchlistGroupHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Hairline().padding(.bottom, 10)
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text(title).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             if let detail {
-                Text(detail).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 10)
@@ -404,21 +404,21 @@ private struct TodayRevenueRow: View {
             Button { router.push(.company(company.symbol)) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(company.displayName).font(.subheadline.weight(.semibold))
+                        Text(company.displayName).font(.kea(.subheadline, weight: .semibold))
                         Spacer()
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                     }
                     if let revenue {
-                        Text(revenue.displayAmount(locale: locale)).font(.headline).monospacedDigit()
+                        Text(revenue.displayAmount(locale: locale)).font(.kea(.headline)).monospacedDigit()
                         if let change = revenue.change {
                             let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                            Text("\(percent) year over year").font(.footnote).monospacedDigit()
+                            Text("\(percent) year over year").font(.kea(.footnote)).monospacedDigit()
                         }
                         Text("\(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     } else if attempted {
-                        Text("Revenue unavailable").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Revenue unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 .foregroundStyle(Palette.ink)
@@ -736,9 +736,9 @@ struct TodayFilingCard: View {
                     .frame(width: 28, height: 28).background(Palette.raised, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     if !compact {
-                        Text(eyebrow).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        Text(eyebrow).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     }
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
                     if let reported {
@@ -753,15 +753,15 @@ struct TodayFilingCard: View {
                             }
                         }
                     }
-                    Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if showsBriefTitle {
                         Text("AI-generated brief · review not verified")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                     if let stale {
-                        Text(stale).font(.caption).foregroundStyle(Palette.caution).monospacedDigit()
+                        Text(stale).font(.kea(.caption)).foregroundStyle(Palette.caution).monospacedDigit()
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -792,7 +792,7 @@ struct TodayFilingCard: View {
         FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
             .font(featured ? .display(.title2, weight: .regular) : .subheadline.weight(.semibold))
             .foregroundStyle(Palette.ink)
-        Text(reported.caption).font(.caption).foregroundStyle(Palette.muted)
+        Text(reported.caption).font(.kea(.caption)).foregroundStyle(Palette.muted)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -829,7 +829,7 @@ struct TodayHeader: View {
             Text("Today").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.subheadline).foregroundStyle(Palette.muted)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
     }
@@ -842,7 +842,7 @@ struct TodaySummary: View {
 
     var body: some View {
         sentence
-            .font(.title3)
+            .font(.kea(.title3))
             .foregroundStyle(Palette.muted)
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -898,7 +898,7 @@ struct SourceNotes: View {
                 Button(expanded ? "Show fewer notes" : "Show \(notes.count - 1) more \(notes.count == 2 ? "note" : "notes")") {
                     withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() }
                 }
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 .frame(minHeight: 44)
             }
         }
@@ -911,12 +911,12 @@ struct PreviousResponseNotes: View {
     let notes: ResearchStore.ResponseNotes
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Notes from previous response").font(.subheadline.weight(.semibold))
+            Text("Notes from previous response").font(.kea(.subheadline, weight: .semibold))
                 .foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             Text("Received \(notes.fetchedAt.formatted(date: .abbreviated, time: .shortened)) · \(notes.requestedSymbols.sorted().joined(separator: ", "))")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("These describe that earlier response, not the latest refresh or the companies' current condition.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             SourceNotes(notes: notes.notes, showAll: true)
         }
         .padding(.vertical, 12)
@@ -936,7 +936,7 @@ struct ConnectedStatusView: View {
                     Text(summary).fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "info.circle").imageScale(.small).accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.semibold))
+                .font(.kea(.footnote, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -947,7 +947,7 @@ struct ConnectedStatusView: View {
             .accessibilityHint("Shows connection details")
             if expanded {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(detail).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Text(URL(string: store.server)?.host ?? store.server).font(.mono(.caption2)).foregroundStyle(Palette.muted)
                 }
                 .transition(Motion.disclosure(reduceMotion: reduceMotion))
@@ -982,7 +982,7 @@ struct RetainedNotice: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             NoticeView(text: text, symbol: retained.reason == .refreshFailed ? "wifi.exclamationmark" : "clock.arrow.circlepath", tone: retained.reason == .refreshFailed ? .caution : .neutral)
             if retained.reason == .refreshFailed {
-                Button("Retry") { store.refresh() }.font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
+                Button("Retry") { store.refresh() }.font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
             }
         }
     }
@@ -1009,10 +1009,10 @@ struct TodayEmptyState: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            Image(systemName: symbol).font(.kea(.title2)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 .padding(.bottom, 2)
             Text(title).font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-            Text(message).font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(message).font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Group {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 10) { buttons }
@@ -1035,7 +1035,7 @@ struct TodayEmptyState: View {
         // not only the text inside it.
         Button(action: primary.action) {
             Text(primary.title)
-                .font(.subheadline.weight(.semibold))
+                .font(.kea(.subheadline, weight: .semibold))
                 .foregroundStyle(Palette.onAccent)
                 .multilineTextAlignment(.leading)
                 .padding(.horizontal, 18)
@@ -1068,7 +1068,7 @@ struct BriefCard: View {
                 Button(action: openCompany) {
                     HStack(spacing: 6) {
                         Text(brief.symbol).font(.mono(.caption, weight: .semibold))
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        Image(systemName: "chevron.right").font(.kea(.caption2, weight: .semibold))
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(Palette.ink)
@@ -1084,17 +1084,17 @@ struct BriefCard: View {
                              ? [brief.symbol, brief.kindLabel, ResearchDate.age(brief.publishedAt)]
                              : [brief.kindLabel, ResearchDate.age(brief.publishedAt)],
                              emphasizeFirst: openCompany == nil)
-                        .font(.caption)
+                        .font(.kea(.caption))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(brief.title)
-                        .font(.headline.weight(isRead ? .medium : .semibold))
+                        .font(.kea(.headline, weight: isRead ? .medium : .semibold))
                         .foregroundStyle(isRead ? Palette.muted : Palette.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(brief.summary)
-                        .font(.subheadline)
+                        .font(.kea(.subheadline))
                         .foregroundStyle(Palette.muted)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)

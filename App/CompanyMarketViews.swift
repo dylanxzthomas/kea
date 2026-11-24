@@ -144,12 +144,12 @@ struct CompanyMarketSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if isSample {
-                Text("Sample chart · fictional USD prices").font(.subheadline.weight(.semibold))
+                Text("Sample chart · fictional USD prices").font(.kea(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                 if case .loaded(let snapshot)? = phase {
                     priceChart(snapshot).id(key)
                     Text("Through \(MarketFormat.instant(SampleMarketSeries.end, range: .day))")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             } else if source == nil {
                 noFeed
@@ -158,7 +158,7 @@ struct CompanyMarketSection: View {
                 case nil:
                     // Compact on purpose: most answers today are "not configured", and a
                     // chart-sized placeholder would collapse when that arrives.
-                    ProgressView("Checking for a price").tint(Palette.accent).foregroundStyle(Palette.muted).font(.footnote)
+                    ProgressView("Checking for a price").tint(Palette.accent).foregroundStyle(Palette.muted).font(.kea(.footnote))
                         .frame(minHeight: 44, alignment: .leading)
                 case .notConfigured?:
                     noFeed
@@ -205,7 +205,7 @@ struct CompanyMarketSection: View {
                 } label: {
                     Label(comparesWithMarket ? "Hide SPY comparison" : "Compare with SPY",
                           systemImage: "chart.line.uptrend.xyaxis")
-                        .font(.footnote.weight(.semibold))
+                        .font(.kea(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.focus)
                         .frame(minHeight: 44)
                 }
@@ -213,10 +213,10 @@ struct CompanyMarketSection: View {
                 .accessibilityIdentifier("company.market.benchmark")
                 if comparesWithMarket, comparison == nil {
                     if receipt == nil {
-                        ProgressView("Loading SPY prices").font(.footnote)
+                        ProgressView("Loading SPY prices").font(.kea(.footnote))
                     } else {
                         Text("No matching SPY prices for this range.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
             }
@@ -267,7 +267,7 @@ struct CompanyMarketSection: View {
             // A compact link, so the unavailable state never pushes the first real fact down.
             Button(action: nextAction.action) {
                 Label(nextAction.title, systemImage: nextAction.symbol)
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -366,7 +366,7 @@ private struct MarketPriceChart: View {
                     chartChange(change, from: first.time, through: last.time)
                 }
             } else {
-                Text("No \(snapshot.range.spoken) chart from this feed.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("No \(snapshot.range.spoken) chart from this feed.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
         .onChange(of: comparison != nil) { _, _ in
@@ -382,7 +382,7 @@ private struct MarketPriceChart: View {
             if let selected {
                 priceText(selected.price, context: "scrub-\(selectedIndex ?? -1)")
                 Text(MarketFormat.point(selected.time, range: snapshot.range))
-                    .font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
             } else if let headline {
                 priceText(headline.amount, context: "current")
                 changeLine(lastPoint: headline.isLastPoint)
@@ -410,10 +410,10 @@ private struct MarketPriceChart: View {
 
     @ViewBuilder private func changeLine(lastPoint: Bool) -> some View {
         if lastPoint {
-            Text("Last chart point · no latest trade from this feed").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Last chart point · no latest trade from this feed").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         } else if (snapshot.change ?? snapshot.changePercent)?.value == 0 {
-            Text("Unchanged vs. previous close").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Unchanged vs. previous close").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         } else if snapshot.change != nil || snapshot.changePercent != nil {
             let parts = [snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) },
@@ -421,15 +421,15 @@ private struct MarketPriceChart: View {
             let down = (snapshot.change ?? snapshot.changePercent)?.value.sign == .minus
             // Always against the previous daily close, whatever chart range is selected.
             // One flowing text, so it wraps as a sentence at large sizes.
-            (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.caption.weight(.semibold))
+            (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.kea(.caption, weight: .semibold))
              + Text(" " + parts.joined(separator: " ")).monospacedDigit()
              + Text(" vs. previous close").foregroundStyle(Palette.muted))
-                .font(.subheadline.weight(.medium))
+                .font(.kea(.subheadline, weight: .medium))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " ")) versus previous close")
         } else {
-            Text("Previous close comparison unavailable").font(.subheadline).foregroundStyle(Palette.muted)
+            Text("Previous close comparison unavailable").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -439,9 +439,9 @@ private struct MarketPriceChart: View {
     private func chartChange(_ change: Decimal, from start: Date, through end: Date) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Chart change \(MarketFormat.percent(change))")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
             Text("\(MarketFormat.point(start, range: snapshot.range)) to \(MarketFormat.point(end, range: snapshot.range))")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("company.market.chartChange")
@@ -486,7 +486,7 @@ private struct MarketPriceChart: View {
                     .annotation(position: .top, spacing: 10,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                         Text(MarketFormat.money(selected.price, currency: snapshot.currency))
-                            .font(.caption.weight(.semibold)).monospacedDigit()
+                            .font(.kea(.caption, weight: .semibold)).monospacedDigit()
                             .foregroundStyle(Palette.ink)
                             .padding(.horizontal, 9).padding(.vertical, 5)
                             .background(Palette.raised, in: Capsule())
@@ -606,9 +606,9 @@ private struct MarketBenchmarkChart: View {
                 }
             }
             Text("Since \(MarketFormat.point(comparison.points[0].time, range: range)) · Through \(MarketFormat.point(point.time, range: range))")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text("SPY tracks the S&P 500. Price changes use matching timestamps and exclude dividends.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -635,7 +635,7 @@ private struct MarketSourceLine: View {
                      snapshot.currency]
             .compactMap { $0 }
         Text(parts.joined(separator: " · "))
-            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("Price source: " + parts.joined(separator: ", "))
     }
@@ -659,7 +659,7 @@ struct MarketRangePicker: View {
             let selected = range == selection
             Button { selection = range } label: {
                 Text(range.rawValue)
-                    .font(.subheadline.weight(selected ? .semibold : .medium))
+                    .font(.kea(.subheadline, weight: selected ? .semibold : .medium))
                     .monospacedDigit()
                     .foregroundStyle(selected ? MarketTint.line : Palette.muted)
                     .padding(.horizontal, 12)
@@ -748,7 +748,7 @@ struct MarketPreviewGallery: View {
         List {
             Section {
                 Text("An invented series under the ticker SAMPLE in currency XXX, run through the real validator and price section. Never a company price.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
             ForEach(MarketSyntheticScenario.allCases) { scenario in
                 NavigationLink(scenario.title) {

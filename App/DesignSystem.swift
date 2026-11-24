@@ -184,7 +184,7 @@ struct Kicker: View {
     var tint: Color = Palette.muted
     var body: some View {
         Text(text)
-            .font(.footnote.weight(.medium))
+            .font(.kea(.footnote, weight: .medium))
             .foregroundStyle(tint)
     }
 }
@@ -203,13 +203,13 @@ struct SectionHeader: View {
                 Spacer(minLength: 8)
                 if let trailing {
                     Button(trailing.label, action: trailing.action)
-                        .font(.subheadline.weight(.medium))
+                        .font(.kea(.subheadline, weight: .medium))
                         .foregroundStyle(Palette.muted)
                         .frame(minHeight: 44)
                 }
             }
             if let kicker { Kicker(text: kicker) }
-            if let detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
+            if let detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -391,7 +391,7 @@ struct Badge: View {
             Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
             Text(text)
         }
-            .font(.caption.weight(.medium))
+            .font(.kea(.caption, weight: .medium))
             .foregroundStyle(tint)
             .lineLimit(1)
             .fixedSize()
@@ -408,7 +408,7 @@ struct SampleTag: View {
             Image(systemName: "flask").imageScale(.small)
             Text(text)
         }
-            .font(.caption.weight(.semibold))
+            .font(.kea(.caption, weight: .semibold))
             .foregroundStyle(Palette.sample)
             .lineLimit(1)
             .fixedSize()
@@ -436,7 +436,7 @@ struct SampleBanner: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "flask").foregroundStyle(Palette.sample).accessibilityHidden(true)
             (Text("Sample. ").fontWeight(.semibold) + Text(text))
-                .font(.footnote).foregroundStyle(Palette.ink)
+                .font(.kea(.footnote)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
@@ -461,7 +461,7 @@ struct SampleModeLabel: View {
                     Text(title).fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "info.circle").imageScale(.small).accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.semibold))
+                .font(.kea(.footnote, weight: .semibold))
                 .foregroundStyle(Palette.sample)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(minHeight: 32)
@@ -474,7 +474,7 @@ struct SampleModeLabel: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint("Explains what is fictional")
             if expanded {
-                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
@@ -493,7 +493,7 @@ struct NoticeView: View {
             Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true).padding(.top, 1)
             Text(text).foregroundStyle(tone == .neutral ? Palette.muted : Palette.ink).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.footnote)
+        .font(.kea(.footnote))
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -512,10 +512,10 @@ struct SectionStatusView: View {
         // The icon sat in a fixed 22 pt column and ran into the title at accessibility sizes; stack it there.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
-            Image(systemName: icon).font(.body).foregroundStyle(Palette.muted).frame(minWidth: 22, alignment: .leading).accessibilityHidden(true)
+            Image(systemName: icon).font(.kea(.body)).foregroundStyle(Palette.muted).frame(minWidth: 22, alignment: .leading).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                Text(message).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(message).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 6)
@@ -536,7 +536,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         // A capsule clips wrapped labels at accessibility sizes; use a rounded rectangle there.
         let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 20 : 25, style: .continuous)
         configuration.label
-            .font(.body.weight(.semibold))
+            .font(.kea(.body, weight: .semibold))
             .foregroundStyle(ink)
             .padding(.horizontal, 20)
             .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
@@ -555,7 +555,7 @@ struct SecondaryButtonStyle: ButtonStyle {
         // Same rule as the primary style: a capsule clips labels that wrap at accessibility sizes.
         let shape = RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 18 : 22, style: .continuous)
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.kea(.subheadline, weight: .semibold))
             .foregroundStyle(Palette.ink)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 16)
@@ -595,7 +595,7 @@ struct FollowButton: View {
                 } else {
                     Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "checkmark" : "plus")
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.kea(.subheadline, weight: .semibold))
                         .padding(.horizontal, 16).frame(minHeight: 36)
                         .foregroundStyle(isFollowing ? Palette.ink : Palette.onAccent)
                         .background(isFollowing ? Palette.raised : Palette.accent, in: Capsule())
@@ -702,7 +702,7 @@ struct EvidenceToken: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(displayLabel).font(.mono(.caption, weight: .semibold))
-                Image(systemName: viewed ? "checkmark" : "arrow.up.right").font(.caption2.weight(.bold))
+                Image(systemName: viewed ? "checkmark" : "arrow.up.right").font(.kea(.caption2, weight: .bold))
             }
             .foregroundStyle(viewed ? Palette.muted : Palette.focus)
             .padding(.horizontal, 9).frame(minWidth: 44, minHeight: 28)
@@ -888,15 +888,15 @@ struct FinancialNumberMotionPreview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Fictional number motion").font(.title2.weight(.semibold))
+                Text("Fictional number motion").font(.kea(.title2, weight: .semibold))
                 Text("Local animation check only. This is never a market quote or company result.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
-                Text(period).font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                Text(period).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 FinancialNumberText(text: text, value: value, contextID: "debug-\(alternateContext)")
                     .font(.system(.largeTitle, weight: .light))
                     .foregroundStyle(Palette.ink)
                     .environment(\.financialNumberReduceMotionOverride, localReduceMotion)
-                Text("Illustrative units").font(.caption).foregroundStyle(Palette.muted)
+                Text("Illustrative units").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 VStack(alignment: .leading, spacing: 12) {
                     Button("Increase by 100.01") { value += Decimal(string: "100.01")! }
                     Button("Decrease by 100.01") { value -= Decimal(string: "100.01")! }
@@ -912,9 +912,9 @@ struct FinancialNumberMotionPreview: View {
                 .buttonStyle(SecondaryButtonStyle())
                 Toggle("Local Reduce Motion", isOn: $localReduceMotion)
                 Text(systemReduceMotion ? "System Reduce Motion is on." : "System Reduce Motion is off.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 Text("Unchanged refreshes: \(redraws). Scroll away and return; the value should not replay.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .padding(20)
         }

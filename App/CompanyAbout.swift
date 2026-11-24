@@ -323,13 +323,13 @@ struct CompanyAboutSection: View {
                 SectionHeader(title: "About")
                 if showsIntro {
                     block("What it does") {
-                        Text(profile.whatItDoes).font(.body).foregroundStyle(Palette.ink)
+                        Text(profile.whatItDoes).font(.kea(.body)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 block("How it makes money") {
                     ForEach(profile.howItMakesMoney, id: \.self) { line in
-                        Text(line).font(.subheadline).foregroundStyle(Palette.ink)
+                        Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     // Sourced quantitative figures stay in the existing reported breakdown.
@@ -342,14 +342,14 @@ struct CompanyAboutSection: View {
                 if !profile.whoPays.isEmpty {
                     block("Who pays") {
                         ForEach(profile.whoPays, id: \.self) { line in
-                            Text(line).font(.subheadline).foregroundStyle(Palette.ink)
+                            Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 if let concentration = profile.customerConcentration, let source = URL(string: concentration.sourceURL) {
                     block("Customer concentration") {
-                        Text(concentration.period).font(.footnote).foregroundStyle(Palette.muted)
+                        Text(concentration.period).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                         ForEach(concentration.facts, id: \.label) { fact($0) }
                         CompactSECFilingLink(title: concentration.sourceTitle, url: source)
@@ -361,23 +361,23 @@ struct CompanyAboutSection: View {
                 }
                 if let background = profile.background, let source = URL(string: background.sourceURL) {
                     block("Brief history") {
-                        Text(background.text).font(.subheadline).foregroundStyle(Palette.ink)
+                        Text(background.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Link(background.sourceTitle, destination: source)
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                     }
                 }
                 // Qualitative and dated, with its own source inline.
                 if let focus = profile.currentFocus, let source = URL(string: focus.sourceURL) {
                     block("Current focus") {
-                        Text(focus.text).font(.subheadline).foregroundStyle(Palette.ink)
+                        Text(focus.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(CompanyAboutProfile.focusDate(focus)).font(.caption).foregroundStyle(Palette.muted)
+                        Text(CompanyAboutProfile.focusDate(focus)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                         Link(destination: source) {
                             Label(focus.report, systemImage: "arrow.up.right")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44, alignment: .leading)
                         }
@@ -390,12 +390,12 @@ struct CompanyAboutSection: View {
                     ForEach(profile.listing, id: \.label) { fact($0) }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(profile.attribution()).font(.caption).foregroundStyle(Palette.muted)
+                    Text(profile.attribution()).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let url = URL(string: profile.filingURL) {
                         Link(destination: url) {
                             Label(profile.report, systemImage: "arrow.up.right")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44, alignment: .leading)
                         }
@@ -410,15 +410,15 @@ struct CompanyAboutSection: View {
 
     private func block<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
             content()
         }
     }
 
     private func fact(_ fact: CompanyAboutProfile.Fact) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(fact.label).font(.caption).foregroundStyle(Palette.muted)
-            Text(fact.value).font(.subheadline).foregroundStyle(Palette.ink)
+            Text(fact.label).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            Text(fact.value).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -438,10 +438,10 @@ private struct CompanyRevenueMixReader: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(company.displayName).font(.headline).foregroundStyle(Palette.ink)
+                    Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
                     if !owner.isConnected {
                         Text("Connect to your private desk to see the revenue breakdown.")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     } else if let result, result.session == owner.sessionID {
                         if let report = period == .annual ? result.annual : result.quarterly {
                             if result.annual != nil && result.quarterly != nil {
@@ -454,7 +454,7 @@ private struct CompanyRevenueMixReader: View {
                             RevenueMixSection(report: report).id(report.accession)
                         } else {
                             Text("Kea couldn’t load the reported revenue breakdown.")
-                                .font(.subheadline).foregroundStyle(Palette.muted)
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
                         }
                     } else {

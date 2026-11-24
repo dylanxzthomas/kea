@@ -113,7 +113,7 @@ struct CompaniesView: View {
 
     private func shortcutButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title).font(.kea(.subheadline, weight: .semibold))
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minHeight: 44)
         }
@@ -124,9 +124,9 @@ struct CompaniesView: View {
 
     private func listHeader(_ title: String, count: Int) -> some View {
         HStack {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             Spacer()
-            Text("\(count)").font(.subheadline).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("\(count)").font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
         }
         .padding(.top, 18).padding(.bottom, 4)
         .accessibilityElement(children: .combine)
@@ -138,11 +138,11 @@ struct CompaniesView: View {
         case .bundled, .loaded:
             EmptyView()
         case .loading:
-            Label("Updating the supported list…", systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(Palette.muted)
+            Label("Updating the supported list…", systemImage: "arrow.triangle.2.circlepath").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         case .failed(let message):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NoticeView(text: "Showing the built-in list. \(message)", symbol: "exclamationmark.triangle", tone: .caution)
-                Button("Retry") { store.loadDirectory() }.font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
+                Button("Retry") { store.loadDirectory() }.font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minWidth: 44, minHeight: 44)
             }
         }
     }
@@ -187,12 +187,12 @@ private struct SECListingSearchSection: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(listing.symbol).font(.headline)
-                                        Text(listing.name).font(.subheadline)
-                                        Text(listing.exchange).font(.caption).foregroundStyle(Palette.muted)
+                                        Text(listing.symbol).font(.kea(.headline))
+                                        Text(listing.name).font(.kea(.subheadline))
+                                        Text(listing.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
                                     }
                                     Spacer()
-                                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -531,7 +531,7 @@ private struct SECListingFinancials: View {
                           ? "Up to \(receipt.annualLimit) fiscal years from SEC Company Facts."
                           : "Up to \(receipt.quarterlyLimit) standalone quarters reported in 10-Q filings.")
             if let time = receipt.financialsRetrievedAt {
-                Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
+                Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if quarterly {
                 Picker("Period", selection: Binding(get: { resolved.period }, set: { save(.init(period: $0, metric: resolved.metric?.id)) })) {
@@ -541,7 +541,7 @@ private struct SECListingFinancials: View {
                 .accessibilityIdentifier("sec.listing.series.period")
             } else {
                 Text("Quarterly figures aren’t available for this company from this private desk; annual figures are shown.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             let available = SECListingSeries.metrics(receipt, period: resolved.period, now: now)
             if let metric = resolved.metric {
@@ -557,7 +557,7 @@ private struct SECListingFinancials: View {
                 if let selected { detail(selected, metric: metric, period: resolved.period) }
                 if resolved.period == .quarterly {
                     Text("Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 DisclosureGroup("All \(points.count) \(resolved.period == .annual ? "fiscal years" : "quarters")") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -565,10 +565,10 @@ private struct SECListingFinancials: View {
                     }
                     .padding(.top, 6)
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.kea(.subheadline, weight: .semibold))
             } else {
                 Text("No comparable \(resolved.period == .annual ? "annual" : "quarterly") figures were found in the checked SEC facts.")
-                    .font(.footnote)
+                    .font(.kea(.footnote))
             }
         }
         .onChange(of: resolved.metric?.id) { _, _ in selectedEnd = nil }
@@ -612,12 +612,12 @@ private struct SECListingFinancials: View {
     private func detail(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric,
                         period: SECListingSeries.Period) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(metric.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(metric.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.display(.title2)).monospacedDigit()
             Text("\(period == .annual ? "Fiscal year" : "Quarter") \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))")
-                .font(.subheadline)
+                .font(.kea(.subheadline))
             Text("\(SECListingSeries.unitText(metric.unit)) · \(metric.accountingBasis) · reported \(point.value)")
-                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                 CompactSECFilingLink(title: "Original \(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
             }
@@ -632,8 +632,8 @@ private struct SECListingFinancials: View {
         VStack(alignment: .leading, spacing: 0) {
         Button { selectedEnd = point.periodEnd } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))").font(.caption).foregroundStyle(Palette.muted)
-                Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.subheadline).monospacedDigit()
+                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.kea(.subheadline)).monospacedDigit()
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
@@ -674,7 +674,7 @@ private struct SECListingStatements: View {
             SectionHeader(title: "Statements", detail: "As filed with the SEC, each report on its own dates.")
             if sheets.isEmpty && flows.isEmpty {
                 Text("As-filed statements aren’t available for this company from this private desk. The figures above are unaffected.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else {
                 let current = choice
                 let kind: Kind = current.kind == .balance ? (sheets.isEmpty ? .cashFlow : .balance) : (flows.isEmpty ? .balance : .cashFlow)
@@ -700,7 +700,7 @@ private struct SECListingStatements: View {
     @ViewBuilder private func balance(_ sheets: SECListingDetailReceipt.ValidatedStatements<OwnerFinancialHistory.BalanceSheets.Balance>, choice: Choice) -> some View {
         if sheets.isEmpty {
             Text("Balance sheets aren’t available for this company. Cash-flow statements are listed under Cash flow.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else {
             periodPicker(annual: !sheets.annual.isEmpty, interim: !sheets.interim.isEmpty, choice: choice)
             let interim = sheets.annual.isEmpty || (choice.interim && !sheets.interim.isEmpty)
@@ -708,7 +708,7 @@ private struct SECListingStatements: View {
             let selected = reports.first { $0.accession + $0.asOf == choice.report } ?? reports[0]
             chips(reports.map { ($0.accession + $0.asOf, ResearchDate.display($0.asOf)) }, selected: selected.accession + selected.asOf, choice: choice)
             VStack(alignment: .leading, spacing: 6) {
-                Text("As of \(ResearchDate.display(selected.asOf))").font(.subheadline.weight(.semibold))
+                Text("As of \(ResearchDate.display(selected.asOf))").font(.kea(.subheadline, weight: .semibold))
                 ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
                     if let raw = selected.values[field.rawValue] { line(field.label, raw: raw, unit: selected.unit) }
                 }
@@ -723,7 +723,7 @@ private struct SECListingStatements: View {
     @ViewBuilder private func cash(_ flows: SECListingDetailReceipt.ValidatedStatements<OwnerFinancialHistory.CashFlowStatements.Report>, choice: Choice) -> some View {
         if flows.isEmpty {
             Text("Cash-flow statements aren’t available for this company. Balance sheets are listed under Balance sheet.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else {
             periodPicker(annual: !flows.annual.isEmpty, interim: !flows.interim.isEmpty, choice: choice)
             let interim = flows.annual.isEmpty || (choice.interim && !flows.interim.isEmpty)
@@ -734,7 +734,7 @@ private struct SECListingStatements: View {
                   selected: key(selected), choice: choice)
             VStack(alignment: .leading, spacing: 6) {
                 Text(SECListingStatementText.period(start: selected.periodStart, end: selected.periodEnd, interim: interim))
-                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
                     if let raw = selected.values[field.rawValue] {
                         line(field.label + (field.isOutlay ? " (outflow)" : ""), raw: raw, unit: selected.unit)
@@ -766,17 +766,17 @@ private struct SECListingStatements: View {
     private func line(_ label: String, raw: String, unit: String) -> some View {
         let amount = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
         return HStack(alignment: .firstTextBaseline) {
-            Text(label).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            Text(label).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Text(amount.map { "\(unit) \($0.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))" } ?? raw)
-                .font(.footnote.weight(.semibold)).monospacedDigit()
+                .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
 
     private func source(form: String, filed: String, basis: String, unit: String, accession: String, url: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(unit) · \(basis) · \(accession)").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("\(unit) · \(basis) · \(accession)").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
             if let link = listing.originalURL(url, accession: accession) {
                 CompactSECFilingLink(title: "Original \(form) · Filed \(ResearchDate.display(filed))", url: link)
             }
@@ -798,7 +798,7 @@ private struct SECListingFollowControl: View {
         let entry = receipt?.entry(for: listing)
         VStack(alignment: .leading, spacing: 4) {
             if owner.listingWatchUnsupported && entry == nil {
-                Text("Following filings isn’t available on this private desk.").font(.caption).foregroundStyle(Palette.muted)
+                Text("Following filings isn’t available on this private desk.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             } else if receipt != nil || owner.listingWatchSupported?.session == owner.sessionID {
                 HStack(spacing: 12) {
                     if entry != nil {
@@ -814,9 +814,9 @@ private struct SECListingFollowControl: View {
                 .accessibilityIdentifier("sec.listing.follow")
                 if let entry {
                     Text(SECListingWatchText.status(entry, clock: ownerClock) + " New filings appear in Updates.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
-                if let problem { Text(problem).font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true) }
+                if let problem { Text(problem).font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true) }
             }
         }
         .confirmationDialog("Follow \(listing.symbol) filings?", isPresented: $confirming, titleVisibility: .visible) {
@@ -877,10 +877,10 @@ private struct SECPeerComparisonSection: View {
             SectionHeader(title: "Compare with another stock", detail: "Annual SEC figures, each company on its own fiscal dates.")
             if let peer {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("\(first.symbol) vs \(peer.symbol)").font(.headline)
-                    Text(peer.exchange).font(.caption).foregroundStyle(Palette.muted)
+                    Text("\(first.symbol) vs \(peer.symbol)").font(.kea(.headline))
+                    Text(peer.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     Spacer()
-                    Button("Change peer") { setPeer(nil) }.font(.subheadline.weight(.semibold))
+                    Button("Change peer") { setPeer(nil) }.font(.kea(.subheadline, weight: .semibold))
                 }
                 comparison(peer)
             } else {
@@ -907,7 +907,7 @@ private struct SECPeerComparisonSection: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported annual figures.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             if let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
                let assignment = industry.receipt.classification, !industry.receipt.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -921,12 +921,12 @@ private struct SECPeerComparisonSection: View {
         } else {
             switch search {
             case .idle, .searching: ProgressView("Searching SEC listings")
-            case .unsupported: Text("SEC listing search is unavailable on this private desk.").font(.footnote)
+            case .unsupported: Text("SEC listing search is unavailable on this private desk.").font(.kea(.footnote))
             case .unavailable:
-                Text("The SEC listing directory couldn’t be read.").font(.footnote)
-                Button("Retry search") { attempt += 1 }.font(.footnote.weight(.semibold))
+                Text("The SEC listing directory couldn’t be read.").font(.kea(.footnote))
+                Button("Retry search") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
             case .found(let listings):
-                if listings.isEmpty { Text("No SEC listings match “\(trimmed)”.").font(.footnote) }
+                if listings.isEmpty { Text("No SEC listings match “\(trimmed)”.").font(.kea(.footnote)) }
                 ForEach(listings) { listing in
                     peerOption(listing)
                 }
@@ -939,9 +939,9 @@ private struct SECPeerComparisonSection: View {
         return VStack(alignment: .leading, spacing: 6) {
             Button { if rejected == nil { setPeer(listing) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(listing.symbol) · \(listing.exchange)").font(.subheadline.weight(.semibold))
-                    Text(listing.name).font(.footnote).foregroundStyle(Palette.ink)
-                    if let rejected { Text(rejected.message).font(.caption).foregroundStyle(Palette.muted) }
+                    Text("\(listing.symbol) · \(listing.exchange)").font(.kea(.subheadline, weight: .semibold))
+                    Text(listing.name).font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                    if let rejected { Text(rejected.message).font(.kea(.caption)).foregroundStyle(Palette.muted) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
@@ -955,14 +955,14 @@ private struct SECPeerComparisonSection: View {
     @ViewBuilder private func comparison(_ peer: SECListing) -> some View {
         switch peerRead {
         case .loading: ProgressView("Reading \(peer.symbol) SEC records")
-        case .missing: Text("This private desk couldn’t confirm \(peer.symbol). Choose another peer.").font(.footnote)
+        case .missing: Text("This private desk couldn’t confirm \(peer.symbol). Choose another peer.").font(.kea(.footnote))
         case .failed:
-            Text("\(peer.symbol)’s SEC records couldn’t be read.").font(.footnote)
-            Button("Retry") { attempt += 1 }.font(.footnote.weight(.semibold))
+            Text("\(peer.symbol)’s SEC records couldn’t be read.").font(.kea(.footnote))
+            Button("Retry") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
         case .loaded(let second):
             if firstReceipt.financialsRetrievedAt == nil || second.financialsRetrievedAt == nil {
                 Text("Annual SEC figures are unavailable for \(firstReceipt.financialsRetrievedAt == nil ? first.symbol : peer.symbol).")
-                    .font(.footnote)
+                    .font(.kea(.footnote))
             } else {
                 let shared = SECPeerComparison.sharedMetrics(firstReceipt, second)
                 coverage(second, shared: shared, peer: peer)
@@ -988,10 +988,10 @@ private struct SECPeerComparisonSection: View {
         let onlyFirst = firstReceipt.annualMetrics.filter { !shared.contains($0.id) }.map(\.label)
         let onlySecond = second.annualMetrics.filter { !shared.contains($0.id) }.map(\.label)
         if shared.isEmpty {
-            Text("\(first.symbol) and \(peer.symbol) have no annual metric in common in the checked SEC facts.").font(.footnote)
+            Text("\(first.symbol) and \(peer.symbol) have no annual metric in common in the checked SEC facts.").font(.kea(.footnote))
         }
-        if !onlyFirst.isEmpty { Text("Only \(first.symbol) reports: \(onlyFirst.joined(separator: ", ")).").font(.caption).foregroundStyle(Palette.muted) }
-        if !onlySecond.isEmpty { Text("Only \(peer.symbol) reports: \(onlySecond.joined(separator: ", ")).").font(.caption).foregroundStyle(Palette.muted) }
+        if !onlyFirst.isEmpty { Text("Only \(first.symbol) reports: \(onlyFirst.joined(separator: ", ")).").font(.kea(.caption)).foregroundStyle(Palette.muted) }
+        if !onlySecond.isEmpty { Text("Only \(peer.symbol) reports: \(onlySecond.joined(separator: ", ")).").font(.kea(.caption)).foregroundStyle(Palette.muted) }
     }
 
     private func value(_ point: OwnerFinancialHistory.Point, _ metric: SECListingDetailReceipt.Metric) -> String {
@@ -1054,9 +1054,9 @@ private struct SECPeerComparisonSection: View {
             side(peer, row.second, b)
             if case .comparable(let difference, let higher) = row.status {
                 let amount = amountText(difference < 0 ? -difference : difference, a)
-                Text(higher.map { "\($0.symbol) higher by \(amount)" } ?? "Equal").font(.footnote.weight(.semibold))
+                Text(higher.map { "\($0.symbol) higher by \(amount)" } ?? "Equal").font(.kea(.footnote, weight: .semibold))
             } else if let reason = SECPeerComparison.explanation(row, first: a, second: b, firstListing: first, secondListing: peer) {
-                Text(reason).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(reason).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
@@ -1068,15 +1068,15 @@ private struct SECPeerComparisonSection: View {
         if let point {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(listing.symbol) · \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
-                    .font(.caption).foregroundStyle(Palette.muted)
-                Text(value(point, metric)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                Text(value(point, metric)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                     CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
                 }
             }
             .accessibilityElement(children: .combine)
         } else {
-            Text("\(listing.symbol) · no fiscal year near this one").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(listing.symbol) · no fiscal year near this one").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -1133,7 +1133,7 @@ private struct SECReportedChangesSection: View {
                     NavigationLink {
                         SECListingStatementView(listing: receipt.listing, filing: filing)
                     } label: {
-                        Label("Open report details", systemImage: "doc.text").font(.footnote.weight(.semibold))
+                        Label("Open report details", systemImage: "doc.text").font(.kea(.footnote, weight: .semibold))
                             .frame(minHeight: 44, alignment: .leading)
                     }
                     .accessibilityIdentifier("sec.listing.report.\(filing.accession)")
@@ -1151,7 +1151,7 @@ private struct SECReportedChangeFigures: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(interval(comparison.periodStart, comparison.periodEnd)) vs \(interval(comparison.previousStart, comparison.previousEnd))")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             ForEach(comparison.metrics) { metric in
                 if let amounts = metric.amounts { metricRow(metric, current: amounts.current, prior: amounts.prior) }
             }
@@ -1179,20 +1179,20 @@ private struct SECReportedChangeFigures: View {
             comparison = "\(direction) \(amount(magnitude, unit: metric.unit))"
         }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(metric.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(metric.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text(amount(current, unit: metric.unit)).font(.headline).monospacedDigit()
+                    Text(amount(current, unit: metric.unit)).font(.kea(.headline)).monospacedDigit()
                     Spacer(minLength: 8)
-                    Text(comparison).font(.footnote.weight(.semibold))
+                    Text(comparison).font(.kea(.footnote, weight: .semibold))
                 }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(amount(current, unit: metric.unit)).font(.headline).monospacedDigit()
-                    Text(comparison).font(.footnote.weight(.semibold))
+                    Text(amount(current, unit: metric.unit)).font(.kea(.headline)).monospacedDigit()
+                    Text(comparison).font(.kea(.footnote, weight: .semibold))
                 }
             }
             Text("Prior year \(amount(prior, unit: metric.unit)) · \(metric.accountingBasis)")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }.accessibilityElement(children: .combine)
     }
 
@@ -1220,7 +1220,7 @@ struct SECListingStatementView: View {
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                 } else if let result, result.session == owner.sessionID {
                     if let source = result.receipt?.comparison {
-                        Text("Current and prior-year figures from this filing.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Current and prior-year figures from this filing.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         SECReportedChangeFigures(listing: listing, comparison: source)
                     } else if result.receipt?.status == .noComparablePeriod {
                         Text("The available SEC data has no comparable prior-year figures for this filing.").foregroundStyle(Palette.muted)
@@ -1233,13 +1233,13 @@ struct SECListingStatementView: View {
                         SectionHeader(title: "Management’s explanation", detail: "Excerpts from this filing’s discussion and analysis.")
                         ForEach(notes) { note in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(note.heading).font(.subheadline.weight(.semibold))
-                                Text(note.quote).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                Text(note.heading).font(.kea(.subheadline, weight: .semibold))
+                                Text(note.quote).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
                     if let checked = result.receipt?.financialsRetrievedAt {
-                        Text("Financials checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
+                        Text("Financials checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 } else {
                     ProgressView("Reading this filing’s figures")
@@ -1287,12 +1287,12 @@ private struct SECListingReader: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("Analyst estimates and firm ratings").font(.headline).multilineTextAlignment(.leading)
+                        Text("Analyst estimates and firm ratings").font(.kea(.headline)).multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                     }
                     Text("Third-party annual projections and dated rating actions, kept apart from the SEC figures on this page.")
-                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -1311,12 +1311,12 @@ private struct SECListingReader: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("Insider transactions").font(.headline).multilineTextAlignment(.leading)
+                        Text("Insider transactions").font(.kea(.headline)).multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                     }
                     Text("Purchases and sales reported on SEC Form 4 by officers, directors and large holders.")
-                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -1345,7 +1345,7 @@ private struct SECListingReader: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(listing.name).font(.display(.title2)).fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 SECListingFollowControl(listing: listing)
@@ -1364,7 +1364,7 @@ private struct SECListingReader: View {
                         PortfolioPositionsView(addingListing: listing, embedded: true)
                     } label: {
                         Label("Add to portfolio", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 40)
                     }
                     .accessibilityIdentifier("sec.listing.addPosition")
                     SECReportedChangesSection(receipt: receipt)
@@ -1380,7 +1380,7 @@ private struct SECListingReader: View {
                         if owner.isConnected { Button("Analysts") { withAnimation { reader.scrollTo(Anchor.analysts, anchor: .top) } } }
                         Button("Filings") { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } }
                     }
-                    .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
+                    .font(.kea(.subheadline, weight: .semibold)).buttonStyle(.borderless)
                     .task(id: CompanyOverviewActivity.key(owner: owner, listing: listing)) {
                         await activity.load(listing: listing, owner: owner)
                     }
@@ -1415,7 +1415,7 @@ private struct SECListingReader: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "About", detail: "From SEC EDGAR company records")
             if let profile, let checked = receipt.filingsRetrievedAt {
-                Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.caption).foregroundStyle(Palette.muted)
+                Text("Checked " + ResearchDate.displayWithTimeZone(checked)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 aboutBlock("Business and revenue model") {
                     if let report = profile.businessReport, let url = listing.originalURL(report.documentUrl, accession: report.accession) {
                         if let passages = receipt.validatedPassages(now: Date()) {
@@ -1425,43 +1425,43 @@ private struct SECListingReader: View {
                             }
                         } else {
                             Text(SECListingAbout.businessGuide(form: report.form))
-                                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         CompactSECFilingLink(title: "Business and revenue model · \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
                     } else {
                         Text("No original 10-K, 20-F or 40-F was found in the checked SEC filings. Recent filings are listed below.")
-                            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 aboutBlock("SEC industry classification") {
                     if let industry = profile.industry {
-                        Text("\(industry.name) · SIC \(industry.code)").font(.subheadline).foregroundStyle(Palette.ink)
+                        Text("\(industry.name) · SIC \(industry.code)").font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("The SEC record has no industry classification for this filer.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 if !profile.formerNames.isEmpty {
                     DisclosureGroup("Former registered names (\(profile.formerNames.count))") {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Names this issuer previously used with the SEC, with the dates EDGAR reports.")
-                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                             ForEach(Array(profile.formerNames.enumerated()), id: \.offset) { _, former in
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(former.name).font(.subheadline)
-                                    Text(SECListingAbout.dates(from: former.from, to: former.to)).font(.caption).foregroundStyle(Palette.muted)
+                                    Text(former.name).font(.kea(.subheadline))
+                                    Text(SECListingAbout.dates(from: former.from, to: former.to)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                                 }
                                 .accessibilityElement(children: .combine)
                             }
                         }
                         .padding(.top, 4)
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.kea(.subheadline, weight: .semibold))
                 }
             } else {
                 Text("SEC company profile unavailable. Explore Financials and Filings below.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1472,9 +1472,9 @@ private struct SECListingReader: View {
                        report: SECListingDetailReceipt.Filing) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("“\(passage.text.trimmingCharacters(in: .whitespacesAndNewlines))\(passage.truncated ? " …" : "")”")
-                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             Text("\(label) · quoted from the \(report.form) filed \(ResearchDate.display(report.filedAt))\(passage.truncated ? " · excerpt clipped" : "")")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
@@ -1483,7 +1483,7 @@ private struct SECListingReader: View {
 
     private func aboutBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
             content()
         }
     }
@@ -1513,13 +1513,13 @@ private struct SECListingReader: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Discounted cash flow").font(.headline)
+                    Text("Discounted cash flow").font(.kea(.headline))
                     Text(reference.map { "Reference: filed cash flow for the year ended \(ResearchDate.display($0.periodEnd)), \($0.unit)" }
                          ?? "No validated annual cash flow; enter your own inputs")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -1530,13 +1530,13 @@ private struct SECListingReader: View {
     @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {
         SectionHeader(title: "Recent SEC filings", detail: "Up to 12 annual, interim and current reports, including amendments.")
         if let time = receipt.filingsRetrievedAt {
-            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.caption).foregroundStyle(Palette.muted)
+            Text("Checked " + ResearchDate.displayWithTimeZone(time)).font(.kea(.caption)).foregroundStyle(Palette.muted)
             if receipt.filings.isEmpty { Text("No filings of these forms were found in the checked submissions.") }
             ForEach(receipt.filings.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }) { filing in
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     VStack(alignment: .leading, spacing: 2) {
                         CompactSECFilingLink(title: "\(filing.form) · Filed \(ResearchDate.display(filing.filedAt))", url: url)
-                        Text(filing.accession).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        Text(filing.accession).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Hairline()
                 }
@@ -1567,12 +1567,12 @@ struct CompanyRow: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text(company.displayName).font(.headline).foregroundStyle(Palette.ink)
+                        Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1836,7 +1836,7 @@ struct CompanyHub: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(option.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text(option.displayName).font(.headline).foregroundStyle(Palette.ink)
+                        Text(option.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1911,11 +1911,11 @@ struct CompanyHub: View {
     private func companyResearchRow(_ title: String, detail: String) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).foregroundStyle(Palette.ink)
-                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                Text(title).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+            Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         .frame(minHeight: 52)
         .contentShape(Rectangle())
@@ -1940,12 +1940,12 @@ struct CompanyHub: View {
         if !isDemo, let profile = CompanyAboutProfile.lookup(company) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(profile.whatItDoes)
-                    .font(.subheadline)
+                    .font(.kea(.subheadline))
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: openAbout) {
                     Label("How it makes money", systemImage: "arrow.down")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.kea(.subheadline, weight: .semibold))
                         .foregroundStyle(Palette.focus)
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
@@ -2021,8 +2021,8 @@ struct CompanyHub: View {
                 Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(width: 28, height: 28).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Text(detail).font(.caption).foregroundStyle(Palette.muted)
+                    Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -2047,7 +2047,7 @@ struct CompanyHub: View {
             } else {
                 SectionHeader(title: "About")
                 Text("Open the original filings to learn about \(company.name).")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 legalName
                 if !researchEmptyOffersFilings { edgarButton }
                 OwnerInvestorRelationsLink(company: company)
@@ -2063,8 +2063,8 @@ struct CompanyHub: View {
     @ViewBuilder private var legalName: some View {
         if company.displayName != company.name {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Registered name").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                Text(company.name).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text("Registered name").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                Text(company.name).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
         }
@@ -2076,17 +2076,17 @@ struct CompanyHub: View {
             SectionHeader(title: "The business")
             if isDemo {
                 let profile = SampleCompanyProfile.shared
-                Text(profile.businessSummary).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text(profile.businessSummary).font(.kea(.body)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout {
                     ForEach(profile.segments) { SegmentFigure(segment: $0) }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Questions to answer").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 6)
+                    Text("Questions to answer").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).padding(.bottom, 6)
                     ForEach(Array(profile.questions.enumerated()), id: \.offset) { i, q in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text("\(i + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 14).accessibilityHidden(true)
-                            Text(q).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            Text(q).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 8)
                         if i < profile.questions.count - 1 { Hairline(inset: 26) }
@@ -2137,7 +2137,7 @@ struct CompanyHub: View {
                 }
                 if limit == nil {
                     Text("Loaded and saved items for \(company.symbol). Not a complete history.")
-                        .font(.caption).foregroundStyle(Palette.muted).padding(.top, 12)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.top, 12)
                 }
             }
         }
@@ -2220,9 +2220,9 @@ struct CompanyHub: View {
         Button { tab = .sources } label: {
             HStack(spacing: 10) {
                 Image(systemName: "square.stack.3d.up").foregroundStyle(Palette.muted).accessibilityHidden(true)
-                Text(coverageSummary).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
+                Text(coverageSummary).font(.kea(.footnote)).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
             }
             .padding(.vertical, 12)
             .overlay(alignment: .top) { Hairline() }
@@ -2284,7 +2284,7 @@ struct CompanyHub: View {
                             if m.id != metrics.last?.id { Hairline() }
                         }
                     }
-                    Text("\(comparison.rawValue). Quarters are never compared with full years.").font(.caption).foregroundStyle(Palette.muted)
+                    Text("\(comparison.rawValue). Quarters are never compared with full years.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 .id(comparison)
                 .transition(.opacity)
@@ -2352,7 +2352,7 @@ struct CompanyHub: View {
     private func coverageRow(_ label: String, _ status: String, mono: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         return layout {
-            Text(label).font(.subheadline).foregroundStyle(Palette.ink)
+            Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             Text(status).font(mono ? .mono(.footnote) : .footnote).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
@@ -2402,7 +2402,7 @@ private struct CompanyRecentFilings<Fallback: View>: View {
                 if item.id != filings.items.last?.id { Hairline() }
             }
             Text("Monitor last checked \(ownerClock(filings.checkedAt))")
-                .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("company.recentFilings")
@@ -2416,7 +2416,7 @@ private struct CompanyRecentFilings<Fallback: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 CompactSECFilingLink(title: title, url: url)
                     .accessibilityLabel("\(title), \(filed)")
-                Text(filed).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                Text(filed).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 8)
                     .accessibilityHidden(true)
@@ -2455,8 +2455,8 @@ struct SegmentFigure: View {
                 }
             }
             .frame(height: 3)
-            Text(segment.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-            Text(segment.description).font(.caption).foregroundStyle(Palette.muted)
+            Text(segment.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(segment.description).font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface(padding: 14)
@@ -2472,7 +2472,7 @@ struct HeadlineFigure: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(metric.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 // Grows with Dynamic Type up to a cap and wraps rather than shrinking the figure.
@@ -2483,10 +2483,10 @@ struct HeadlineFigure: View {
                 VStack(alignment: .leading, spacing: 2) {
                     FinancialNumberText(text: changeText, value: metric.isPercent ? metric.pointChange : metric.change, contextID: "\(numberContext)|change")
                         .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text("vs \(metric.priorPeriod)").font(.caption).foregroundStyle(Palette.muted)
+                    Text("vs \(metric.priorPeriod)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
-            Text("\(metric.currentPeriod) · \(metric.basis)").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(metric.currentPeriod) · \(metric.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -2522,7 +2522,7 @@ struct MetricTableHeader: View {
                 Text("Change").frame(width: MetricRow.column, alignment: .trailing)
                 Color.clear.frame(width: 10)
             }
-            .font(.caption).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) { Hairline() }
             .accessibilityHidden(true)
@@ -2539,7 +2539,7 @@ struct MetricRow: View {
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(metric.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(metric.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     Text("\(metric.currentPeriod): \(display(metric.current))").foregroundStyle(Palette.ink)
                     Text("\(metric.priorPeriod): \(display(metric.prior))").foregroundStyle(Palette.muted)
                     Text("Change \(changeText)").foregroundStyle(Palette.ink)
@@ -2547,12 +2547,12 @@ struct MetricRow: View {
                 .font(.mono(.subheadline))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(metric.name).font(.subheadline).foregroundStyle(Palette.ink)
+                    Text(metric.name).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     cell(display(metric.current), Palette.ink, .semibold, value: metric.current, role: "current")
                     cell(display(metric.prior), Palette.muted, .regular, value: metric.prior, role: "prior")
                     cell(changeText, Palette.ink, .semibold, value: metric.isPercent ? metric.pointChange : metric.change, role: "change")
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.faint)
+                    Image(systemName: "chevron.right").font(.kea(.caption2, weight: .semibold)).foregroundStyle(Palette.faint)
                         .frame(width: 10).accessibilityHidden(true)
                 }
             }
@@ -2598,7 +2598,7 @@ struct MetricSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HeadlineFigure(metric: metric).accessibilityRemoveTraits(.isButton)
                     SampleBanner(text: "Fictional metric from an imaginary company. It shows how a verified figure will carry its period, unit, basis and calculation.")
-                    Text(metric.definition).font(.body).foregroundStyle(Palette.ink)
+                    Text(metric.definition).font(.kea(.body)).foregroundStyle(Palette.ink)
                     VStack(spacing: 0) {
                         row("Period", "\(metric.currentPeriod) vs \(metric.priorPeriod)")
                         row("Comparison", comparison.rawValue)
@@ -2624,14 +2624,14 @@ struct MetricSheet: View {
         ViewThatFits(in: .horizontal) {
             if !typeSize.isAccessibilitySize {
                 HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text(label).font(.subheadline).foregroundStyle(Palette.muted).frame(width: 110, alignment: .leading)
-                    Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted).frame(width: 110, alignment: .leading)
+                    Text(value).font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.subheadline).foregroundStyle(Palette.muted)
-                Text(value).font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                Text(value).font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2651,15 +2651,15 @@ struct AggregatedReadings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityAddTraits(.isHeader)
+            Label(title, systemImage: symbol).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(tint).accessibilityAddTraits(.isHeader)
             if items.isEmpty {
-                Text("None supported in loaded items.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("None supported in loaded items.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button { router.push(store.currentBrief(item.0.id) != nil ? .brief(item.0.id) : .savedBrief(item.0.id)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.1.text).font(.subheadline).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Text("\(item.0.title) · \(item.1.evidenceIds.map(item.0.evidenceLabel).joined(separator: ", "))").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                        Text(item.1.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Text("\(item.0.title) · \(item.1.evidenceIds.map(item.0.evidenceLabel).joined(separator: ", "))").font(.kea(.caption)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) { Rectangle().fill(Palette.hairline).frame(width: 2) }
@@ -2687,8 +2687,8 @@ struct CompactBriefRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 metaLine([brief.kindLabel, ResearchDate.age(brief.publishedAt)] + (isRead ? ["Read"] : []))
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                Text(brief.title).font(.headline.weight(isRead ? .medium : .semibold))
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(brief.title).font(.kea(.headline, weight: isRead ? .medium : .semibold))
                     .foregroundStyle(isRead ? Palette.muted : Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 FlowLayout(spacing: 10) {
@@ -2697,7 +2697,7 @@ struct CompactBriefRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 22).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 22).accessibilityHidden(true)
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
@@ -3443,7 +3443,7 @@ private struct CompanyComparisonDesk: View {
                         if !demo && !owner.isConnected {
                             IncludedSECSourceLabel()
                             Text("\(companies.count) listed stocks are available to compare without connecting.")
-                                .font(.footnote).foregroundStyle(Palette.muted)
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         Picker("Reporting period", selection: Binding(get: { period }, set: { next in
                             if let screen = selectedScreen, screen.criteria.period != next { select(.preset(.all)) }
@@ -3460,11 +3460,11 @@ private struct CompanyComparisonDesk: View {
                             } label: {
                                 Label("Compare \(symbol) with another listed stock", systemImage: "chart.line.uptrend.xyaxis")
                             }
-                            .font(.subheadline.weight(.semibold))
+                            .font(.kea(.subheadline, weight: .semibold))
                             .accessibilityIdentifier("comparison.listedPeer")
                         }
                         HStack {
-                            Text("Screener").font(.headline)
+                            Text("Screener").font(.kea(.headline))
                             Spacer()
                             Picker("Filter", selection: Binding(get: { filter }, set: select)) {
                                 ForEach(ComparisonFilter.allCases, id: \.self) { preset in
@@ -3489,13 +3489,13 @@ private struct CompanyComparisonDesk: View {
                                     editingScreen = true
                                 }
                             }
-                        }.font(.subheadline.weight(.semibold))
+                        }.font(.kea(.subheadline, weight: .semibold))
                         let resolution = scopeResolution
                         let visible = screenedCompanies(in: resolution)
                         scopeNotes(resolution)
                         if !demo && !currentReportsFinished { ProgressView("Reading filings…") }
                         if visible.isEmpty && !resolution.companies.isEmpty && (currentReportsFinished || demo) {
-                            Text("No companies with available figures meet this filter.").font(.subheadline)
+                            Text("No companies with available figures meet this filter.").font(.kea(.subheadline))
                             if filter != .preset(.all) { Button("Show all companies") { select(.preset(.all)) } }
                         }
                         ForEach(visible) { company in
@@ -3573,7 +3573,7 @@ private struct CompanyComparisonDesk: View {
     @ViewBuilder private var savedComparisons: some View {
         if !groups.isEmpty || canSaveGroup {
             HStack(alignment: .firstTextBaseline) {
-                Text("Saved comparisons").font(.subheadline)
+                Text("Saved comparisons").font(.kea(.subheadline))
                 Spacer(minLength: 8)
                 Menu {
                     ForEach(groups) { group in
@@ -3588,7 +3588,7 @@ private struct CompanyComparisonDesk: View {
                     }
                     if !groups.isEmpty { Button("Rename or remove…") { managingGroups = true } }
                 } label: {
-                    Text(groups.isEmpty ? "Save" : "\(groups.count) saved").font(.subheadline.weight(.semibold))
+                    Text(groups.isEmpty ? "Save" : "\(groups.count) saved").font(.kea(.subheadline, weight: .semibold))
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("comparison.saved")
@@ -3597,10 +3597,10 @@ private struct CompanyComparisonDesk: View {
         }
         if let reopened, reopened.tickers == selections, let group = groups.first(where: { $0.id == reopened.id }) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Opened \(group.name)").font(.footnote.weight(.semibold))
+                Text("Opened \(group.name)").font(.kea(.footnote, weight: .semibold))
                 ForEach(reopened.unavailable, id: \.self) { listing in
                     Text("\(listing.symbol) is currently unavailable for this saved comparison.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -3644,9 +3644,9 @@ private struct CompanyComparisonDesk: View {
             List {
                 ForEach(groups) { group in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(group.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(group.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         Text("\(group.period.rawValue) · \(group.listings.map(\.symbol).joined(separator: ", "))")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         HStack(spacing: 20) {
                             Button("Open") { managingGroups = false; reopen(group) }
                             Button("Rename") {
@@ -3658,7 +3658,7 @@ private struct CompanyComparisonDesk: View {
                                 if let data = SavedComparisonLibrary.encode(SavedComparisonLibrary.remove(group.id, from: groups)) { groupData = data }
                             }
                         }
-                        .buttonStyle(.borderless).font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless).font(.kea(.footnote, weight: .semibold))
                     }
                     .padding(.vertical, 4)
                 }
@@ -3681,10 +3681,10 @@ private struct CompanyComparisonDesk: View {
     @ViewBuilder private var scopeControl: some View {
         if demo {
             Text("Following and portfolio scopes use your own companies, so the sample lists every fictional company.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         } else {
             HStack(alignment: .firstTextBaseline) {
-                Text("Companies").font(.subheadline)
+                Text("Companies").font(.kea(.subheadline))
                 Spacer(minLength: 8)
                 Picker("Companies", selection: $scopeRaw) {
                     Text("All covered").tag(ScreenerScope.all.stored)
@@ -3706,17 +3706,17 @@ private struct CompanyComparisonDesk: View {
 
     @ViewBuilder private func scopeNotes(_ resolution: ScreenerScopeResolution) -> some View {
         if let note = resolution.outsideNote {
-            Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         if let message = resolution.emptyMessage {
-            Text(message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(message).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
             if scope != .all { Button("Show all covered companies") { scopeRaw = ScreenerScope.all.stored } }
         }
         if !demo, currentReportsFinished {
             let missing = resolution.companies.filter { figures($0.symbol) == nil }.count
             if missing > 0, scope != .all {
                 Text("\(missing) in this scope \(missing == 1 ? "has" : "have") no reported \(period.rawValue.lowercased()) figures to screen.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -3728,7 +3728,7 @@ private struct CompanyComparisonDesk: View {
                     TextField("Name", text: $screenDraft.name)
                         .textInputAutocapitalization(.sentences)
                     if screenDraft.hasDuplicateName(in: screens) {
-                        Text("A saved screen already uses this name.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("A saved screen already uses this name.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 Picker("Reporting period", selection: $screenDraft.criteria.period) {
@@ -3781,25 +3781,25 @@ private struct CompanyComparisonDesk: View {
         let chosen = selections.contains(company.symbol)
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(company.symbol).font(.headline)
-                Text(company.displayName).font(.footnote).foregroundStyle(Palette.muted)
+                Text(company.symbol).font(.kea(.headline))
+                Text(company.displayName).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let data {
                     Text("\(formatPercent(data.growth)) revenue growth YoY · \(demo ? data.period : ResearchDate.display(data.period))")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if filterReadsCash {
                         Text(data.cash.ratio.map { "\(formatPercent($0)) free cash flow margin\(demo ? " · fictional" : "")" }
                              ?? "Free cash flow margin unavailable")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 } else if finished {
-                    Text("No reported revenue for this period").font(.caption).foregroundStyle(Palette.muted)
+                    Text("No reported revenue for this period").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
             Spacer()
             Button(chosen ? "Remove" : "Compare") {
                 if chosen { selections.removeAll { $0 == company.symbol } }
                 else { selections.append(company.symbol) }
-            }.font(.footnote.weight(.semibold))
+            }.font(.kea(.footnote, weight: .semibold))
                 .disabled(!chosen && (selections.count >= comparisonLimit || data == nil))
                 .accessibilityLabel("\(chosen ? "Remove" : "Compare") \(company.symbol)")
         }.frame(minHeight: 48)
@@ -3816,7 +3816,7 @@ private struct CompanyComparisonDesk: View {
 
     private var comparisonTable: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.headline)
+            Text(selections.count == 1 ? "Choose one more company to compare" : "Comparison").font(.kea(.headline))
             if selections.count == 1, let ticker = selections.first, chipPeers.contains(ticker) {
                 let supported = Set(companies.map(\.symbol))
                 let peers = chipPeers.filter { $0 != ticker && supported.contains($0) && figures($0) != nil }
@@ -3834,15 +3834,15 @@ private struct CompanyComparisonDesk: View {
                 .buttonStyle(SecondaryButtonStyle())
             }
             if selections.count == comparisonLimit {
-                Text("\(comparisonLimit) companies selected").font(.footnote).foregroundStyle(Palette.muted)
+                Text("\(comparisonLimit) companies selected").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                     GridRow {
-                        Text("Company").font(.caption)
+                        Text("Company").font(.kea(.caption))
                         ForEach(selections, id: \.self) { ticker in
                             Button { selections.removeAll { $0 == ticker } } label: {
-                                Label(ticker, systemImage: "xmark").font(.subheadline.weight(.semibold))
+                                Label(ticker, systemImage: "xmark").font(.kea(.subheadline, weight: .semibold))
                             }.accessibilityLabel("Remove \(ticker) from comparison")
                         }
                     }
@@ -3870,13 +3870,13 @@ private struct CompanyComparisonDesk: View {
                     valueRow("Basis") { $0.basis }
                     if !samplePreview {
                         GridRow {
-                            Text("Details").font(.caption)
+                            Text("Details").font(.kea(.caption))
                             ForEach(selections, id: \.self) { ticker in Button("Financials") { openFinancials(ticker, period) } }
                         }
                     }
                     if !demo {
                         GridRow {
-                            Text("Source").font(.caption)
+                            Text("Source").font(.kea(.caption))
                             ForEach(selections, id: \.self) { ticker in
                                 if let url = figures(ticker)?.filing {
                                     CompactSECFilingLink(title: "Filing", url: url)
@@ -3886,7 +3886,7 @@ private struct CompanyComparisonDesk: View {
                             }
                         }
                         GridRow {
-                            Text("EPS filings").font(.caption)
+                            Text("EPS filings").font(.kea(.caption))
                             ForEach(selections, id: \.self) { ticker in
                                 let data = figures(ticker)
                                 if case .success(let eps) = data?.eps {
@@ -3901,7 +3901,7 @@ private struct CompanyComparisonDesk: View {
                             }
                         }
                         GridRow {
-                            Text("Cash flow source").font(.caption)
+                            Text("Cash flow source").font(.kea(.caption))
                             ForEach(selections, id: \.self) { ticker in
                                 let data = figures(ticker)
                                 if let url = data?.cash.margin?.source {
@@ -3911,7 +3911,7 @@ private struct CompanyComparisonDesk: View {
                             }
                         }
                     }
-                }.font(.subheadline).padding(.vertical, 4)
+                }.font(.kea(.subheadline)).padding(.vertical, 4)
             }
             cashNotes
             epsNotes
@@ -3932,7 +3932,7 @@ private struct CompanyComparisonDesk: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("The change uses the same company's diluted EPS series for a comparable period one year earlier.")
                 ForEach(notes, id: \.self) { Text($0) }
-            }.font(.footnote).foregroundStyle(Palette.muted)
+            }.font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -3943,13 +3943,13 @@ private struct CompanyComparisonDesk: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Free cash flow margin is operating cash flow less capital expenditure, divided by revenue, all from the same filing, period, currency and basis.")
                 ForEach(notes, id: \.self) { Text($0) }
-            }.font(.footnote).foregroundStyle(Palette.muted)
+            }.font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
     private func valueRow(_ title: String, value: @escaping (ComparisonFigures) -> String) -> some View {
         GridRow {
-            Text(title).font(.caption).foregroundStyle(Palette.muted)
+            Text(title).font(.kea(.caption)).foregroundStyle(Palette.muted)
             ForEach(selections, id: \.self) { ticker in
                 Text(figures(ticker).map(value) ?? "—").monospacedDigit()
             }
@@ -4106,9 +4106,9 @@ private struct QuarterlyGrowthComparison: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Quarterly revenue growth").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Quarterly revenue growth").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
             Text("Each company's standalone fiscal quarter against the same quarter a year earlier, from its own SEC filings. Quarter ends differ by company; gaps are quarters without a comparable figure.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             let plotted = Self.plotted(rows)
             if !plotted.isEmpty && !typeSize.isAccessibilitySize { chart(plotted) }
             ForEach(rows) { row in companyLine(row) }
@@ -4180,11 +4180,11 @@ private struct QuarterlyGrowthComparison: View {
     @ViewBuilder private func companyLine(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(row.ticker).font(.subheadline.weight(.semibold))
-                if let growth = row.growth { Text("\(growth.currency) · \(growth.basis)").font(.caption).foregroundStyle(Palette.muted) }
+                Text(row.ticker).font(.kea(.subheadline, weight: .semibold))
+                if let growth = row.growth { Text("\(growth.currency) · \(growth.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted) }
             }
             if let growth = row.growth {
-                Text(trendText(growth)).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                Text(trendText(growth)).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(growth.points.reversed()) { point in
@@ -4198,7 +4198,7 @@ private struct QuarterlyGrowthComparison: View {
                 }
             } else {
                 Text(loading ? "Reading filings…" : "No comparable standalone quarters in the loaded filings.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
         .padding(.vertical, 4)
@@ -4220,13 +4220,13 @@ private struct QuarterlyGrowthComparison: View {
             "\(growth.currency) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
         }
         return VStack(alignment: .leading, spacing: 6) {
-            Text("\(ticker) · quarter ended \(ResearchDate.display(point.end))").font(.subheadline.weight(.semibold))
+            Text("\(ticker) · quarter ended \(ResearchDate.display(point.end))").font(.kea(.subheadline, weight: .semibold))
             Text("\(ResearchDate.display(point.start)) to \(ResearchDate.display(point.end)): \(amount(point.revenue))")
-                .font(.footnote).monospacedDigit()
+                .font(.kea(.footnote)).monospacedDigit()
             Text("\(ResearchDate.display(point.priorStart)) to \(ResearchDate.display(point.priorEnd)): \(amount(point.priorRevenue))")
-                .font(.footnote).monospacedDigit()
+                .font(.kea(.footnote)).monospacedDigit()
             Text("\(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year · \(growth.basis)")
-                .font(.footnote.weight(.semibold)).monospacedDigit()
+                .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
             if point.filing == point.priorFiling {
                 CompactSECFilingLink(title: "Original filing (both quarters)", url: point.filing)
             } else {
@@ -4275,7 +4275,7 @@ struct CompanyInsiderTransactionsView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(company.displayName).font(.headline)
+                        Text(company.displayName).font(.kea(.headline))
                         if !owner.isConnected {
                             SectionStatusView(status: .unavailable, title: "Insider transactions",
                                               message: "Connect your private desk to read SEC ownership filings for this company.")
@@ -4334,10 +4334,10 @@ struct SECInsiderTransactionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(listing.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.subheadline).foregroundStyle(Palette.muted)
+                Text(listing.name).font(.kea(.headline)).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 Text("Company insiders’ purchases and sales as reported on SEC Form 4. Each row identifies the security named in the filing.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Hairline()
                 if !owner.isConnected {
                     SectionStatusView(status: .unavailable, title: "Insider transactions",
@@ -4380,21 +4380,21 @@ struct SECInsiderTransactionsView: View {
             SectionStatusView(status: .unavailable, title: "Insider transactions",
                               message: "SEC ownership history is unavailable on this connection.")
             Link("About the SEC data sets", destination: URL(string: "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets")!)
-                .font(.footnote.weight(.semibold)).frame(minHeight: 44, alignment: .leading)
+                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44, alignment: .leading)
         }
     }
 
     @ViewBuilder private func content(_ history: SECInsiderHistory) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(SECInsiderText.coverage(history, clock: { ResearchDate.displayWithTimeZone($0) }), id: \.self) { line in
-                Text(line).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("insider.coverage")
         if history.transactions.isEmpty {
             Text("No Form 4 purchases or sales were reported for this issuer in this source window.")
-                .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         } else {
             Picker("Transaction type", selection: $filter) {
                 ForEach(SECInsiderText.Filter.allCases) { option in
@@ -4406,7 +4406,7 @@ struct SECInsiderTransactionsView: View {
             let rows = history.transactions.filter(filter.includes)
             if rows.isEmpty {
                 Text(filter == .purchases ? "No purchases in this window." : "No sales in this window.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             }
             ForEach(rows) { row in
                 transaction(row)
@@ -4419,29 +4419,29 @@ struct SECInsiderTransactionsView: View {
         let original = listing.originalURL(row.filing.sourceUrl, accession: row.filing.accession)
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(SECInsiderText.kind(row)).font(.headline)
+                Text(SECInsiderText.kind(row)).font(.kea(.headline))
                 Spacer(minLength: 8)
-                Text("\(amount(row.shares)) shares").font(.subheadline.weight(.semibold)).monospacedDigit()
+                Text("\(amount(row.shares)) shares").font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             }
-            Text(SECInsiderText.reporters(row)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(SECInsiderText.reporters(row)).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
             let roles = row.reportingOwners.compactMap(SECInsiderText.role)
             if !roles.isEmpty {
-                Text(roles.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(roles.joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             Text("Transaction \(ResearchDate.display(row.transactionDate)) · Reported \(ResearchDate.display(row.filing.filedAt))")
-                .font(.caption).foregroundStyle(Palette.muted)
-            Text(row.securityTitle).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            Text(row.securityTitle).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             let details = [SECInsiderText.price(row), row.sharesAfter.map { "\(amount($0)) shares afterward" }, SECInsiderText.ownership(row)].compactMap { $0 }
             if !details.isEmpty {
-                Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                Text(details.joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(SECInsiderText.flags(row), id: \.self) { flag in
-                Text(flag).font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(flag).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
             }
             if let original {
                 CompactSECFilingLink(title: "Original Form \(row.filing.form)\(row.hasFootnotes ? " and footnotes" : "")", url: original)
             }
-            Text(SECInsiderText.source(row)).font(.caption2).foregroundStyle(Palette.muted)
+            Text(SECInsiderText.source(row)).font(.kea(.caption2)).foregroundStyle(Palette.muted)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insider.row.\(row.id)")

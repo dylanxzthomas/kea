@@ -156,7 +156,7 @@ struct OwnerWorkspaceView: View {
                 Text(symbol).font(.mono(.headline, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.8)
                 if hasAlternatives {
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .semibold))
                         .accessibilityHidden(true)
                 }
             }
@@ -397,7 +397,7 @@ struct OwnerDraftTag: View {
             Image(systemName: "lock.doc").imageScale(.small).foregroundStyle(Palette.caution).accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption.weight(.semibold))
+        .font(.kea(.caption, weight: .semibold))
         .foregroundStyle(Palette.ink)
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Palette.cautionWash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -540,11 +540,11 @@ private struct OwnerDeskEntryRows: View {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.caution)
                     .frame(width: 28, height: 28).background(Palette.cautionWash, in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    if let kicker { Text(kicker).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted) }
+                    if let kicker { Text(kicker).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted) }
                     // The whole title at accessibility sizes: a clipped draft title says less than none.
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3).fixedSize(horizontal: false, vertical: true)
-                    Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -648,15 +648,15 @@ struct OwnerCompanyEntry: View {
                 VStack(alignment: .leading, spacing: 6) {
                     OwnerDraftTag()
                     if let title = choice.title {
-                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.leading).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(choice.status).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text(choice.status).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 6).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 6).accessibilityHidden(true)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -788,9 +788,9 @@ struct OwnerCompanyEntry: View {
                         .accessibilityIdentifier("company.earlierBrief.\(brief.id)")
                     } else {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(brief.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(brief.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            Text(detail).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                            Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 12)

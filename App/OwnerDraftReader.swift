@@ -189,7 +189,7 @@ struct OwnerDraftRouteView: View {
                             message: "The response didn't match this company and version.", retry: true)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Opening the research brief…").font(.footnote).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
+                    Text("Opening the research brief…").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)
                     SkeletonCard(); SkeletonCard()
                     Spacer()
                 }
@@ -454,7 +454,7 @@ struct OwnerDraftReader: View {
                     // The long technical record comes last and stays folded.
                     recordSection.readingSection("record", layout)
                     Text("Use the linked originals to check the full context before making an investment decision.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .readingSection("end", layout)
                 }
                 .coordinateSpace(.named(OwnerReaderSpace.content))
@@ -477,7 +477,7 @@ struct OwnerDraftReader: View {
                         Label("Resumed this section · Back to top", systemImage: "arrow.up")
                             // A transient pill: capped so it never covers the text it sits over.
                             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.onAccent)
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(Palette.accent, in: Capsule())
                     }
@@ -505,7 +505,7 @@ struct OwnerDraftReader: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showAsk = true } label: {
                         Text("Ask")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.kea(.subheadline, weight: .semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityIdentifier("owner.reader.ask")
@@ -588,7 +588,7 @@ struct OwnerDraftReader: View {
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle").foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
             .padding(.horizontal, 20).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(Palette.cautionWash)
@@ -777,9 +777,9 @@ struct OwnerDraftReader: View {
             NavigationLink(value: OwnerRoute.company(draft.company.symbol)) {
                 HStack(spacing: 7) {
                     metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
+                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44, alignment: .leading)
@@ -795,10 +795,10 @@ struct OwnerDraftReader: View {
             // What this is about and how old it is, before anything else. The read time is in the status sheet.
             VStack(alignment: .leading, spacing: 3) {
                 Text("From \(draft.sourceLine)")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Prepared \(ownerClock(draft.provenance.completedAt))")
-                    .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -850,7 +850,7 @@ struct OwnerDraftReader: View {
                               collapsesInputs: true, detailsInitiallyExpanded: index > 0, open: opensEvidence)
                 if index > 0 {
                     Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
             } else {
                 compactComparison(comparison)
@@ -870,17 +870,17 @@ struct OwnerDraftReader: View {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(comparison.current.metricLabel).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(comparison.current.metricLabel).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Text("Year over year · \(comparison.current.periodType == "year" ? "year" : "quarter") to \(ResearchDate.display(comparison.current.periodEnd))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|compact")
                     .font(.system(size: min(compactFigureSize, 48), weight: .light)).foregroundStyle(Palette.ink)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -948,11 +948,11 @@ struct OwnerDraftReader: View {
                 // Only quoted source text can be a table row; AI-written prose is always prose.
                 OwnerQuotedText(text: claim.text, spokenPrefix: spoken, tableAware: claim.qualifier.isEmpty)
                 if !claim.qualifier.isEmpty {
-                    Text(claim.qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(claim.qualifier).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 FlowLayout(spacing: 6) {
                     Text(claim.qualifier.isEmpty && OwnerQuotedText.isTableRow(claim.text) ? "\(kind) · table excerpt" : kind)
-                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44).accessibilityHidden(true)
                     ForEach(claim.evidenceIDs, id: \.self) { id in
                         EvidenceToken(id: id, viewed: viewed.contains(id)) { open(id, quotes: claim.quotes(for: id)) }
@@ -983,9 +983,9 @@ struct OwnerDraftReader: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(isOpen ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                        Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.kea(.caption2, weight: .bold))
                             .foregroundStyle(Palette.muted).accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
@@ -1004,7 +1004,7 @@ struct OwnerDraftReader: View {
                             }()
                             let from = ids.map { draft.evidenceLabel($0) + (viewed.contains($0) ? " · viewed" : "") }.joined(separator: ", ")
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("From \(from)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                                Text("From \(from)").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                                     .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
                                 OwnerQuotedText(text: quote, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
                             }
@@ -1016,7 +1016,7 @@ struct OwnerDraftReader: View {
                 }
                 Text(quotes.count == 1 ? "If this line doesn't support it, the interpretation doesn't hold."
                                        : "If these lines don't support it, the interpretation doesn't hold.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1028,7 +1028,7 @@ struct OwnerDraftReader: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("\(index + 1)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                         .frame(minWidth: indexWidth, alignment: .leading).fixedSize().accessibilityHidden(true)
-                    Text(text).font(.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.kea(.body)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 10)
                 .overlay(alignment: .bottom) { if index < draft.draft.questions.count - 1 { Hairline(inset: 30) } }
@@ -1072,8 +1072,8 @@ struct OwnerDraftReader: View {
                 if let next {
                     NavigationLink(value: next.route) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Next on your desk · \(next.company.symbol)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                            Text(next.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text("Next on your desk · \(next.company.symbol)").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                            Text(next.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 8)
@@ -1095,9 +1095,9 @@ struct OwnerDraftReader: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(draft.unknowns.enumerated()), id: \.offset) { index, text in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Image(systemName: "circle.dashed").font(.footnote).foregroundStyle(Palette.muted)
+                                Image(systemName: "circle.dashed").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                                     .frame(minWidth: indexWidth, alignment: .leading).accessibilityHidden(true)
-                                Text(text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                                Text(text).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.vertical, 8)
                             .overlay(alignment: .bottom) { if index < draft.unknowns.count - 1 { Hairline(inset: 30) } }
@@ -1133,9 +1133,9 @@ struct OwnerDraftReader: View {
         VStack(alignment: .leading, spacing: 4) {
             Button { withMotion(Motion.disclose, reduceMotion: reduceMotion) { isOn.wrappedValue.toggle() } } label: {
                 HStack(spacing: 8) {
-                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(title).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                    Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted)
                         .rotationEffect(.degrees(isOn.wrappedValue ? 180 : 0)).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
@@ -1159,7 +1159,7 @@ struct OwnerDetailRow: View {
         let stacked = typeSize.isAccessibilitySize || value.count > 36
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
-            Text(label).font(.subheadline).foregroundStyle(Palette.muted)
+            Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             if !stacked { Spacer(minLength: 8) }
             Text(value).font(mono ? .mono(.footnote, weight: .regular) : .subheadline).foregroundStyle(Palette.ink).monospacedDigit()
                 .multilineTextAlignment(stacked ? .leading : .trailing)
@@ -1184,15 +1184,15 @@ struct OwnerSourceRow: View {
             Text(label).font(.mono(.footnote, weight: .semibold)).foregroundStyle(viewed ? Palette.muted : Palette.focus)
                 .frame(minWidth: 28, alignment: .leading).fixedSize()
             VStack(alignment: .leading, spacing: 4) {
-                Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
+                Text(source.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 metaLine([source.ownerLabel, "Published \(ResearchDate.display(source.publishedAt))",
                           "\(quoteCount) \(quoteCount == 1 ? "quote" : "quotes") used"] + (viewed ? ["Viewed"] : []))
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).padding(.top, 3).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 3).accessibilityHidden(true)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -1318,13 +1318,13 @@ struct OwnerEvidenceSheet: View {
             Text(source.title).font(.display(.title2)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Label(source.ownerLabel, systemImage: "doc.text").font(.footnote).foregroundStyle(Palette.muted)
+            Label(source.ownerLabel, systemImage: "doc.text").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Text("Published \(ownerClock(source.publishedAt)) · Retrieved \(ownerClock(source.retrievedAt))")
-                .font(.footnote).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             // The title is shown as stored. Its filing date is a calendar day; the times are instants.
             if source.title.range(of: #"filed \d{4}-\d{2}-\d{2}"#, options: .regularExpression) != nil {
                 Text("The filed date in the title is the filing's calendar date. Published is the recorded publication time on your clock, so its day can differ.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
 
@@ -1343,7 +1343,7 @@ struct OwnerEvidenceSheet: View {
                             OwnerQuotedText(text: item.text, font: .subheadline)
                         case .interpretation:
                             Kicker(text: "Possible interpretation · AI-written, not reviewed", tint: Palette.ink)
-                            Text(item.text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            Text(item.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         case .calculation(let comparison):
                             Kicker(text: "Financial comparison · calculated, not reviewed", tint: Palette.ink)
                             calculation(comparison, citing: source.id)
@@ -1358,28 +1358,28 @@ struct OwnerEvidenceSheet: View {
 
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(kicker: "As recorded with this source", title: "Permitted use")
-            Text(source.permissions.basis).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Text(source.permissions.basis).font(.kea(.footnote)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8)
             OwnerDetailRow(label: "Model use", value: source.permissions.modelUse ? "Authorized" : "Not authorized")
             OwnerDetailRow(label: "Public excerpt display", value: source.permissions.excerptDisplay ? "Authorized" : "Not authorized")
             OwnerDetailRow(label: "Public derivative display", value: source.permissions.derivativeDisplay ? "Authorized" : "Not authorized")
             OwnerDetailRow(label: "Access expires", value: source.permissions.expiresAt.map(ownerClock) ?? "No expiry recorded")
             Text("You are reading this as the owner. Private inspection does not make it publishable.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
         }
 
         VStack(alignment: .leading, spacing: 10) {
             Kicker(text: "Original")
             if fixture != nil {
-                Text("Links are disabled in synthetic fixtures.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("Links are disabled in synthetic fixtures.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             } else if let url = source.originalURL {
                 SafariLinkButton(title: "Open original", url: url)
                     .accessibilityLabel("Open original: \(source.title)")
                 Text("Close the in-app browser to return to this excerpt.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 Text(source.url).font(.mono(.caption2)).foregroundStyle(Palette.muted).textSelection(.enabled)
             } else {
-                Text("The source link isn't a secure web address, so it isn't opened.").font(.subheadline).foregroundStyle(Palette.muted)
+                Text("The source link isn't a secure web address, so it isn't opened.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -1390,15 +1390,15 @@ struct OwnerEvidenceSheet: View {
         let supports = roles.count == 2 ? "Supports both the previous and current figures." : "Supports the \(roles.first ?? "cited") figure."
         return VStack(alignment: .leading, spacing: 4) {
             Text("\(comparison.current.metric): \(comparison.signedResult)% year over year")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
             ForEach([("Previous", comparison.previous), ("Current", comparison.current)], id: \.0) { role, figure in
                 Text("\(role): \(figure.value) \(figure.scaleLabel), \(ResearchDate.display(figure.periodStart)) – \(ResearchDate.display(figure.periodEnd))")
-                    .font(.footnote).foregroundStyle(Palette.ink).monospacedDigit()
+                    .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("\(supports) Calculated from the figures, not quoted.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -1424,9 +1424,9 @@ struct OwnerExcerptView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(kicker: "As acquired, with whitespace normalized by extraction", title: "Acquired excerpt")
             VStack(alignment: .leading, spacing: 4) {
-                Text(summary(layout)).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text(summary(layout)).font(.kea(.footnote)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 ForEach(layout.warnings, id: \.self) {
-                    Text($0).font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    Text($0).font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -1453,7 +1453,7 @@ struct OwnerExcerptView: View {
                 }
             }
             Text("Excerpt only. Open the original for everything around it. No page locator is available.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1480,7 +1480,7 @@ struct OwnerExcerptView: View {
             }
             .accessibilityElement(children: .ignore)
         } else {
-            let text = Text(line.text).font(.body).foregroundStyle(Palette.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            let text = Text(line.text).font(.kea(.body)).foregroundStyle(Palette.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             if selectable { text.textSelection(.enabled) } else { text }
         }
     }

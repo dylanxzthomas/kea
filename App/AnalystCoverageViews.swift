@@ -388,7 +388,7 @@ struct AnalystCoverageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(company.displayName).font(.headline)
+                Text(company.displayName).font(.kea(.headline))
                 if request.sample {
                     SampleBanner(text: "Fictional EPS, estimates and ratings. Example as of November 4, 2025.")
                     if preview && store.mode != .demo { Button("Return to reported earnings") { preview = false } }
@@ -457,7 +457,7 @@ struct AnalystCoverageView: View {
         } else {
             Text(connected ? "Reported quarterly revenue and diluted EPS are unavailable for this company."
                            : "Connect your private desk to read reported quarterly revenue and diluted EPS from SEC filings.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let url = company.edgarURL { CompactSECFilingLink(title: "Browse SEC filings", url: url) }
         }
     }
@@ -478,14 +478,14 @@ struct AnalystCoverageView: View {
     private func quarterCard(_ quarter: ReportedEarningsScorecard.Quarter, scorecard: ReportedEarningsScorecard) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Quarter ended \(ResearchDate.display(quarter.end))").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Quarter ended \(ResearchDate.display(quarter.end))").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text("Fiscal quarter \(ResearchDate.display(quarter.start)) to \(ResearchDate.display(quarter.end))")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if quarter.isSplit {
                 Text("Revenue and diluted EPS for this quarter come from different filings or reporting bases, so each is shown with its own source.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(quarter.filings) { filing in
                 VStack(alignment: .leading, spacing: 12) {
@@ -499,7 +499,7 @@ struct AnalystCoverageView: View {
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(filing.source.form) · filed \(ResearchDate.display(filing.source.filed)) · \(filing.source.accession)")
-                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         CompactSECFilingLink(title: "Original SEC filing", url: filing.source.filing)
                     }
                 }
@@ -516,16 +516,16 @@ struct AnalystCoverageView: View {
         let text = isRevenue ? ReportedEarningsScorecard.compact(figure.value, currency: figure.currency, locale: locale)
                              : ReportedEarningsScorecard.perShare(figure.value, currency: figure.currency, locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
-            Text(isRevenue ? "Revenue" : "Diluted EPS").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(isRevenue ? "Revenue" : "Diluted EPS").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             FinancialNumberText(text: text, value: figure.value,
                                 contextID: "earnings|\(scorecard.cik)|\(figure.metric.rawValue)|\(quarter.start)|\(quarter.end)|\(figure.currency)|\(figure.basis)|\(figure.source.accession)")
                 .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(isRevenue ? "\(figure.basis) · reported \(figure.currency) \(Decimal(string: figure.reported).map { $0.formatted(.number.locale(locale)) } ?? figure.reported)"
                            : "\(figure.basis) · per diluted share")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let prior = figure.prior {
-                Text(priorText(prior, figure: figure)).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text(priorText(prior, figure: figure)).font(.kea(.footnote)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 if prior.source.filing != figure.source.filing {
                     CompactSECFilingLink(title: "Prior-year SEC filing", url: prior.source.filing)
                 }
@@ -555,16 +555,16 @@ struct AnalystCoverageView: View {
         if coverage.epsOnly > 0 { parts.append("\(coverage.epsOnly) EPS only") }
         if coverage.split > 0 { parts.append("\(coverage.split) from separate filings") }
         return VStack(alignment: .leading, spacing: 3) {
-            Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.muted)
+            Text(parts.joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let retrieved = scorecard.retrievedAt {
-                Text("SEC financial data retrieved \(ResearchDate.displayWithTime(retrieved))").font(.caption).foregroundStyle(Palette.muted)
+                Text("SEC financial data retrieved \(ResearchDate.displayWithTime(retrieved))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func missing(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func chipTitle(_ end: String) -> String {
@@ -579,16 +579,16 @@ struct AnalystCoverageView: View {
             if let next = coverage.upcoming {
                 SectionHeader(title: "Next period estimate", detail: "Period ending \(next.periodEnd) · \(next.basis)")
                 Text(money(next.consensus, currency: next.currency)).font(.display(.title2)).monospacedDigit()
-                Text("\(next.contributors) estimates · \(coverage.source) · \(next.asOf)").font(.footnote).foregroundStyle(Palette.muted)
+                Text("\(next.contributors) estimates · \(coverage.source) · \(next.asOf)").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let revision = next.revision, let earlier = next.earlierConsensus, let date = next.earlierAsOf {
                     Text("Previous estimate \(money(earlier, currency: next.currency)) on \(date). Revision \(signed(revision)) per share.")
-                        .font(.footnote)
+                        .font(.kea(.footnote))
                 }
             }
             if let ratings = coverage.ratings {
                 Hairline()
                 SectionHeader(title: "Analyst opinions", detail: "\(coverage.source) · \(ratings.asOf)")
-                Text("\(ratings.positive) positive  ·  \(ratings.neutral) neutral  ·  \(ratings.negative) negative").font(.subheadline)
+                Text("\(ratings.positive) positive  ·  \(ratings.neutral) neutral  ·  \(ratings.negative) negative").font(.kea(.subheadline))
             }
         }
         // Sample mode lists its fictional EPS; connected mode lists reported EPS only where an estimate matches it.
@@ -601,14 +601,14 @@ struct AnalystCoverageView: View {
                           detail: loaded.request.sample ? "Earnings per diluted share" : loaded.coverage?.source)
             ForEach(rows) { actual in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Quarter ended \(actual.end)").font(.subheadline.weight(.semibold))
-                    Text("\(money(actual.value, currency: actual.currency)) actual").font(.headline).monospacedDigit()
-                    Text("\(actual.basis) · Filed \(actual.filed)").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Quarter ended \(actual.end)").font(.kea(.subheadline, weight: .semibold))
+                    Text("\(money(actual.value, currency: actual.currency)) actual").font(.kea(.headline)).monospacedDigit()
+                    Text("\(actual.basis) · Filed \(actual.filed)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if let estimate = loaded.coverage?.history.first(where: { $0.difference(from: actual) != nil }),
                        let difference = estimate.difference(from: actual) {
                         Text("Consensus \(money(estimate.consensus, currency: estimate.currency)) · Difference \(signed(difference))")
-                            .font(.subheadline)
-                        Text("\(estimate.contributors) estimates · As of \(estimate.asOf)").font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.subheadline))
+                        Text("\(estimate.contributors) estimates · As of \(estimate.asOf)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     if let url = actual.filing { CompactSECFilingLink(title: "Original SEC filing", url: url) }
                 }
@@ -625,7 +625,7 @@ struct AnalystCoverageView: View {
                 let missing = loaded.attributed?.status == .notConfigured || (loaded.attributed == nil && !loaded.error && provider == nil)
                 Text(missing ? "Connect an analyst data source to see forecasts and rating changes."
                              : "Analyst coverage is unavailable for this company.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if loaded.attributed?.status == .unavailable { Button("Retry analyst source") { retry += 1 } }
                 Button("Explore example estimates and ratings") { preview = true }.buttonStyle(SecondaryButtonStyle())
             }
@@ -648,8 +648,8 @@ struct AnalystCoverageView: View {
             Text(exhibitAmount(report.current.amount, currency: report.currency) + " per diluted share")
                 .font(.display(.title2)).monospacedDigit()
             Text("Prior-year quarter ended \(ResearchDate.display(report.prior.end)) · \(exhibitAmount(report.prior.amount, currency: report.currency))")
-                .font(.subheadline).foregroundStyle(Palette.muted)
-            Text("Published \(ResearchDate.display(exhibit.published))").font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            Text("Published \(ResearchDate.display(exhibit.published))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             CompactSECFilingLink(title: "Original SEC earnings exhibit", url: report.exhibit)
         }
     }
@@ -676,7 +676,7 @@ struct AttributedAnalystSection: View {
             SectionHeader(title: "Analyst estimates", detail: "Annual consensus · \(source.name)")
             if let checked = snapshot.estimatesRetrievedAt {
                 Text("Read \(ResearchDate.displayWithTimeZone(checked)) · Source reporting currency")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 let periods = AnalystAttributionText.periods(snapshot)
                 if let selected = periods.first(where: { $0.id == selectedForecast }) ?? periods.first {
                     Picker("Fiscal year end", selection: Binding(get: { selected.id }, set: { selectedForecast = $0 })) {
@@ -685,32 +685,32 @@ struct AttributedAnalystSection: View {
                     if let revenue = selected.revenue { estimateRange(revenue, title: "Revenue") }
                     if let eps = selected.eps {
                         estimateRange(eps, title: "Earnings per share")
-                        Text("EPS accounting basis unavailable from this source.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("EPS accounting basis unavailable from this source.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 } else {
-                    Text("No upcoming annual estimates were returned.").font(.footnote)
+                    Text("No upcoming annual estimates were returned.").font(.kea(.footnote))
                 }
-                if let link = URL(string: source.estimatesReference) { Link("About the estimates source", destination: link).font(.footnote) }
+                if let link = URL(string: source.estimatesReference) { Link("About the estimates source", destination: link).font(.kea(.footnote)) }
             } else {
-                Text("Estimates unavailable.").font(.footnote)
+                Text("Estimates unavailable.").font(.kea(.footnote))
             }
 
             Hairline()
             SectionHeader(title: "Analyst rating changes", detail: source.name)
             if let checked = snapshot.ratingsRetrievedAt {
-                Text("Read \(ResearchDate.displayWithTimeZone(checked))").font(.footnote).foregroundStyle(Palette.muted)
-                if snapshot.ratingActions.isEmpty { Text("No rating changes were returned.").font(.footnote) }
+                Text("Read \(ResearchDate.displayWithTimeZone(checked))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if snapshot.ratingActions.isEmpty { Text("No rating changes were returned.").font(.kea(.footnote)) }
                 ForEach(snapshot.ratingActions, id: \.self) { change in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(change.firm).font(.headline)
-                        Text(AnalystAttributionText.change(change)).font(.subheadline)
-                        Text("\(ResearchDate.display(change.date)) · \(change.action)").font(.footnote).foregroundStyle(Palette.muted)
+                        Text(change.firm).font(.kea(.headline))
+                        Text(AnalystAttributionText.change(change)).font(.kea(.subheadline))
+                        Text("\(ResearchDate.display(change.date)) · \(change.action)").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     Hairline()
                 }
-                if let link = URL(string: source.ratingsReference) { Link("About the ratings source", destination: link).font(.footnote) }
+                if let link = URL(string: source.ratingsReference) { Link("About the ratings source", destination: link).font(.kea(.footnote)) }
             } else {
-                Text("Rating changes unavailable.").font(.footnote)
+                Text("Rating changes unavailable.").font(.kea(.footnote))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -718,10 +718,10 @@ struct AttributedAnalystSection: View {
 
     private func estimateRange(_ range: AnalystWireSnapshot.EstimateRange, title: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title).font(.kea(.subheadline, weight: .semibold))
             Text(estimateAmount(range.average)).font(.display(.title2)).monospacedDigit()
             Text(AnalystAttributionText.range(range, amount: estimateAmount))
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -763,10 +763,10 @@ struct SECListingAnalystView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(listing.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.subheadline).foregroundStyle(Palette.muted)
+                Text(listing.name).font(.kea(.headline)).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange) · CIK \(listing.cik)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 Text("Projections and rating actions from a named third-party provider. They aren’t SEC-reported figures and aren’t a Kea recommendation.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Hairline()
                 if !owner.isConnected {
                     unavailable("Connect your private desk to read analyst data for this listing.")
@@ -782,7 +782,7 @@ struct SECListingAnalystView: View {
                             AttributedAnalystSection(snapshot: snapshot, source: source, selectedForecast: $selectedForecast)
                         } else {
                             unavailable(AnalystAttributionText.unavailable(snapshot))
-                            if let source = snapshot.provider { Text("Source: \(source.name)").font(.footnote).foregroundStyle(Palette.muted) }
+                            if let source = snapshot.provider { Text("Source: \(source.name)").font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                             if snapshot.status == .unavailable { Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle()) }
                         }
                     }

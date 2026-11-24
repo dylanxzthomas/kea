@@ -80,8 +80,8 @@ struct UpdatesView: View {
                         NavigationLink { FollowedListingFilingsView() } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("Followed stock filings").font(.headline).foregroundStyle(Palette.ink)
-                                    Text("SEC filings for the listed companies you follow").font(.footnote).foregroundStyle(Palette.muted)
+                                    Text("Followed stock filings").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                                    Text("SEC filings for the listed companies you follow").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted).accessibilityHidden(true)
@@ -122,8 +122,8 @@ struct UpdatesView: View {
         Button { router.push(route, in: .updates) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline).foregroundStyle(Palette.ink)
-                    Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(title).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
@@ -139,7 +139,7 @@ struct UpdatesView: View {
         VStack(alignment: .leading, spacing: 10) {
             if store.mode == .demo {
                 SectionHeader(title: "What changed")
-                Text("Upcoming has a sample earnings calendar to explore.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Upcoming has a sample earnings calendar to explore.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("Explore sample calendar") { sectionRaw = UpdatesSection.upcoming.rawValue }
                     .buttonStyle(SecondaryButtonStyle())
             } else {
@@ -156,7 +156,7 @@ struct UpdatesView: View {
                     }
                     let issuers = watchedIssuers
                     if issuers?.isEmpty == true {
-                        Text("Follow a company to see its filings here.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Follow a company to see its filings here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
                     } else {
                         AutomatedFilingUpdates(issuerScope: issuers, open: { workspace = OwnerWorkspaceStart(route: $0) })
@@ -194,7 +194,7 @@ struct UpdatesView: View {
             }
             switch store.phase {
             case .loading:
-                ProgressView("Refreshing research…").font(.footnote).foregroundStyle(Palette.muted)
+                ProgressView("Refreshing research…").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             case .failed(let message):
                 NoticeView(text: message, symbol: "exclamationmark.triangle", tone: .caution)
             default:
@@ -202,7 +202,7 @@ struct UpdatesView: View {
                     Text(store.symbols.isEmpty
                         ? "Follow companies to see their research here."
                         : "There are no research items in the current response.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -237,10 +237,10 @@ private struct UpdatesFilings: View {
         VStack(alignment: .leading, spacing: 8) {
             if symbols.isEmpty {
                 Text("There are no companies to check on the private desk.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
                 Text("On demand · \(symbols.joined(separator: " · "))")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let snapshot = filings.snapshot(for: owner.sessionID) {
                     results(snapshot)
@@ -261,7 +261,7 @@ private struct UpdatesFilings: View {
     @ViewBuilder private func results(_ snapshot: OwnerFilingCheckStore.Snapshot) -> some View {
         if snapshot.phase == .checking {
             ProgressView("Checking SEC filings…")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 .frame(minHeight: 44, alignment: .leading)
                 .accessibilityAddTraits(.updatesFrequently)
         } else {
@@ -320,12 +320,12 @@ private struct UpdatesFilingCompany: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text(company.name).font(.headline).foregroundStyle(Palette.ink)
+                        Text(company.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -334,7 +334,7 @@ private struct UpdatesFilingCompany: View {
             .buttonStyle(RowPressStyle())
             .accessibilityLabel("Open \(company.name), ticker \(company.symbol)")
 
-            Text(status).font(.footnote).foregroundStyle(Palette.muted)
+            Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(items.prefix(observation.state == .newToLastCheck ? 3 : 1), id: \.filingId) { item in
                 OwnerFilingLinkRow(item: item, isNew: observation.state == .newToLastCheck,
@@ -346,7 +346,7 @@ private struct UpdatesFilingCompany: View {
                 }
             }
             if let clock = OwnerFilingCompanyRow.clock(observation) {
-                Text(clock).font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                Text(clock).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -401,7 +401,7 @@ private struct UpdatesPrivateBriefs: View {
             }
             if rows.isEmpty && !loading && failed.isEmpty {
                 Text("There are no private versions available for these companies. Check SEC filings above for original documents.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(rows) { item in
@@ -410,7 +410,7 @@ private struct UpdatesPrivateBriefs: View {
             }
             if loading {
                 ProgressView("Checking stored private briefs…")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .frame(minHeight: 44, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
             } else if !symbols.isEmpty {
@@ -443,21 +443,21 @@ private struct UpdatesPrivateBriefs: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                    Text(readable?.draft.title ?? item.company.name).font(.headline).foregroundStyle(Palette.ink)
+                    Text(readable?.draft.title ?? item.company.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
                     Text("Generated \(ownerClock(item.summary.generatedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     if let state {
-                        Text(state).font(.footnote).foregroundStyle(Palette.muted)
+                        Text(state).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     if saved != nil {
                         Label("Saved on this iPhone", systemImage: "bookmark.fill")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.faint).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -497,7 +497,7 @@ struct UpdatesConnectionPrompt: View {
         Group {
             if owner.connection == .connecting {
                 Label("Connecting to the private desk…", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .accessibilityAddTraits(.updatesFrequently)
             } else {
                 controls
@@ -524,19 +524,19 @@ struct UpdatesConnectionPrompt: View {
             if let failure = state.failure {
                 // The store's sanitized message, unchanged.
                 Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
             }
             if let warning = state.warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
             }
             // "Reconnect" only when there is a remembered connection to return to.
             Text(description(for: state))
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             switch state.action {
             case .reconnect(let origin):
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Remembered server").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text("Remembered server").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     Text(origin).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
@@ -554,7 +554,7 @@ struct UpdatesConnectionPrompt: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityHint("Sends the remembered session token only to the exact origin shown. It reads your updates and does not start AI.")
                 if let reconnectFailure {
-                    Text(reconnectFailure).font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                    Text(reconnectFailure).font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                 }
                 Button("Other connection options") { showConnection = true }
                     .buttonStyle(SecondaryButtonStyle())
@@ -615,7 +615,7 @@ struct FollowedListingFilingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Kea checks the companies you follow for SEC filings while your private server is running.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if !owner.isConnected {
                     Text("Connect your private desk to see followed filings.").foregroundStyle(Palette.muted)
                 } else if owner.listingWatchUnsupported {
@@ -626,7 +626,7 @@ struct FollowedListingFilingsView: View {
                             .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(receipt.results) { entry in group(entry); Hairline() }
-                    if failed { Text("Couldn’t refresh. Showing the last list read in this session.").font(.footnote).foregroundStyle(Palette.caution) }
+                    if failed { Text("Couldn’t refresh. Showing the last list read in this session.").font(.kea(.footnote)).foregroundStyle(Palette.caution) }
                 } else if failed {
                     Text("Followed filings couldn’t be read.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }
@@ -656,11 +656,11 @@ struct FollowedListingFilingsView: View {
             Button { router.push(.secListing(entry.listing), in: .updates) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.listing.name).font(.headline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                        Text("\(entry.listing.symbol) · \(entry.listing.exchange)").font(.caption).foregroundStyle(Palette.muted)
+                        Text(entry.listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        Text("\(entry.listing.symbol) · \(entry.listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
@@ -669,16 +669,16 @@ struct FollowedListingFilingsView: View {
             .accessibilityHint("Opens \(entry.listing.symbol) on \(entry.listing.exchange)")
             .accessibilityIdentifier("updates.followed.\(entry.listing.id)")
             Text(SECListingWatchText.status(entry, clock: ownerClock))
-                .font(.caption).foregroundStyle(entry.status == .watching ? Palette.muted : Palette.caution)
+                .font(.kea(.caption)).foregroundStyle(entry.status == .watching ? Palette.muted : Palette.caution)
                 .fixedSize(horizontal: false, vertical: true)
             if entry.filingsRetrievedAt != nil && entry.filings.isEmpty {
-                Text("No recent filings of the monitored forms were found.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("No recent filings of the monitored forms were found.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             let filings = entry.filings.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
             let shown = expanded.contains(entry.id) ? filings : Array(filings.prefix(4))
             ForEach(shown) { filing in row(filing, entry: entry) }
             if filings.count > shown.count {
-                Button("Show all \(filings.count) filings") { expanded.insert(entry.id) }.font(.footnote.weight(.semibold))
+                Button("Show all \(filings.count) filings") { expanded.insert(entry.id) }.font(.kea(.footnote, weight: .semibold))
             }
         }
     }
@@ -686,17 +686,17 @@ struct FollowedListingFilingsView: View {
     @ViewBuilder private func row(_ filing: SECListingDetailReceipt.Filing, entry: SECListingWatchReceipt.Entry) -> some View {
         if let url = entry.listing.originalURL(filing.documentUrl, accession: filing.accession) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(SECListingWatchText.label(filing)).font(.subheadline.weight(.semibold))
+                Text(SECListingWatchText.label(filing)).font(.kea(.subheadline, weight: .semibold))
                 let relation = SECListingWatchText.relation(filedAt: filing.filedAt, followedAt: entry.followedAt)
                 Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let report = entry.verifiedStatementPreview(for: filing, now: .now) {
                     ForEach(report.headlineMetrics) { metric in
                         if let amounts = metric.amounts {
                             let value = amounts.current.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
                             let prior = amounts.prior.formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
                             Text("\(metric.label) · \(metric.unit) \(value) vs \(prior) a year earlier")
-                                .font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                                .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                         }
                     }
                 }
@@ -704,7 +704,7 @@ struct FollowedListingFilingsView: View {
                     NavigationLink {
                         SECListingStatementView(listing: entry.listing, filing: filing)
                     } label: {
-                        Text("Read what changed").font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                        Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 40)
                     }
                     .accessibilityIdentifier("updates.report.\(filing.accession)")
                 }
@@ -775,7 +775,7 @@ struct UpdatesUpcomingSection: View {
         VStack(alignment: .leading, spacing: 24) {
             if store.mode == .demo {
                 Text("Sample mode has no confirmed reporting dates. The earnings calendar shows fictional dates for exploring.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if !owner.isConnected {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Upcoming reports")
@@ -785,14 +785,14 @@ struct UpdatesUpcomingSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Upcoming reports")
                     Text("Follow companies on Today to see their confirmed reporting dates and latest results here.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Button { router.show(.today) } label: { Label("Open Today", systemImage: "list.bullet") }
                         .buttonStyle(SecondaryButtonStyle())
                 }
             } else if let current {
                 content(current)
             } else {
-                ProgressView("Checking reporting dates…").font(.footnote).foregroundStyle(Palette.muted)
+                ProgressView("Checking reporting dates…").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .frame(minHeight: 44, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -825,25 +825,25 @@ struct UpdatesUpcomingSection: View {
                     Text("No confirmed reports ahead").font(.display(.title3)).foregroundStyle(Palette.ink)
                     Text(plan.latest.isEmpty ? "Browse the earnings calendar for reported results."
                                             : "See the latest reported results below.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .surface(padding: 18)
                 .accessibilityIdentifier("updates.upcoming.quietWeek")
             }
             if week.isEmpty, featured != nil, read.uncheckedSchedules.isEmpty {
                 Text("Nothing is confirmed for your companies this week.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.upcoming.quietWeek")
             }
             let rest = week.dropFirst().compactMap { byID[$0.id] }
             if !rest.isEmpty {
-                Text("Also this week").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text("Also this week").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                     .padding(.top, 6).accessibilityAddTraits(.isHeader)
                 ForEach(rest, id: \.id) { event in tileRow(event, now: read.at); Hairline() }
             }
             let coverage = [UpdatesUpcoming.scopeText(count: read.request.followed.count),
                             UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap { $0 }.joined(separator: " ")
-            Text(coverage).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(coverage).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("updates.upcoming.coverage")
         }
         .accessibilityElement(children: .contain)
@@ -871,13 +871,13 @@ struct UpdatesUpcomingSection: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(countdown.value).font(.display(size: featuredSize, weight: .light)).monospacedDigit()
                             .foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
-                        Text(countdown.unit).font(.footnote).foregroundStyle(Palette.muted)
+                        Text(countdown.unit).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     .accessibilityElement(children: .combine)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
-                            .font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit()
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit()
                         detailLines(event)
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -898,7 +898,7 @@ struct UpdatesUpcomingSection: View {
             companyButton(event.symbol) {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 0) {
-                        Text(event.date.formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.semibold))
+                        Text(event.date.formatted(.dateTime.weekday(.abbreviated))).font(.kea(.caption2, weight: .semibold))
                             .foregroundStyle(Palette.muted).textCase(.uppercase)
                         Text(event.date.formatted(.dateTime.day())).font(.display(size: tileSize, weight: .light))
                             .monospacedDigit().foregroundStyle(Palette.ink)
@@ -906,9 +906,9 @@ struct UpdatesUpcomingSection: View {
                     .frame(minWidth: 44)
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         Text(event.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
-                            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         detailLines(event)
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -921,13 +921,13 @@ struct UpdatesUpcomingSection: View {
 
     @ViewBuilder private func detailLines(_ event: EarningsCalendarEvent) -> some View {
         if let period = event.fiscalPeriod {
-            Text(period).font(.footnote).foregroundStyle(Palette.muted)
+            Text(period).font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else if let end = event.periodEnd {
-            Text("Period ended \(ResearchDate.display(end))").font(.footnote).foregroundStyle(Palette.muted)
+            Text("Period ended \(ResearchDate.display(end))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if let checked = event.scheduleCheckedAt {
             Text("\(event.scheduleIsCurrent ? "Confirmed" : "Last confirmed") \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
-                .font(.caption).foregroundStyle(event.scheduleIsCurrent ? Palette.muted : Palette.caution)
+                .font(.kea(.caption)).foregroundStyle(event.scheduleIsCurrent ? Palette.muted : Palette.caution)
         }
     }
 
@@ -943,7 +943,7 @@ struct UpdatesUpcomingSection: View {
         ReportingReminderControl(event: event, sample: false, showsSource: false)
         if let url = event.source {
             Button { source = SourceLink(url: url) } label: {
-                Label("Issuer’s calendar", systemImage: "safari").font(.footnote.weight(.semibold))
+                Label("Issuer’s calendar", systemImage: "safari").font(.kea(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.focus).frame(minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.plain)
@@ -956,7 +956,7 @@ struct UpdatesUpcomingSection: View {
             HStack(alignment: .firstTextBaseline) {
                 label()
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.faint)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -971,18 +971,18 @@ struct UpdatesUpcomingSection: View {
             companyButton(event.symbol) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
-                    Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text("\(event.symbol) · \(event.kind.rawValue)").font(.kea(.headline)).foregroundStyle(Palette.ink)
                     if let month = event.monthlyReport {
-                        Text(monthlyRevenueSummary(month)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(monthlyRevenueSummary(month)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                         Text("Month ended \(ResearchDate.display(month.currentEnd))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     } else if let result = event.result {
-                        Text(result.summary(locale: locale)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(result.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                     } else if event.resultWithheld {
-                        Text("The available records for this filing report different figures.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("The available records for this filing report different figures.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -1010,8 +1010,8 @@ struct UpdatesUpcomingSection: View {
         Button { router.push(.earningsCalendar, in: .updates) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Earnings calendar").font(.headline).foregroundStyle(Palette.ink)
-                    Text("Every covered date by month, portfolio or company, with reminders").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("Earnings calendar").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text("Every covered date by month, portfolio or company, with reminders").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted).accessibilityHidden(true)

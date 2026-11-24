@@ -538,7 +538,7 @@ struct ListedFilingNotificationPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · \(report.listing.exchange)")
-                    Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))").font(.subheadline)
+                    Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))").font(.kea(.subheadline))
                     CompactSECFilingLink(title: "Open original SEC filing", url: source)
                         .accessibilityIdentifier("listedFilingAlert.original")
                     if SECListingStatementReceipt.comparisonPeriod(report.form) != nil {
@@ -614,16 +614,16 @@ struct FilingAlertSetting: View {
             .disabled(sampleMode || store.working)
             .accessibilityIdentifier("alerts.filingNotifications")
             Text(store.status(sampleMode: sampleMode, connected: connected))
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.kea(.footnote)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if store.enabled && !sampleMode {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Notify about").font(.footnote.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text("Notify about").font(.kea(.footnote, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     ForEach(FilingAlert.Kind.allCases) { kind in
                         Toggle(isOn: Binding(get: { store.topics.contains(kind) }, set: { store.setTopic(kind, on: $0) })) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(kind.topic).font(.subheadline)
-                                Text(kind.forms).font(.caption).foregroundStyle(.secondary)
+                                Text(kind.topic).font(.kea(.subheadline))
+                                Text(kind.forms).font(.kea(.caption)).foregroundStyle(.secondary)
                             }
                         }
                         .disabled(store.working)
@@ -633,7 +633,7 @@ struct FilingAlertSetting: View {
                 .padding(.leading, 12)
             }
             if !sampleMode && store.authorization == .denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                Button("Open notification settings") { openURL(url) }.font(.footnote.weight(.semibold))
+                Button("Open notification settings") { openURL(url) }.font(.kea(.footnote, weight: .semibold))
             }
         }
         .task { await store.refresh() }

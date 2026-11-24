@@ -29,8 +29,8 @@ struct OwnerFilingResearchAction: View {
                     withMotion(Motion.disclose, reduceMotion: reduceMotion) { expanded.toggle() }
                 } label: {
                     HStack(spacing: 8) {
-                        Text("Research this filing").font(.footnote.weight(.semibold))
-                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        Text("Research this filing").font(.kea(.footnote, weight: .semibold))
+                        Image(systemName: "chevron.down").font(.kea(.caption2, weight: .semibold))
                             .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
                     }.foregroundStyle(Palette.ink).frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -78,12 +78,12 @@ struct OwnerResearchJobAction: View {
                     .accessibilityAddTraits(.isHeader)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text(sourceLabel ?? "Selected SEC filing").font(.footnote).foregroundStyle(Palette.muted)
+                    Text(sourceLabel ?? "Selected SEC filing").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let filedAt {
                     Text("Source date \(ResearchDate.displayWithTimeZone(filedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -91,7 +91,7 @@ struct OwnerResearchJobAction: View {
                 status(entry.current)
             } else if OwnerResearchJobStore.key(company: company, filingID: filingID, previousVersionID: previousVersionID) == nil {
                 Text("This filing's identity could not be verified. Read the original filing or the company's existing research.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 originalAction
             } else {
                 availability
@@ -105,13 +105,13 @@ struct OwnerResearchJobAction: View {
         case .unknown, .checking:
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
-                Text("Checking whether private research is available…").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Checking whether private research is available…").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
         case .enabled:
             Text("Uses your research allowance to prepare a private brief with citations.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Create a private brief from this filing") {
                 store.create(company: company, filingID: filingID, previousVersionID: previousVersionID)
             }
@@ -120,15 +120,15 @@ struct OwnerResearchJobAction: View {
             .accessibilityHint("Submits one explicit research request for this filing. It uses the private research allowance.")
             if !store.canCreate(company: company, filingID: filingID, previousVersionID: previousVersionID) {
                 Text("This connection has reached its local request limit. Existing briefs and original filings remain available.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         case .disabled:
             Text("This connection offers stored research only. You can read an existing brief or the original filing.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Check research availability") { store.prepare(force: true) }.buttonStyle(SecondaryButtonStyle())
             originalAction
         case .failed(let message):
-            Text(message).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(message).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Check research availability") { store.prepare(force: true) }.buttonStyle(SecondaryButtonStyle())
             originalAction
         }
@@ -146,13 +146,13 @@ struct OwnerResearchJobAction: View {
             if let result = attempt.result {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(resultTitle(result), systemImage: "doc.text")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Text(resultDetail(result)).font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(resultDetail(result)).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Private · AI-generated · review unverified")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Text("Source evaluated \(ResearchDate.displayWithTimeZone(result.sourceCheckedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                     Button("Read the private brief") { didComplete(result) }.buttonStyle(PrimaryButtonStyle())
                         .accessibilityHint("Opens this exact research version. Your earlier saved versions remain separate.")
                 }
@@ -160,7 +160,7 @@ struct OwnerResearchJobAction: View {
         case .notSent(let message):
             problem(message)
             Text("The server may already have this request. Sending again uses its original identity.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Send the same request again") {
                 store.resend(company: company, filingID: filingID, previousVersionID: previousVersionID)
             }.buttonStyle(SecondaryButtonStyle())
@@ -177,16 +177,16 @@ struct OwnerResearchJobAction: View {
             problem(message)
             if attempt.jobID != nil { checkStatus }
             Text("Its request identity is kept. No replacement request was submitted.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             originalAction
         case .failed(let error), .blocked(let error):
             problem(error.message)
             if error.code == "needs_source_selection" {
                 Text("This server needs a supported source selection for this filing. You can still read the original or an existing brief.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             Text("No automatic retry was made. A new request may use your research allowance if the server can run it.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button("Request again") {
                 store.requestAgain(company: company, filingID: filingID, previousVersionID: previousVersionID)
             }.buttonStyle(SecondaryButtonStyle())
@@ -199,15 +199,15 @@ struct OwnerResearchJobAction: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
-                Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(text).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             }.frame(minHeight: 44).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently)
             Text("You can keep reading. This request stays available in this connection.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func problem(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private var checkStatus: some View {

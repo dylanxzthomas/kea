@@ -293,7 +293,7 @@ struct CompanyOverviewActivityView: View {
                     }
                 }
                 Text("Monitor last checked \(ownerClock(filings.checkedAt))")
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("company.overview.filings")
@@ -346,7 +346,7 @@ private struct OverviewFilingRow: View {
         VStack(alignment: .leading, spacing: 0) {
             CompactSECFilingLink(title: title, url: url)
                 .accessibilityLabel("\(title), filed \(filed)")
-            Text("Filed \(filed)").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("Filed \(filed)").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 6)
                 .accessibilityHidden(true)
@@ -366,14 +366,14 @@ private struct OverviewInsiderPreview: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Insider activity", detail: "Purchases and sales reported on SEC Form 4.")
             Text(CompanyOverviewPreview.totalsText(summary.totals))
-                .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("company.overview.insider.totals")
             ForEach(summary.rows) { row in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(CompanyOverviewPreview.rowTitle(row)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(CompanyOverviewPreview.rowTitle(row)).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(CompanyOverviewPreview.rowDetail(row, shares: amount(row.shares)))
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 6)
@@ -387,9 +387,9 @@ private struct OverviewInsiderPreview: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("All insider transactions")
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).accessibilityHidden(true)
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
                 .frame(minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.plain)
@@ -421,7 +421,7 @@ private struct OverviewPeerRail: View {
                         Button { openCompany(company.symbol) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-                                Text(company.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(company.displayName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                     .lineLimit(2).multilineTextAlignment(.leading)
                             }
                             .frame(width: 140, alignment: .leading)

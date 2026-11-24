@@ -398,14 +398,14 @@ struct CombinedBrokerageHistoryView: View {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
-            Text("\(combined.title(group)) · \(group.currency)").font(.subheadline.weight(.semibold))
+            Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
             series(group)
             Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             coverage(combined, group: group)
         }
         Text("Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
-            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group) -> some View {
@@ -414,12 +414,12 @@ struct CombinedBrokerageHistoryView: View {
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
                 Text(selected.amount.formatted(.currency(code: group.currency).locale(locale))).font(.display(.largeTitle)).monospacedDigit()
                     .contentTransition(.numericText())
-                Text(ResearchDate.display(selected.date)).font(.subheadline).foregroundStyle(Palette.muted)
+                Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 ValueHistoryChart(values: visible, selected: selected, picked: $picked,
                                   accessibilityText: "Estimated combined value in \(group.currency) by date")
                 if let first = visible.first, let last = visible.last, first.id != last.id {
                     LabeledContent("Change in estimated value", value: (last.amount - first.amount).formatted(.currency(code: group.currency).locale(locale)))
-                        .font(.subheadline).monospacedDigit()
+                        .font(.kea(.subheadline)).monospacedDigit()
                 }
             }
             Picker("Value history range", selection: $range) {
@@ -435,16 +435,16 @@ struct CombinedBrokerageHistoryView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let group {
                 Text(group.accounts.count == 1 ? "1 account included" : "\(group.accounts.count) accounts included")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                ForEach(group.accounts) { Text($0.name).font(.subheadline) }
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                ForEach(group.accounts) { Text($0.name).font(.kea(.subheadline)) }
             }
             let excluded = group.map(combined.excluded(from:))
                 ?? combined.omitted.map { (account: $0.account, note: $0.reason.text) }
             if !excluded.isEmpty {
                 Text(excluded.count == 1 ? "1 account not included" : "\(excluded.count) accounts not included")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 4)
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted).padding(.top, 4)
                 ForEach(excluded, id: \.account.id) { item in
-                    Text("\(item.account.name) · \(item.note)").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text("\(item.account.name) · \(item.note)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -518,11 +518,11 @@ struct BrokerageValueHistoryView: View {
                     Text(selected.amount.formatted(.currency(code: currency).locale(locale))).font(.display(.largeTitle)).monospacedDigit()
                         .contentTransition(.numericText())
                     Text(ResearchDate.display(selected.date))
-                        .font(.subheadline).foregroundStyle(Palette.muted)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     ValueHistoryChart(values: visible, selected: selected, picked: $picked)
                     if let first = visible.first, let last = visible.last, first.id != last.id {
                         LabeledContent("Change in account value", value: (last.amount - first.amount).formatted(.currency(code: currency).locale(locale)))
-                            .font(.subheadline).monospacedDigit()
+                            .font(.kea(.subheadline)).monospacedDigit()
                     }
                 }
                 Picker("Value history range", selection: $range) {
@@ -530,9 +530,9 @@ struct BrokerageValueHistoryView: View {
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
                 Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
                               : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let read = receipt.retrievedAt {
-                    Text("Checked " + ResearchDate.displayWithTimeZone(read)).font(.caption).foregroundStyle(Palette.muted)
+                    Text("Checked " + ResearchDate.displayWithTimeZone(read)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
         case .empty:

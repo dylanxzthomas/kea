@@ -1198,7 +1198,7 @@ struct PortfolioChangesSection: View {
                     if result.changes.isEmpty {
                         Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
                                                                                      : "No recent filings from these holdings.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.quiet")
                     } else {
                         ForEach(Array(result.changes.enumerated()), id: \.element.id) { index, change in
@@ -1208,20 +1208,20 @@ struct PortfolioChangesSection: View {
                     if unreadableAccounts > 0 {
                         Text(unreadableAccounts == 1 ? "1 account couldn’t be read, so its holdings aren’t included."
                                                      : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included.")
-                            .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                     if result.checkingWider {
-                        ProgressView("Checking other holdings").font(.caption)
+                        ProgressView("Checking other holdings").font(.kea(.caption))
                     } else if let checked = result.checkedThrough, unreadableAccounts == 0 {
                         Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.checkedThrough")
                     } else if result.checkedThrough == nil && !result.changes.isEmpty {
                         Text("Some filing checks couldn’t be read, so this may be incomplete.")
-                            .font(.caption).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    ProgressView("Reading holdings filings").font(.footnote)
+                    ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
         }
@@ -1242,12 +1242,12 @@ struct PortfolioChangesSection: View {
         case .listing(let listing, let filing):
             VStack(alignment: .leading, spacing: 3) {
                 if !compact {
-                    Text(featured ? "Reported change" : "Holding filing").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(featured ? "Reported change" : "Holding filing").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 }
-                Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())").font(.subheadline.weight(.semibold))
+                Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())").font(.kea(.subheadline, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(listing.symbol) · \(listing.exchange) · Form \(filing.form) · Filed \(ResearchDate.display(filing.filedAt))")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 ForEach(change.amounts) { amount in
                     let style = Decimal.FormatStyle.number.notation(.compactName).precision(.significantDigits(1...4))
                     let primary = featured && amount.id == change.amounts.first?.id
@@ -1259,7 +1259,7 @@ struct PortfolioChangesSection: View {
                     NavigationLink {
                         SECListingStatementView(listing: listing, filing: filing)
                     } label: {
-                        Text("Read what changed").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
                 }
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
@@ -1369,7 +1369,7 @@ private struct PortfolioFilingFollowSheet: View {
     @ViewBuilder private var content: some View {
         Section {
             Text("Choose the stocks you want Kea to watch for SEC filings. The watch uses each stock’s ticker, issuer and exchange.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         switch phase {
         case .reading:
@@ -1390,7 +1390,7 @@ private struct PortfolioFilingFollowSheet: View {
     @ViewBuilder private func ready(_ plan: PortfolioFilingFollow.Plan) -> some View {
         Section {
             ForEach(PortfolioFilingFollow.coverage(plan), id: \.self) { line in
-                Text(line).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
             }
             if plan.unchecked > 0 {
                 Button("Check again") { Task { await load() } }.accessibilityIdentifier("portfolio.followFilings.recheck")
@@ -1408,7 +1408,7 @@ private struct PortfolioFilingFollowSheet: View {
             if let added {
                 Text(added == 1 ? "Now following 1 more company. Its SEC filings appear in Updates under Followed stock filings."
                                 : "Now following \(added) more companies. Their SEC filings appear in Updates under Followed stock filings.")
-                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("portfolio.followFilings.done")
                 NavigationLink("See followed filings") { FollowedListingFilingsView() }
                     .accessibilityIdentifier("portfolio.followFilings.seeFollowed")
@@ -1418,12 +1418,12 @@ private struct PortfolioFilingFollowSheet: View {
                 }
             }
             if let failure {
-                Text(failure.message).font(.footnote).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                Text(failure.message).font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("portfolio.followFilings.failure")
             }
             if plan.followable.isEmpty {
                 if !plan.rows.isEmpty && added == nil {
-                    Text("Every identified holding is already followed.").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("Every identified holding is already followed.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
             } else {
                 let picks = PortfolioFilingFollow.submission(selected, plan: plan)
@@ -1440,15 +1440,15 @@ private struct PortfolioFilingFollowSheet: View {
 
     private func rowView(_ row: PortfolioFilingFollow.Row, plan: PortfolioFilingFollow.Plan) -> some View {
         let label = VStack(alignment: .leading, spacing: 2) {
-            Text(row.listing.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            Text("\(row.listing.symbol) · \(row.listing.exchange)").font(.caption).foregroundStyle(Palette.muted)
+            Text(row.listing.name).font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text("\(row.listing.symbol) · \(row.listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         return Group {
             if row.followed {
                 HStack {
                     label
                     Spacer()
-                    Label("Following", systemImage: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Label("Following", systemImage: "checkmark").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
             } else {
@@ -1732,7 +1732,7 @@ struct PortfolioPositionsView: View {
                     }
                     .accessibilityIdentifier("portfolio.brokerage")
                 }
-                if let quickAddMessage, !isSample { Text(quickAddMessage).font(.footnote).foregroundStyle(Palette.muted) }
+                if let quickAddMessage, !isSample { Text(quickAddMessage).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                 if book.loadError && !isSample {
                     Text("Kea couldn’t read the saved positions on this device. Reopen Portfolio to try again.")
                 } else {
@@ -1768,7 +1768,7 @@ struct PortfolioPositionsView: View {
                             Hairline()
                         }
                     } else {
-                        Text("Track the shares you own").font(.title2.bold())
+                        Text("Track the shares you own").font(.kea(.title2, weight: .bold))
                         Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
                             .foregroundStyle(Palette.muted)
                     }
@@ -1783,14 +1783,14 @@ struct PortfolioPositionsView: View {
                     }
                     if embedded && !isSample {
                         Button("Try sample portfolio") { isSample = true }
-                            .font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                            .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                             .accessibilityIdentifier("portfolio.openSample")
                     }
                 }
-                if let transferMessage, !isSample { Text(transferMessage).font(.footnote).foregroundStyle(Palette.muted) }
+                if let transferMessage, !isSample { Text(transferMessage).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                 if let error {
-                    Text(error).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(error).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     Button("Reload portfolios") { book = PositionBook(); self.error = nil }
                 }
             }.padding(20).readableWidth()
@@ -1859,30 +1859,30 @@ struct PortfolioPositionsView: View {
                 List {
                     Section {
                         Text("\(review.adds) additions · \(review.rows.count - review.adds) replacements")
-                        Text("Other positions stay in this portfolio.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Other positions stay in this portfolio.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         if let account = review.account {
-                            Text("From account \(account) only.").font(.footnote).foregroundStyle(Palette.muted)
+                            Text("From account \(account) only.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         if !review.unknown.isEmpty {
                             Text("\(review.unknown.count == 1 ? "1 holding isn’t" : "\(review.unknown.count) holdings aren’t") in Kea’s company list and won’t be imported: \(review.unknown.joined(separator: ", ")). Add each from Companies → SEC search, then import again.")
-                                .font(.footnote).foregroundStyle(Palette.caution)
+                                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
                         }
                         if review.skipped > 0 {
                             Text("\(review.skipped) total, cash or blank \(review.skipped == 1 ? "row was" : "rows were") left out.")
-                                .font(.footnote).foregroundStyle(Palette.muted)
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         if review.otherAccounts > 0 {
                             Text("\(review.otherAccounts) \(review.otherAccounts == 1 ? "row" : "rows") from other accounts \(review.otherAccounts == 1 ? "was" : "were") left out.")
-                                .font(.footnote).foregroundStyle(Palette.muted)
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                     } header: { Text(review.portfolioName) }
                     ForEach(review.rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.headline)
+                            Text("\(row.symbol) · \(review.previous[row.symbol] == nil ? "Add" : "Replace")").font(.kea(.headline))
                             if let old = review.previous[row.symbol] {
-                                Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.footnote)
+                                Text("Current · \(PositionsCSV.canonical(old.shares)) shares at \(old.currency) \(PositionsCSV.canonical(old.averageCost))").font(.kea(.footnote))
                             }
-                            Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.footnote)
+                            Text("Import · \(PositionsCSV.canonical(row.shares)) shares at \(row.currency) \(PositionsCSV.canonical(row.averageCost))").font(.kea(.footnote))
                         }
                     }
                 }.navigationTitle("Review positions").navigationBarTitleDisplayMode(.inline)
@@ -1911,7 +1911,7 @@ struct PortfolioPositionsView: View {
                 Form {
                     TextField("Portfolio name", text: $proposedName).textInputAutocapitalization(.words)
                     if !proposedName.isEmpty && !book.nameAvailable(proposedName, excluding: action == .rename ? book.activeID : nil) {
-                        Text("Use a unique name of up to 60 characters.").font(.footnote)
+                        Text("Use a unique name of up to 60 characters.").font(.kea(.footnote))
                     }
                 }
                 .navigationTitle(action == .create ? "New portfolio" : "Rename portfolio")
@@ -1982,8 +1982,8 @@ struct PortfolioPositionsView: View {
                 }
             } label: {
                 HStack {
-                    Text(scopeName).font(.headline)
-                    Image(systemName: "chevron.down").font(.caption)
+                    Text(scopeName).font(.kea(.headline))
+                    Image(systemName: "chevron.down").font(.kea(.caption))
                 }
             }
             Spacer()
@@ -2005,7 +2005,7 @@ struct PortfolioPositionsView: View {
                     nameAction = .rename
                 }
                 .disabled(showsAll)
-            }.font(.footnote)
+            }.font(.kea(.footnote))
         }
     }
 
@@ -2036,7 +2036,7 @@ struct PortfolioPositionsView: View {
                         Hairline()
                     }
                     if portfolio.positions.isEmpty {
-                        Text("No positions").font(.subheadline).foregroundStyle(Palette.muted)
+                        Text("No positions").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     }
                 }
             }
@@ -2078,8 +2078,8 @@ struct PortfolioPositionsView: View {
                     if let gain = gains[currency] {
                         PortfolioHeadlineValue(label: "Market value", text: money(cost + gain, currency), value: cost + gain,
                                                context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")")
-                        Text("Unrealized gain/loss  \(money(gain, currency))").font(.subheadline).monospacedDigit()
-                        Text("Cost basis  \(money(cost, currency))").font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        Text("Unrealized gain/loss  \(money(gain, currency))").font(.kea(.subheadline)).monospacedDigit()
+                        Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     } else if showsAll {
                         FinancialNumberText(text: "Cost basis  \(money(cost, currency))", value: cost,
                                             contextID: "manual|\(context)|\(currency)|cost")
@@ -2092,7 +2092,7 @@ struct PortfolioPositionsView: View {
             }
             if !isSample && gains.count < costs.count {
                 Text("Market value needs checked prices for all holdings in a currency.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .accessibilityIdentifier("portfolio.headline")
@@ -2110,11 +2110,11 @@ struct PortfolioPositionsView: View {
                             Text("Allocation by cost basis")
                             if let largest = allocation.holdings.first, let weight = allocation.weight(of: largest) {
                                 Text("Largest holding · \(largest.symbol) \(weight.formatted(.percent.precision(.fractionLength(0...1))))")
-                                    .font(.caption).foregroundStyle(Palette.muted)
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption)
+                        Image(systemName: "chevron.right").font(.kea(.caption))
                     }.frame(minHeight: 44)
                 }
                 .accessibilityLabel("View \(currency) allocation by cost basis")
@@ -2127,34 +2127,34 @@ struct PortfolioPositionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(isSample ? "Sample portfolio" : (book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio"))
-                    .font(.headline)
+                    .font(.kea(.headline))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Total \(allocation.currency) cost basis").font(.subheadline).foregroundStyle(Palette.muted)
-                    Text(money(allocation.total, allocation.currency)).font(.largeTitle.bold()).monospacedDigit()
+                    Text("Total \(allocation.currency) cost basis").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    Text(money(allocation.total, allocation.currency)).font(.kea(.largeTitle, weight: .bold)).monospacedDigit()
                 }
                 Text(isSample
                      ? "Based on the sample share counts and average costs."
                      : "Based on the share counts and average costs you saved on this device.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if allocation.total == 0 {
                     Text("All \(allocation.currency) holdings have zero recorded cost. Enter an average cost to see their percentage weights.")
-                        .font(.subheadline)
+                        .font(.kea(.subheadline))
                 }
                 ForEach(allocation.holdings) { holding in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(holding.symbol).font(.headline)
+                            Text(holding.symbol).font(.kea(.headline))
                             Spacer()
                             if let weight = allocation.weight(of: holding) {
                                 Text(weight.formatted(.percent.precision(.fractionLength(0...1))))
-                                    .font(.headline).monospacedDigit()
+                                    .font(.kea(.headline)).monospacedDigit()
                             }
                         }
                         if let weight = allocation.weight(of: holding) {
                             ProgressView(value: NSDecimalNumber(decimal: weight).doubleValue)
                                 .tint(Palette.focus).accessibilityHidden(true)
                         }
-                        Text(money(holding.cost, holding.currency)).font(.subheadline).monospacedDigit()
+                        Text(money(holding.cost, holding.currency)).font(.kea(.subheadline)).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -2184,21 +2184,21 @@ struct PortfolioPositionsView: View {
                         SECListingView(listing: listing)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(position.symbol).font(.headline)
-                            Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+                            Text(position.symbol).font(.kea(.headline))
+                            Image(systemName: "chevron.right").font(.kea(.caption2)).accessibilityHidden(true)
                         }
                     }
                     .accessibilityLabel("Open \(position.symbol) research")
                 } else if let openCompany, store.company(position.symbol) != nil {
                     Button { openCompany(position.symbol) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(position.symbol).font(.headline)
-                            Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+                            Text(position.symbol).font(.kea(.headline))
+                            Image(systemName: "chevron.right").font(.kea(.caption2)).accessibilityHidden(true)
                         }
                     }
                     .accessibilityLabel("Open \(position.symbol) research")
                 } else {
-                    Text(position.symbol).font(.headline)
+                    Text(position.symbol).font(.kea(.headline))
                 }
                 Spacer()
                 if canEdit {
@@ -2209,14 +2209,14 @@ struct PortfolioPositionsView: View {
                 }
             }
             Text("\(position.shares.formatted()) shares · average cost \(money(position.averageCost, position.currency))")
-                .font(.subheadline)
-            Text("Cost basis  \(money(position.cost, position.currency))").font(.subheadline)
+                .font(.kea(.subheadline))
+            Text("Cost basis  \(money(position.cost, position.currency))").font(.kea(.subheadline))
             if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
-                Text("Market value  \(money(value.market, position.currency))").font(.subheadline.weight(.semibold))
-                Text("Unrealized gain/loss  \(money(value.change, position.currency))").font(.subheadline)
-                Text("\(money(quote.price, quote.currency)) per share · \(quote.attribution)").font(.caption).foregroundStyle(Palette.muted)
+                Text("Market value  \(money(value.market, position.currency))").font(.kea(.subheadline, weight: .semibold))
+                Text("Unrealized gain/loss  \(money(value.change, position.currency))").font(.kea(.subheadline))
+                Text("\(money(quote.price, quote.currency)) per share · \(quote.attribution)").font(.kea(.caption)).foregroundStyle(Palette.muted)
             } else {
-                Text("Awaiting a \(position.currency) quote").font(.caption).foregroundStyle(Palette.muted)
+                Text("Awaiting a \(position.currency) quote").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -2319,7 +2319,7 @@ private struct HoldingsMappingSheet: View {
                             Text("Choose one").tag(String?.none)
                             ForEach(accounts, id: \.self) { Text($0).tag(String?.some($0)) }
                         }
-                        Text("One account per import, so the same stock in two accounts isn’t combined.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("One account per import, so the same stock in two accounts isn’t combined.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 if let issue {
@@ -2479,7 +2479,7 @@ private struct PortfolioHeadlineValue: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.subheadline).foregroundStyle(Palette.muted)
+            Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             FinancialNumberText(text: text, value: value, contextID: context)
                 .font(.display(.largeTitle, weight: .light)).monospacedDigit()
         }
@@ -2499,24 +2499,24 @@ private struct PortfolioPriceChangesOverview: View {
                     VStack(alignment: .leading, spacing: 3) {
                         LabeledContent(driver.symbol, value: amount(driver.amount)).monospacedDigit()
                         Text("\(driver.feed) · \(driver.trade.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
                 if change.drivers.count > 4 {
-                    Text("Showing the four largest price effects.").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Showing the four largest price effects.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 Text("Estimated from your recorded shares and the reported move since the previous close. Account cash, transfers and trades are separate.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .padding(.top, 8)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Since previous close").font(.subheadline.weight(.semibold))
+                Text("Since previous close").font(.kea(.subheadline, weight: .semibold))
                 Text(amount(change.impact)).font(.display(.title2)).monospacedDigit()
                     .contentTransition(.numericText())
                 let missing = unreadableAccounts > 0 ? " · Some accounts unavailable" : ""
                 Text("\(ResearchDate.display(change.marketDay)) · \(change.included) of \(reportedCount) reported positions\(missing)")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .accessibilityIdentifier("portfolio.priceChanges")
@@ -2714,7 +2714,7 @@ private struct LinkedBrokerageAccounts: View {
     private var setupHelp: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Use SnapTrade’s read-only broker connection. Your private Kea server needs the matching SnapTrade credentials.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
         }
     }
@@ -2809,7 +2809,7 @@ private struct LinkedBrokerageAccounts: View {
     @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt) -> some View {
         if let retrieved = receipt.retrievedAt {
             Text((sample != nil ? "Fictional sample as of " : "Read from SnapTrade ") + displayTime(retrieved))
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if receipt.accounts.isEmpty {
             Text("No brokerage accounts are linked.")
@@ -2867,7 +2867,7 @@ private struct LinkedBrokerageAccounts: View {
                                                  sampleRead: sample.map { sample in { sample.history($0) } })
                 } label: {
                     Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("brokerage.history.all")
             }
@@ -2886,7 +2886,7 @@ private struct LinkedBrokerageAccounts: View {
             }
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(account.name).font(.title3.weight(.semibold))
+                    Text(account.name).font(.kea(.title3, weight: .semibold))
                     NavigationLink {
                         BrokerageValueHistoryView(accountName: account.name, accountID: account.id, isSample: sample != nil) {
                             if let sample { return sample.history(account.id) }
@@ -2894,7 +2894,7 @@ private struct LinkedBrokerageAccounts: View {
                         }
                     } label: {
                         Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 36)
                     }
                     .accessibilityIdentifier("brokerage.history.\(account.id)")
                     SectionHeader(title: "Positions", detail: asOf(account.positionsAsOf))
@@ -2910,7 +2910,7 @@ private struct LinkedBrokerageAccounts: View {
                     if account.unsupportedPositions > 0 {
                         Text(account.unsupportedPositions == 1 ? "1 position has an unsupported security type." :
                                 "\(account.unsupportedPositions) positions have unsupported security types.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     SectionHeader(title: "Cash", detail: asOf(account.cashAsOf))
                     if let balances = account.cash {
@@ -2957,14 +2957,14 @@ private struct LinkedBrokerageAccounts: View {
                     .accessibilityIdentifier("brokerage.connect")
             }
             Text("Opens SnapTrade, where you choose a brokerage and grant read-only access. Kea can read holdings and balances but can’t place trades or move money.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let note = connectNote {
-                Text(note).font(.footnote).foregroundStyle(connect == .returned ? Palette.muted : Palette.caution)
+                Text(note).font(.kea(.footnote)).foregroundStyle(connect == .returned ? Palette.muted : Palette.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if dashboard && (connect == .unsupported || connect == .notConfigured) {
                 Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
-                    .font(.footnote.weight(.semibold))
+                    .font(.kea(.footnote, weight: .semibold))
             }
         }
         .padding(.top, 4)
@@ -3021,7 +3021,7 @@ private struct LinkedBrokerageAccounts: View {
                     PortfolioHeadlineValue(label: "Net market value", text: markAmount(summary.total), value: summary.total,
                                            context: "linked|\(scope)|\(owner.sessionID)|\(sample != nil)|USD|market")
                     Text("\(summary.priced) of \(summary.reported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let gain = summary.gain, !gain.isNaN {
                     LabeledContent("Unrealized change", value: markAmount(gain)).monospacedDigit()
@@ -3038,7 +3038,7 @@ private struct LinkedBrokerageAccounts: View {
                                                   unreadableAccounts: unreadableAccounts)
                 }
             } else {
-                Text("Market prices unavailable").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Market prices unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -3069,9 +3069,9 @@ private struct LinkedBrokerageAccounts: View {
                     LabeledContent("Long exposure", value: markAmount(exposure.long)).monospacedDigit()
                     if exposure.short > 0 { LabeledContent("Short exposure", value: markAmount(exposure.short)).monospacedDigit() }
                     Text("\(exposure.priced) of \(exposure.known) identified stocks fully priced. Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     if unavailable {
-                        Text("Some holdings or accounts could not be included.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Some holdings or accounts could not be included.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     ForEach(exposure.holdings) { holding in
                         VStack(alignment: .leading, spacing: 6) {
@@ -3084,7 +3084,7 @@ private struct LinkedBrokerageAccounts: View {
                                 .accessibilityHidden(true)
                             if let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
                                 Text("\(mark.feed) · \(mark.trade.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption).foregroundStyle(Palette.muted)
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
                         Hairline()
@@ -3095,7 +3095,7 @@ private struct LinkedBrokerageAccounts: View {
             .canvasBackground().navigationTitle("Stock exposure").navigationBarTitleDisplayMode(.inline)
         } label: {
             Label("Stock exposure", systemImage: "chart.bar.xaxis")
-                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
         }
         .accessibilityIdentifier("brokerage.exposure")
     }
@@ -3112,7 +3112,7 @@ private struct LinkedBrokerageAccounts: View {
                 if summary.separate > 0 {
                     Text(summary.separate == 1 ? "1 position appears only in its own account below."
                                                : "\(summary.separate) positions appear only in their own accounts below.")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityIdentifier("brokerage.byStock")
@@ -3124,32 +3124,32 @@ private struct LinkedBrokerageAccounts: View {
         VStack(alignment: .leading, spacing: 4) {
             stockTitle(row)
             Text("\(shares) shares net · \(row.accountCount == 1 ? "1 account" : "\(row.accountCount) accounts")")
-                .font(.subheadline).monospacedDigit()
+                .font(.kea(.subheadline)).monospacedDigit()
             if let value = row.marketValue {
                 LabeledContent("Market value", value: markAmount(value)).monospacedDigit()
             } else {
                 Text(row.pricedLots == 0 ? "No price for this stock yet." : "Market value unavailable · \(row.pricedLots) of \(row.lots.count) positions priced")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if row.lots.count > 1 || row.accountCount > 1 {
                 DisclosureGroup(isExpanded: Binding(get: { expandedStocks.contains(row.id) },
                                                     set: { if $0 { expandedStocks.insert(row.id) } else { expandedStocks.remove(row.id) } })) {
                     ForEach(row.lots) { lot in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(lot.accountName).font(.subheadline.weight(.semibold))
+                            Text(lot.accountName).font(.kea(.subheadline, weight: .semibold))
                             LabeledContent("Quantity", value: lot.position.quantity).monospacedDigit()
                             if let mark = lot.mark {
                                 LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
                                 Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
-                                    .font(.caption).foregroundStyle(Palette.muted)
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             } else {
-                                Text("No price for this account’s lot.").font(.caption).foregroundStyle(Palette.muted)
+                                Text("No price for this account’s lot.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
                         .padding(.vertical, 2)
                     }
                 } label: {
-                    Text("Accounts").font(.footnote.weight(.semibold))
+                    Text("Accounts").font(.kea(.footnote, weight: .semibold))
                 }
                 .accessibilityIdentifier("brokerage.byStock.\(row.id).accounts")
             }
@@ -3164,8 +3164,8 @@ private struct LinkedBrokerageAccounts: View {
         case .company(let company) where sample == nil && openCompany != nil:
             Button { openCompany?(company.symbol) } label: {
                 HStack {
-                    Text(caption).font(.headline).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
@@ -3175,14 +3175,14 @@ private struct LinkedBrokerageAccounts: View {
                 BrokerageListingResearch(ticker: held.symbol, exchange: held.exchange).id(owner.sessionID)
             } label: {
                 HStack {
-                    Text(caption).font(.headline).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .accessibilityHint("Find SEC research for this holding")
         default:
-            Text(caption).font(.headline)
+            Text(caption).font(.kea(.headline))
         }
     }
 
@@ -3194,12 +3194,12 @@ private struct LinkedBrokerageAccounts: View {
         let caption = "\(position.ticker) · \(position.name)"
         if sample != nil {
             // Fictional holdings never open research, SEC reads or alerts.
-            Text(caption).font(.headline)
+            Text(caption).font(.kea(.headline))
         } else if let openCompany, let listing = position.researchCompany(in: owner.companies) {
             Button { openCompany(listing.symbol) } label: {
                 HStack {
-                    Text(caption).font(.headline).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
@@ -3209,14 +3209,14 @@ private struct LinkedBrokerageAccounts: View {
                 BrokerageListingResearch(ticker: position.ticker, exchange: exchange).id(owner.sessionID)
             } label: {
                 HStack {
-                    Text(caption).font(.headline).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .accessibilityHint("Find SEC research for this holding")
         } else {
-            Text(caption).font(.headline)
+            Text(caption).font(.kea(.headline))
         }
         LabeledContent("Quantity", value: position.quantity).monospacedDigit()
         if let mark = mark(position) {
@@ -3231,13 +3231,13 @@ private struct LinkedBrokerageAccounts: View {
                 LabeledContent("Unrealized change", value: markAmount(change)).monospacedDigit()
             }
             Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if let cost = position.averageCost {
             LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
                 .monospacedDigit()
         } else {
-            Text("Average cost unavailable.").font(.footnote).foregroundStyle(Palette.muted)
+            Text("Average cost unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -3271,7 +3271,7 @@ private struct BrokerageChooserSheet: View {
                 if let read, read.key == key {
                     if let status = BrokerageChooser.status(read.options, readFailed: read.failed) {
                         Section {
-                            Text(status).font(.subheadline).foregroundStyle(Palette.muted)
+                            Text(status).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             if BrokerageChooser.canRetry(read.options, readFailed: read.failed) {
                                 Button("Try again") { attempt += 1 }
                             }
@@ -3281,10 +3281,10 @@ private struct BrokerageChooserSheet: View {
                         ForEach(BrokerageChooser.rows(read.options)) { row in
                             Button { choose(row.broker) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.title).font(.body.weight(.semibold))
+                                    Text(row.title).font(.kea(.body, weight: .semibold))
                                         .foregroundStyle(row.available ? Palette.ink : Palette.muted)
                                     if let note = row.note {
-                                        Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                        Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -3307,7 +3307,7 @@ private struct BrokerageChooserSheet: View {
                 }
                 Section {
                     Text("Sign in to your brokerage in SnapTrade and approve read-only access. Kea reads your holdings and balances when you return.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .navigationTitle("Connect a brokerage").navigationBarTitleDisplayMode(.inline)

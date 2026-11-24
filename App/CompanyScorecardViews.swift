@@ -164,7 +164,7 @@ struct CompanyScorecardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(company.displayName).font(.headline).foregroundStyle(Palette.ink)
+                Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
                 if sample {
                     SampleBanner(text: "Fictional statement amounts for \(company.symbol).")
                     if preview && store.mode != .demo { Button("Return to reported figures") { preview = false } }
@@ -173,11 +173,11 @@ struct CompanyScorecardView: View {
                     ForEach(FinancialHistorySelection.Period.allCases) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)
                 if let card {
-                    Text("\(card.period) · \(card.basis)").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text("\(card.period) · \(card.basis)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     ForEach(card.measures) { measure in
                         Hairline()
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(measure.kind.rawValue).font(.headline).foregroundStyle(Palette.ink)
+                            Text(measure.kind.rawValue).font(.kea(.headline)).foregroundStyle(Palette.ink)
                             if let ratio = measure.ratio {
                                 Text(ratio.formatted(.percent.precision(.fractionLength(1)))).font(.display(.title2)).monospacedDigit().foregroundStyle(Palette.ink)
                                 DisclosureGroup("Calculation") {
@@ -193,10 +193,10 @@ struct CompanyScorecardView: View {
                                         }
                                         Text(card.currency)
                                     }.frame(maxWidth: .infinity, alignment: .leading)
-                                }.font(.footnote).foregroundStyle(Palette.muted).tint(Palette.focus)
+                                }.font(.kea(.footnote)).foregroundStyle(Palette.muted).tint(Palette.focus)
                             } else {
                                 Text(measure.kind == .growth ? "No comparable prior-year revenue." : "Comparable inputs unavailable for this period.")
-                                    .font(.footnote).foregroundStyle(Palette.muted)
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             }
                         }
                     }

@@ -16,16 +16,16 @@ struct SupportHelpView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Keep your research moving.")
-                        .font(.title2.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .font(.kea(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     Text("Your own research is on the private desk. The sample and public feed are separate, and saved reading stays available when a connection fails.")
-                        .font(.body).foregroundStyle(Palette.muted)
+                        .font(.kea(.body)).foregroundStyle(Palette.muted)
                 }
 
                 privateDeskCard
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Sample and public feed").font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                    Text("Sample and public feed").font(.kea(.headline)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                     let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         Button("Saved public research") { open(.saved) }.buttonStyle(SecondaryButtonStyle())
@@ -67,14 +67,14 @@ struct SupportHelpView: View {
             header {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "lock.doc").foregroundStyle(Palette.caution).accessibilityHidden(true)
-                    Text("Private desk").font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                    Text("Private desk").font(.kea(.headline)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                Text(status).font(.caption).foregroundStyle(Palette.muted)
+                Text(status).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("Your own companies' AI-written briefs, with their SEC sources. Private and not reviewed.")
-                .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button {
                 showOwnerOnToday = true
                 privateDesk = .desk
@@ -111,8 +111,8 @@ struct SupportHelpView: View {
 
     private func answer(_ title: String, _ message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
-            Text(message).font(.subheadline).foregroundStyle(Palette.muted)
+            Text(title).font(.kea(.headline)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text(message).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Rectangle().fill(Palette.hairline).frame(height: 0.6).padding(.top, 10).accessibilityHidden(true)
         }

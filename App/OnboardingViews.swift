@@ -59,7 +59,7 @@ struct OnboardingView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                         Text("Read company research, check the original sources, and get cited answers.")
-                            .font(.body)
+                            .font(.kea(.body))
                             .foregroundStyle(KeaBrand.welcomeMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -121,7 +121,7 @@ struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .font(.body.weight(.semibold))
+                .font(.kea(.body, weight: .semibold))
                 .foregroundStyle(KeaBrand.ice)
                 .padding(.horizontal, 20)
                 .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
@@ -150,7 +150,7 @@ struct OnboardingView: View {
         VStack(spacing: 3) {
             Button(action: exploreSampleResearch) {
                 Text("Explore a fictional sample")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.kea(.subheadline, weight: .semibold))
                     .foregroundStyle(KeaBrand.ice)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44)
@@ -171,7 +171,7 @@ struct OnboardingView: View {
         Button { showCompanies = true } label: {
             Text("Feed companies").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-            .font(.subheadline.weight(.medium))
+            .font(.kea(.subheadline, weight: .medium))
             .foregroundStyle(KeaBrand.welcomeMuted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.chooseCompanies")
@@ -179,7 +179,7 @@ struct OnboardingView: View {
         Button { showConnection = true } label: {
             Text("Connect public feed").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-            .font(.subheadline.weight(.medium))
+            .font(.kea(.subheadline, weight: .medium))
             .foregroundStyle(KeaBrand.welcomeMuted)
             .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.connectResearch")
@@ -191,18 +191,18 @@ struct OnboardingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Make it yours, when you want.")
-                        .font(.title2.weight(.semibold))
+                        .font(.kea(.title2, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     Text("Choose companies to organize your reading. You can change them later. Sample scenarios remain fictional.")
-                        .font(.subheadline)
+                        .font(.kea(.subheadline))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
 
                     ForEach(store.companies) { company in
                         HStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(company.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                                Text(company.name).font(.kea(.body, weight: .medium)).foregroundStyle(Palette.ink)
                                 Text(company.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                             }
                             .accessibilityElement(children: .combine)

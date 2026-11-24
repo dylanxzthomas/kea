@@ -61,20 +61,20 @@ struct CompanyLatestReportSection: View {
             .sign(strategy: .always(includingZero: false)).locale(locale))
         return VStack(alignment: .leading, spacing: 7) {
             if included { IncludedSECSourceLabel() }
-            Text("Earnings release revenue").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Earnings release revenue").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
                 .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Text("\(change) year over year").font(.footnote.weight(.medium))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("\(change) year over year").font(.kea(.footnote, weight: .medium))
             DisclosureGroup("Prior-year quarter") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Quarter ended \(ResearchDate.display(figure.prior.periodEnd))").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Quarter ended \(ResearchDate.display(figure.prior.periodEnd))").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     Text("\(format(figure.prior.amountMillions)) · \(units)").monospacedDigit()
                 }
                 .padding(.top, 6)
             }
-            .font(.footnote).tint(Palette.focus)
+            .font(.kea(.footnote)).tint(Palette.focus)
             .transaction { transaction in
                 transaction.animation = nil
                 transaction.disablesAnimations = true
@@ -100,19 +100,19 @@ struct CompanyLatestReportSection: View {
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Reported revenue").font(.subheadline.weight(.semibold))
+                        Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
                         FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
                             .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
-                        Text(basis).font(.caption).foregroundStyle(Palette.muted)
+                        Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         if let changeText {
                             Text(changeText)
-                                .font(.footnote.weight(.medium))
+                                .font(.kea(.footnote, weight: .medium))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Palette.ink)
@@ -146,7 +146,7 @@ struct CompanyLatestReportSection: View {
                     }
                     .padding(.top, 6)
                 }
-                .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+                .font(.kea(.footnote)).foregroundStyle(Palette.ink).tint(Palette.focus)
             }
             let sameSource = report.prior?.filingURL == report.current.filingURL
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
@@ -163,11 +163,11 @@ struct CompanyLatestReportSection: View {
             return "\(signed) percentage points year over year"
         }
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Operating margin").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text("Operating margin").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             FinancialNumberText(text: rate, value: margin.current, contextID: context + "|operating-margin")
                 .font(.display(.title3)).foregroundStyle(Palette.ink)
             if let change {
-                Text(change).font(.caption).foregroundStyle(Palette.muted)
+                Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -183,7 +183,7 @@ struct CompanyLatestReportSection: View {
     private func dateRange(_ period: CompanyLatestReport.Period, label: String?) -> some View {
         let dates = "\(ResearchDate.display(period.start)) – \(ResearchDate.display(period.end))"
         return Text(label.map { "\($0) · \(dates)" } ?? dates)
-            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func format(_ amount: Decimal) -> String {
@@ -267,12 +267,12 @@ struct CompanyMonthlyReportSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if owner.isConnected, let result, result.session == session {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Monthly revenue").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Monthly revenue").font(.kea(.headline)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     TSMMonthlyRevenueFigure(report: result.latest)
                     if result.history.count > 1 {
                         Button("View monthly history") { showingHistory = true }
-                            .font(.footnote.weight(.semibold)).tint(Palette.focus)
+                            .font(.kea(.footnote, weight: .semibold)).tint(Palette.focus)
                             .accessibilityIdentifier("company.tsm-monthly-history")
                     }
                     CompactSECFilingLink(title: "SEC Form 6-K", url: result.latest.filing)
@@ -369,11 +369,11 @@ struct TSMMonthlyRevenueFigure: View {
                 .font(.display(.title2)).foregroundStyle(Palette.ink)
                 .accessibilityLabel(Text("\(amount) billion New Taiwan dollars"))
             Text("Month ended \(ResearchDate.display(report.currentEnd))")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 Text("\(percent) year over year")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.ink)
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.ink)
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -382,13 +382,13 @@ struct TSMMonthlyRevenueFigure: View {
                 }
                 .padding(.top, 6)
             }
-            .font(.footnote).foregroundStyle(Palette.ink).tint(Palette.focus)
+            .font(.kea(.footnote)).foregroundStyle(Palette.ink).tint(Palette.focus)
         }
     }
 
     private func amounts(_ value: Decimal, end: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Month ended \(ResearchDate.display(end))").font(.caption).foregroundStyle(Palette.muted)
+            Text("Month ended \(ResearchDate.display(end))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text("\(format(value, digits: 0)) TWD").monospacedDigit()
         }
         .accessibilityElement(children: .combine)

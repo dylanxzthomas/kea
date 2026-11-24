@@ -356,7 +356,7 @@ struct RouteUnavailableView: View {
         VStack(spacing: 18) {
             Image(systemName: "questionmark.folder").font(.system(size: 44, weight: .light)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             Text(title).font(.display(.title2)).multilineTextAlignment(.center).foregroundStyle(Palette.ink)
-            Text(message).font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Text(message).font(.kea(.subheadline)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             if typeSize.isAccessibilitySize {
                 VStack(spacing: 12) { recoveryActions }
             } else {

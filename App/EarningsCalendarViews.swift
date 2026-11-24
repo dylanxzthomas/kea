@@ -723,7 +723,7 @@ struct EarningsCalendarView: View {
                         Image(systemName: "chevron.left").frame(width: 44, height: 44)
                     }.accessibilityLabel("Previous month")
                     Spacer()
-                    Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
+                    Text(month.formatted(.dateTime.month(.wide).year())).font(.kea(.headline))
                     Spacer()
                     Button { move(1) } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
@@ -733,12 +733,12 @@ struct EarningsCalendarView: View {
                 if let linked {
                     // The linked scope is fixed for this screen and never saved as a calendar filter.
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Holdings in \(linked.title)").font(.subheadline.weight(.semibold))
+                        Text("Holdings in \(linked.title)").font(.kea(.subheadline, weight: .semibold))
                         if let note = linked.coverageNote(covered: companies) {
-                            Text(note).font(.footnote).foregroundStyle(Palette.muted)
+                            Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         if let note = linked.accountNote {
-                            Text(note).font(.footnote).foregroundStyle(Palette.caution)
+                            Text(note).font(.kea(.footnote)).foregroundStyle(Palette.caution)
                         }
                     }
                     .accessibilityIdentifier("calendar.linkedScope")
@@ -769,13 +769,13 @@ struct EarningsCalendarView: View {
                     dividends(linked)
                 } else {
                 if let note = portfolioScope?.coverageNote {
-                    Text(note).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if linked == nil && page.filter == "following" && !followed.isEmpty {
                     let issuers = Set(companies.map(\.cik))
                     let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
                     if !uncovered.isEmpty {
-                        Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 if !sample && upcoming {
@@ -824,18 +824,18 @@ struct EarningsCalendarView: View {
     @ViewBuilder private var scheduleStatus: some View {
         if currentSchedule?.failed == true {
             Text("Couldn’t refresh issuer schedules. Check the original for changes.")
-                .font(.caption).foregroundStyle(Palette.caution)
-            Button("Retry issuer schedules") { attempt += 1 }.font(.footnote)
+                .font(.kea(.caption)).foregroundStyle(Palette.caution)
+            Button("Retry issuer schedules") { attempt += 1 }.font(.kea(.footnote))
         } else if let schedule = currentSchedule, schedule.receipt != nil {
             let missing = scopedCalendarSources.filter { $0.status == .unavailable }.map(\.symbol)
             let stale = scopedCalendarSources.filter { $0.status == .stale }.map(\.symbol)
             if !missing.isEmpty {
                 Text("Schedule unavailable: \(missing.joined(separator: ", ")).")
-                    .font(.caption).foregroundStyle(Palette.caution)
+                    .font(.kea(.caption)).foregroundStyle(Palette.caution)
             }
             if !stale.isEmpty {
                 Text("Showing earlier schedule checks for \(stale.joined(separator: ", ")).")
-                    .font(.caption).foregroundStyle(Palette.caution)
+                    .font(.kea(.caption)).foregroundStyle(Palette.caution)
             }
         }
     }
@@ -881,15 +881,15 @@ struct EarningsCalendarView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(read.request.companies, id: \.symbol) { company in
                     if let state = read.states[company.symbol] {
-                        Text(dividendStatus(company, state)).font(.caption)
+                        Text(dividendStatus(company, state)).font(.kea(.caption))
                             .foregroundStyle({ if case .checked = state { return Palette.muted } else { return Palette.caution } }())
                     }
                 }
                 if !uncovered.isEmpty {
-                    Text("No dividend source in Kea: \(uncovered.joined(separator: ", ")).").font(.caption).foregroundStyle(Palette.muted)
+                    Text("No dividend source in Kea: \(uncovered.joined(separator: ", ")).").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 Text("Issuer-declared amounts are shown per share or ADS. The payment you receive depends on your broker and eligibility.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("calendar.dividendCoverage")
             if read.rows.isEmpty {
@@ -898,7 +898,7 @@ struct EarningsCalendarView: View {
             }
             ForEach(Dictionary(grouping: read.rows, by: \.paymentDay).keys.sorted(), id: \.self) { day in
                 Hairline()
-                Text("Scheduled for \(ResearchDate.display(day))").font(.subheadline.weight(.semibold))
+                Text("Scheduled for \(ResearchDate.display(day))").font(.kea(.subheadline, weight: .semibold))
                 ForEach(read.rows.filter { $0.paymentDay == day }) { row in dividendRow(row) }
             }
         } else {
@@ -917,12 +917,12 @@ struct EarningsCalendarView: View {
 
     private func dividendRow(_ row: EarningsCalendarDividend) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(row.company.displayName) · \(row.amountText(locale: locale))").font(.headline)
+            Text("\(row.company.displayName) · \(row.amountText(locale: locale))").font(.kea(.headline))
             Text(["Record \(ResearchDate.display(row.recordDay))", row.exDividendDay.map { "Ex-dividend \(ResearchDate.display($0))" },
                   row.publishedAt.map { "Declared \(ResearchDate.display(String($0.prefix(10))))" }].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(Palette.muted)
-            if row.stale { Text("From a source that may be out of date.").font(.caption).foregroundStyle(Palette.caution) }
-            Button("Open original source") { selectedSource = SourceLink(url: row.source) }.font(.footnote.weight(.semibold))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if row.stale { Text("From a source that may be out of date.").font(.kea(.caption)).foregroundStyle(Palette.caution) }
+            Button("Open original source") { selectedSource = SourceLink(url: row.source) }.font(.kea(.footnote, weight: .semibold))
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
@@ -971,7 +971,7 @@ struct EarningsCalendarView: View {
                     HStack {
                         eventLabel(event)
                         Spacer()
-                        Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.kea(.footnote)).accessibilityHidden(true)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -1006,25 +1006,25 @@ struct EarningsCalendarView: View {
                 ? event.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().timeZone(.specificName(.short)))
                 : event.date.formatted(.dateTime.weekday(.abbreviated).day().month())
             Text(date)
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text("\(event.symbol) · \(event.kind.rawValue)")
-                .font(.headline).foregroundStyle(Palette.ink)
-            if let period = event.fiscalPeriod { Text(period).font(.footnote).foregroundStyle(Palette.muted) }
+                .font(.kea(.headline)).foregroundStyle(Palette.ink)
+            if let period = event.fiscalPeriod { Text(period).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
             if let checked = event.scheduleCheckedAt, !event.scheduleIsCurrent {
                 Text("Last confirmed \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
-                    .font(.caption).foregroundStyle(Palette.caution)
+                    .font(.kea(.caption)).foregroundStyle(Palette.caution)
             }
             if let end = event.periodEnd {
                 Text("Period ended \(ResearchDate.display(end))")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             if let result = event.result {
                 Text(result.summary(locale: locale))
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if event.resultWithheld {
                 Text("The available records for this filing report different figures.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1036,14 +1036,14 @@ struct EarningsCalendarView: View {
         })) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Quarter ended \(ResearchDate.display(result.periodEnd)), compared with the quarter ended \(ResearchDate.display(result.priorEnd)) in the same exhibit")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if let revenue = result.revenue {
                     resultLine("Revenue",
                                current: EarningsCalendarResult.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
                                detail: "\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) from "
                                    + EarningsCalendarResult.revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale))
                 } else {
-                    Text("Revenue isn't verified in this exhibit.").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("Revenue isn't verified in this exhibit.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let eps = result.eps, let change = result.epsChange {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
@@ -1053,22 +1053,22 @@ struct EarningsCalendarView: View {
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."
                                             : "Diluted EPS isn't verified in this exhibit.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 CompactSECFilingLink(title: event.symbol == "TSM" ? "Original Form 6-K financial statements" : "Original earnings exhibit", url: result.exhibit)
             }
             .padding(.top, 6)
         } label: {
-            Text("Reported results").font(.footnote.weight(.semibold))
+            Text("Reported results").font(.kea(.footnote, weight: .semibold))
         }
         .tint(Palette.focus)
     }
 
     private func resultLine(_ title: String, current: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-            Text(current).font(.headline).foregroundStyle(Palette.ink).monospacedDigit()
-            Text(detail).font(.footnote).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(current).font(.kea(.headline)).foregroundStyle(Palette.ink).monospacedDigit()
+            Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -1165,7 +1165,7 @@ struct ReportingEventPage: View {
                 } else if let event {
                     SectionHeader(title: "\(event.symbol) · \(event.kind.rawValue)",
                                   detail: event.date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
-                    if let period = event.fiscalPeriod { Text(period).font(.subheadline).foregroundStyle(Palette.muted) }
+                    if let period = event.fiscalPeriod { Text(period).font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
                     if let source = event.source {
                         SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
                     }

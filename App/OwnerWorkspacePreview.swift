@@ -82,13 +82,13 @@ struct OwnerWorkspacePreviewGallery: View {
         List {
             Section {
                 Text("Invented drafts under the NVDA ticker, run through the real private store, validator and separate save file. Nothing here is company information, a real filing or model output, and nothing touches your real private workspace.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
             ForEach(OwnerSyntheticScenario.allCases) { scenario in
                 Button { presented = scenario } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(scenario.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                        Text(scenario.detail).font(.caption).foregroundStyle(.secondary)
+                        Text(scenario.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(scenario.detail).font(.kea(.caption)).foregroundStyle(.secondary)
                     }
                 }
             }

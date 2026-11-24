@@ -74,12 +74,12 @@ struct OwnerAskEntry: View {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         OwnerQuestionPhaseIcon(phase: last.phase)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(last.question).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(last.question).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .lineLimit(2).multilineTextAlignment(.leading)
-                            Text(OwnerQuestionPhaseText.short(last.phase)).font(.caption).foregroundStyle(Palette.muted)
+                            Text(OwnerQuestionPhaseText.short(last.phase)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                     }
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -169,17 +169,17 @@ struct OwnerAskSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
-                    .font(.caption).foregroundStyle(Palette.muted)
-                Text(draft.draft.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                Text(draft.draft.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text("Prepared \(ownerClock(draft.provenance.completedAt))")
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             Text("AI-generated answers use only this version's \(draft.sources.count) source \(draft.sources.count == 1 ? "excerpt" : "excerpts"). Human review is unverified.")
-                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("This conversation lasts for the current connection. You can save the brief and its evidence.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -188,7 +188,7 @@ struct OwnerAskSheet: View {
         case .unknown, .checking:
             HStack(spacing: 10) {
                 ProgressView()
-                Text("Checking whether the owner server answers questions…").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Checking whether the owner server answers questions…").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .accessibilityElement(children: .combine)
         case .disabled:
@@ -216,7 +216,7 @@ struct OwnerAskSheet: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityHint("Keeps completed answers in session history and opens an empty field. Nothing is sent.")
                         Text("Earlier completed questions stay in this session's history. Nothing is sent until you tap Ask.")
-                            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     NoticeView(text: "An earlier request is unresolved. Keep its identity and use the recovery actions above when available, or return to the brief's sources.", symbol: "clock")
@@ -237,11 +237,11 @@ struct OwnerAskSheet: View {
         let block = questions.submitBlock(symbol: key.symbol, versionID: key.version)
         let another = !thread.turns.isEmpty || !thread.history.isEmpty
         return VStack(alignment: .leading, spacing: 10) {
-            Text(another ? "Another question" : "Your question").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(another ? "Another question" : "Your question").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(another ? "Each question stands on its own. Earlier questions and answers are not sent with it."
                          : "Each question stands on its own.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if thread.turns.isEmpty, thread.text.isEmpty, block == .invalid {
                 Button("Explain this brief") {
                     // Recheck at the tap: a late render must not overwrite text or an
@@ -260,18 +260,18 @@ struct OwnerAskSheet: View {
             TextField("Ask about this version's sources", text: text, axis: .vertical)
                 .lineLimit(3...8)
                 .focused($editing)
-                .font(.body)
+                .font(.kea(.body))
                 .padding(12)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(editing ? Palette.focus.opacity(0.6) : Palette.hairline, lineWidth: 1))
                 .accessibilityHint("Up to \(limit) characters. Nothing is sent until you tap Ask.")
             HStack(alignment: .firstTextBaseline) {
                 Text(count > limit ? "\(count - limit) over the \(limit) limit" : "\(count) of \(limit)")
-                    .font(.caption).monospacedDigit()
+                    .font(.kea(.caption)).monospacedDigit()
                     .foregroundStyle(count > limit ? Palette.caution : Palette.muted)
                 Spacer()
                 if block == .busy {
-                    Text("Resolve the request above before asking another").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Resolve the request above before asking another").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
             Button {
@@ -290,14 +290,14 @@ struct OwnerAskSheet: View {
     /// Stored with the draft by its model. A tap fills the field; it never sends.
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Or start from a question stored with this brief").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text("Or start from a question stored with this brief").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             ForEach(Array(draft.draft.questions.prefix(4).enumerated()), id: \.offset) { _, suggestion in
                 Button {
                     questions.setText(suggestion, symbol: key.symbol, versionID: key.version)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "arrow.turn.down.right").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                        Text(suggestion).font(.subheadline).foregroundStyle(Palette.ink)
+                        Image(systemName: "arrow.turn.down.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        Text(suggestion).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 8)
@@ -319,15 +319,15 @@ struct OwnerAskSheet: View {
                     withTransaction(transaction) { showHistory.toggle() }
                 } label: {
                     HStack(spacing: 8) {
-                        Text("Earlier questions · \(thread.history.count)").font(.subheadline.weight(.semibold))
-                        Image(systemName: showHistory ? "chevron.up" : "chevron.down").font(.caption)
+                        Text("Earlier questions · \(thread.history.count)").font(.kea(.subheadline, weight: .semibold))
+                        Image(systemName: showHistory ? "chevron.up" : "chevron.down").font(.kea(.caption))
                     }
                     .foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(showHistory ? "Expanded" : "Collapsed")
                 Text("Latest \(OwnerQuestionStore.maxCompletedTurns) completed questions for this version, in memory for this connection only.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 if showHistory {
                     ForEach(thread.history) { turn in
                         OwnerQuestionTurnView(turn: turn, draft: draft, viewed: viewed,
@@ -358,7 +358,7 @@ struct OwnerQuestionTurnView: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Kicker(text: "You asked · \(turn.askedAt.formatted(date: .omitted, time: .shortened))")
-                Text(turn.question).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(turn.question).font(.kea(.body, weight: .semibold)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
@@ -373,12 +373,12 @@ struct OwnerQuestionTurnView: View {
         case .sending, .queued, .running:
             HStack(spacing: 10) {
                 ProgressView()
-                Text(OwnerQuestionPhaseText.short(turn.phase)).font(.footnote).foregroundStyle(Palette.muted)
+                Text(OwnerQuestionPhaseText.short(turn.phase)).font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)
             Text("You can close this sheet and keep reading. The answer stays here.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         case .answered, .insufficientEvidence:
             if let answer = turn.answer { OwnerAnswerView(answer: answer, draft: draft, viewed: viewed, openEvidence: openEvidence) }
         case .failed(let text):
@@ -444,14 +444,14 @@ struct OwnerAnswerView: View {
                    tint: Palette.caution)
             if !answer.interpretations.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Possible interpretation").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text("Possible interpretation").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(answer.interpretations.enumerated()), id: \.offset) { index, point in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(point.text).font(.body).foregroundStyle(Palette.ink)
+                            Text(point.text).font(.kea(.body)).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             if let qualifier = point.qualifier {
-                                Text(qualifier).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                Text(qualifier).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                             }
                             chips(point, kind: "Interpretation")
                             supportingQuotes(point, index: index)
@@ -463,15 +463,15 @@ struct OwnerAnswerView: View {
             }
             if answer.interpretations.isEmpty, !answer.facts.isEmpty {
                 Text("This answer consists of the quoted source statements below.")
-                    .font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
             quotedSourceSupport
             if !answer.limitations.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, line in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "circle.dashed").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                            Text(line).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: "circle.dashed").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                            Text(line).font(.kea(.footnote)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -492,8 +492,8 @@ struct OwnerAnswerView: View {
                     withTransaction(transaction) { showSourceSupport.toggle() }
                 } label: {
                     HStack(spacing: 8) {
-                        Text("Quoted source support").font(.footnote.weight(.semibold))
-                        Image(systemName: showSourceSupport ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                        Text("Quoted source support").font(.kea(.footnote, weight: .semibold))
+                        Image(systemName: showSourceSupport ? "chevron.up" : "chevron.down").font(.kea(.caption2, weight: .bold))
                     }
                     .foregroundStyle(Palette.ink).frame(minHeight: 44)
                 }
@@ -518,7 +518,7 @@ struct OwnerAnswerView: View {
 
     private func chips(_ point: OwnerAnswerPoint, kind: String) -> some View {
         FlowLayout(spacing: 6) {
-            Text(kind).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(kind).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 .frame(minHeight: 44).accessibilityHidden(true)
             ForEach(point.evidenceIDs, id: \.self) { id in
                 EvidenceToken(id: id, viewed: viewed.contains(id)) { openEvidence(id, point.quotes(for: id)) }
@@ -539,9 +539,9 @@ struct OwnerAnswerView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(isOpen ? "Hide the \(lines) it rests on" : "Show the \(lines) it rests on")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.kea(.caption2, weight: .bold))
                     .foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .frame(minHeight: 44)
@@ -554,7 +554,7 @@ struct OwnerAnswerView: View {
                 ForEach(Array(point.citations.enumerated()), id: \.offset) { _, citation in
                     let from = draft.evidenceLabel(citation.evidenceId) + (viewed.contains(citation.evidenceId) ? " · viewed" : "")
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("From \(from)").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        Text("From \(from)").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                         quotation(citation.quote, citation: citation, font: .footnote, spokenPrefix: "Quoted source line from \(from)")
                     }
                     .padding(.leading, 10)
@@ -568,7 +568,7 @@ struct OwnerAnswerView: View {
     @ViewBuilder private func copyHint(_ citations: [OwnerQuestionCitation]) -> some View {
         if citations.contains(where: { OwnerAnswerPresentation.copyPayload($0, draft: draft, hasCurrentAccess: owner.availableDraft(draft) != nil) != nil }) {
             Text("Touch and hold a quotation to copy it with its source.")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -597,10 +597,10 @@ struct OwnerAnswerView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if !routes.isEmpty {
                 Text(recovery ? "Explore this brief's excerpts" : "Cited from")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).padding(.bottom, 2)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).padding(.bottom, 2)
                 if recovery {
                     Text("These excerpts did not establish an answer to your question. Open one to inspect its context or original filing. The evidence sheet retains the brief's existing source highlights.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 6)
                 }
             }
@@ -613,14 +613,14 @@ struct OwnerAnswerView: View {
                                 .foregroundStyle(viewed.contains(id) ? Palette.muted : Palette.focus)
                                 .frame(minWidth: 28, alignment: .leading).fixedSize()
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(source.title).font(.subheadline).foregroundStyle(Palette.ink)
+                                Text(source.title).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 Text("Published \(ownerClock(source.publishedAt)) · Retrieved \(ownerClock(source.retrievedAt))")
-                                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.faint).accessibilityHidden(true)
                         }
                         .padding(.vertical, 10)
                         .frame(minHeight: 44)
@@ -638,11 +638,11 @@ struct OwnerAnswerView: View {
     private var record: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("AI-generated · review unverified. Answered \(ownerClock(answer.provenance.completedAt)).")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button { showRecord.toggle() } label: {
                 HStack(spacing: 8) {
-                    Text("How this answer was made").font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Image(systemName: showRecord ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Text("How this answer was made").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Image(systemName: showRecord ? "chevron.up" : "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())

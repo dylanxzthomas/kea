@@ -205,21 +205,21 @@ struct PrivateWatchlistSection<Rows: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             SectionHeader(title: "Today watchlist", trailing: ("Edit", { editing = true }))
             if companies.isEmpty {
-                Text("Add a company to see its reported revenue here.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Add a company to see its reported revenue here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
                 if companies.count > 1 { sortControl }
-                Text(sort.summary).font(.footnote).foregroundStyle(Palette.muted)
+                Text(sort.summary).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if sort == .quarterlyGrowth, !arranged.contains(where: { $0.group == .ranked }) {
                     let loading = companies.contains { entries[.init(session: owner.sessionID, company: .init($0))]?.loaded != true }
                     Text(loading ? "Ranking as reported figures load…" : "No followed company has a comparable quarterly growth figure yet.")
-                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
             }
             rows(arranged, sort)
             Button("Browse all companies", action: browse)
-                .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
         }
         .onPreferenceChange(WatchlistRankPreference.self) { reported in
             entries = WatchlistArrangement.pruned(reported, session: owner.sessionID, companies: companies)
@@ -287,7 +287,7 @@ private struct WatchlistEditor: View {
                             identity(company)
                             Spacer()
                             Button("Remove") { selected.removeAll { $0 == company } }
-                                .buttonStyle(.borderless).font(.footnote).accessibilityLabel("Remove \(company.symbol)")
+                                .buttonStyle(.borderless).font(.kea(.footnote)).accessibilityLabel("Remove \(company.symbol)")
                         }
                     }
                     .onMove { selected.move(fromOffsets: $0, toOffset: $1) }
@@ -305,7 +305,7 @@ private struct WatchlistEditor: View {
                             HStack {
                                 identity(company)
                                 Spacer()
-                                Text("Add").font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                                Text("Add").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                             }
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel("Add \(company.displayName), \(company.symbol)")
@@ -332,8 +332,8 @@ private struct WatchlistEditor: View {
 
     private func identity(_ company: ResearchCompany) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(company.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-            Text(company.displayName).font(.footnote).foregroundStyle(Palette.muted)
+            Text(company.symbol).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(company.displayName).font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 }

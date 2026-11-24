@@ -433,12 +433,12 @@ struct CompanyValuationEntry: View {
         Button { isOpen = true } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Valuation and dividends").font(.headline)
+                    Text("Valuation and dividends").font(.kea(.headline))
                     Text(isSample ? "Sample ratios, dividend history and DCF" : "Cash-flow valuation, dividend history and per-share earnings")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
@@ -493,12 +493,12 @@ private struct CompanyValuationReader: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Discounted cash flow").font(.headline)
+                                Text("Discounted cash flow").font(.kea(.headline))
                                 Text("Estimate value and test your assumptions")
-                                    .font(.footnote).foregroundStyle(Palette.muted)
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                            Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -566,7 +566,7 @@ private struct CompanyValuationReader: View {
     // MARK: Sample
 
     @ViewBuilder private func sampleSection(_ value: Decimal) -> some View {
-        Text("Fictional sample · FY 2024 · USD per share").font(.subheadline.weight(.semibold))
+        Text("Fictional sample · FY 2024 · USD per share").font(.kea(.subheadline, weight: .semibold))
         ratios(.init(price: value, earnings: sample.earnings, dividends: sample.dividends), year: "FY 2024", declared: true)
         Group {
             SectionHeader(title: "Calculation inputs")
@@ -580,7 +580,7 @@ private struct CompanyValuationReader: View {
         }
         if let history = sample.history {
             SectionHeader(title: "Declared per share by fiscal year")
-            Text("Fictional amounts and sample filings. No real company figures.").font(.footnote).foregroundStyle(Palette.muted)
+            Text("Fictional amounts and sample filings. No real company figures.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             historyBody(history)
         }
         Button("Try a different price") {
@@ -626,26 +626,26 @@ private struct CompanyValuationReader: View {
             Text(owner.isConnected && history == nil
                  ? "Reported figures couldn’t be read. You can open the filings or enter your own figures below."
                  : "Annual per-share figures are unavailable. You can open the filings or enter your own figures below.")
-                .font(.subheadline).foregroundStyle(Palette.muted)
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
         } else {
             latestYear(earnings: earnings, dividends: dividends, annual: annual)
         }
         if current?.recentOnly == true {
             Text("Long-term history isn’t available from this desk yet. Showing recent filings.")
-                .font(.footnote).foregroundStyle(Palette.caution)
+                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
         }
         if current != nil, let dividends, !dividends.annual.isEmpty || !dividends.quarterly.isEmpty {
             SectionHeader(title: "Declared per share by fiscal year")
             if let annual { historyBody(annual) }
-            else { Text("No annual declared amount was reported in this range.").font(.subheadline).foregroundStyle(Palette.muted) }
+            else { Text("No annual declared amount was reported in this range.").font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
             if !dividends.quarterly.isEmpty { quarterly(dividends) }
         } else if current != nil, dividends == nil, earnings != nil {
             Text("No dividends declared per share were reported in Company Facts. That isn’t the same as no dividend; open the filings to check.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if let index = company.edgarURL {
             Link("Open issuer filings", destination: index)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.focus)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
         }
         Button("Calculate with my inputs") {
             if let quote, let value = quote.price?.value {
@@ -673,13 +673,13 @@ private struct CompanyValuationReader: View {
             ratios(.init(price: value, earnings: year.decimal, dividends: declared),
                    year: "year ended \(ResearchDate.display(year.periodEnd))", declared: true)
             Text("Uses the share basis of the latest annual filing. A stock split after that filing would change these ratios.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         } else if quote == nil {
             Text("Price ratios require a connected quote and compatible figures for the same traded share.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else {
             Text("A current yield can’t be verified for this share: the quoted share and the filed per-share basis aren’t confirmed to match.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -690,12 +690,12 @@ private struct CompanyValuationReader: View {
         VStack(alignment: .leading, spacing: 6) {
             if let span = history.span {
                 Text("\(fiscalYear(span.oldest.periodEnd)) to \(fiscalYear(span.newest.periodEnd)), as restated in one \(span.newest.filing.form)")
-                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                Text(spanText(span)).font(.subheadline).monospacedDigit()
+                    .font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(spanText(span)).font(.kea(.subheadline)).monospacedDigit()
             }
             if !history.singleFiling {
                 Text("Older years come from earlier filings, which may use a different share basis (for example before a stock split). Those years are listed as filed, without a growth figure.")
-                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         VStack(alignment: .leading, spacing: 0) {
@@ -707,21 +707,21 @@ private struct CompanyValuationReader: View {
                     Text(missing == 1
                          ? "1 fiscal year after \(fiscalYear(older)) has no declared amount in Company Facts. Not reported or not tagged; not a zero."
                          : "\(missing) fiscal years after \(fiscalYear(older)) have no declared amount in Company Facts. Not reported or not tagged; not zeros.")
-                        .font(.footnote).foregroundStyle(Palette.caution).padding(.vertical, 8)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.caution).padding(.vertical, 8)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         Text("Dividends declared per share, as filed in each annual report (\(history.accountingBasis)). These are not amounts paid, ex-dividend or payment dates, a market yield, or split-adjusted figures.")
-            .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         let groups = history.filings
         if groups.count > 1 || groups.first?.filing.url != nil {
             SectionHeader(title: "Filings in this history")
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(group.filing.form) · filed \(dateText(group.filing.filedAt))").font(.subheadline.weight(.semibold))
+                    Text("\(group.filing.form) · filed \(dateText(group.filing.filedAt))").font(.kea(.subheadline, weight: .semibold))
                     Text("Supplies \(group.periodEnds.map(fiscalYear).joined(separator: ", "))")
-                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     receiptLink(group.filing)
                 }
             }
@@ -746,9 +746,9 @@ private struct CompanyValuationReader: View {
                 LabeledContent {
                     Text(amountText(year.declared.amount, unit: unit)).fontWeight(.semibold).monospacedDigit()
                 } label: { Text(fiscalYear(year.declared.periodEnd)) }
-                .font(.subheadline)
+                .font(.kea(.subheadline))
                 Text(changeText(year.change) + " · " + payoutText(year.payout))
-                    .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -761,11 +761,11 @@ private struct CompanyValuationReader: View {
         let unit = unitText(metric.unit ?? "")
         SectionHeader(title: "Quarterly declarations")
         Text("Quarters filed in 10-Q reports. Fourth quarters are usually reported only within the annual total.")
-            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         ForEach(DividendDeclarationHistory.quarters(metric.quarterly.compactMap(DividendDeclarationHistory.Entry.init))) { quarter in
             VStack(alignment: .leading, spacing: 3) {
                 line("Quarter ended \(dateText(quarter.declared.periodEnd))", amountText(quarter.declared.amount, unit: unit))
-                Text(changeText(quarter.change, quarterly: true)).font(.caption).foregroundStyle(Palette.muted)
+                Text(changeText(quarter.change, quarterly: true)).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 receiptLink(quarter.declared.filing)
             }
         }
@@ -775,7 +775,7 @@ private struct CompanyValuationReader: View {
         if let text = filing.url, let url = URL(string: text) {
             CompactSECFilingLink(title: "Original SEC filing · \(filing.form)", url: url)
         } else if filing.url == nil {
-            Text("Fictional sample filing").font(.caption).foregroundStyle(Palette.muted)
+            Text("Fictional sample filing").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -785,7 +785,7 @@ private struct CompanyValuationReader: View {
             Spacer(minLength: 12)
             Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
-        .font(.caption).monospacedDigit()
+        .font(.kea(.caption)).monospacedDigit()
     }
 
     private func spanText(_ span: DividendDeclarationHistory.Span) -> String {
@@ -835,7 +835,7 @@ private struct CompanyValuationReader: View {
             let unit = metric.unit?.replacingOccurrences(of: "/shares", with: " per share") ?? ""
             if showTitle {
                 line(metric.label, "\(amount) \(unit)")
-                Text("Fiscal year ended \(periodEnd)").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Fiscal year ended \(periodEnd)").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
                 line(periodEnd, "\(amount) \(unit)")
             }
@@ -849,7 +849,7 @@ private struct CompanyValuationReader: View {
         if let quote, let value = quote.price?.value, let date = quote.asOf {
             line(isSample ? "Sample price" : "Last trade", money(value, currency: quote.currency))
             Text("\(MarketFormat.instant(date, range: .day)) · \(quote.feed ?? "")")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -858,7 +858,7 @@ private struct CompanyValuationReader: View {
     private var scenarioSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Use the same 12-month period and currency per traded share for earnings and dividends.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Picker("Currency per share", selection: Binding(get: { currency }, set: { selected in
                 if selected != currency { price = ""; earnings = ""; dividends = ""; currency = selected }
             })) {
@@ -872,14 +872,14 @@ private struct CompanyValuationReader: View {
             if let p = decimal(price), p > 0 {
                 ratios(.init(price: p, earnings: decimal(earnings), dividends: decimal(dividends)), year: "input period")
             } else {
-                Text("Enter a positive share price to calculate the ratios.").font(.footnote).foregroundStyle(Palette.muted)
+                Text("Enter a positive share price to calculate the ratios.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
     }
 
     private func field(_ title: String, value: Binding<String>, signed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.subheadline)
+            Text(title).font(.kea(.subheadline))
             TextField(title, text: value)
                 .keyboardType(signed ? .numbersAndPunctuation : .decimalPad)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(title)
@@ -899,7 +899,7 @@ private struct CompanyValuationReader: View {
         LabeledContent {
             Text(value).fontWeight(.semibold).monospacedDigit().multilineTextAlignment(.trailing)
         } label: { Text(name) }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
     }
 
     private func decimal(_ value: String) -> Decimal? {
@@ -938,14 +938,14 @@ private struct TSMDividendScheduleSection: View {
                     if let schedule = received.schedule, schedule.status != .unavailable {
                         if let checked = schedule.checkedAt {
                             Text("\(schedule.status == .stale ? "Last confirmed" : "Checked") \(ResearchDate.display(checked))")
-                                .font(.caption).foregroundStyle(schedule.status == .stale ? Palette.caution : Palette.muted)
+                                .font(.kea(.caption)).foregroundStyle(schedule.status == .stale ? Palette.caution : Palette.muted)
                         }
                         ForEach(schedule.payments.sorted { $0.ads.paymentDate < $1.ads.paymentDate }) { payment in
                             distribution(payment)
                         }
                     } else {
                         Text("Current dividend dates couldn’t be read. The issuer keeps the original schedule below.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         Button("Check again") { retry += 1 }
                     }
                 } else {
@@ -965,7 +965,7 @@ private struct TSMDividendScheduleSection: View {
 
     private func distribution(_ payment: IssuerDividendSchedule.Payment) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(payment.id.label).font(.subheadline.weight(.semibold))
+            Text(payment.id.label).font(.kea(.subheadline, weight: .semibold))
             LabeledContent(payment.ads.estimated ? "Estimated cash per ADS" : "Cash per ADS", value: display(payment.ads))
             LabeledContent("Ex-dividend", value: ResearchDate.display(payment.exDividendDate))
             LabeledContent("ADS record date", value: ResearchDate.display(payment.ads.recordDate))
@@ -979,7 +979,7 @@ private struct TSMDividendScheduleSection: View {
                 SafariLinkButton(title: "\(payment.id.label) issuer announcement", url: original, prominent: false)
             }
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
         .accessibilityIdentifier("company.tsm.dividend.\(payment.id.label)")
     }
 
@@ -1054,7 +1054,7 @@ struct CompanyDiscountedCashFlowView: View {
             VStack(alignment: .leading, spacing: 20) {
                 if isSample { SampleBanner(text: "Fictional inputs. This example does not value \(company.symbol).") }
                 Text("Estimate the value of a business from its future cash flow.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 if let report = annualInputs { reportedInputs(report) }
                 if !isSample, ResearchCompanyValidator.validSymbol(company.symbol), !company.cik.isEmpty {
                     scenarios
@@ -1068,7 +1068,7 @@ struct CompanyDiscountedCashFlowView: View {
                 }
                 DisclosureGroup("How this is calculated") {
                     Text("The model grows annual free cash flow to the firm for five years and discounts it at the weighted average cost of capital. The terminal value uses the sixth year’s cash flow divided by the discount rate less long-term growth. Subtract net debt from enterprise value to get equity value, then divide by shares outstanding.")
-                        .font(.footnote).foregroundStyle(Palette.muted).padding(.vertical, 8)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.vertical, 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1117,19 +1117,19 @@ struct CompanyDiscountedCashFlowView: View {
             SectionHeader(title: "Your scenarios")
             if saved.isEmpty {
                 Text("Save assumptions for a base, downside or upside case.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             ForEach(DCFScenario.Case.allCases) { slot in
                 if let scenario = saved[slot], let estimate = scenario.assumptions.calculate() {
                     Button { restore(scenario) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(slot.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(slot.rawValue).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                 Text(scenarioSummary(estimate, currency: scenario.currency, usesADS: scenario.usesADS == true))
-                                    .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+                                    .font(.kea(.caption)).monospacedDigit().foregroundStyle(Palette.muted)
                             }
                             Spacer()
-                            Text("Load").font(.footnote.weight(.medium)).foregroundStyle(Palette.focus)
+                            Text("Load").font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
                         }
                         .frame(minHeight: 44).contentShape(Rectangle())
                     }
@@ -1152,7 +1152,7 @@ struct CompanyDiscountedCashFlowView: View {
                 }
             } label: {
                 Label(saved.isEmpty ? "Save current assumptions" : "Manage scenarios", systemImage: "bookmark")
-                    .font(.footnote.weight(.semibold))
+                    .font(.kea(.footnote, weight: .semibold))
                     .frame(minHeight: 44)
             }
             .foregroundStyle(Palette.focus)
@@ -1163,7 +1163,7 @@ struct CompanyDiscountedCashFlowView: View {
                     DCFCaseComparisonView(symbol: company.symbol, comparison: comparison)
                 } label: {
                     Label("Compare cases", systemImage: "rectangle.split.3x1")
-                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
                 }
                 .foregroundStyle(Palette.focus)
                 .accessibilityIdentifier("company.dcf.scenarios.compare")
@@ -1244,7 +1244,7 @@ struct CompanyDiscountedCashFlowView: View {
                         filedFigure("Current bank loans", borrowings.currentBankLoans, code: report.unit)
                         filedFigure("Noncurrent bank loans", borrowings.noncurrentBankLoans, code: report.unit)
                         Text("\(ordinary.formatted(.number.precision(.fractionLength(0)).locale(locale))) common shares · \(ratio) common shares per ADS. The reference uses TWD.")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     } else {
                         filedFigure("Current term debt", report.termDebtCurrent, code: report.unit)
                         filedFigure("Noncurrent term debt", report.termDebtNoncurrent, code: report.unit)
@@ -1256,11 +1256,11 @@ struct CompanyDiscountedCashFlowView: View {
                     if let paper = report.commercialPaper { filedFigure("Commercial paper", paper, code: report.unit) }
                     filedFigure("Cash and equivalents", report.cashEquivalents, code: report.unit)
                     Text("The cash-flow proxy deducts the reported purchases above. The debt proxy uses the debt lines above less cash and equivalents. Adjust both for the valuation assumptions you use.")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if let source = report.original { CompactSECFilingLink(title: "Original Form \(report.form)", url: source) }
                 }.padding(.vertical, 8)
             }
-        }.font(.subheadline)
+        }.font(.kea(.subheadline))
     }
 
     @ViewBuilder private func filedFigure(_ title: String, _ text: String, code: String) -> some View {
@@ -1281,7 +1281,7 @@ struct CompanyDiscountedCashFlowView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Assumptions")
             Text("The starting rates are editable examples. Use one currency for cash flow and net debt.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Picker("Currency", selection: Binding(get: { currency }, set: { choice in
                 guard currency != choice else { return }
                 currency = choice
@@ -1297,7 +1297,7 @@ struct CompanyDiscountedCashFlowView: View {
             }))
             if let proxyPeriod {
                 Text("Using the filed cash-flow proxy for the year ended \(ResearchDate.display(proxyPeriod)).")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             input("Annual cash flow growth (%)", text: $growth)
             input("Discount rate / WACC (%)", text: $discount)
@@ -1305,7 +1305,7 @@ struct CompanyDiscountedCashFlowView: View {
             input("Long-term growth (%)", text: $terminal)
             input("Net debt (millions)", text: $netDebt)
             Text("Enter a negative amount for net cash. Leave blank to show enterprise value only.")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if company.symbol == "TSM" {
                 Picker("Share basis", selection: Binding(get: { usesADS }, set: { next in
                     guard usesADS != next else { return }
@@ -1317,11 +1317,11 @@ struct CompanyDiscountedCashFlowView: View {
                 }
                 .pickerStyle(.segmented)
                 Text("One TSMC ADS represents five Taiwan-listed shares.")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             input(usesADS ? "ADS-equivalent share count (millions)" : "Shares outstanding (millions)", text: $shares)
             if let message = inputMessage {
-                Text(message).font(.footnote).foregroundStyle(Palette.muted)
+                Text(message).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("company.dcf.inputMessage")
             }
         }
@@ -1344,10 +1344,10 @@ struct CompanyDiscountedCashFlowView: View {
             LabeledContent("Operating cash flow less capital expenditure",
                            value: amount(cash / 1_000_000, currencyCode: report.unit))
             Text("Fiscal year ended \(ResearchDate.display(report.periodEnd)). This is a starting reference. A firm cash-flow forecast may need adjustments for financing and nonrecurring items.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             if let url = URL(string: report.documentUrl ?? report.filingUrl) {
                 Link("Open original \(report.form)", destination: url)
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus).frame(minHeight: 44)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus).frame(minHeight: 44)
             }
             if cash > 0 {
                 Button("Use as a cash-flow proxy") {
@@ -1368,9 +1368,9 @@ struct CompanyDiscountedCashFlowView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Scenario estimate")
             let subtitle = value.valuePerShare == nil ? "Enterprise value" : (usesADS ? "Value per ADS" : "Value per share")
-            Text(subtitle).font(.footnote).foregroundStyle(Palette.muted)
+            Text(subtitle).font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Text(value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue))
-                .font(.title2.bold()).monospacedDigit()
+                .font(.kea(.title2, weight: .bold)).monospacedDigit()
                 .accessibilityIdentifier("company.dcf.result")
             if value.valuePerShare != nil {
                 LabeledContent("Enterprise value", value: amount(value.enterpriseValue))
@@ -1378,13 +1378,13 @@ struct CompanyDiscountedCashFlowView: View {
             if let equity = value.equityValue { LabeledContent("Equity value", value: amount(equity)) }
             LabeledContent("Present value after year five", value: amount(value.terminalPresentValue))
         }
-        .font(.subheadline)
+        .font(.kea(.subheadline))
     }
 
     private func forecast(_ result: DiscountedCashFlow.Result) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Projected cash flow")
-            Text("\(currency) millions").font(.caption).foregroundStyle(Palette.muted)
+            Text("\(currency) millions").font(.kea(.caption)).foregroundStyle(Palette.muted)
             Chart(result.years) { year in
                 BarMark(x: .value("Year", year.id),
                         y: .value("Firm cash flow", NSDecimalNumber(decimal: year.cashFlow).doubleValue))
@@ -1404,18 +1404,18 @@ struct CompanyDiscountedCashFlowView: View {
                 ForEach(result.years) { year in
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent("Year \(year.id)", value: amount(year.cashFlow))
-                        Text("Present value \(amount(year.presentValue))").font(.caption).foregroundStyle(Palette.muted)
+                        Text("Present value \(amount(year.presentValue))").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }.padding(.vertical, 4)
                 }
             }
-        }.font(.subheadline)
+        }.font(.kea(.subheadline))
     }
 
     private func sensitivity(_ assumptions: DiscountedCashFlow, hasShareValue: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Sensitivity to assumptions")
             Text(hasShareValue ? "Modeled value per \(usesADS ? "ADS" : "share")" : "Modeled enterprise value")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             ForEach([-1, 0, 1], id: \.self) { offset in
                 let testedDiscount = assumptions.discountRate + Decimal(offset) / 100
                 DisclosureGroup("Discount rate \(rate(testedDiscount))") {
@@ -1427,7 +1427,7 @@ struct CompanyDiscountedCashFlowView: View {
                     }
                 }
             }
-        }.font(.subheadline)
+        }.font(.kea(.subheadline))
     }
 
     private func sensitivityValue(_ assumptions: DiscountedCashFlow, discount: Decimal, growth: Decimal) -> String {
@@ -1440,7 +1440,7 @@ struct CompanyDiscountedCashFlowView: View {
 
     private func input(_ title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline)
+            Text(title).font(.kea(.subheadline))
             TextField(title, text: text).keyboardType(.numbersAndPunctuation)
                 .focused($focusedInput, equals: title)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(title)
@@ -1477,10 +1477,10 @@ private struct DCFCaseComparisonView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Your saved cases, calculated with the same model. Nothing here changes your inputs.")
-                    .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 ForEach(comparison.columns) { column in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("\(column.slot.rawValue) · \(column.scenario.currency) · per \(column.unit)").font(.headline)
+                        Text("\(column.slot.rawValue) · \(column.scenario.currency) · per \(column.unit)").font(.kea(.headline))
                         row("Annual growth", percent(column.scenario.assumptions.annualGrowth))
                         row("Discount rate (WACC)", percent(column.scenario.assumptions.discountRate))
                         row("Terminal growth", percent(column.scenario.assumptions.terminalGrowth))
@@ -1492,7 +1492,7 @@ private struct DCFCaseComparisonView: View {
                             row("Value per \(column.unit)", money(value, column.scenario.currency))
                         } else {
                             Text("Add net debt and \(column.unit == "ADS" ? "ADS count" : "share count") to see equity and per-\(column.unit) value.")
-                                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.vertical, 4)
@@ -1503,7 +1503,7 @@ private struct DCFCaseComparisonView: View {
                 if !changes.isEmpty {
                     SectionHeader(title: "What changed")
                     ForEach(changes) { change in
-                        Text(explanation(change)).font(.subheadline).foregroundStyle(Palette.ink)
+                        Text(explanation(change)).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1514,7 +1514,7 @@ private struct DCFCaseComparisonView: View {
     }
 
     private func row(_ title: String, _ value: String) -> some View {
-        LabeledContent(title, value: value).font(.subheadline).monospacedDigit()
+        LabeledContent(title, value: value).font(.kea(.subheadline)).monospacedDigit()
     }
 
     private func percent(_ value: Decimal) -> String { value.formatted(.percent.precision(.fractionLength(0...2)).locale(locale)) }
@@ -1572,19 +1572,19 @@ private struct TreasuryDiscountReference: View {
                         observationChart(reference)
                     } else {
                         Text("The latest yield couldn’t be read. The Federal Reserve publishes the source below.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         Button("Check again") { retry += 1 }
                     }
                 } else {
                     ProgressView("Reading the Federal Reserve yield")
                 }
                 Text("The 10-year yield is a benchmark for USD cash flows. Your discount rate also reflects business risk and financing.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 SafariLinkButton(title: "Federal Reserve DGS10 series", url: TreasuryReference.originalSource, prominent: false)
             }
             .padding(.top, 8)
         }
-        .font(.subheadline.weight(.medium))
+        .font(.kea(.subheadline, weight: .medium))
         .task(id: "\(owner.sessionID)|\(expanded)|\(retry)") {
             guard expanded else { return }
             let session = owner.sessionID
@@ -1607,7 +1607,7 @@ private struct TreasuryDiscountReference: View {
             LabeledContent("10-year yield", value: (active.value / 100).formatted(.percent.precision(.fractionLength(2...4)).locale(locale)))
                 .monospacedDigit()
             Text("\(reference.status == .stale ? "Last available · " : "")\(ResearchDate.display(active.label))")
-                .font(.caption).foregroundStyle(reference.status == .stale ? Palette.caution : Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(reference.status == .stale ? Palette.caution : Palette.muted)
             if points.count > 1, let low = points.map(\.percent).min(), let high = points.map(\.percent).max() {
                 Chart {
                     ForEach(points) { point in

@@ -94,16 +94,16 @@ private struct PriceAlertDesk: View {
             VStack(alignment: .leading, spacing: 15) {
                 if sample { SampleBanner(text: "Fictional USD prices and sample rules.") }
                 Text("Check a rule to compare its USD threshold with the latest trade. A live match requires a trade from the last 15 minutes.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let list {
                     if let symbol = firstSymbol, list.rules.count < StoredPriceAlerts.limit {
                         Button("Add price alert") {
                             editing = .init(id: UUID(), symbol: symbol, direction: .above, threshold: 0, enabled: true)
                         }.buttonStyle(SecondaryButtonStyle())
-                        if sample { Button("Try a matching sample rule") { trySample(symbol) }.font(.footnote.weight(.semibold)) }
+                        if sample { Button("Try a matching sample rule") { trySample(symbol) }.font(.kea(.footnote, weight: .semibold)) }
                     }
                     if list.rules.isEmpty {
-                        Text("No price alerts yet.").font(.subheadline).foregroundStyle(Palette.muted)
+                        Text("No price alerts yet.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     }
                     ForEach(list.rules) { rule in
                         Hairline()
@@ -144,9 +144,9 @@ private struct PriceAlertDesk: View {
     @ViewBuilder private func ruleRow(_ rule: PriceAlertRule) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(rule.symbol).font(.headline)
+                Text(rule.symbol).font(.kea(.headline))
                 Text("\(rule.direction.label) \(rule.threshold.formatted(.currency(code: "USD").precision(.fractionLength(2...6))))")
-                    .font(.subheadline).monospacedDigit()
+                    .font(.kea(.subheadline)).monospacedDigit()
             }
             Spacer()
             Menu {
@@ -165,16 +165,16 @@ private struct PriceAlertDesk: View {
             let quote = quotes[rule.symbol]
             let status = rule.evaluate(quote, at: sample ? SampleMarketSeries.end : clock.date)
             VStack(alignment: .leading, spacing: 4) {
-                Text(statusText(status, symbol: rule.symbol)).font(.subheadline.weight(.semibold))
+                Text(statusText(status, symbol: rule.symbol)).font(.kea(.subheadline, weight: .semibold))
                 if [.matched, .outside, .oldQuote].contains(status), let quote, let time = quote.asOf, let price = quote.price, let feed = quote.feed {
                     Text("\(MarketFormat.money(price, currency: quote.currency)) · \(MarketFormat.instant(time, range: .day)) · \(feed)")
-                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                 }
             }
         }
         if rule.enabled {
             Button(tasks[rule.symbol] == nil ? "Check \(rule.symbol) quote" : "Checking quote…") { check(rule.symbol) }
-                .font(.footnote.weight(.semibold)).disabled(tasks[rule.symbol] != nil)
+                .font(.kea(.footnote, weight: .semibold)).disabled(tasks[rule.symbol] != nil)
         }
     }
 

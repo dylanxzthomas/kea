@@ -227,9 +227,9 @@ struct CompanyIssuerHeadlinesSection: View {
                         MarketArticleView(story: story, isSample: false)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(story.headline).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(story.headline).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                             Text("\(story.publisher) · \(story.publicationLabel)")
-                                .font(.caption).foregroundStyle(Palette.muted)
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -241,7 +241,7 @@ struct CompanyIssuerHeadlinesSection: View {
                 }
                 if loaded.stale {
                     Text("Showing earlier headlines while the publisher feed is unavailable.")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
         }
@@ -284,8 +284,8 @@ struct MarketNewsEntry: View {
         Button { showing = true } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("News & alerts").font(.headline).foregroundStyle(Palette.ink)
-                    Text(source.isSample ? "Explore sample articles and watchlist alerts" : "Company news, SEC filings and alert rules").font(.footnote).foregroundStyle(Palette.muted)
+                    Text("News & alerts").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text(source.isSample ? "Explore sample articles and watchlist alerts" : "Company news, SEC filings and alert rules").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
@@ -356,7 +356,7 @@ private struct MarketNewsDesk: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text(provider.isSample ? "Sample news · Fictional articles" : provider.name).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     Picker("News view", selection: $alertTab) {
                         Text(provider.isSample || !snapshot.coverage.isEmpty ? "Articles" : "Disclosures").tag(false)
                         Text("In-app alerts").tag(true)
@@ -368,7 +368,7 @@ private struct MarketNewsDesk: View {
                             Text("Unread (\(unread.count))").tag(true)
                         }.pickerStyle(.segmented)
                         if !unread.isEmpty {
-                            Button("Mark all read") { markRead(matches) }.font(.footnote.weight(.semibold))
+                            Button("Mark all read") { markRead(matches) }.font(.kea(.footnote, weight: .semibold))
                         }
                         Button("Manage alert rules (\(rules.count))") { editing = true }.buttonStyle(SecondaryButtonStyle())
                     } else {
@@ -382,18 +382,18 @@ private struct MarketNewsDesk: View {
                     else if failed { Button("Couldn't load news. Try again") { Task { await reload() } } }
                     else if visible.isEmpty {
                         Text(alertTab ? (rules.isEmpty ? "Add a rule to see matching stories here." : (unreadOnly && !matches.isEmpty ? "You’ve read all matching alerts." : "No stories match your rules yet.")) : "No articles for this selection.")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     }
                     ForEach(visible) { story in
                         Button { openedStory = story } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(story.timestampKind == nil ? "\(story.symbol) · \(story.topic.rawValue)" : "\(story.symbol) · \(story.publisher)")
-                                    .font(.footnote).foregroundStyle(Palette.muted)
-                                Text(story.headline).font(.headline).foregroundStyle(Palette.ink)
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                                Text(story.headline).font(.kea(.headline)).foregroundStyle(Palette.ink)
                                 if alertTab && !state.isRead(story) {
-                                    Text("Unread").font(.caption.weight(.semibold)).foregroundStyle(Palette.focus)
+                                    Text("Unread").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
                                 }
-                                Text(story.publicationLabel).font(.caption).foregroundStyle(Palette.muted)
+                                Text(story.publicationLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
                         Hairline()
@@ -422,7 +422,7 @@ private struct MarketNewsDesk: View {
     }
 
     private func coverageNotice(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(Palette.muted)
+        Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted)
     }
 
     private var ruleEditor: some View {
@@ -485,11 +485,11 @@ private struct MarketArticleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(isSample ? "Sample article · Fictional" : (story.publication != nil ? "Issuer disclosure · SEC" : story.publisher)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text(isSample ? "Sample article · Fictional" : (story.publication != nil ? "Issuer disclosure · SEC" : story.publisher)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 Text(story.headline).font(.display(.title2)).foregroundStyle(Palette.ink)
                 Text("\(story.publisher) · \(story.publicationLabel)")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                if !story.body.isEmpty { Text(story.body).font(.body).foregroundStyle(Palette.ink) }
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if !story.body.isEmpty { Text(story.body).font(.kea(.body)).foregroundStyle(Palette.ink) }
                 if let version = story.briefVersion {
                     Button("Read Kea brief") { workspace = OwnerWorkspaceStart(route: .draft(symbol: story.symbol, versionID: version, preferSaved: false)) }.buttonStyle(SecondaryButtonStyle())
                 }

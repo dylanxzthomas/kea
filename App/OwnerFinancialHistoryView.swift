@@ -8,7 +8,7 @@ struct IncludedSECSourceLabel: View {
         let date = retrievedAt.flatMap(ResearchDate.parse)
         Text(date.map { "Included SEC figures · checked \($0.formatted(.dateTime.year().month(.abbreviated).day()))" }
             ?? "Included SEC figures")
-            .font(.caption).foregroundStyle(Palette.muted)
+            .font(.kea(.caption)).foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("financials.includedSource")
     }
@@ -131,7 +131,7 @@ struct OwnerFinancialHistorySection: View {
                 case .loaded(let history, let recentOnly):
                     if recentOnly {
                         Text("The connected service returned recent history.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                     if history.status == .unavailable, let included {
                         includedContent(included)
@@ -193,7 +193,7 @@ struct OwnerFinancialHistorySection: View {
             VStack(alignment: .leading, spacing: 6) {
                 Hairline()
                 SafariLinkButton(title: "SEC Company Facts", url: url, prominent: false)
-                Text("Retrieved \(ownerClock(retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
+                Text("Retrieved \(ownerClock(retrievedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
         }
@@ -222,11 +222,11 @@ struct OwnerFinancialHistorySection: View {
                         }
                     }.pickerStyle(.menu)
                     Text("As of \(ResearchDate.display(report.asOf)) · \(report.unit) · \(report.accountingBasis)")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
                         if let number = report.values[field.rawValue].flatMap({ Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }) {
                             LabeledContent(field.label, value: number.formatted(.number))
-                                .font(.subheadline).monospacedDigit()
+                                .font(.kea(.subheadline)).monospacedDigit()
                         }
                     }
                     if let url = URL(string: report.filingUrl) {
@@ -252,10 +252,10 @@ struct OwnerFinancialHistorySection: View {
                         }
                     }.pickerStyle(.menu)
                     Text("\(ResearchDate.display(report.revenue.periodStart)) – \(ResearchDate.display(report.revenue.periodEnd)) · \(report.currency) · \(report.basis)")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     ForEach(report.rows, id: \.metric) { row in
                         LabeledContent(row.metric.label, value: row.amount.formatted(.number))
-                            .font(.subheadline).monospacedDigit()
+                            .font(.kea(.subheadline)).monospacedDigit()
                     }
                     if let url = URL(string: report.revenue.filingUrl) {
                         CompactSECFilingLink(title: "Original financial statements", url: url)
@@ -283,22 +283,22 @@ struct OwnerFinancialHistorySection: View {
                 FinancialNumberText(text: amount, value: freeCash, contextID: "nvda-free-cash-flow|\(report.periodEnd)")
                     .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text("\(percent) of revenue · fiscal year ended \(ResearchDate.display(report.periodEnd))")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 DisclosureGroup("See calculation") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Operating cash flow less purchases of property, equipment and intangible assets and principal payments on those financed assets.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         ForEach(OwnerFinancialHistory.IssuerCashFlow.Line.allCases, id: \.self) { line in
                             if let value = report.amount(line) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(line.label).font(.caption).foregroundStyle(Palette.muted)
+                                    Text(line.label).font(.kea(.caption)).foregroundStyle(Palette.muted)
                                     Text(value.formatted(.currency(code: report.unit).precision(.fractionLength(0)).locale(locale)))
-                                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                        .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                                 }
                             }
                         }
                         Text("Filed \(ResearchDate.display(report.filedAt)) · Retrieved \(ownerClock(report.retrievedAt))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }.padding(.top, 8)
                 }.tint(Palette.focus)
                 if let url = URL(string: report.sourceUrl) {
@@ -323,26 +323,26 @@ struct OwnerFinancialHistorySection: View {
                         }
                     }.pickerStyle(.menu)
                     Text("\(ResearchDate.display(report.periodStart)) – \(ResearchDate.display(report.periodEnd)) · \(report.unit) · \(report.accountingBasis)")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if period == .quarterly {
                         Text("As filed for this interval. Interim statements can cover several quarters.")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
                         if let value = report.amount(field) {
                             LabeledContent(field.label, value: value.formatted(.number))
-                                .font(.subheadline).monospacedDigit()
+                                .font(.kea(.subheadline)).monospacedDigit()
                         }
                     }
                     if let value = report.freeCashFlow {
                         LabeledContent("Free cash flow · calculated", value: value.formatted(.number))
-                            .font(.subheadline).monospacedDigit()
+                            .font(.kea(.subheadline)).monospacedDigit()
                         Text("Operating cash flow less capital expenditure from this filing.")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     if let retrieved = report.retrievedAt {
                         Text("Filed \(ResearchDate.display(report.filedAt)) · Retrieved \(ownerClock(retrieved))")
-                            .font(.caption).foregroundStyle(Palette.muted)
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     if let url = URL(string: report.documentUrl ?? report.filingUrl) {
                         CompactSECFilingLink(title: "Original cash flow statement filing", url: url)
@@ -356,7 +356,7 @@ struct OwnerFinancialHistorySection: View {
     private func metricPicker(_ metrics: [OwnerFinancialHistory.Metric], selected: OwnerFinancialHistory.Metric.ID) -> some View {
         let binding = Binding(get: { selected }, set: { selection.metric = $0 })
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Metric").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text("Metric").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Menu {
                 Picker("Metric", selection: binding) {
                     ForEach(metrics) { metric in Text(metric.label).tag(metric.id) }
@@ -364,7 +364,7 @@ struct OwnerFinancialHistorySection: View {
             } label: {
                 HStack(spacing: 9) {
                     Text(selected.label).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.kea(.caption, weight: .semibold))
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -403,15 +403,15 @@ struct OwnerFinancialHistorySection: View {
         } else if let currency = metric.unit, let basis = metric.accountingBasis {
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(period.label) · \(currency) · \(basis)")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
                 if let originalRetrievedAt {
                     Text("Original 20-F retrieved \(ownerClock(originalRetrievedAt))")
-                        .font(.caption).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 }
                 if let newest = points.first, let oldest = points.last, points.count > 1 {
                     Text("\(points.count) reported periods · \(ResearchDate.display(oldest.periodEnd)) to \(ResearchDate.display(newest.periodEnd))")
-                        .font(.caption).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 }
                 if let change = metric.yearOverYear(quarterly: period == .quarterly) {
                     comparison(change, metric: metric, currency: currency, basis: basis)
@@ -420,7 +420,7 @@ struct OwnerFinancialHistorySection: View {
                     ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, quarterly: period == .quarterly)
                 }
                 Text("Tap a period to see the SEC filing that reported its figure.")
-                    .font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 8)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 Hairline()
                 ForEach(points) { point in
                     if let url = URL(string: point.filingUrl) {
@@ -447,7 +447,7 @@ struct OwnerFinancialHistorySection: View {
                 .font(.display(.title3, weight: .semibold)).foregroundStyle(Palette.ink)
                 .accessibilityLabel(Text("\(text) year over year"))
             Text("\(ResearchDate.display(change.current.periodEnd)) versus \(ResearchDate.display(change.prior.periodEnd))")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -466,20 +466,20 @@ struct OwnerFinancialHistorySection: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return layout {
             VStack(alignment: .leading, spacing: 3) {
-                Text(ResearchDate.display(point.periodEnd)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(ResearchDate.display(point.periodEnd)).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text("\(point.form) · filed \(ResearchDate.display(point.filedAt))")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 FinancialNumberText(text: amount, value: decimal,
                                     contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(point.periodStart)|\(point.periodEnd)|\(currency)|\(basis)")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(currency).font(.caption).foregroundStyle(Palette.muted)
+                Text(currency).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if !typeSize.isAccessibilitySize {
-                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
+                Image(systemName: "arrow.up.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
                     .accessibilityHidden(true)
             }
         }
@@ -529,12 +529,12 @@ struct CompanyTrailingFinancialsLink: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Trailing 12 months").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Trailing 12 months").font(.kea(.headline)).foregroundStyle(Palette.ink)
                     Text("Revenue, profit and cash flow from filed results")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -599,24 +599,24 @@ private struct CompanyTrailingFinancialsView: View {
     private func figures(_ report: SECTrailingFinancials.Report) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             Text("\(ResearchDate.display(report.periodStart)) to \(ResearchDate.display(report.periodEnd))")
-                .font(.subheadline.weight(.semibold))
+                .font(.kea(.subheadline, weight: .semibold))
             Text("\(report.unit) billions · \(report.accountingBasis)")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             ForEach(report.metrics) { metric in
                 if let value = metric.value {
                     LabeledContent(metric.id.label, value: number(value / 1_000_000_000))
-                        .font(.subheadline).monospacedDigit()
+                        .font(.kea(.subheadline)).monospacedDigit()
                 }
             }
             if let operating = report.value(for: .operatingCashFlow), let outlays = report.value(for: .capitalExpenditure) {
                 LabeledContent("Free cash flow proxy", value: number((operating - outlays) / 1_000_000_000))
-                    .font(.subheadline).monospacedDigit()
+                    .font(.kea(.subheadline)).monospacedDigit()
             }
             NavigationLink {
                 CompanyTrailingComparisonView(company: company, report: report, session: owner.sessionID)
             } label: {
                 Label("Compare trailing financials", systemImage: "chart.bar.xaxis")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -624,12 +624,12 @@ private struct CompanyTrailingFinancialsView: View {
             Hairline()
             Text(report.method == .annual ? "The latest compatible fiscal year is shown as reported." :
                     "Kea adds the current year to date to the last fiscal year and subtracts the same months from the prior year.")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             DisclosureGroup("Exact figures and calculation") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(report.unit).font(.caption).foregroundStyle(Palette.muted)
+                    Text(report.unit).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     ForEach(report.metrics) { metric in
-                        Text(exact(metric)).font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                        Text(exact(metric)).font(.kea(.caption)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                     }
                 }.padding(.vertical, 8)
             }.tint(Palette.focus)
@@ -637,7 +637,7 @@ private struct CompanyTrailingFinancialsView: View {
             if let interim = report.interimFiling {
                 original(interim, title: "Interim")
             }
-            Text("Source checked \(ownerClock(report.retrievedAt))").font(.caption).foregroundStyle(Palette.muted)
+            Text("Source checked \(ownerClock(report.retrievedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -731,7 +731,7 @@ private struct CompanyTrailingComparisonView: View {
                         Text(amount(metric.value))
                         Text(amount(second.value(for: metric.id)))
                     }
-                    .font(.subheadline).monospacedDigit()
+                    .font(.kea(.subheadline)).monospacedDigit()
                 }
                 if aligned, let primary = operatingMargin(first), let peer = operatingMargin(second) {
                     GridRow {
@@ -739,12 +739,12 @@ private struct CompanyTrailingComparisonView: View {
                         Text(primary)
                         Text(peer)
                     }
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                 }
             }
             if !aligned {
                 Text("The reporting dates, currencies or accounting bases differ.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             Hairline()
             sources(first, symbol: company.symbol)
@@ -760,11 +760,11 @@ private struct CompanyTrailingComparisonView: View {
 
     private func columnTitle(_ symbol: String, report: SECTrailingFinancials.Report) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(symbol).font(.subheadline.weight(.semibold))
+            Text(symbol).font(.kea(.subheadline, weight: .semibold))
             Text(ResearchDate.display(report.periodEnd))
             Text("\(report.unit) B · \(report.accountingBasis)")
         }
-        .font(.caption)
+        .font(.kea(.caption))
     }
 
     @ViewBuilder private func sources(_ report: SECTrailingFinancials.Report, symbol: String) -> some View {
@@ -801,19 +801,19 @@ struct RevenueMixSection: View {
                         .accessibilityIdentifier("financials.revenueMix.year")
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Consolidated revenue").font(.caption).foregroundStyle(Palette.muted)
+                    Text("Consolidated revenue").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     Text(format(total)).font(.display(.title2, weight: .semibold)).monospacedDigit()
                 }
                 if let driver = report.largestPlatformIncrease(for: period) {
                     Text("\(driver.component.label) added \(format(driver.value)), the largest platform increase year over year.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if report.kind == .marketPlatforms {
                     Text("NVIDIA’s current platform categories. Amounts are rounded to $100 million.")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 if let note = report.kind.basisNote {
-                    Text(note).font(.caption).foregroundStyle(Palette.muted)
+                    Text(note).font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("financials.revenueMix.basis")
                 }
@@ -863,14 +863,14 @@ struct RevenueMixSection: View {
                     .accessibilityHidden(true)
                     .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: period.fiscalYear)
                 Text("\(percent(share)) of total")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let growth = report.growth(for: component, period: period) {
                     Text("\(percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)) year over year")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             } else {
                 Text("Consolidated revenue adjustment")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .padding(.leading, report.kind == .marketPlatforms && component.isDataCenterDetail ? 16 : 0)
@@ -878,7 +878,7 @@ struct RevenueMixSection: View {
     }
 
     private func label(_ component: OwnerFinancialHistory.RevenueMix.Component) -> some View {
-        Text(component.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+        Text(component.label).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             .accessibilityLabel(component.isDataCenterDetail ? "\(component.label), within Data Center" : component.label)
     }
 
@@ -886,7 +886,7 @@ struct RevenueMixSection: View {
                         _ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
         FinancialNumberText(text: format(value), value: value,
                             contextID: "\(report.accession)|\(period.periodEnd)|\(component.rawValue)|\(report.unit)")
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
     }
 
     private func percent(_ value: Decimal, signed: Bool = false, fractionDigits: Int = 1) -> String {
@@ -937,7 +937,7 @@ private struct ReportedHistoryChart: View {
                         ForEach(ticks, id: \.self) { date in
                             if let x = chart.position(forX: date) {
                                 Text(date, format: quarterly ? dateFormat.month(.abbreviated).year(.twoDigits) : dateFormat.year())
-                                    .font(.caption2).foregroundStyle(Palette.muted).fixedSize()
+                                    .font(.kea(.caption2)).foregroundStyle(Palette.muted).fixedSize()
                                     .position(x: bounds.minX + x, y: bounds.maxY + 11)
                             }
                         }
@@ -1057,11 +1057,11 @@ struct TSMFiledEPSComparison: View {
         let amount = eps.current.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
         let prior = eps.prior.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
         VStack(alignment: .leading, spacing: 3) {
-            Text("Diluted EPS · TWD per ordinary share").font(.caption).foregroundStyle(Palette.muted)
+            Text("Diluted EPS · TWD per ordinary share").font(.kea(.caption)).foregroundStyle(Palette.muted)
             FinancialNumberText(text: amount, value: eps.current.amount, contextID: eps.exhibit.absoluteString + "|" + eps.current.end)
-                .font(.headline).monospacedDigit()
+                .font(.kea(.headline)).monospacedDigit()
             Text("\(prior) for the quarter ended \(ResearchDate.display(eps.prior.end))")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -1197,19 +1197,19 @@ private struct OwnerANTQuarterlyView: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("financials.ant.quarter")
             Text("\(ANTQuarterReading.label(quarter)) · \(ResearchDate.display(quarter.periodStart)) to \(ResearchDate.display(quarter.periodEnd))")
-                .font(.subheadline.weight(.semibold))
+                .font(.kea(.subheadline, weight: .semibold))
             if let lines = reading.lines(for: quarter) {
                 let prior = reading.priorYear(of: quarter)
                 ForEach(lines.results) { line in lineView(line, quarter: quarter, prior: prior) }
                 if prior == nil {
-                    Text("This filing has no same quarter a year earlier to compare.").font(.caption).foregroundStyle(Palette.muted)
+                    Text("This filing has no same quarter a year earlier to compare.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 Hairline()
-                Text("Financing revaluation, separate from operating results").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                Text("Financing revaluation, separate from operating results").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 lineView(lines.financing, quarter: quarter, prior: prior)
             }
             Text("From the final prospectus filed \(ResearchDate.display(report.filedAt)) · unaudited quarterly figures, consolidated, USD")
-                .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let url = URL(string: report.originalUrl) {
                 SafariLinkButton(title: "Open the original prospectus", url: url, prominent: false)
             }
@@ -1220,13 +1220,13 @@ private struct OwnerANTQuarterlyView: View {
     private func lineView(_ line: ANTQuarterReading.Line, quarter: OwnerProspectusFinancials.Quarter,
                           prior: OwnerProspectusFinancials.Quarter?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(line.title).font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text(line.title).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             FinancialNumberText(text: ANTQuarterReading.usd(line.value), value: Decimal(line.value),
                                 contextID: "ant-quarter|\(quarter.periodEnd)|\(line.kind.rawValue)")
-                .font(.headline).monospacedDigit().foregroundStyle(Palette.ink)
+                .font(.kea(.headline)).monospacedDigit().foregroundStyle(Palette.ink)
             if let change = line.change, let prior {
                 Text("\(ANTQuarterReading.usd(change, signed: true)) vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(line.prior ?? 0)))")
-                    .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).monospacedDigit().foregroundStyle(Palette.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -1297,12 +1297,12 @@ private struct OwnerReportedRevenueCard: View {
                     .accessibilityLabel(Text("\(percent) year over year"))
             }
             Text("\(currency) · \(basis)")
-                .font(.footnote).foregroundStyle(Palette.muted)
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             Hairline()
             amount(current)
             amount(prior)
             Text("Filed \(ResearchDate.display(filedAt))")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let url = URL(string: sourceURL) {
                 SafariLinkButton(title: sourceTitle, url: url, prominent: false)
             }
@@ -1313,10 +1313,10 @@ private struct OwnerReportedRevenueCard: View {
     private func amount(_ period: OwnerReportedRevenuePeriod) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("\(periodLabel) \(ResearchDate.display(period.periodEnd))")
-                .font(.caption).foregroundStyle(Palette.muted)
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             let readable = period.amount?.formatted(.number.precision(.fractionLength(0)).locale(locale)) ?? period.value
             FinancialNumberText(text: readable, value: period.amount, contextID: "filed-revenue|\(accession)|\(period.periodEnd)|\(currency)")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .accessibilityLabel(Text("\(readable) \(currency)"))
         }
         .accessibilityElement(children: .combine)

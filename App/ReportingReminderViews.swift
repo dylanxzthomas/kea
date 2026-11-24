@@ -326,21 +326,21 @@ struct ReportingReminderControl: View {
             switch status {
             case .scheduled(let lead, let fire):
                 Label("Reminder \(moment(fire))", systemImage: "bell.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 Text("\(lead.label) the \(event.kind.rawValue.lowercased()) listed for \(moment(event.date)).")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 removeButton(busy)
             case .moved(let fire):
                 Label("Reminder \(moment(fire)) no longer matches", systemImage: "bell.badge")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.caution)
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.caution)
                 Text("The \(event.kind.rawValue.lowercased()) is now listed for \(moment(event.date)).")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 HStack(spacing: 16) {
                     if eligible { leadMenu(now: now, title: "Update reminder", busy: busy) }
                     removeButton(busy)
                 }
             case .expired:
-                Text("The reminder time has passed.").font(.caption).foregroundStyle(Palette.muted)
+                Text("The reminder time has passed.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 removeButton(busy)
             case .none:
                 if eligible { leadMenu(now: now, title: "Remind me", busy: busy) }
@@ -350,7 +350,7 @@ struct ReportingReminderControl: View {
                 SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
             } else if status != .none {
                 Text("The issuer can move this date. Check its source before relying on the reminder.")
-                    .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 2)
@@ -367,7 +367,7 @@ struct ReportingReminderControl: View {
             }
         } label: {
             Label(busy ? "Setting reminder…" : title, systemImage: "bell")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                 .frame(minHeight: 44, alignment: .leading)
         }
         .disabled(busy)
@@ -376,20 +376,20 @@ struct ReportingReminderControl: View {
 
     private func removeButton(_ busy: Bool) -> some View {
         Button("Remove reminder", role: .destructive) { Task { await store.cancel(event) } }
-            .font(.footnote.weight(.semibold)).frame(minHeight: 44, alignment: .leading).disabled(busy)
+            .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44, alignment: .leading).disabled(busy)
     }
 
     @ViewBuilder private var problem: some View {
         switch store.problems[identifier] {
         case .denied:
-            Text("Notifications are off for Kea, so no reminder was set.").font(.caption).foregroundStyle(Palette.caution)
+            Text("Notifications are off for Kea, so no reminder was set.").font(.kea(.caption)).foregroundStyle(Palette.caution)
             if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
-                Link("Open notification settings", destination: settings).font(.caption.weight(.semibold))
+                Link("Open notification settings", destination: settings).font(.kea(.caption, weight: .semibold))
             }
         case .failed:
-            Text("The reminder couldn’t be set. Try again.").font(.caption).foregroundStyle(Palette.caution)
+            Text("The reminder couldn’t be set. Try again.").font(.kea(.caption)).foregroundStyle(Palette.caution)
         case .ineligible:
-            Text("That reminder time has passed.").font(.caption).foregroundStyle(Palette.caution)
+            Text("That reminder time has passed.").font(.kea(.caption)).foregroundStyle(Palette.caution)
         case nil:
             EmptyView()
         }
@@ -413,10 +413,10 @@ struct ReportingReminderCleanup: View {
         if !sample, store.loaded, !orphans.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(orphans.count == 1 ? "1 reminder is for an event no longer listed." : "\(orphans.count) reminders are for events no longer listed.")
-                    .font(.footnote).foregroundStyle(Palette.caution)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.caution)
                 Button("Remove \(orphans.count == 1 ? "it" : "them")", role: .destructive) {
                     Task { await store.cancel(identifiers: orphans.map(\.identifier)) }
-                }.font(.footnote.weight(.semibold)).frame(minHeight: 44, alignment: .leading)
+                }.font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44, alignment: .leading)
             }
         }
     }
