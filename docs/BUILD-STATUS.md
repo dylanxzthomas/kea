@@ -8,6 +8,8 @@ The signed-out simulator found Astera Labs from Portfolio, added 2.25 authored s
 
 Portfolio history keeps the selected day’s amount and date visible after tapping or dragging the chart. The iPhone simulator tapped November 12 for an authored CAD 2,000.00 estimate, scrubbed to November 23 for CAD 2,145.67, and selected the earlier date again.
 
+The stock screener puts ranked companies and their fiscal dates directly under the controls. The iPhone simulator applied a preset, opened the first result, edited a growth threshold and reopened the ranking method. Separate checks kept the included screen visible while the service loaded and returned to the same company pair and screen after comparison.
+
 Astera Labs, Arista Networks, Credo and Marvell have an AI data-center connectivity peer group. The signed-out simulator compared the same September quarter for Astera and Arista, then opened Arista’s original SEC filing. The existing Lam and KLA comparison passed again. The three added business profiles link to their original filings. [Arista 10-Q](https://www.sec.gov/Archives/edgar/data/1596532/000159653226000254/anet-20260930.htm) · [Credo 10-Q](https://www.sec.gov/Archives/edgar/data/1807794/000162828026060111/crdo-20260801.htm) · [Marvell 10-Q](https://www.sec.gov/Archives/edgar/data/1835632/000183563226000025/mrvl-20260801.htm)
 
 Portfolio puts imported report history beside the selected book’s value. The simulator verified a USD 560.00 change between September 30 and November 20 using authored CSV reports, then opened the underlying reports and activity for that interval. The preview keeps currencies separate.

@@ -15,7 +15,7 @@ struct ReportedStockScreenView: View {
     @State private var retry = 0
     @State private var shown: (Request, Phase)?
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
-    @State private var industryPicker = false
+    @State private var filterSheet: FilterSheet?
     @State private var scopedIndustry: String?
     @State private var includedFiling: ReportedStockScreenReceipt.Result?
     @State private var choosingComparison = false
@@ -72,6 +72,11 @@ struct ReportedStockScreenView: View {
         case failed
     }
 
+    private enum FilterSheet: String, Identifiable {
+        case industry, growthAndMargin
+        var id: Self { self }
+    }
+
     private var request: Request {
         .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
               criteria: criteria, industry: industryCode.isEmpty ? nil : industryCode,
@@ -100,56 +105,8 @@ struct ReportedStockScreenView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                Menu {
-                    ForEach(Preset.allCases) { preset in
-                        Button {
-                            apply(preset)
-                        } label: {
-                            Text(preset.rawValue)
-                            Text(preset.summary)
-                        }
-                        .accessibilityIdentifier("screen.preset.\(preset.metric.rawValue)")
-                    }
-                } label: {
-                    Label("Start with a screen", systemImage: "slider.horizontal.3")
-                        .font(.kea(.subheadline, weight: .semibold))
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-                .accessibilityIdentifier("screen.presets")
-                Picker("Rank by", selection: $metric) {
-                    ForEach(ReportedScreenMetric.allCases) { item in Text(item.label).tag(item) }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("screen.metric")
-                if !metric.annualOnly {
-                    Picker("Fiscal period", selection: $period) {
-                        ForEach(ReportedScreenPeriod.allCases) { item in Text(item.label).tag(item) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("screen.period")
-                }
-                Text(metric.explanation).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                if !industryOptions.isEmpty || !industryCode.isEmpty {
-                    Button { industryPicker = true } label: {
-                        let label = industryCode.isEmpty ? "All industries" : selectedIndustry?.displayName ?? "SEC industry \(industryCode)"
-                        Label(label, systemImage: "line.3.horizontal.decrease")
-                            .font(.kea(.subheadline, weight: .medium)).foregroundStyle(Palette.focus)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("screen.industry")
-                }
-                if metric.supportsGrowthAndMargin {
-                    Toggle("Filter growth and margin together", isOn: $useCriteria)
-                        .accessibilityIdentifier("screen.growthAndMargin")
-                    if useCriteria {
-                        threshold("Minimum revenue growth", value: $minimumGrowth, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50, 100])
-                            .accessibilityIdentifier("screen.minimumGrowth")
-                        threshold("Minimum operating margin", value: $minimumMargin, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50])
-                            .accessibilityIdentifier("screen.minimumMargin")
-                    }
-                }
+            LazyVStack(alignment: .leading, spacing: 10) {
+                screenControls
                 if !owner.isConnected {
                     includedResults()
                     Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
@@ -207,16 +164,105 @@ struct ReportedStockScreenView: View {
         }
         .task(id: owner.sessionID) { await loadIndustries(for: owner.sessionID) }
         .task(id: request) { await fetch(request) }
-        .sheet(isPresented: $industryPicker) {
-            StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code) { code in
-                selectIndustry(code)
-                industryPicker = false
+        .sheet(item: $filterSheet) { filter in
+            switch filter {
+            case .industry:
+                StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code) { code in
+                    selectIndustry(code)
+                    filterSheet = nil
+                }
+            case .growthAndMargin:
+                thresholdSheet
             }
         }
         .fullScreenCover(item: $includedFiling) { result in
             if let source = result.filing { SafariView(url: source).ignoresSafeArea() }
         }
-        .onChange(of: owner.sessionID) { _, _ in industryPicker = false }
+        .onChange(of: owner.sessionID) { _, _ in filterSheet = nil }
+        .onChange(of: effectivePeriod) { _, newPeriod in
+            comparisonListings.removeAll { !IncludedReportedScreens.hasFigures($0, period: newPeriod) }
+        }
+    }
+
+    private var screenControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FlowLayout(spacing: 8) {
+                Picker("Rank by", selection: $metric) {
+                    ForEach(ReportedScreenMetric.allCases) { item in Text(item.label).tag(item) }
+                }
+                .pickerStyle(.menu)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("screen.metric")
+
+                Menu {
+                    ForEach(Preset.allCases) { preset in
+                        Button { apply(preset) } label: {
+                            Text(preset.rawValue)
+                            Text(preset.summary)
+                        }
+                        .accessibilityIdentifier("screen.preset.\(preset.metric.rawValue)")
+                    }
+                } label: { screenControl("Presets", icon: "slider.horizontal.3") }
+                .accessibilityIdentifier("screen.presets")
+            }
+
+            if !metric.annualOnly {
+                Picker("Fiscal period", selection: $period) {
+                    ForEach(ReportedScreenPeriod.allCases) { item in Text(item.label).tag(item) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("screen.period")
+            }
+
+            FlowLayout(spacing: 8) {
+                if !industryOptions.isEmpty || !industryCode.isEmpty {
+                    Button { filterSheet = .industry } label: {
+                        let label = industryCode.isEmpty ? "All industries" : "Industry"
+                        screenControl(label, icon: "line.3.horizontal.decrease", active: !industryCode.isEmpty)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(selectedIndustry?.displayName ?? industryCode)
+                    .accessibilityIdentifier("screen.industry")
+                }
+                if metric.supportsGrowthAndMargin {
+                    Button { filterSheet = .growthAndMargin } label: {
+                        screenControl(useCriteria ? "2 thresholds" : "Thresholds", icon: "line.3.horizontal.decrease.circle", active: useCriteria)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(useCriteria ? "Growth and margin thresholds, 2 active" : "Growth and margin thresholds")
+                    .accessibilityIdentifier("screen.thresholds")
+                }
+            }
+        }
+    }
+
+    private func screenControl(_ title: String, icon: String, active: Bool = false) -> some View {
+        Label(title, systemImage: icon)
+            .font(.kea(.footnote, weight: .semibold))
+            .foregroundStyle(active ? Palette.focus : Palette.ink)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(active ? Palette.focus.opacity(0.12) : Palette.surface, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var thresholdSheet: some View {
+        NavigationStack {
+            Form {
+                Toggle("Filter growth and margin together", isOn: $useCriteria)
+                    .accessibilityIdentifier("screen.growthAndMargin")
+                if useCriteria {
+                    threshold("Minimum revenue growth", value: $minimumGrowth, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50, 100])
+                        .accessibilityIdentifier("screen.minimumGrowth")
+                    threshold("Minimum operating margin", value: $minimumMargin, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50])
+                        .accessibilityIdentifier("screen.minimumMargin")
+                }
+            }
+            .navigationTitle("Growth and margin")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { filterSheet = nil } } }
+        }
+        .tint(Palette.focus)
     }
 
     private func apply(_ preset: Preset) {
@@ -244,7 +290,7 @@ struct ReportedStockScreenView: View {
     private var comparisonBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if comparisonListings.isEmpty {
-                Text("Choose two stocks with \(period.label.lowercased()) figures.")
+                Text("Choose two stocks with \(effectivePeriod.label.lowercased()) figures.")
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
             } else {
                 HStack(spacing: 12) {
@@ -258,10 +304,10 @@ struct ReportedStockScreenView: View {
                     }
                 }
             }
-            Button("Compare \(period.label.lowercased()) figures") {
+            Button("Compare \(effectivePeriod.label.lowercased()) figures") {
                 guard canCompareSelection else { return }
                 let first = comparisonListings[0], second = comparisonListings[1]
-                let route: Route = period == .quarterly ? .includedSECQuarterlyComparisonPair(first: first, second: second)
+                let route: Route = effectivePeriod == .quarterly ? .includedSECQuarterlyComparisonPair(first: first, second: second)
                     : .includedSECComparisonPair(first: first, second: second)
                 router.push(route, in: originTab)
             }
@@ -275,7 +321,7 @@ struct ReportedStockScreenView: View {
     }
 
     private var canCompareSelection: Bool {
-        comparisonListings.count == 2 && comparisonListings.allSatisfy { IncludedReportedScreens.hasFigures($0, period: period) }
+        comparisonListings.count == 2 && comparisonListings.allSatisfy { IncludedReportedScreens.hasFigures($0, period: effectivePeriod) }
     }
 
     private func isSelected(_ listing: SECListing) -> Bool {
@@ -283,7 +329,7 @@ struct ReportedStockScreenView: View {
     }
 
     private func canSelect(_ listing: SECListing) -> Bool {
-        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasFigures(listing, period: period)
+        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasFigures(listing, period: effectivePeriod)
                                 && !comparisonListings.contains { $0.cik == listing.cik })
     }
 
@@ -312,24 +358,32 @@ struct ReportedStockScreenView: View {
     }
 
     @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt, included: Bool = false) -> some View {
+        let coverage = included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
+        SectionHeader(title: metric.label,
+                      detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) \(coverage) · \(receipt.archivedIssuers) in the archive")
         if included {
             Text("Included SEC screen · \(ResearchDate.display(String(receipt.asOf.prefix(10))))")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.includedSource")
         }
-        let coverage = included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
-        SectionHeader(title: metric.label,
-                      detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) \(coverage) · \(receipt.archivedIssuers) in the archive")
         if let selectedIndustry, receipt.industryCode == selectedIndustry.code {
             Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.industryScope")
         }
-        Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(metric.explanation)
+                Text("Periods vary by company. Latest eligible \(receipt.period == .quarterly ? "standalone quarter" : "fiscal year") ending on or after \(ResearchDate.display(receipt.oldestPeriodEnd)).")
+                if receipt.consideredIssuers < receipt.archivedIssuers {
+                    Text("The screen checked the \(receipt.consideredIssuers) most recently archived companies.")
+                }
+            }
             .font(.kea(.caption)).foregroundStyle(Palette.muted)
-        if receipt.consideredIssuers < receipt.archivedIssuers {
-            Text("The screen checked the \(receipt.consideredIssuers) most recently archived companies.")
-                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            .padding(.top, 6)
+        } label: {
+            Text("How this screen ranks").font(.kea(.footnote, weight: .medium))
         }
+        .accessibilityIdentifier("screen.method")
         if receipt.results.isEmpty {
             if receipt.criteria != nil {
                 Text("No companies with comparable archived figures meet both filters.").font(.kea(.subheadline))
@@ -340,7 +394,7 @@ struct ReportedStockScreenView: View {
         }
         ForEach(receipt.results) { row in
             Hairline()
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 Button {
                     if choosingComparison { toggle(row.listing) }
                     else { openResult(row, included: included) }
@@ -349,7 +403,7 @@ struct ReportedStockScreenView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { issuer(row); Spacer(minLength: 16); score(row) }
                         VStack(alignment: .leading, spacing: 5) { issuer(row); score(row) }
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -358,7 +412,12 @@ struct ReportedStockScreenView: View {
                 .accessibilityAddTraits(choosingComparison && isSelected(row.listing) ? .isSelected : [])
                 .accessibilityIdentifier("screen.company.\(row.listing.id)")
                 if let growth = row.growthRate, let margin = row.operatingMarginRate {
-                    Text("\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin")
+                    let context = switch receipt.metric {
+                    case .revenueGrowth: "\(rateText(margin)) operating margin"
+                    case .operatingMargin: "\(rateText(growth)) revenue growth"
+                    default: "\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin"
+                    }
+                    Text(context)
                         .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
                 } else if receipt.metric == .operatingMarginChange, let revenue = row.reportedRevenue,
                           let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
@@ -431,7 +490,7 @@ struct ReportedStockScreenView: View {
 
     private func issuer(_ row: ReportedStockScreenReceipt.Result) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(row.listing.symbol).font(.kea(.headline))
+            Text(row.listing.symbol).font(.mono(.subheadline, weight: .semibold))
             Text(row.listing.name).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
         }.fixedSize(horizontal: false, vertical: true)
     }
@@ -439,8 +498,10 @@ struct ReportedStockScreenView: View {
     private func score(_ row: ReportedStockScreenReceipt.Result) -> some View {
         HStack(spacing: 8) {
             if let rate = row.signedRate {
-                Text(metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate))
-                    .font(.display(.title3, weight: .semibold)).monospacedDigit()
+                let formatted = metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate)
+                Text(formatted)
+                    .font(.display(.title3, weight: .medium)).monospacedDigit()
+                    .accessibilityLabel("\(metric.label), \(formatted)")
             }
             if choosingComparison {
                 Image(systemName: isSelected(row.listing) ? "checkmark.square.fill" : "square")

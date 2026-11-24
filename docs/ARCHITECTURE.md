@@ -1,6 +1,6 @@
 # Kea: canonical engineering architecture
 
-The November 23, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
+The November 24, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.
 
@@ -72,7 +72,8 @@ flowchart TD
     Today --> News["News and alerts · disclosed events and saved rules"]
     Directory --> Compare["Screen and compare · annual or quarterly"]
     Directory --> ReportedScreen["Stock screener · growth, gross and net margins, cash flow"]
-    ReportedScreen --> ScreenPreset["Starter screens · editable metrics and thresholds"]
+    ReportedScreen --> ScreenPreset["Compact controls · presets, metric, period and industry"]
+    ReportedScreen --> ScreenMethod["Ranking method · calculation and comparison period"]
     ReportedScreen --> BalanceScreen["Liabilities / assets · both totals from one balance sheet"]
     BalanceScreen --> Evidence
     ReportedScreen --> GrowthAndMargin["Two minimum thresholds · same-filing growth and operating margin"]
@@ -96,10 +97,12 @@ flowchart TD
     IncludedWatch --> Today
     IncludedStock --> AddPosition
     IncludedStock --> StockPositions
-    IncludedStock --> ListedHistory["59 included financial histories · charts, statements and eligible DCF inputs"]
+    IncludedStock --> ListedHistory["Included financial histories · charts, statements and eligible DCF inputs"]
     ListedHistory --> OfflineDigest["ASML and Spotify quarterly figures · Updates and briefing transcript"]
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
+    ListedSources --> RevenueModel["Revenue breakdown · fiscal period, mix, year-over-year change and exact filing"]
+    RevenueModel --> Evidence
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
     IncludedStock --> CorporateTransaction
     ListedEarnings --> ListedExhibits["SEC earnings 8-K indexes and verified exhibits"]
@@ -111,6 +114,7 @@ flowchart TD
     FiledCalendar --> Evidence
     Updates --> FiledCalendar
     IncludedStock --> IncludedPeer["Compare financials · independent annual and quarterly views"]
+    IncludedPeer --> ComparisonGroups["Industry peers · equipment and data-center connectivity groups"]
     ListedHistory --> IncludedPeer
     IncludedPeer --> ScreenIndustry
     IncludedPeer --> Evidence
@@ -124,6 +128,10 @@ flowchart TD
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
     Portfolio --> ManualHoldings["Holdings · shares and the available market, CSV or cost figure"]
+    ManualHoldings --> AddPosition
+    AddPosition --> PositionSearch["Find a stock · included listings or private SEC listing search"]
+    PositionSearch --> LocalBooks
+    PositionSearch --> IncludedStock
     ManualHoldings --> HoldingDetails["Position details · cost, quote timestamp and attribution"]
     ManualHoldings --> Hub
     ManualHoldings --> IncludedStock
