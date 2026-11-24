@@ -14,6 +14,8 @@ Research date: November 18, 2026. The accompanying reports examine official prod
 
 ### Public workflow checks, November 23, 2026
 
+The [Robinhood and Seeking Alpha workflow audit](../research/reference-apps/robinhood-seeking-alpha-kea-2026-11-23.md) combines 20 Robinhood iPhone screenshots with direct public REA observations and a ranked implementation sequence for Kea.
+
 Claude’s desktop browser pass observed the public Microsoft and ONE Gas company pages at desktop and phone widths, including Microsoft’s income statement. The note records visible behavior and the scope of the signed-out session. [Stock-page observations](../research/reference-apps/seeking-alpha-stock-page-2026-11-23.md)
 
 | Question | Evidence | Kea decision |
