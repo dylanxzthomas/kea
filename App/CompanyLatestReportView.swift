@@ -262,7 +262,6 @@ extension OwnerResearchStore {
     }
 }
 
-/// A separate company Overview section for the issuer's same-month sales release.
 /// The lead sits on the shared brand field; the compact card on the quiet filing surface.
 private struct ReportSurface: ViewModifier {
     let lead: Bool
@@ -275,6 +274,7 @@ private struct ReportSurface: ViewModifier {
     }
 }
 
+/// A separate company Overview section for the issuer's same-month sales release.
 struct CompanyMonthlyReportSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var result: (session: UUID, latest: OwnerFilingWatch.VerifiedMonthlyRevenue, history: [OwnerFilingWatch.VerifiedMonthlyRevenue])?

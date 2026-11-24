@@ -1734,12 +1734,7 @@ struct CompanyHub: View {
                     Section {
                         VStack(alignment: .leading, spacing: 26) {
                             switch tab {
-                            case .overview:
-                                overview {
-                                    withMotion(reduceMotion: reduceMotion) {
-                                        proxy.scrollTo(ScrollTarget.about, anchor: UnitPoint(x: 0, y: 0.12))
-                                    }
-                                }
+                            case .overview: overview
                             case .research: allResearch
                             case .financials: financials
                             case .sources: sources
@@ -2014,7 +2009,7 @@ struct CompanyHub: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private func overview(openAbout: @escaping () -> Void) -> some View {
+    @ViewBuilder private var overview: some View {
         // One lead. A live price chart leads when there is one, with the verified report as a compact
         // card beneath it; without a price the verified report leads on the brand field.
         // The market section keeps one position, so a price that arrives never rebuilds it; only the report moves.
