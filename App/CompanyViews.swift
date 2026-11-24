@@ -2712,11 +2712,7 @@ private struct ComparisonFigures: ScreenableFigures {
         growth = comparison.flatMap { pair in
             pair.prior.filedAt < point.filedAt || pair.prior.accession == point.accession ? pair.percent / 100 : nil
         }
-        let income = history.metrics.first { $0.id == .operatingIncome && $0.status == .available && $0.unit == currency && $0.accountingBasis == basis }
-        let matched = (quarterly ? income?.quarterly : income?.annual)?.first {
-            $0.periodStart == point.periodStart && $0.periodEnd == point.periodEnd && $0.accession == point.accession
-        }
-        operatingMargin = amount > 0 ? matched?.decimal.map { $0 / amount } : nil
+        operatingMargin = history.operatingMargin(for: point, period: selection, currency: currency, basis: basis)
         cash = CashGeneration(history: history, revenue: point, currency: currency, basis: basis, period: selection)
         eps = ComparisonEPS.find(in: history, company: company, interval: (point.periodStart, point.periodEnd), quarterly: quarterly)
         if quarterly { quarterlyGrowth = QuarterlyRevenueGrowth.make(from: history, company: company) }

@@ -569,6 +569,21 @@ struct OwnerFinancialHistory: Decodable {
         metrics.first(where: { $0.id == .revenue }).map { chartMetric($0, depth: depth, period: period) }
     }
 
+    /// Align the numerator with the exact reported revenue interval, accession, and accounting basis.
+    func operatingMargin(for revenue: Point, period: FinancialHistorySelection.Period,
+                         currency: String, basis: String) -> Decimal? {
+        guard let amount = revenue.decimal, amount > 0,
+              let income = metrics.first(where: {
+                  $0.id == .operatingIncome && $0.status == .available && $0.unit == currency && $0.accountingBasis == basis
+              }),
+              let operatingIncome = (period == .quarterly ? income.quarterly : income.annual).first(where: {
+                  $0.periodStart == revenue.periodStart && $0.periodEnd == revenue.periodEnd && $0.accession == revenue.accession
+                      && $0.filedAt == revenue.filedAt && $0.form == revenue.form
+              })?.decimal else { return nil }
+        let rate = operatingIncome / amount
+        return rate.isNaN ? nil : rate
+    }
+
     /// The chart and statement share the original filing's annual series. Distinct IFRS concepts retain separate series.
     func chartMetric(_ metric: Metric, depth: FinancialHistoryDepth,
                      period: FinancialHistorySelection.Period = .annual) -> Metric {

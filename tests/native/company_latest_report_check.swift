@@ -26,6 +26,8 @@ import Foundation
         let revisedPrior = prior.merging(["filed_at": "2026-08-01"]) { _, value in value }
         let noBaseline = CompanyLatestReport.from(try history(quarterly: [current, revisedPrior]), for: issuer)
         precondition(noBaseline?.current.amount == report.current.amount && noBaseline?.prior == nil && noBaseline?.change == nil)
+        precondition(report.operatingMargin == nil)
+        try verifyOperatingMargin(current: current, prior: prior, revisedPrior: revisedPrior)
 
         let quarter = try supplemental(tsm: true, year: "2026", previous: "2025")
         let interim = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self, from: quarter)
@@ -53,7 +55,7 @@ import Foundation
         precondition(WatchlistRevenue.latest(for: issuer, filed: noBaseline, watch: nil, now: clock())?.change == nil)
         precondition(WatchlistRevenue.latest(for: issuer, filed: nil, watch: nil, now: clock()) == nil)
         try verifyLatestEarningsRelease()
-        print("Company reported revenue checks passed with authored receipts.")
+        print("Company reported revenue and aligned operating margin checks passed with authored receipts.")
 
         if let path = CommandLine.arguments.dropFirst().first {
             let realReceipt = try ResearchJSON.decoder.decode(OwnerANTAnnualReport.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
@@ -63,6 +65,31 @@ import Foundation
             precondition(realReport.change != nil && realReport.current.filingURL == realReport.prior?.filingURL)
             print("Retained real ANT prospectus receipt passed.")
         }
+    }
+
+    private static func verifyOperatingMargin(current: [String: String], prior: [String: String], revisedPrior: [String: String]) throws {
+        let currentIncome = current.merging(["value": "2600000000"]) { _, value in value }
+        let priorIncome = prior.merging(["value": "2500000000"]) { _, value in value }
+        let comparable = try history(quarterly: [current, prior], operating: [currentIncome, priorIncome])
+        let margin = CompanyLatestReport.from(comparable, for: issuer)?.operatingMargin
+        precondition(margin?.current == Decimal(string: "0.2") && margin?.prior == Decimal(string: "0.25"))
+        precondition(margin?.changePoints == -5)
+
+        let differentAccession = point("999", start: "2025-04-01", end: "2025-06-30", date: "2025-07-29", number: 12, year: "25")
+        let unmatchedPrior = try history(quarterly: [current, prior], operating: [currentIncome, differentAccession])
+        precondition(CompanyLatestReport.from(unmatchedPrior, for: issuer)?.operatingMargin?.prior == nil)
+        let differentStart = currentIncome.merging(["period_start": "2026-04-02"]) { _, value in value }
+        let unmatchedCurrent = try history(quarterly: [current, prior], operating: [differentStart, priorIncome])
+        precondition(CompanyLatestReport.from(unmatchedCurrent, for: issuer)?.operatingMargin == nil)
+        let revisedHistory = try history(quarterly: [current, revisedPrior], operating: [currentIncome, priorIncome])
+        precondition(CompanyLatestReport.from(revisedHistory, for: issuer)?.operatingMargin?.changePoints == nil)
+
+        let loss = currentIncome.merging(["value": "-1300000000"]) { _, value in value }
+        let lossHistory = try history(quarterly: [current, prior], operating: [loss, priorIncome])
+        precondition(CompanyLatestReport.from(lossHistory, for: issuer)?.operatingMargin?.changePoints == -35)
+        let zero = current.merging(["value": "0"]) { _, value in value }
+        let noRevenue = try history(quarterly: [zero, prior], operating: [currentIncome, priorIncome])
+        precondition(CompanyLatestReport.from(noRevenue, for: issuer)?.operatingMargin == nil)
     }
 
     private static func verifyLatestEarningsRelease() throws {
@@ -104,13 +131,16 @@ import Foundation
                 "accession": id, "filing_url": "https://www.sec.gov/Archives/edgar/data/320193/\(id.replacingOccurrences(of: "-", with: ""))/\(id)-index.html"]
     }
 
-    private static func history(annual: [[String: String]] = [], quarterly: [[String: String]]) throws -> OwnerFinancialHistory {
+    private static func history(annual: [[String: String]] = [], quarterly: [[String: String]],
+                                operating: [[String: String]] = []) throws -> OwnerFinancialHistory {
         let metrics: [[String: Any]] = OwnerFinancialHistory.Metric.ID.core.map { metric in
             let revenue = metric == .revenue
-            return ["id": metric.rawValue, "label": metric.label, "status": revenue ? "available" : "unavailable",
-                    "accounting_basis": revenue ? "US GAAP" : NSNull(), "taxonomy": revenue ? "us-gaap" : NSNull(),
-                    "concept": revenue ? "Revenue" : NSNull(), "unit": revenue ? "USD" : NSNull(),
-                    "annual": revenue ? annual : [], "quarterly": revenue ? quarterly : []]
+            let operatingIncome = metric == .operatingIncome && !operating.isEmpty
+            let available = revenue || operatingIncome
+            return ["id": metric.rawValue, "label": metric.label, "status": available ? "available" : "unavailable",
+                    "accounting_basis": available ? "US GAAP" : NSNull(), "taxonomy": available ? "us-gaap" : NSNull(),
+                    "concept": available ? (revenue ? "Revenue" : "OperatingIncomeLoss") : NSNull(), "unit": available ? "USD" : NSNull(),
+                    "annual": revenue ? annual : [], "quarterly": revenue ? quarterly : (operatingIncome ? operating : [])]
         }
         let payload: [String: Any] = ["schema_version": "financial-history-v1", "symbol": issuer.symbol, "cik": issuer.cik,
                                       "status": "available", "source_url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",

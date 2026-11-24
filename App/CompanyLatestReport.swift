@@ -9,6 +9,13 @@ struct CompanyLatestReport: Equatable {
         let filingURL: URL
     }
 
+    struct OperatingMargin: Equatable {
+        let current: Decimal
+        let prior: Decimal?
+
+        var changePoints: Decimal? { prior.map { (current - $0) * 100 } }
+    }
+
     let current: Period
     let prior: Period?
     let quarterly: Bool
@@ -19,6 +26,7 @@ struct CompanyLatestReport: Equatable {
     let change: Decimal?
     var accession: String? = nil
     var dilutedEPS: OwnerFilingWatch.VerifiedEPS? = nil
+    var operatingMargin: OperatingMargin? = nil
 
     static func from(_ history: OwnerFinancialHistory, for company: ResearchCompany) -> Self? {
         guard history.symbol == company.symbol, history.cik == company.cik else { return nil }
@@ -37,9 +45,14 @@ struct CompanyLatestReport: Equatable {
             return sameFiling || match.prior.filedAt < reported.filedAt ? match : nil
         }
         let prior = pair.flatMap { period($0.prior) }
+        let selection: FinancialHistorySelection.Period = quarterly ? .quarterly : .annual
+        let margin = history.operatingMargin(for: reported, period: selection, currency: currency, basis: basis).map { current in
+            let priorRate = pair.flatMap { history.operatingMargin(for: $0.prior, period: selection, currency: currency, basis: basis) }
+            return OperatingMargin(current: current, prior: priorRate)
+        }
         return .init(current: current, prior: prior, quarterly: quarterly, currency: currency, basis: basis,
                      form: reported.form, filedAt: reported.filedAt, change: prior == nil ? nil : pair.map { $0.percent / 100 },
-                     accession: reported.accession)
+                     accession: reported.accession, operatingMargin: margin)
     }
 
     static func from(_ receipt: OwnerTSMQuarterReport, for company: ResearchCompany) -> Self? {

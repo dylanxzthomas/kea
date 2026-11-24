@@ -48,7 +48,7 @@ struct CompanyLatestReportSection: View {
         return VStack(alignment: .leading, spacing: 7) {
             Text("Earnings release revenue").font(.headline).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
-                .font(.display(.title2)).accessibilityLabel(Text("\(amount), \(units)"))
+                .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("\(change) year over year").font(.footnote.weight(.medium))
@@ -67,7 +67,7 @@ struct CompanyLatestReportSection: View {
             CompactSECFilingLink(title: "SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
-        .surface(padding: 14)
+        .padding(14).background { FilingPreviewSurface(featured: true) }
     }
 
     private func content(_ report: CompanyLatestReport) -> some View {
@@ -85,7 +85,7 @@ struct CompanyLatestReportSection: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.subheadline.weight(.semibold))
                         FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
-                            .font(.display(.title2)).accessibilityLabel(Text("\(amount) \(report.currency)"))
+                            .font(.display(.title, weight: .regular)).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
                         Text("\(report.currency) · \(report.basis)").font(.caption).foregroundStyle(Palette.muted)
                         if let changeText {
@@ -109,12 +109,19 @@ struct CompanyLatestReportSection: View {
             .accessibilityHint("Opens Financials for \(company.symbol)")
             .accessibilityIdentifier("company.reported-revenue.financials")
 
+            if let margin = report.operatingMargin {
+                Hairline()
+                operatingMargin(margin, context: context)
+            }
             if let eps = report.dilutedEPS { TSMFiledEPSComparison(eps: eps) }
             if let prior = report.prior {
                 DisclosureGroup("Prior-year period") {
                     VStack(alignment: .leading, spacing: 4) {
                         dateRange(prior, label: nil)
                         Text("\(format(prior.amount)) \(report.currency)").monospacedDigit()
+                        if let margin = report.operatingMargin?.prior {
+                            Text("Operating margin \(formattedRate(margin))").monospacedDigit()
+                        }
                         if prior.filingURL != report.current.filingURL {
                             CompactSECFilingLink(title: "Prior-year SEC filing", url: prior.filingURL)
                         }
@@ -127,7 +134,32 @@ struct CompanyLatestReportSection: View {
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
             CompactSECFilingLink(title: title, url: report.current.filingURL)
         }
-        .surface(padding: 14)
+        .padding(14).background { FilingPreviewSurface(featured: true) }
+    }
+
+    private func operatingMargin(_ margin: CompanyLatestReport.OperatingMargin, context: String) -> some View {
+        let rate = formattedRate(margin.current)
+        let change = margin.changePoints.map { points in
+            let signed = points.formatted(.number.precision(.fractionLength(0...2))
+                .sign(strategy: .always(includingZero: false)).locale(locale))
+            return "\(signed) percentage points year over year"
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Operating margin").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            FinancialNumberText(text: rate, value: margin.current, contextID: context + "|operating-margin")
+                .font(.display(.title3)).foregroundStyle(Palette.ink)
+            if let change {
+                Text(change).font(.caption).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Operating margin", rate, change].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("company.reported-operating-margin")
+    }
+
+    private func formattedRate(_ value: Decimal) -> String {
+        value.formatted(.percent.precision(.fractionLength(0...2)).locale(locale))
     }
 
     private func dateRange(_ period: CompanyLatestReport.Period, label: String?) -> some View {
