@@ -23,7 +23,7 @@ struct UpdatesView: View {
                     Group {
                         switch section.wrappedValue {
                         case .now: now
-                        case .upcoming: UpdatesUpcomingSection(open: { workspace = OwnerWorkspaceStart(route: $0) })
+                        case .upcoming: UpdatesUpcomingSection()
                         }
                     }
                     .padding(.top, 18)
@@ -683,7 +683,6 @@ enum UpdatesSection: String { case now, upcoming }
 /// verified release. Dates come only from the issuer calendars Kea checks (AMD, Broadcom, TSMC) and
 /// results only from SEC releases in the filing monitor's retained receipt; nothing is estimated.
 struct UpdatesUpcomingSection: View {
-    let open: (OwnerRoute) -> Void
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -707,7 +706,7 @@ struct UpdatesUpcomingSection: View {
     private struct Read {
         let request: Request
         let schedule: [EarningsCalendarEvent]
-        let scheduleFailed: Bool
+        let uncheckedSchedules: [String]
         let reported: [EarningsCalendarEvent]
         let at: Date
     }
@@ -769,22 +768,24 @@ struct UpdatesUpcomingSection: View {
         let week = plan.days.flatMap(\.entries)
         let featured = (week.first ?? plan.next).flatMap { byID[$0.id] }
         VStack(alignment: .leading, spacing: 14) {
-            if read.scheduleFailed {
-                NoticeView(text: "Reporting dates couldn’t be confirmed just now.", symbol: "exclamationmark.triangle", tone: .caution)
+            if !read.uncheckedSchedules.isEmpty {
+                NoticeView(text: "Couldn’t confirm current reporting dates for \(read.uncheckedSchedules.joined(separator: ", ")).",
+                           symbol: "exclamationmark.triangle", tone: .caution)
                 Button("Check again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             }
             if let featured {
                 featuredCard(featured, now: read.at, inWeek: !week.isEmpty)
-            } else if !read.scheduleFailed {
+            } else if read.uncheckedSchedules.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No confirmed reports ahead").font(.display(.title3)).foregroundStyle(Palette.ink)
-                    Text(UpdatesUpcoming.scopeText(count: read.request.followed.count) + " Their last reports are below.")
+                    Text(plan.latest.isEmpty ? "Browse the earnings calendar for reported results."
+                                            : "See the latest reported results below.")
                         .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .surface(padding: 18)
                 .accessibilityIdentifier("updates.upcoming.quietWeek")
             }
-            if week.isEmpty, featured != nil {
+            if week.isEmpty, featured != nil, read.uncheckedSchedules.isEmpty {
                 Text("Nothing is confirmed for your companies this week.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.upcoming.quietWeek")
@@ -795,11 +796,10 @@ struct UpdatesUpcomingSection: View {
                     .padding(.top, 6).accessibilityAddTraits(.isHeader)
                 ForEach(rest, id: \.id) { event in tileRow(event, now: read.at); Hairline() }
             }
-            if let note = [UpdatesUpcoming.scopeText(count: read.request.followed.count),
-                           UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap({ $0 }).joined(separator: " ") as String? {
-                Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("updates.upcoming.coverage")
-            }
+            let coverage = [UpdatesUpcoming.scopeText(count: read.request.followed.count),
+                            UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap { $0 }.joined(separator: " ")
+            Text(coverage).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("updates.upcoming.coverage")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.upcoming")
@@ -936,7 +936,11 @@ struct UpdatesUpcomingSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("updates.reported.\(event.id)")
-            if let url = event.source { CompactSECFilingLink(title: "Original SEC document", url: url) }
+            if let result = event.result {
+                CompactSECFilingLink(title: "Original SEC earnings exhibit", url: result.exhibit)
+            } else if let url = event.source {
+                CompactSECFilingLink(title: "Original SEC document", url: url)
+            }
         }
     }
 
@@ -961,24 +965,25 @@ struct UpdatesUpcomingSection: View {
     @MainActor private func load(_ requested: Request?) async {
         guard let requested, requested == request else { return }
         let covered = requested.followed.filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
-        var failed = false
+        async let watch = try? await owner.readFilingWatch()
+        var unchecked = covered.map(\.symbol)
         var schedule: [EarningsCalendarEvent] = []
         if !covered.isEmpty {
             do {
                 if let receipt = try await owner.readReportingCalendar(for: covered) {
                     schedule = EarningsCalendarEvent.refreshedSchedule(receipt, companies: covered, now: Date())
+                    let checked = Set(receipt.sources.filter { $0.status == .checked }.map(\.symbol))
+                    unchecked.removeAll(where: checked.contains)
                 }
             } catch is CancellationError {
                 return
-            } catch {
-                failed = true
-            }
+            } catch { /* Keep the reporting sources that could not be checked. */ }
         }
-        let watch = try? await owner.readFilingWatch()
+        let filingWatch = await watch
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
-        let reported = EarningsCalendarEvent.releases(watch, companies: requested.followed, now: now)
-        read = Read(request: requested, schedule: schedule, scheduleFailed: failed, reported: reported, at: now)
+        let reported = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
+        read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }
 

@@ -223,6 +223,7 @@ struct CompactSECFilingLink: View {
                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the original SEC document")
