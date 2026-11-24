@@ -491,8 +491,16 @@ private extension PortfolioPositionsCheck {
         try book.confirmAccounts(review, names: ["Taxable": "Checking valuation", "Retirement": "Other valuation"])
         let saved = PositionBook(files: files)
         precondition(!saved.loadError && saved.positions.count == 2)
-        let latest = PortfolioImportSnapshot(day: "2024-02-29", currency: "USD", amount: 2280.50, holdingsCount: 2)
+        let latest = PortfolioImportSnapshot(day: "2024-02-29", currency: "USD", amount: 2280.50, holdingsCount: 2,
+                                             holdings: saved.positions.compactMap(PortfolioImportSnapshot.Holding.init))
         precondition(saved.portfolios.first { $0.name == "Checking valuation" }?.importedSnapshots == [latest])
+        precondition(latest.holdings?.map(\.shares) == [9, 2] && latest.holdings?.map(\.amount) == [1980.50, 300])
+        var olderFormat = latest
+        olderFormat.holdings = nil
+        precondition(olderFormat.valid)
+        var incompleteBreakdown = latest
+        incompleteBreakdown.holdings?.removeLast()
+        precondition(!incompleteBreakdown.valid)
         precondition(saved.portfolios.first { $0.name == "Other valuation" }?.importedSnapshots == nil)
         precondition(PortfolioPosition.importedValues(saved.positions)["USD"] == .init(amount: 2280.50, day: "2024-02-29", fileID: filesPerImport))
         precondition(PortfolioPosition.costs(saved.positions)["USD"] == 1000)
@@ -525,7 +533,8 @@ private extension PortfolioPositionsCheck {
         let positionsBeforeArchive = book.positions
         try book.confirmHistory(archive)
         precondition(book.positions == positionsBeforeArchive)
-        let prior = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 300, holdingsCount: 2)
+        let prior = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 300, holdingsCount: 2,
+                                            holdings: archive.rows.compactMap(PortfolioImportSnapshot.Holding.init))
         precondition(book.portfolios.first { $0.id == book.activeID }?.importedSnapshots == [prior, latest])
         do { try book.confirmHistory(archive); fatalError("An old report review wrote over a newer file revision") }
         catch PositionBook.Failure.changed { }
@@ -534,7 +543,8 @@ private extension PortfolioPositionsCheck {
         let revised = try HoldingsCSVMapping.parse(Data("Ticker,Quantity,Current Value,Currency\nAAPL,2,200,USD\n".utf8))
         let corrected = try book.review(mapped: revised, mapping: historyMapping, directory: directory)
         try book.confirmHistory(corrected)
-        let revision = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 200, holdingsCount: 1)
+        let revision = PortfolioImportSnapshot(day: "2023-12-31", currency: "USD", amount: 200, holdingsCount: 1,
+                                               holdings: corrected.rows.compactMap(PortfolioImportSnapshot.Holding.init))
         precondition(book.portfolios.first { $0.id == book.activeID }?.importedSnapshots == [revision, latest])
     }
 

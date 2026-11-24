@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+Imported value history now shows the shares and value of each holding at the selected report date. The simulator switched between two authored reports, verified Apple’s USD 580.50 change, showed a holding present only in the earlier report, and returned to the unchanged positions. Older imports with a saved total remain readable.
+
 Kea verified Sanofi’s proposed USD 175 cash payment per Insmed common share against the original Sanofi Form 6-K and Insmed Form 8-K. The iPhone simulator opened the same deal from both companies, checked the cash terms, and opened the exact source for Insmed’s stated 46% premium. An isolated live filing monitor classified the actual Insmed disclosure as a material agreement and retained the original link. Updates and the briefing use the SEC’s Item 1.01 to label future eligible filings. [Sanofi 6-K](https://www.sec.gov/Archives/edgar/data/1121404/000119312526473314/d130092d6k.htm) · [Insmed 8-K](https://www.sec.gov/Archives/edgar/data/1104506/000114036126045364/ef20086426_8-k.htm) · [SEC Form 8-K guidance](https://www.sec.gov/answers/form8k.htm)
 
 The Texas Pacific Land and EagleRock reader verifies the announced USD 3 billion equity value and exchange of 0.0831 shares in a new holding company per EagleRock Class A share. The simulator opened the exact target 8-K, showed the five-day pricing basis and went to the buyer’s stock page. It reran the two-issuer CrowdStrike check successfully. Both new companies have included financial history and sourced profiles. [Texas Pacific Land 8-K](https://www.sec.gov/Archives/edgar/data/1811074/000119312526472518/d166244d8k.htm) · [EagleRock 8-K](https://www.sec.gov/Archives/edgar/data/2104882/000119312526470902/d179845d8k.htm)

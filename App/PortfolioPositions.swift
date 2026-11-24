@@ -587,37 +587,79 @@ struct NamedPortfolio: Codable, Equatable, Identifiable {
         guard let fileID else { return }
         let newEntries = PortfolioPosition.importedValues(holdings).compactMap { currency, value -> PortfolioImportSnapshot? in
             guard value.fileID == fileID else { return nil }
-            let count = holdings.filter { $0.currency == currency }.count
-            return .init(day: value.day, currency: currency, amount: value.amount, holdingsCount: count)
+            let positions = holdings.filter { $0.currency == currency }
+            let positionsAtDate = positions.count <= PortfolioImportSnapshot.maximumDetailedHoldings
+                ? positions.compactMap { PortfolioImportSnapshot.Holding(position: $0) } : nil
+            return .init(day: value.day, currency: currency, amount: value.amount, holdingsCount: positions.count,
+                         holdings: positionsAtDate)
         }
         guard !newEntries.isEmpty else { return }
         let revised = Set(newEntries.map(\.id))
         let prior = importedSnapshots ?? []
         let merged = prior.filter { !revised.contains($0.id) } + newEntries
-        importedSnapshots = Dictionary(grouping: merged, by: \.currency).values.flatMap { series in
+        let retained = Dictionary(grouping: merged, by: \.currency).values.flatMap { series in
             series.sorted { $0.day < $1.day }.suffix(PortfolioImportSnapshot.maximumPerCurrency)
+        }.sorted { ($0.day, $0.currency) > ($1.day, $1.currency) }
+        var remaining = PortfolioImportSnapshot.maximumStoredHoldings
+        importedSnapshots = retained.map { entry in
+            var bounded = entry
+            if let count = entry.holdings?.count, count <= remaining { remaining -= count }
+            else { bounded.holdings = nil }
+            return bounded
         }.sorted { $0.id < $1.id }
     }
 }
 
 struct PortfolioImportSnapshot: Codable, Equatable, Identifiable {
     static let maximumPerCurrency = 240
+    static let maximumDetailedHoldings = 500
+    static let maximumStoredHoldings = 12_000
+
+    struct Holding: Codable, Equatable, Identifiable {
+        let symbol: String
+        let shares: Decimal
+        let amount: Decimal
+        let listing: SECListing?
+        var id: String { listing?.id ?? symbol }
+
+        var valid: Bool {
+            PositionsCSV.safeSymbol(symbol) && shares > 0 && shares <= 1_000_000_000
+                && amount >= 0 && amount <= ImportedPositionValue.maximumAmount
+                && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
+        }
+
+        init?(position: PortfolioPosition) {
+            guard let value = position.importedValue else { return nil }
+            symbol = position.symbol
+            shares = position.shares
+            amount = value.amount
+            listing = position.listing
+        }
+    }
+
     let day: String
     let currency: String
     let amount: Decimal
     let holdingsCount: Int
+    var holdings: [Holding]? = nil
     var id: String { "\(currency)|\(day)" }
 
     var valid: Bool {
         ImportedPositionValue.validDay(day) && PortfolioPosition.currencies.contains(currency)
             && (1...PositionsCSV.limit).contains(holdingsCount)
             && amount >= 0 && amount <= ImportedPositionValue.maximumAmount * Decimal(holdingsCount)
+            && (holdings.map { rows in
+                rows.count == holdingsCount && rows.count <= Self.maximumDetailedHoldings
+                    && rows.allSatisfy(\.valid) && Set(rows.map(\.symbol)).count == rows.count
+                    && rows.reduce(Decimal.zero) { $0 + $1.amount } == amount
+            } ?? true)
     }
 
     static func valid(_ entries: [Self]) -> Bool {
         entries.count <= maximumPerCurrency * PortfolioPosition.currencies.count && entries.allSatisfy(\.valid)
             && Set(entries.map(\.id)).count == entries.count
             && Dictionary(grouping: entries, by: \.currency).values.allSatisfy { $0.count <= maximumPerCurrency }
+            && entries.reduce(0) { $0 + ($1.holdings?.count ?? 0) } <= maximumStoredHoldings
     }
 }
 
@@ -3513,6 +3555,7 @@ private struct PositionEditor: View {
 private struct ImportedPortfolioHistory: View {
     let name: String
     let history: [PortfolioImportSnapshot]
+    @EnvironmentObject private var store: ResearchStore
     @State private var currency: String?
     @State private var picked: Date?
 
@@ -3530,6 +3573,7 @@ private struct ImportedPortfolioHistory: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let selected, let entry = entries.first(where: { $0.day == selected.date }) {
+                    let earlier = entries.last { $0.day < entry.day }
                     VStack(alignment: .leading, spacing: 7) {
                         Text(name).font(.kea(.headline)).foregroundStyle(Palette.muted)
                         PortfolioHeadlineValue(label: "Imported holdings value", text: amount(entry), value: entry.amount,
@@ -3557,6 +3601,18 @@ private struct ImportedPortfolioHistory: View {
                         Text("Import another dated report to start comparing values across dates.")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     }
+                    if let earlier {
+                        LabeledContent("Change since \(ResearchDate.display(earlier.day))",
+                                       value: money(entry.amount - earlier.amount, currency: entry.currency, signed: true))
+                            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                            .accessibilityIdentifier("portfolio.history.changeFromPrevious")
+                    }
+                    if let rows = entry.holdings {
+                        breakdown(rows, entry: entry, earlier: earlier)
+                    } else {
+                        Text("This report has a saved total only.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
                 }
                 Text("Each point comes from one report of your securities. Changes can reflect trades as well as market moves.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -3567,7 +3623,67 @@ private struct ImportedPortfolioHistory: View {
     }
 
     private func amount(_ entry: PortfolioImportSnapshot) -> String {
-        "\(entry.currency) \(entry.amount.formatted(.number.precision(.fractionLength(2...4))))"
+        money(entry.amount, currency: entry.currency)
+    }
+
+    private func money(_ value: Decimal, currency: String, signed: Bool = false) -> String {
+        let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4))
+        return "\(currency) \(value.formatted(signed ? style.sign(strategy: .always(includingZero: false)) : style))"
+    }
+
+    private func breakdown(_ rows: [PortfolioImportSnapshot.Holding], entry: PortfolioImportSnapshot,
+                           earlier: PortfolioImportSnapshot?) -> some View {
+        let previousRows = earlier?.holdings
+        let previous = Dictionary(uniqueKeysWithValues: (previousRows ?? []).map { ($0.id, $0) })
+        let current = Set(rows.map(\.id))
+        let missing = (previousRows ?? []).filter { !current.contains($0.id) }
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "Holdings on \(ResearchDate.display(entry.day))")
+                .padding(.bottom, 7)
+            ForEach(rows.sorted { ($0.amount, $0.symbol) > ($1.amount, $1.symbol) }) { holding in
+                holdingRow(holding, currency: entry.currency, previous: previous[holding.id], hasEarlier: previousRows != nil)
+                Divider()
+            }
+            if !missing.isEmpty {
+                SectionHeader(title: "Absent from this report").padding(.vertical, 12)
+                ForEach(missing.sorted { $0.symbol < $1.symbol }) { holding in
+                    HStack {
+                        Text(holding.symbol).font(.mono(.subheadline, weight: .medium))
+                        Spacer()
+                        Text("Previously \(money(holding.amount, currency: entry.currency))").font(.kea(.caption)).monospacedDigit()
+                    }.foregroundStyle(Palette.muted).padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func holdingRow(_ item: PortfolioImportSnapshot.Holding, currency: String,
+                                         previous: PortfolioImportSnapshot.Holding?, hasEarlier: Bool) -> some View {
+        let route = item.listing.map(Route.secListing)
+            ?? (store.companies.contains { $0.symbol == item.symbol } ? .company(item.symbol) : nil)
+        let content = HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.symbol).font(.mono(.subheadline, weight: .medium))
+                Text("\(item.shares.formatted()) \(item.shares == 1 ? "share" : "shares")")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(money(item.amount, currency: currency)).font(.kea(.subheadline, weight: .medium)).monospacedDigit()
+                if let previous {
+                    Text(money(item.amount - previous.amount, currency: currency, signed: true))
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                } else if hasEarlier {
+                    Text("New in this report").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+            }
+        }.padding(.vertical, 10).contentShape(Rectangle())
+        if let route {
+            NavigationLink(value: route) { content }
+                .buttonStyle(RowPressStyle()).accessibilityIdentifier("portfolio.history.holding.\(item.symbol)")
+        } else {
+            content.accessibilityElement(children: .combine).accessibilityIdentifier("portfolio.history.holding.\(item.symbol)")
+        }
     }
 }
 

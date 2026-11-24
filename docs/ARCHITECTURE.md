@@ -125,7 +125,7 @@ flowchart TD
     Portfolio --> HoldingsCSV["Positions CSV · column mapping and exact listing checks"]
     HoldingsCSV --> HoldingsReview["Review one selected portfolio or create one book per source account"]
     HoldingsReview --> LocalBooks["On-device holdings · atomic confirmed write"]
-    HoldingsReview --> ImportedHistory["Optional dated holdings values · separate history per portfolio and currency"]
+    HoldingsReview --> ImportedHistory["Dated value and holdings breakdown · per portfolio and currency"]
     Portfolio --> ImportedHistory
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
     ImportedActivity --> ActivityReview["Files CSV · explicit portfolio, date range and duplicate review"]
