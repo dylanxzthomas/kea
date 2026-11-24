@@ -5,6 +5,11 @@ struct UpdatesView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @State private var workspace: OwnerWorkspaceStart?
+    /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
+    @SceneStorage("kea.updates.section.v1") private var sectionRaw = UpdatesSection.now.rawValue
+    private var section: Binding<UpdatesSection> {
+        Binding(get: { UpdatesSection(rawValue: sectionRaw) ?? .now }, set: { sectionRaw = $0.rawValue })
+    }
 
     private var feedItems: [ResearchBrief] {
         guard store.mode == .live else { return [] }
@@ -13,11 +18,41 @@ struct UpdatesView: View {
 
     var body: some View {
         ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    Group {
+                        switch section.wrappedValue {
+                        case .now: now
+                        case .upcoming: UpdatesUpcomingSection(open: { workspace = OwnerWorkspaceStart(route: $0) })
+                        }
+                    }
+                    .padding(.top, 18)
+                } header: {
+                    TextTabs(options: [(UpdatesSection.now, "Now"), (.upcoming, "Upcoming")], selection: section)
+                        .background(Palette.canvas)
+                        .accessibilityIdentifier("updates.sections")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("Updates")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+        .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+        .onChange(of: owner.sessionID) { _, _ in
+            if case .draft? = workspace?.route { workspace = nil }
+        }
+    }
+
+    /// The latest verified company changes first, then the other ways to follow what happened.
+    private var now: some View {
             VStack(alignment: .leading, spacing: 24) {
+                filingsSection
                 VStack(alignment: .leading, spacing: 0) {
                     updateTool("Watchlist digest", detail: "What changed by day and company", route: .investorDigest)
-                    Hairline()
-                    updateTool("Earnings calendar", detail: "Browse reporting dates by company", route: .earningsCalendar)
                     Hairline()
                     MarketNewsEntry()
                     Hairline()
@@ -40,7 +75,6 @@ struct UpdatesView: View {
                         .accessibilityIdentifier("updates.followedListings")
                     }
                 }
-                filingsSection
                 if owner.isConnected {
                     Hairline()
                     UpdatesPrivateBriefs(ledger: owner.returnLedger, companies: owner.priorityCompanies) { route in
@@ -52,18 +86,6 @@ struct UpdatesView: View {
                     researchSection
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-            .readableWidth()
-        }
-        .canvasBackground()
-        .navigationTitle("Updates")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
-        .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
-        .onChange(of: owner.sessionID) { _, _ in
-            if case .draft? = workspace?.route { workspace = nil }
-        }
     }
 
     private func updateTool(_ title: String, detail: String, route: Route) -> some View {
@@ -652,3 +674,397 @@ struct FollowedListingFilingsView: View {
         }
     }
 }
+
+// MARK: - Now and Upcoming
+
+enum UpdatesSection: String { case now, upcoming }
+
+/// Upcoming: confirmed reporting events for the companies the reader follows, then each one's latest
+/// verified release. Dates come only from the issuer calendars Kea checks (AMD, Broadcom, TSMC) and
+/// results only from SEC releases in the filing monitor's retained receipt; nothing is estimated.
+struct UpdatesUpcomingSection: View {
+    let open: (OwnerRoute) -> Void
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
+    @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
+    @State private var attempt = 0
+    @State private var read: Read?
+    @State private var source: SourceLink?
+    @ScaledMetric(relativeTo: .largeTitle) private var featuredSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .title) private var tileSize: CGFloat = 30
+
+    private struct SourceLink: Identifiable { let url: URL; var id: URL { url } }
+
+    private struct Request: Equatable {
+        let session: UUID
+        let followed: [ResearchCompany]
+        let attempt: Int
+    }
+
+    private struct Read {
+        let request: Request
+        let schedule: [EarningsCalendarEvent]
+        let scheduleFailed: Bool
+        let reported: [EarningsCalendarEvent]
+        let at: Date
+    }
+
+    /// The same followed-company scope Today and the earnings calendar use on the private desk.
+    private var followed: [ResearchCompany] {
+        PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
+    }
+
+    private var request: Request? {
+        guard owner.isConnected, store.mode != .demo else { return nil }
+        return Request(session: owner.sessionID, followed: followed, attempt: attempt)
+    }
+
+    private var current: Read? {
+        guard let request, let read, read.request == request else { return nil }
+        return read
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if store.mode == .demo {
+                Text("Sample mode has no confirmed reporting dates. The earnings calendar shows fictional dates for exploring.")
+                    .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            } else if !owner.isConnected {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Upcoming reports")
+                    UpdatesConnectionPrompt()
+                }
+            } else if followed.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Upcoming reports")
+                    Text("Follow companies on Today to see their confirmed reporting dates and latest results here.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Button { router.show(.today) } label: { Label("Open Today", systemImage: "list.bullet") }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            } else if let current {
+                content(current)
+            } else {
+                ProgressView("Checking reporting dates…").font(.footnote).foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            calendarLink
+        }
+        .task(id: request) { await load(request) }
+        .sheet(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in source = nil }
+    }
+
+    @ViewBuilder private func content(_ read: Read) -> some View {
+        let byID = Dictionary((read.schedule + read.reported).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let plan = UpdatesUpcoming.plan(
+            entries: read.schedule.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: true) }
+                + read.reported.map { .init(id: $0.id, symbol: $0.symbol, date: $0.date, upcoming: false) },
+            followed: read.request.followed.map(\.symbol),
+            confirmable: Set(IssuerCalendarReceipt.issuersBySymbol.keys), now: read.at, calendar: calendar)
+        let week = plan.days.flatMap(\.entries)
+        let featured = (week.first ?? plan.next).flatMap { byID[$0.id] }
+        VStack(alignment: .leading, spacing: 14) {
+            if read.scheduleFailed {
+                NoticeView(text: "Reporting dates couldn’t be confirmed just now.", symbol: "exclamationmark.triangle", tone: .caution)
+                Button("Check again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            }
+            if let featured {
+                featuredCard(featured, now: read.at, inWeek: !week.isEmpty)
+            } else if !read.scheduleFailed {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No confirmed reports ahead").font(.display(.title3)).foregroundStyle(Palette.ink)
+                    Text(UpdatesUpcoming.scopeText(count: read.request.followed.count) + " Their last reports are below.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .surface(padding: 18)
+                .accessibilityIdentifier("updates.upcoming.quietWeek")
+            }
+            if week.isEmpty, featured != nil {
+                Text("Nothing is confirmed for your companies this week.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("updates.upcoming.quietWeek")
+            }
+            let rest = week.dropFirst().compactMap { byID[$0.id] }
+            if !rest.isEmpty {
+                Text("Also this week").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    .padding(.top, 6).accessibilityAddTraits(.isHeader)
+                ForEach(rest, id: \.id) { event in tileRow(event, now: read.at); Hairline() }
+            }
+            if let note = [UpdatesUpcoming.scopeText(count: read.request.followed.count),
+                           UpdatesUpcoming.coverageText(unconfirmed: plan.unconfirmed)].compactMap({ $0 }).joined(separator: " ") as String? {
+                Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("updates.upcoming.coverage")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("updates.upcoming")
+        if !plan.latest.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Last reported", detail: "Each company’s latest earnings release in the filings Kea checked.")
+                ForEach(plan.latest, id: \.id) { entry in
+                    if let event = byID[entry.id] { reportedRow(event); Hairline() }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("updates.lastReported")
+        }
+    }
+
+    /// The next confirmed report: a large, light countdown anchored beside the company and its exact time.
+    private func featuredCard(_ event: EarningsCalendarEvent, now: Date, inWeek: Bool) -> some View {
+        let countdown = UpdatesUpcoming.countdown(to: event.date, now: now, calendar: calendar)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(inWeek ? "Next report" : "Next confirmed · after this week")
+                .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).textCase(.uppercase)
+            companyButton(event.symbol) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(countdown.value).font(.system(size: featuredSize, weight: .light)).monospacedDigit()
+                            .foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
+                        Text(countdown.unit).font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                        Text(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
+                            .font(.subheadline).foregroundStyle(Palette.ink).monospacedDigit()
+                        detailLines(event)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("updates.upcoming.event.\(event.id)")
+            actions(event)
+        }
+        .surface(padding: 18)
+        .accessibilityIdentifier("updates.upcoming.featured")
+    }
+
+    /// Another event this week: a date tile with the day's numeral, then the company and time.
+    private func tileRow(_ event: EarningsCalendarEvent, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            companyButton(event.symbol) {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 0) {
+                        Text(event.date.formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.semibold))
+                            .foregroundStyle(Palette.muted).textCase(.uppercase)
+                        Text(event.date.formatted(.dateTime.day())).font(.system(size: tileSize, weight: .light))
+                            .monospacedDigit().foregroundStyle(Palette.ink)
+                    }
+                    .frame(minWidth: 44)
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                        Text(event.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
+                            .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                        detailLines(event)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("updates.upcoming.event.\(event.id)")
+            actions(event)
+        }
+    }
+
+    @ViewBuilder private func detailLines(_ event: EarningsCalendarEvent) -> some View {
+        if let period = event.fiscalPeriod {
+            Text(period).font(.footnote).foregroundStyle(Palette.muted)
+        } else if let end = event.periodEnd {
+            Text("Period ended \(ResearchDate.display(end))").font(.footnote).foregroundStyle(Palette.muted)
+        }
+        if let checked = event.scheduleCheckedAt {
+            Text("\(event.scheduleIsCurrent ? "Confirmed" : "Last confirmed") \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
+                .font(.caption).foregroundStyle(event.scheduleIsCurrent ? Palette.muted : Palette.caution)
+        }
+    }
+
+    /// Reminder and the issuer's own announcement, side by side when they fit.
+    private func actions(_ event: EarningsCalendarEvent) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { actionItems(event) }
+            VStack(alignment: .leading, spacing: 0) { actionItems(event) }
+        }
+    }
+
+    @ViewBuilder private func actionItems(_ event: EarningsCalendarEvent) -> some View {
+        ReportingReminderControl(event: event, sample: false, showsSource: false)
+        if let url = event.source {
+            Button { source = SourceLink(url: url) } label: {
+                Label("Issuer’s calendar", systemImage: "safari").font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.focus).frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the original investor relations announcement")
+        }
+    }
+
+    private func companyButton<Label: View>(_ symbol: String, @ViewBuilder label: () -> Label) -> some View {
+        Button { router.push(.companySection(symbol: symbol, section: .research), in: .updates) } label: {
+            HStack(alignment: .firstTextBaseline) {
+                label()
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.faint)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityHint("Opens company research")
+    }
+
+    private func reportedRow(_ event: EarningsCalendarEvent) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            companyButton(event.symbol) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Filed \(event.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
+                        .font(.caption).foregroundStyle(Palette.muted).monospacedDigit()
+                    Text("\(event.symbol) · \(event.kind.rawValue)").font(.headline).foregroundStyle(Palette.ink)
+                    if let result = event.result {
+                        Text(result.summary(locale: locale)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .monospacedDigit()
+                    } else if event.resultWithheld {
+                        Text("The available records for this filing report different figures.").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("updates.reported.\(event.id)")
+            if let url = event.source { CompactSECFilingLink(title: "Original SEC document", url: url) }
+        }
+    }
+
+    private var calendarLink: some View {
+        Button { router.push(.earningsCalendar, in: .updates) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Earnings calendar").font(.headline).foregroundStyle(Palette.ink)
+                    Text("Every covered date by month, portfolio or company, with reminders").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("updates.earningsCalendar")
+    }
+
+    /// Issuer schedules for followed covered companies, and the retained filing receipt for their releases.
+    @MainActor private func load(_ requested: Request?) async {
+        guard let requested, requested == request else { return }
+        let covered = requested.followed.filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
+        var failed = false
+        var schedule: [EarningsCalendarEvent] = []
+        if !covered.isEmpty {
+            do {
+                if let receipt = try await owner.readReportingCalendar(for: covered) {
+                    schedule = EarningsCalendarEvent.refreshedSchedule(receipt, companies: covered, now: Date())
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                failed = true
+            }
+        }
+        let watch = try? await owner.readFilingWatch()
+        guard !Task.isCancelled, requested == request else { return }
+        let now = Date()
+        let reported = EarningsCalendarEvent.releases(watch, companies: requested.followed, now: now)
+        read = Read(request: requested, schedule: schedule, scheduleFailed: failed, reported: reported, at: now)
+    }
+}
+
+// BEGIN FOUNDATION UPDATES UPCOMING
+/// What Upcoming shows for the followed companies. Pure, so it can be checked off-device.
+enum UpdatesUpcoming {
+    struct Entry: Equatable {
+        let id: String
+        let symbol: String
+        let date: Date
+        /// A confirmed scheduled event, rather than a release already filed.
+        let upcoming: Bool
+    }
+
+    struct Day: Equatable {
+        let start: Date
+        let entries: [Entry]
+    }
+
+    struct Plan: Equatable {
+        /// Confirmed events from now through the end of the window, grouped by local day.
+        let days: [Day]
+        /// When the window is empty, the earliest confirmed event after it.
+        let next: Entry?
+        /// Each followed company's most recent filed release, newest first.
+        let latest: [Entry]
+        /// Followed companies whose future dates Kea doesn't confirm, in followed order.
+        let unconfirmed: [String]
+    }
+
+    static func plan(entries: [Entry], followed: [String], confirmable: Set<String>, now: Date, calendar: Calendar,
+                     windowDays: Int = 7, latestLimit: Int = 3) -> Plan {
+        let scope = Set(followed)
+        let inScope = entries.filter { scope.contains($0.symbol) }
+        let today = calendar.startOfDay(for: now)
+        let end = calendar.date(byAdding: .day, value: windowDays, to: today) ?? today
+        let upcoming = inScope.filter { $0.upcoming && $0.date >= now }
+            .sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
+        let window = upcoming.filter { $0.date < end }
+        var days: [Day] = []
+        for entry in window {
+            let start = calendar.startOfDay(for: entry.date)
+            if let last = days.last, last.start == start {
+                days[days.count - 1] = Day(start: start, entries: last.entries + [entry])
+            } else {
+                days.append(Day(start: start, entries: [entry]))
+            }
+        }
+        let next = window.isEmpty ? upcoming.first : nil
+        var seen = Set<String>()
+        let latest = inScope.filter { !$0.upcoming && $0.date <= now }
+            .sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
+            .filter { seen.insert($0.symbol).inserted }
+        var listed = Set<String>()
+        let unconfirmed = followed.filter { !confirmable.contains($0) && listed.insert($0).inserted }
+        return Plan(days: days, next: next, latest: Array(latest.prefix(max(0, latestLimit))), unconfirmed: unconfirmed)
+    }
+
+    static func dayLabel(_ start: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(start, inSameDayAs: now) { return "Today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(start, inSameDayAs: tomorrow) { return "Tomorrow" }
+        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
+        style.timeZone = calendar.timeZone
+        return start.formatted(style)
+    }
+
+    /// Whole local days until the event: "Today" with the time on the day itself, otherwise the count.
+    static func countdown(to date: Date, now: Date, calendar: Calendar) -> (value: String, unit: String) {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        if days <= 0 {
+            var style = Date.FormatStyle.dateTime.hour().minute()
+            style.timeZone = calendar.timeZone
+            return (date.formatted(style), "today")
+        }
+        return ("\(days)", days == 1 ? "day · tomorrow" : "days")
+    }
+
+    static func scopeText(count: Int) -> String {
+        "For the \(count) \(count == 1 ? "company" : "companies") you follow."
+    }
+
+    static func coverageText(unconfirmed: [String]) -> String? {
+        guard !unconfirmed.isEmpty else { return nil }
+        let names = unconfirmed.count <= 4 ? unconfirmed.joined(separator: ", ")
+            : unconfirmed.prefix(3).joined(separator: ", ") + " and \(unconfirmed.count - 3) more"
+        return "Kea confirms future dates from AMD, Broadcom and TSMC calendars. For \(names), see each company’s last report below or in Research."
+    }
+}
+// END FOUNDATION UPDATES UPCOMING
