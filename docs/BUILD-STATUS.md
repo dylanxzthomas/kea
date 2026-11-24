@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+Kea’s live publisher reader verified ten releases each from CrowdStrike, Dell and Zscaler. The iPhone simulator opened Zscaler’s exact original from the stock page, then found the same publisher’s news in followed-company Updates. The company and portfolio scope uses verified issuer identities. The CrowdStrike merger link leads to its single transaction record. The new feeds still need the updated private service. The material-agreement notification check passed 100 assertions, including quiet baselines and exact source routing. [CrowdStrike RSS](https://ir.crowdstrike.com/rss/news-releases.xml) · [Dell RSS](https://investors.delltechnologies.com/news-events/press-releases/rss) · [Zscaler RSS](https://ir.zscaler.com/rss/news-releases.xml)
+
 Imported value history now shows the shares and value of each holding at the selected report date. The simulator switched between two authored reports, verified Apple’s USD 580.50 change, showed a holding present only in the earlier report, and returned to the unchanged positions. Older imports with a saved total remain readable.
 
 Activity between reports shows imported trades, cash and dividends for the same portfolio, dates and currency. The simulator opened an authored trade, deposit and dividend, excluded entries outside the dates and currency, then returned to the selected report. The activity importer also recognizes common action-based columns from Fidelity and Schwab alongside Robinhood’s coded reports. Those added layouts were checked with authored files. [Fidelity history export](https://www.fidelity.com/products/atbt/help/ActiveTraderTools_History_Help.html) · [Schwab account history](https://www.schwab.com/public/file/P-11939082/)

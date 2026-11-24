@@ -136,6 +136,12 @@ struct CorporateTransaction: Decodable, Identifiable {
     }
 
     static let crowdStrikeID = "sec-merger:0001535527:0001713683:2026-11-23"
+    static let crowdStrikeAnnouncementURL = "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero"
+
+    static func isIncludedAnnouncement(_ url: URL, transactions: [Self] = included) -> Bool {
+        url.absoluteString == crowdStrikeAnnouncementURL && transactions.contains { $0.id == crowdStrikeID }
+    }
+
     static let included: [Self] = {
         let names = ["corporate-transaction", "corporate-transaction-eaglerock", "corporate-transaction-insmed"]
         let now = Date.now

@@ -1852,7 +1852,8 @@ struct PortfolioChangesSection: View {
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
-            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", excludingTransactions: Set(transactions.map(\.id)))
+            RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", issuers: transactionIssuers,
+                             excludingTransactions: Set(transactions.map(\.id)))
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)

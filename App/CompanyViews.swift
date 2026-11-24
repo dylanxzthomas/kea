@@ -2151,6 +2151,7 @@ private struct SECListingReader: View {
                     .id(listing.id)
                 SECListingFollowControl(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing)
+                CompanyIssuerHeadlinesSection(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik))
                 switch state {
                 case .loading:
                     ProgressView("Reading SEC records")

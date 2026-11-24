@@ -99,7 +99,7 @@ protocol MarketNewsProvider {
 }
 
 enum IncludedIssuerNews {
-    static let transactionAnnouncement = "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero"
+    static let transactionAnnouncement = CorporateTransaction.crowdStrikeAnnouncementURL
 
     private struct Release {
         let symbol: String
@@ -242,10 +242,12 @@ struct IssuerDisclosureNews: MarketNewsProvider {
     }
 
     static func headlines(from receipt: IssuerHeadlineReceipt?, companies: [ResearchCompany] = []) -> [MarketStory] {
-        receipt?.items.compactMap { headline in
-            guard let date = OwnerFilingCheckValidator.timestamp(headline.timestamp) else { return nil }
-            let issuer = companies.first { $0.symbol == headline.symbol }
-            let aliases = companies.filter { $0.cik == issuer?.cik && $0.symbol != headline.symbol }.map(\.symbol)
+        let publishers = IssuerHeadlineReceipt.publisherDirectory(companies)
+        return receipt?.items.compactMap { headline in
+            guard let date = OwnerFilingCheckValidator.timestamp(headline.timestamp),
+                  !CorporateTransaction.isIncludedAnnouncement(headline.url) else { return nil }
+            let issuer = publishers.first { $0.symbol == headline.symbol }
+            let aliases = publishers.filter { $0.cik == issuer?.cik && $0.symbol != headline.symbol }.map(\.symbol)
             return MarketStory(id: "news:\(headline.url.absoluteString)", symbol: headline.symbol, topic: .companyNews,
                                headline: headline.title, body: "", date: date, publisher: headline.publisher,
                                original: headline.url, timestampKind: headline.timestampKind, otherListings: Set(aliases))
@@ -437,14 +439,51 @@ struct MarketNewsEntry: View {
 struct RecentIssuerNews: View {
     let symbols: Set<String>
     let detail: String
+    var issuers: Set<String> = []
     var excludingTransactions: Set<String> = []
+    @EnvironmentObject private var owner: OwnerResearchStore
     @AppStorage("kea.market-news.live.read.v1") private var read = Data()
     @State private var opened: MarketStory?
+    @State private var headlineRead: (scope: Scope, stories: [MarketStory])?
+
+    private struct Scope: Equatable {
+        let session: UUID
+        let issuers: Set<String>
+    }
+
+    private var scope: Scope? {
+        guard owner.isConnected, !issuers.isEmpty else { return nil }
+        return .init(session: owner.sessionID, issuers: issuers)
+    }
+
+    private var stories: [MarketStory] {
+        let now = Date.now
+        let included = IncludedIssuerNews.recent(watched: symbols, now: now, transactions: CorporateTransaction.included,
+                                                  excludingTransactions: excludingTransactions)
+        guard let headlineRead, headlineRead.scope == scope else { return included }
+        let activePublishers = Set(IssuerHeadlineReceipt.publisherDirectory(owner.companies).compactMap { issuer in
+            issuers.contains(issuer.cik) ? issuer.symbol : nil
+        })
+        let recent = headlineRead.stories.filter { $0.date >= now.addingTimeInterval(-30 * 86_400)
+            && activePublishers.contains($0.symbol) }
+        let originals = Set(included.compactMap(\.original))
+        let merged = included + recent.filter { $0.original.map { !originals.contains($0) } ?? false }
+        return Array(merged.sorted { ($0.date, $0.id) > ($1.date, $1.id) }.prefix(2))
+    }
 
     var body: some View {
-        let stories = IncludedIssuerNews.recent(watched: symbols, now: .now, transactions: CorporateTransaction.included,
-                                               excludingTransactions: excludingTransactions)
-        if !stories.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+            if !stories.isEmpty { rows }
+        }
+        .task(id: scope) {
+            guard let scope else { headlineRead = nil; return }
+            let receipt = try? await owner.readIssuerHeadlines(issuers: scope.issuers)
+            guard !Task.isCancelled, scope == self.scope, let receipt else { return }
+            headlineRead = (scope, IssuerDisclosureNews.headlines(from: receipt, companies: owner.companies))
+        }
+    }
+
+    private var rows: some View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader(title: "Company news", detail: detail)
                 ForEach(stories) { story in
@@ -473,7 +512,6 @@ struct RecentIssuerNews: View {
                         }
                 }
             }
-        }
     }
 
     private func open(_ story: MarketStory) {

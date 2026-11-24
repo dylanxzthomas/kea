@@ -403,6 +403,7 @@ struct InvestorDigest {
 
     /// A publisher can cover another registered share class of a company on the watchlist.
     static func publisherListings(watched: [ResearchCompany], directory: [ResearchCompany]) -> [String: ResearchCompany] {
+        let directory = IssuerHeadlineReceipt.publisherDirectory(directory)
         let selected = watched.filter { choice in directory.contains { $0.symbol == choice.symbol && $0.cik == choice.cik } }
         var listings: [String: ResearchCompany] = [:]
         for publisher in directory where IssuerHeadlineReceipt.supportedSymbols.contains(publisher.symbol) {
@@ -419,6 +420,7 @@ struct InvestorDigest {
         let stories = (newsroom?.items ?? []).compactMap { item -> Entry? in
             let id = "news:\(item.url.absoluteString)"
             guard let company = listings[item.symbol], let day = Self.publishedDay(item.timestamp),
+                  !CorporateTransaction.isIncludedAnnouncement(item.url),
                   seen.insert(id).inserted else { return nil }
             return Entry(id: id, day: day, company: company, title: item.title,
                          detail: "\(item.publisher) · \(item.timestampKind == .updated ? "Updated" : "Published")",
@@ -1305,7 +1307,18 @@ struct InvestorDigestView: View {
 
     private var publishers: [String: ResearchCompany] {
         guard !isSample, owner.isConnected else { return [:] }
-        return InvestorDigest.publisherListings(watched: watched, directory: owner.companies)
+        return InvestorDigest.publisherListings(watched: headlineAudience, directory: owner.companies)
+    }
+
+    private var headlineAudience: [ResearchCompany] {
+        var selected = Set(watched.map(\.cik))
+        selected.formUnion((connectedListings ?? []).compactMap(\.listing?.cik))
+        if let portfolio {
+            selected.formUnion(portfolio.expectedListedIssuers.values)
+        } else {
+            selected.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik))
+        }
+        return watched + IssuerHeadlineReceipt.listedPublishers.filter { selected.contains($0.cik) && !watched.contains($0) }
     }
     private var hasPublisher: Bool { !publishers.isEmpty }
 
@@ -1323,9 +1336,10 @@ struct InvestorDigestView: View {
         var issuers = Set(current?.issuers.map(\.cik) ?? [])
         if let headlines, headlines.session == owner.sessionID {
             let covered = Set(headlines.receipt.sources.filter { $0.status != .unavailable }.map(\.symbol))
-            issuers.formUnion(owner.companies.filter { covered.contains($0.symbol) }.map(\.cik))
+            issuers.formUnion(IssuerHeadlineReceipt.publisherDirectory(owner.companies).filter { covered.contains($0.symbol) }.map(\.cik))
         }
-        let symbols = owner.companies.filter { issuers.contains($0.cik) }.map(\.symbol)
+        let directory = IssuerHeadlineReceipt.publisherDirectory(owner.companies)
+        let symbols = directory.filter { issuers.contains($0.cik) }.map(\.symbol)
         return portfolio.symbols.subtracting(symbols).sorted()
     }
     private var digest: InvestorDigest? {
@@ -1349,21 +1363,18 @@ struct InvestorDigestView: View {
             let included = InvestorDigest.included(companies: watched, listings: includedListed, now: .now)
             return included.entries.isEmpty ? nil : included
         }
-        if watched.isEmpty {
-            if portfolio == nil, let listedWatchSession, listedWatchSession != listedWatchChecked,
-               owner.currentListingWatch == nil { return nil }
-            return InvestorDigest(entries: []).addingListedFilings(connectedListings ?? [], listingWatch: owner.currentListingWatch)
-        }
+        if watched.isEmpty && !hasPublisher, portfolio == nil, let listedWatchSession,
+           listedWatchSession != listedWatchChecked, owner.currentListingWatch == nil { return nil }
         let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
         var merged = filings
         if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
-            merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: watched, directory: owner.companies)
+            merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: headlineAudience, directory: owner.companies)
         }
         if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
         if let connectedListings {
             return (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch)
         }
-        return merged
+        return watched.isEmpty ? merged ?? .init(entries: []) : merged
     }
 
     var body: some View {
@@ -1525,11 +1536,11 @@ struct InvestorDigestView: View {
             if let screenSession { await readBriefingIdeas(screenSession) }
             if let calendarScope { await readUpcoming(calendarScope) }
         }
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(hasPublisher)|\(watched.isEmpty)") {
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(publishers.keys.sorted().joined(separator: ","))|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
             if headlines?.session != owner.sessionID || !hasPublisher { headlines = nil; headlinesFailed = false }
             workspace = nil
-            if !watched.isEmpty { await refresh() }
+            if !watched.isEmpty || hasPublisher { await refresh() }
         }
         .task(id: requested) {
             if let scope = requested, scope == checkScope { await checkHoldings(scope) }
@@ -1761,24 +1772,26 @@ struct InvestorDigestView: View {
     }
 
     @MainActor private func refresh() async {
-        guard !isSample, owner.isConnected, !watched.isEmpty else { return }
+        guard !isSample, owner.isConnected, !watched.isEmpty || hasPublisher else { return }
         let session = owner.sessionID
         let request = UUID()
         requestID = request
 
         // Publish each source as soon as it returns, and preserve the other source on failure.
         async let news: Void = refreshHeadlines(session: session, request: request)
-        let receipt = try? await owner.readFilingWatch()
-        if accepts(session: session, request: request) {
-            if receipt != nil || load?.session != session { load = (session, receipt) }
-            failed = receipt == nil
+        if !watched.isEmpty {
+            let receipt = try? await owner.readFilingWatch()
+            if accepts(session: session, request: request) {
+                if receipt != nil || load?.session != session { load = (session, receipt) }
+                failed = receipt == nil
+            }
         }
         await news
     }
 
     @MainActor private func refreshHeadlines(session: UUID, request: UUID) async {
         guard hasPublisher else { return }
-        let receipt = try? await owner.readIssuerHeadlines()
+        let receipt = try? await owner.readIssuerHeadlines(issuers: Set(headlineAudience.map(\.cik)))
         guard accepts(session: session, request: request), hasPublisher else { return }
         if let receipt { headlines = (session, receipt) }
         headlinesFailed = receipt == nil

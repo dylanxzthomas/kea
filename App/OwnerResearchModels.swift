@@ -2425,16 +2425,35 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://(?:news\.microsoft\.com/source/(?:features/[a-z0-9-]{1,100}/)?|blogs\.microsoft\.com/(?:blog|on-the-issues)/|blogs\.windows\.com/(?:windowsexperience|windowsdeveloper)/|www\.microsoft\.com/en-us/security/blog/)[0-9]{4}/(?:0[1-9]|1[0-2])/(?:0[1-9]|[12][0-9]|3[01])/[a-z0-9-]{1,300}/\z"#),
         "META": (name: "Meta Newsroom", feed: "https://about.fb.com/news/feed/",
                  article: #"\Ahttps://about\.fb\.com/news/[0-9]{4}/(?:0[1-9]|1[0-2])/[a-z0-9-]{1,300}/\z"#),
+        "CRWD": (name: "CrowdStrike Investor Relations", feed: "https://ir.crowdstrike.com/rss/news-releases.xml",
+                 article: #"\Ahttps://ir\.crowdstrike\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+        "DELL": (name: "Dell Technologies Investor Relations", feed: "https://investors.delltechnologies.com/news-events/press-releases/rss",
+                 article: #"\Ahttps://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
+        "ZS": (name: "Zscaler Investor Relations", feed: "https://ir.zscaler.com/rss/news-releases.xml",
+               article: #"\Ahttps://ir\.zscaler\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+    ]
+
+    static let listedPublishers: [ResearchCompany] = [
+        .init(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527"),
+        .init(symbol: "DELL", name: "Dell Technologies", cik: "0001571996"),
+        .init(symbol: "ZS", name: "Zscaler", cik: "0001713683"),
     ]
 
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
     static let earlierPublisherSets: [Set<String>] = [
+        ["AAPL", "AMD", "AVGO", "GOOG", "META", "MSFT", "NVDA"],
         ["AAPL", "AMD", "AVGO", "GOOG", "NVDA"], ["AAPL", "AMD", "AVGO", "NVDA"],
         ["AAPL", "AMD", "NVDA"], originalSymbols
     ]
 
+    static func publisherDirectory(_ directory: [ResearchCompany]) -> [ResearchCompany] {
+        let listedSymbols = Set(listedPublishers.map(\.symbol))
+        return directory.filter { !listedSymbols.contains($0.symbol) } + listedPublishers
+    }
+
     static func publisherSymbol(for company: ResearchCompany, in directory: [ResearchCompany]) -> String? {
+        let directory = publisherDirectory(directory)
         guard directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
         let symbol = company.symbol == "GOOGL" ? "GOOG" : company.symbol
         guard publishers[symbol] != nil,

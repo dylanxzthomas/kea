@@ -23,14 +23,23 @@ struct UpdatesView: View {
 
     private var watchedIssuers: Set<String>? {
         guard (FilingScope(rawValue: filingScopeRaw) ?? .watchlist) == .watchlist else { return nil }
-        return Set((connectedWatchlist.map(\.cik) + exactWatchlist.map(\.cik)).filter { !$0.isEmpty })
+        return publisherScope
     }
 
     private var connectedWatchlist: [ResearchCompany] {
         PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
     }
 
-    private var exactWatchlist: [SECListing] { IncludedListingWatchlist.listings(from: includedWatchlist) }
+    private var exactWatchlist: [SECListing] {
+        let local = IncludedListingWatchlist.listings(from: includedWatchlist)
+        guard owner.isConnected else { return local }
+        let monitored = (owner.currentListingWatch?.results ?? []).filter { $0.status != .unconfirmed }.map(\.listing)
+        return local + monitored
+    }
+
+    private var publisherScope: Set<String> {
+        Set(connectedWatchlist.map(\.cik) + exactWatchlist.map(\.cik))
+    }
 
     private var watchedSymbols: Set<String> {
         let companies = owner.isConnected ? connectedWatchlist : store.followedCompanies
@@ -196,7 +205,7 @@ struct UpdatesView: View {
                         }
                     }
                 }
-                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist",
+                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist", issuers: publisherScope,
                                  excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id)))
                     .accessibilityIdentifier("updates.includedHeadlines")
             }

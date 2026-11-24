@@ -1102,7 +1102,7 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
-    func readIssuerHeadlines(for company: ResearchCompany? = nil) async throws -> IssuerHeadlineReceipt? {
+    func readIssuerHeadlines(for company: ResearchCompany? = nil, issuers: Set<String>? = nil) async throws -> IssuerHeadlineReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.issuerHeadlines else { return nil }
         let session = sessionID
@@ -1111,7 +1111,9 @@ final class OwnerResearchStore: ObservableObject {
             guard let publisher = IssuerHeadlineReceipt.publisherSymbol(for: company, in: companies) else { return nil }
             symbols = [publisher]
         } else {
-            symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(companies.map(\.symbol))
+            let directory = IssuerHeadlineReceipt.publisherDirectory(companies)
+            let scoped = issuers.map { selected in directory.filter { selected.contains($0.cik) } } ?? directory
+            symbols = IssuerHeadlineReceipt.supportedSymbols.intersection(scoped.map(\.symbol))
         }
         guard !symbols.isEmpty else { return nil }
         let receipt = try await loader(symbols)

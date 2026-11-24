@@ -24,9 +24,26 @@ import Foundation
         try verifyIssuerHeadlines()
         try verifySharedIssuerHeadline()
         try verifyMicrosoftAndMetaHeadlines()
+        verifyListedIssuerHeadlines()
         verifyOfficialNewsroomRoutes()
         verifyIncludedReleases()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
+    }
+
+    private static func verifyListedIssuerHeadlines() {
+        let lookup = IssuerHeadlineReceipt.listedPublishers
+        precondition(Set(lookup.map(\.symbol)) == ["CRWD", "DELL", "ZS"])
+        for company in lookup {
+            precondition(IssuerHeadlineReceipt.publisherSymbol(for: company, in: []) == company.symbol)
+            let mismatched = ResearchCompany(symbol: company.symbol, name: company.name, cik: "0000320193")
+            precondition(IssuerHeadlineReceipt.publisherSymbol(for: mismatched, in: [mismatched]) == nil)
+        }
+        let url = URL(string: CorporateTransaction.crowdStrikeAnnouncementURL)!
+        let bytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/corporate-transaction.json"))
+        let now = ISO8601DateFormatter().date(from: "2026-11-25T01:00:00Z")!
+        let deal = CorporateTransaction.decode(bytes, now: now)!
+        precondition(CorporateTransaction.isIncludedAnnouncement(url, transactions: [deal]))
+        precondition(!CorporateTransaction.isIncludedAnnouncement(url, transactions: []))
     }
 
     private static func verifyIncludedReleases() {

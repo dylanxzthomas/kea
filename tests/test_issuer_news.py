@@ -86,6 +86,21 @@ class IssuerNewsTests(unittest.TestCase):
             with self.subTest(raw=raw[:50]), self.assertRaises(ValueError):
                 parse_headlines("AAPL", raw, NOW)
 
+    def test_registered_listing_issuers_accept_only_their_own_release_paths(self):
+        articles = {
+            "CRWD": "https://ir.crowdstrike.com/news-releases/news-release-details/sample-release",
+            "DELL": "https://investors.delltechnologies.com/news-events/press-releases/detail/1664/sample-release",
+            "ZS": "https://ir.zscaler.com/news-releases/news-release-details/sample-release",
+        }
+        for symbol, article in articles.items():
+            with self.subTest(symbol=symbol):
+                row, = parse_headlines(symbol, RSS.replace(NVIDIA.encode(), article.encode()), NOW)
+                self.assertEqual(row["publisher"], SOURCES[symbol].publisher)
+                self.assertEqual(row["url"], article)
+                for other in set(articles.values()) - {article}:
+                    with self.assertRaises(ValueError):
+                        parse_headlines(symbol, RSS.replace(NVIDIA.encode(), other.encode()), NOW)
+
     def test_duplicate_urls_and_empty_feed(self):
         item = RSS.split(b"<channel>")[1].split(b"</channel>")[0]
         result = parse_headlines("NVDA", b"<rss><channel>" + 2 * item + b"</channel></rss>", NOW)
