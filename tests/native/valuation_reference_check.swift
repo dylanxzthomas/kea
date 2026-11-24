@@ -5,7 +5,7 @@ import Foundation
     static let now = OwnerFilingCheckValidator.timestamp("2026-11-23T21:45:00Z")!
     static let accession = "0000320193-26-000026"
 
-    static func read(changed: [String: Any] = [:], envelope: [String: Any] = [:]) throws -> SECValuationReference {
+    static func read(changed: [String: Any] = [:], envelope: [String: Any] = [:], company: ResearchCompany = apple) throws -> SECValuationReference {
         let report: [String: Any] = [
             "form": "10-K", "period_start": "2025-09-28", "period_end": "2026-09-26", "filed_at": "2026-10-28",
             "accession": accession, "filing_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/\(accession)-index.html",
@@ -15,11 +15,11 @@ import Foundation
             "term_debt_noncurrent": "9000", "term_debt": "10000", "commercial_paper": "500", "common_shares": "90000000",
             "net_debt_proxy": "-500", "free_cash_flow_proxy": "4000"
         ]
-        let body: [String: Any] = ["schema_version": "sec-valuation-reference-v1", "symbol": apple.symbol, "cik": apple.cik,
+        let body: [String: Any] = ["schema_version": "sec-valuation-reference-v1", "symbol": company.symbol, "cik": company.cik,
                                    "status": "available", "report": report.merging(changed) { _, value in value }]
         let data = try JSONSerialization.data(withJSONObject: body.merging(envelope) { _, value in value })
         let receipt = try ResearchJSON.decoder.decode(SECValuationReference.self, from: data)
-        try receipt.validate(company: apple, now: now)
+        try receipt.validate(company: company, now: now)
         return receipt
     }
 
@@ -39,12 +39,32 @@ import Foundation
         let unavailable = try read(envelope: ["status": "unavailable", "report": NSNull()])
         precondition(unavailable.report == nil)
 
+        let tsm = ResearchCompany.initial.first { $0.symbol == "TSM" }!
+        let tsmOriginal = "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/0001628280-26-025362-index.htm"
+        let asFiled: [String: Any] = [
+            "form": "20-F", "period_start": "2025-01-01", "period_end": "2025-12-31", "filed_at": "2026-04-16",
+            "accession": "0001628280-26-025362", "filing_url": tsmOriginal, "unit": "TWD", "accounting_basis": "IFRS",
+            "commercial_paper": NSNull(), "net_debt_proxy": "-1000", "common_shares": "25000000003", "ordinary_shares_per_ads": 5,
+            "borrowings": ["current_bonds": "700", "noncurrent_bonds": "8000", "current_bank_loans": "300", "noncurrent_bank_loans": "1000"]
+        ]
+        let tsmReport = try read(changed: asFiled, company: tsm).report!
+        precondition(tsmReport.shares == 25_000_000_003 && tsmReport.valuationShares == Decimal(string: "5000000000.6"))
+        precondition(tsmReport.original?.absoluteString == tsmOriginal)
+        for mutation in [["ordinary_shares_per_ads": 4], ["unit": "USD"], ["borrowings": NSNull()], ["form": "10-K"],
+                         ["net_debt_proxy": "-500"]] as [[String: Any]] {
+            precondition((try? read(changed: asFiled.merging(mutation) { _, value in value }, company: tsm)) == nil)
+        }
+
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--receipts" {
             let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
             for receipt in try ResearchJSON.decoder.decode([SECValuationReference].self, from: data) {
                 let company = ResearchCompany.initial.first { $0.symbol == receipt.symbol }!
                 try receipt.validate(company: company, now: Date())
                 precondition(receipt.report?.shares != nil)
+                if receipt.symbol == "TSM" {
+                    let tsm = receipt.report!
+                    precondition(tsm.valuationShares == Decimal(string: "5186504904.2") && tsm.netDebt == -1_599_062_700_000)
+                }
                 print("\(receipt.symbol) filed inputs verified.")
             }
         }

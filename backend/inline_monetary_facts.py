@@ -52,7 +52,18 @@ def _dimension_member(entity, axis):
 
 
 def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=(), dimension_axis=None):
+    return _facts(html, issuer=issuer, measure=f"iso4217:{currency}", periods=periods, fields=fields,
+                  outlays=outlays, scales=scales, plain_fields=plain_fields, dimension_axis=dimension_axis)
+
+
+def instant_facts(html, *, issuer, measure, day, fields, scales):
+    return _facts(html, issuer=issuer, measure=measure, periods={(day, day)}, fields=fields,
+                  outlays=(), scales=scales, plain_fields=(), instant=True).get((day, day), {})
+
+
+def _facts(html, *, issuer, measure, periods, fields, outlays, scales, plain_fields, dimension_axis=None, instant=False):
     contexts = {}
+    period_tags = ["instant"] if instant else ["startDate", "endDate"]
     for identifier, node in _instance_elements(html, _CONTEXT, "context"):
         if _child_names(node) != ["entity", "period"]:
             continue
@@ -60,14 +71,14 @@ def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, 
         member = _dimension_member(entity, dimension_axis)
         if (member is False or entity[0].text != issuer
                 or entity[0].get("scheme") != "http://www.sec.gov/CIK"
-                or _child_names(period) != ["startDate", "endDate"]):
+                or _child_names(period) != period_tags):
             continue
-        start, end = (child.text for child in period)
+        start, end = (period[0].text, period[-1].text)
         if valid_filing_date(start) and valid_filing_date(end) and (start, end) in periods:
             contexts[identifier] = ((start, end), member)
 
     units = {identifier for identifier, node in _instance_elements(html, _UNIT, "unit")
-             if _child_names(node) == ["measure"] and node[0].text == f"iso4217:{currency}"}
+             if _child_names(node) == ["measure"] and node[0].text == measure}
     parser = _DirectFacts(contexts, units, fields, outlays, scales, plain_fields, dimension_axis is not None)
     parser.feed(html)
     parser.close()

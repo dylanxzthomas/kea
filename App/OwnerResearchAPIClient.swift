@@ -201,7 +201,7 @@ final class OwnerResearchAPIClient {
         guard SECValuationReference.issuers[company.symbol] == company.cik else { return nil }
         let receipt: SECValuationReference? = try await optionalOwnerRead(path: "owner/v1/valuation-reference", query: [
             .init(name: "symbol", value: company.symbol), .init(name: "cik", value: company.cik),
-        ])
+        ], headers: company.symbol == "TSM" ? ["Kea-Valuation-Reference": "2"] : [:])
         try receipt?.validate(company: company, now: Date())
         return receipt
     }

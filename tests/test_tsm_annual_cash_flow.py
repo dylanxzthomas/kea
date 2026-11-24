@@ -3,7 +3,7 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.source_documents import FilingIdentity
-from backend.tsm_annual_cash_flow import TSMAnnualCashFlowError, extract_tsm_annual_cash_flow
+from backend.tsm_annual_cash_flow import TSMAnnualCashFlowError, extract_tsm_annual_cash_flow, tsm_valuation_inputs
 
 
 FILING = FilingIdentity("0001046179", "0001628280-26-025362", "20-F", "tsm-20251231.htm", "2026-04-16")
@@ -42,6 +42,22 @@ def response(*facts, contexts=None):
 def totals(key="current", unit="twd"):
     return (fact(OPERATING, "2,074.8", key=key, unit=unit), fact(INVESTING, "790.4", sign="-", key=key, unit=unit),
             fact(FINANCING, "300", sign="-", key=key, unit=unit))
+
+
+def valuation_response():
+    end = context("end", 2025).replace("<xbrli:startDate>2025-01-01</xbrli:startDate>", "")
+    end = end.replace("xbrli:endDate", "xbrli:instant")
+    amounts = [fact(concept, value, key="end") for concept, value in [
+        ("CashAndCashEquivalents", "3500"), ("CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued", "100"),
+        ("NoncurrentPortionOfNoncurrentBondsIssued", "450"), ("CurrentPortionOfLongtermBorrowings", "200"),
+        ("LongtermBorrowings", "250"),
+    ]]
+    shares = fact("EntityCommonStockSharesOutstanding", "25,000,000,003", unit="shares", key="end", scale="0")
+    shares = shares.replace("ifrs-full:", "dei:")
+    ratio = "<p>Each ADS represents five (5) common shares.</p>"
+    unit = '<xbrli:unit id="shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>'
+    raw = response(*totals(), fact(CAPEX, "400.25"), *amounts, shares, ratio, contexts=context("current", 2025) + end + unit)
+    return replace(raw, body=raw.body.replace(b"<html ", b'<html xmlns:dei="http://xbrl.sec.gov/dei/2025" '))
 
 
 class TSMAnnualCashFlowTests(unittest.TestCase):
@@ -117,6 +133,22 @@ class TSMAnnualCashFlowTests(unittest.TestCase):
             self.extract(actual, retrieved="2026-04-15T23:00:00Z")
         with self.assertRaises(TSMAnnualCashFlowError):
             self.extract(replace(actual, body=actual.body.replace(b"xbrl.ifrs.org", b"example.com")))
+
+    def test_tsm_valuation_requires_same_original_year_end_twd_shares_and_ads_ratio(self):
+        raw = valuation_response()
+        report = tsm_valuation_inputs(raw, self.extract(raw)[0])
+        self.assertEqual((report["unit"], report["accounting_basis"], report["ordinary_shares_per_ads"]), ("TWD", "IFRS", 5))
+        self.assertEqual((report["common_shares"], report["free_cash_flow_proxy"], report["net_debt_proxy"]),
+                         ("25000000003", "1674550000", "-2500000000"))
+        for old, new in [
+                (b"five (5)", b"four (4)"), (b"<xbrli:instant>2025-12-31", b"<xbrli:instant>2024-12-31"),
+                (b"unitRef=\"shares\"", b"unitRef=\"twd\""), (b"xmlns:dei=", b"xmlns:unknown="),
+                (b">25,000,000,003<", b">25,000,000,003.5<")]:
+            with self.subTest(new=new):
+                different = replace(raw, body=raw.body.replace(old, new))
+                existing = self.extract(different)[0]
+                self.assertIsNone(tsm_valuation_inputs(different, existing))
+                self.assertEqual(existing["unit"], "TWD")
 
 
 if __name__ == "__main__":

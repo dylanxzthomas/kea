@@ -77,6 +77,7 @@ struct DCFScenario: Codable, Equatable {
     let assumptions: DiscountedCashFlow
     let currency: String
     let cashProxyPeriod: String?
+    var usesADS: Bool? = nil
 
     static func read(_ data: Data) -> [Case: Self] {
         guard let stored = try? JSONDecoder().decode([Case: Self].self, from: data) else { return [:] }
@@ -856,6 +857,7 @@ struct CompanyDiscountedCashFlowView: View {
     @State private var proxyPeriod: String?
     @State private var loadedReference: (session: UUID, report: OwnerFinancialHistory.CashFlowStatements.Report)?
     @State private var filedInputs: (session: UUID, report: SECValuationReference.Report)?
+    @State private var usesADS = false
     @State private var selectedYear: Int?
     @State private var scenarioChange: (slot: DCFScenario.Case, remove: Bool)?
     @AppStorage private var savedScenariosData: Data
@@ -966,7 +968,7 @@ struct CompanyDiscountedCashFlowView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(slot.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                Text(scenarioSummary(estimate, currency: scenario.currency))
+                                Text(scenarioSummary(estimate, currency: scenario.currency, usesADS: scenario.usesADS == true))
                                     .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
                             }
                             Spacer()
@@ -1002,9 +1004,9 @@ struct CompanyDiscountedCashFlowView: View {
         }
     }
 
-    private func scenarioSummary(_ value: DiscountedCashFlow.Result, currency: String) -> String {
+    private func scenarioSummary(_ value: DiscountedCashFlow.Result, currency: String, usesADS: Bool) -> String {
         if let price = value.valuePerShare {
-            return "\(shareValue(price, currencyCode: currency)) per share · \(currency)"
+            return "\(shareValue(price, currencyCode: currency)) per \(usesADS ? "ADS" : "share") · \(currency)"
         }
         return "\(amount(value.enterpriseValue, currencyCode: currency)) enterprise value · \(currency)"
     }
@@ -1012,7 +1014,8 @@ struct CompanyDiscountedCashFlowView: View {
     private func save(_ slot: DCFScenario.Case) {
         guard !isSample, let assumptions, assumptions.calculate() != nil else { return }
         var saved = savedScenarios
-        saved[slot] = .init(assumptions: assumptions, currency: currency, cashProxyPeriod: proxyPeriod)
+        saved[slot] = .init(assumptions: assumptions, currency: currency, cashProxyPeriod: proxyPeriod,
+                            usesADS: usesADS ? true : nil)
         store(scenarios: saved)
     }
 
@@ -1038,16 +1041,18 @@ struct CompanyDiscountedCashFlowView: View {
         terminal = inputText(inputs.terminalGrowth * 100)
         currency = scenario.currency
         proxyPeriod = scenario.cashProxyPeriod
+        usesADS = company.symbol == "TSM" && scenario.usesADS == true
         selectedYear = nil
     }
 
     private func reportedInputs(_ report: SECValuationReference.Report) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Reported DCF inputs", detail: "Fiscal year ended \(ResearchDate.display(report.periodEnd)) · \(report.unit)")
-            if let cash = report.startingCash, let debt = report.netDebt, let shares = report.shares {
+            if let cash = report.startingCash, let debt = report.netDebt, let shares = report.valuationShares {
                 LabeledContent("Annual cash-flow proxy", value: amount(cash / 1_000_000, currencyCode: report.unit))
                 LabeledContent("Net debt proxy", value: amount(debt / 1_000_000, currencyCode: report.unit))
-                LabeledContent(company.cik == "0001652044" ? "Shares across Classes A, B and C" : "Common shares outstanding",
+                LabeledContent(report.ordinarySharesPerAds != nil ? "ADS-equivalent share count" :
+                                company.cik == "0001652044" ? "Shares across Classes A, B and C" : "Common shares outstanding",
                                value: "\(inputMillions(shares))M")
                 if cash > 0 {
                     Button("Use these reported inputs") {
@@ -1055,6 +1060,7 @@ struct CompanyDiscountedCashFlowView: View {
                         cashFlow = inputMillions(cash)
                         netDebt = inputMillions(debt)
                         self.shares = inputMillions(shares)
+                        usesADS = report.ordinarySharesPerAds != nil
                         proxyPeriod = report.periodEnd
                     }
                     .buttonStyle(SecondaryButtonStyle())
@@ -1065,8 +1071,17 @@ struct CompanyDiscountedCashFlowView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     filedFigure("Operating cash flow", report.operatingCashFlow, code: report.unit)
                     filedFigure(report.outlayBasis.title, report.capitalExpenditure, code: report.unit)
-                    filedFigure("Current term debt", report.termDebtCurrent, code: report.unit)
-                    filedFigure("Noncurrent term debt", report.termDebtNoncurrent, code: report.unit)
+                    if let borrowings = report.borrowings, let ordinary = report.shares, let ratio = report.ordinarySharesPerAds {
+                        filedFigure("Current bonds", borrowings.currentBonds, code: report.unit)
+                        filedFigure("Noncurrent bonds", borrowings.noncurrentBonds, code: report.unit)
+                        filedFigure("Current bank loans", borrowings.currentBankLoans, code: report.unit)
+                        filedFigure("Noncurrent bank loans", borrowings.noncurrentBankLoans, code: report.unit)
+                        Text("\(ordinary.formatted(.number.precision(.fractionLength(0)).locale(locale))) common shares · \(ratio) common shares per ADS. The reference uses TWD.")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    } else {
+                        filedFigure("Current term debt", report.termDebtCurrent, code: report.unit)
+                        filedFigure("Noncurrent term debt", report.termDebtNoncurrent, code: report.unit)
+                    }
                     if let adjustment = report.termDebtAdjustment {
                         filedFigure("Face value of term debt", report.termDebt, code: report.unit)
                         filedFigure("Unamortized discount and issuance costs", adjustment, code: report.unit)
@@ -1075,7 +1090,7 @@ struct CompanyDiscountedCashFlowView: View {
                     filedFigure("Cash and equivalents", report.cashEquivalents, code: report.unit)
                     Text("The cash-flow proxy deducts the reported purchases above. The debt proxy uses the debt lines above less cash and equivalents. Adjust both for the valuation assumptions you use.")
                         .font(.caption).foregroundStyle(Palette.muted)
-                    if let source = report.original { CompactSECFilingLink(title: "Original Form 10-K", url: source) }
+                    if let source = report.original { CompactSECFilingLink(title: "Original Form \(report.form)", url: source) }
                 }.padding(.vertical, 8)
             }
         }.font(.subheadline)
@@ -1123,11 +1138,20 @@ struct CompanyDiscountedCashFlowView: View {
             input("Net debt (millions)", text: $netDebt)
             Text("Enter a negative amount for net cash. Leave blank to show enterprise value only.")
                 .font(.caption).foregroundStyle(Palette.muted)
-            input("Shares outstanding (millions)", text: $shares)
             if company.symbol == "TSM" {
-                Text("Use the share count that matches your equity value. One TSMC ADS represents five Taiwan-listed shares.")
+                Picker("Share basis", selection: Binding(get: { usesADS }, set: { next in
+                    guard usesADS != next else { return }
+                    usesADS = next
+                    shares = ""
+                })) {
+                    Text("Common shares").tag(false)
+                    Text("NYSE ADSs").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Text("One TSMC ADS represents five Taiwan-listed shares.")
                     .font(.caption).foregroundStyle(Palette.muted)
             }
+            input(usesADS ? "ADS-equivalent share count (millions)" : "Shares outstanding (millions)", text: $shares)
             if let message = inputMessage {
                 Text(message).font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("company.dcf.inputMessage")
@@ -1142,7 +1166,7 @@ struct CompanyDiscountedCashFlowView: View {
         }
         if discountRate <= terminalRate { return "The discount rate must exceed long-term growth." }
         if assumptions?.calculate() == nil { return "Use positive starting cash flow and discount rate, growth above −100%, and a positive share count if entered." }
-        if netDebt.isEmpty || shares.isEmpty { return "Enter net debt and shares outstanding to see value per share." }
+        if netDebt.isEmpty || shares.isEmpty { return "Enter net debt and a share count to see value per \(usesADS ? "ADS" : "share")." }
         return nil
     }
 
@@ -1175,7 +1199,7 @@ struct CompanyDiscountedCashFlowView: View {
     private func results(_ value: DiscountedCashFlow.Result) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Scenario estimate")
-            let subtitle = value.valuePerShare == nil ? "Enterprise value" : "Value per share"
+            let subtitle = value.valuePerShare == nil ? "Enterprise value" : (usesADS ? "Value per ADS" : "Value per share")
             Text(subtitle).font(.footnote).foregroundStyle(Palette.muted)
             Text(value.valuePerShare.map { shareValue($0) } ?? amount(value.enterpriseValue))
                 .font(.title2.bold()).monospacedDigit()
@@ -1222,7 +1246,7 @@ struct CompanyDiscountedCashFlowView: View {
     private func sensitivity(_ assumptions: DiscountedCashFlow, hasShareValue: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Sensitivity to assumptions")
-            Text(hasShareValue ? "Modeled value per share" : "Modeled enterprise value")
+            Text(hasShareValue ? "Modeled value per \(usesADS ? "ADS" : "share")" : "Modeled enterprise value")
                 .font(.caption).foregroundStyle(Palette.muted)
             ForEach([-1, 0, 1], id: \.self) { offset in
                 let testedDiscount = assumptions.discountRate + Decimal(offset) / 100

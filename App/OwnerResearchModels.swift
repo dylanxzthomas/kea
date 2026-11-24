@@ -177,6 +177,19 @@ struct SECValuationReference: Decodable {
             var title: String { self == .propertyAndEquipment ? "Property and equipment purchases" : "Purchases of productive assets" }
         }
 
+        struct Borrowings: Decodable {
+            let currentBonds: String
+            let noncurrentBonds: String
+            let currentBankLoans: String
+            let noncurrentBankLoans: String
+
+            func matches(current: Decimal, noncurrent: Decimal) -> Bool {
+                let amounts = [currentBonds, noncurrentBonds, currentBankLoans, noncurrentBankLoans].compactMap(Report.amount)
+                return amounts.count == 4 && amounts.allSatisfy { $0 >= 0 }
+                    && amounts[0] + amounts[2] == current && amounts[1] + amounts[3] == noncurrent
+            }
+        }
+
         let form: String
         let periodStart: String
         let periodEnd: String
@@ -199,10 +212,17 @@ struct SECValuationReference: Decodable {
         let commonShares: String
         let netDebtProxy: String
         let freeCashFlowProxy: String
+        let ordinarySharesPerAds: Int?
+        let borrowings: Borrowings?
 
         var startingCash: Decimal? { Self.amount(freeCashFlowProxy) }
         var netDebt: Decimal? { Self.amount(netDebtProxy) }
         var shares: Decimal? { Self.amount(commonShares) }
+        var valuationShares: Decimal? {
+            guard let shares else { return nil }
+            if let ordinarySharesPerAds, ordinarySharesPerAds > 0 { return shares / Decimal(ordinarySharesPerAds) }
+            return shares
+        }
         var original: URL? { URL(string: filingUrl) }
 
         static func amount(_ text: String) -> Decimal? {
@@ -211,9 +231,12 @@ struct SECValuationReference: Decodable {
         }
 
         func valid(cik: String, now: Date) -> Bool {
-            guard let issuer = Int(cik), issuer > 0, form == "10-K", unit == "USD", accountingBasis == "US GAAP",
+            let isTSM = cik == "0001046179"
+            let sourceSuffix = isTSM ? "-index.htm" : "-index.html"
+            guard let issuer = Int(cik), issuer > 0, form == (isTSM ? "20-F" : "10-K"),
+                  unit == (isTSM ? "TWD" : "USD"), accountingBasis == (isTSM ? "IFRS" : "US GAAP"),
                   accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
-                  filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/\(accession)-index.html",
+                  filingUrl == "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(accession.replacingOccurrences(of: "-", with: ""))/\(accession)\(sourceSuffix)",
                   sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
                   let start = Self.date(periodStart), let end = Self.date(periodEnd), let filed = Self.date(filedAt),
                   let checked = OwnerFilingCheckValidator.timestamp(retrievedAt),
@@ -226,6 +249,13 @@ struct SECValuationReference: Decodable {
                   let term = Self.amount(termDebt), term >= 0,
                   let shares, shares > 0, commonShares.range(of: #"\A[0-9]+\z"#, options: .regularExpression) != nil,
                   let netDebt, let startingCash, startingCash == cfo - outlay else { return false }
+            if isTSM {
+                guard accession == "0001628280-26-025362", periodStart == "2025-01-01", periodEnd == "2025-12-31",
+                      filedAt == "2026-04-16", ordinarySharesPerAds == 5,
+                      borrowings?.matches(current: current, noncurrent: noncurrent) == true else { return false }
+            } else if ordinarySharesPerAds != nil || borrowings != nil {
+                return false
+            }
             let paper: Decimal
             if cik == "0000320193" || cik == "0001652044" {
                 guard let value = commercialPaper.flatMap(Self.amount), value >= 0 else { return false }
@@ -254,7 +284,7 @@ struct SECValuationReference: Decodable {
     }
 
     static let issuers = ["AAPL": "0000320193", "NVDA": "0001045810", "MSFT": "0000789019",
-                          "GOOG": "0001652044", "GOOGL": "0001652044"]
+                          "GOOG": "0001652044", "GOOGL": "0001652044", "TSM": "0001046179"]
     let schemaVersion: String
     let symbol: String
     let cik: String

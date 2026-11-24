@@ -2,6 +2,8 @@
 
 ## November 23 stock research development
 
+The TSMC DCF walkthrough loaded the original FY2025 Form 20-F inputs. The filed cash-flow proxy is TWD 1,002.5651 billion and the selected borrowings less cash give a net-debt proxy of −TWD 1,599.0627 billion. Kea uses 5,186,504,904.2 ADS-equivalent units from the reported common shares and five-to-one ratio. The simulator seeded the inputs, saved a case, restored the exact ADS basis and opened the original SEC index. The model uses TWD per ADS. [TSMC Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
+
 The combined growth and operating-margin stock screen qualified 71 issuers at quarterly floors of 10% each from the 216-issuer archive. Raising those floors to 50% and 20% yielded 13. The native reader revalidated each retained result and exact source. The simulator changed both floors, verified the narrowed list and expanded the original reported operands. [Versioned stock screener contract](API-CONTRACT.md#private-reported-stock-screen)
 
 Upcoming reports sits beside the linked account selector. The simulator showed the expected issuer events for All accounts and for each authored account, preserved the selection on return and verified the unreadable and empty account states. The source action received the correct authored event URL. Calendar data in the walkthrough used authored account receipts and schedule fixtures. [Claude account calendar](../tasks/CLAUDE-93-LINKED-REPORTING-CALENDAR-RESULT.md)

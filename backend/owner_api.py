@@ -377,7 +377,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if company is None or company["cik"] != values["cik"][0] or service.listings is None:
                         self.send_json(404, {"error": "No valuation source was verified for this exact issuer."})
                         return
-                    self.send_json(200, service.listings.dcf_reference(company))
+                    if (company["symbol"] == "TSM" and self.headers.get_all("Kea-Valuation-Reference", []) == ["2"]
+                            and service.financial_history is not None):
+                        self.send_json(200, service.financial_history.tsm_valuation_reference())
+                    else:
+                        self.send_json(200, service.listings.dcf_reference(company))
                     return
                 if target.path == TRAILING_FINANCIALS_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)

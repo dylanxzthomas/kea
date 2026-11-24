@@ -25,7 +25,7 @@ from .research_api import (
 from .documents import FetchResponse
 from .nvda_annual_cash_flow import NVDA_FY2026, NVDA_FY2026_URL, extract_nvda_annual_cash_generation
 from .owner_earnings_archive import OwnerEarningsArchive
-from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow
+from .tsm_annual_cash_flow import TSM_FY2025, TSM_FY2025_URL, extract_tsm_annual_cash_flow, tsm_valuation_inputs
 from .tsm_earnings_outlook import TSM_EARNINGS_RELEASES, acquire_tsm_earnings, extract_tsm_earnings
 
 
@@ -474,6 +474,11 @@ def _verified_bytes(cik, raw, header):
         try:
             if cik == _TSM_CASH_FLOW_SLOT:
                 record["reports"] = extract_tsm_annual_cash_flow(response, filing=TSM_FY2025, fiscal_year=2025, retrieved_at=when)
+                try:
+                    if reference := tsm_valuation_inputs(response, record["reports"][0]):
+                        record["valuation_inputs"] = reference
+                except (ValueError, RecursionError):
+                    pass
             elif cik == _NVDA_CASH_FLOW_SLOT:
                 record["reports"] = extract_nvda_annual_cash_generation(response, retrieved_at=when)
                 try:
@@ -762,6 +767,15 @@ class OwnerFinancialHistory:
     def import_tsm_annual_cash_flow(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the checked primary 20-F separately from the Company Facts snapshot."""
         return self._import_filed_statement(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)["reports"]
+
+    def tsm_valuation_reference(self):
+        now = self.now()
+        receipt = self._receipts.read(_TSM_CASH_FLOW_SLOT, now) if self._receipts is not None else None
+        report = receipt.get("valuation_inputs") if receipt else None
+        if report is not None and (date.fromisoformat(now[:10]) - date.fromisoformat(report["period_end"])).days > 550:
+            report = None
+        return {"schema_version": "sec-valuation-reference-v1", "symbol": "TSM", "cik": TSM_FY2025.cik,
+                "status": "available" if report else "unavailable", "report": deepcopy(report)}
 
     def import_nvda_annual_cash_generation(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the original 10-K inputs for NVIDIA's separate non-GAAP measure."""

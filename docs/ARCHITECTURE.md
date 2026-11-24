@@ -117,6 +117,8 @@ flowchart TD
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]
     Valuation --> DCF["Discounted cash flow · editable firm model and sensitivity"]
     DCF --> DCFScenarios["On-device Base, Downside and Upside cases by ticker and issuer"]
+    DCF --> ADSBasis["TSMC · original TWD filing and per-ADS share basis"]
+    ADSBasis --> Evidence
     Financials --> Factors["Fundamentals · growth, profitability and cash generation"]
     Financials --> Compare
     Hub --> Quotes["Market chart · range and trade time"]

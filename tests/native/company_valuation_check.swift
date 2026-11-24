@@ -48,6 +48,10 @@ import Foundation
             DCFScenario.Case.base: savedBase, .upside: savedUpside, .downside: invalidDownside
         ])
         let loaded = DCFScenario.read(saved)
+        let ads = DCFScenario(assumptions: netCash, currency: "TWD", cashProxyPeriod: "2025-12-31", usesADS: true)
+        let adsData = try JSONEncoder().encode([DCFScenario.Case.downside: ads])
+        precondition(DCFScenario.read(adsData)[.downside] == ads)
+        precondition(loaded[.base]?.usesADS == nil)
         precondition(loaded == [.base: savedBase, .upside: savedUpside])
         precondition(abs(loaded[.base]!.assumptions.calculate()!.valuePerShare! - 8) < 0.000001)
         precondition(abs(loaded[.upside]!.assumptions.calculate()!.valuePerShare! - 11) < 0.000001)
