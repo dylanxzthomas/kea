@@ -738,6 +738,17 @@ import MediaPlayer
 
     var playbackTitle: String { script?.isSample == true ? "Sample briefing" : "Kea briefing" }
 
+    var chapterIndex: Int? {
+        guard let currentSegment else { return nil }
+        return script?.segments.firstIndex { $0.id == currentSegment }
+    }
+
+    var canGoBack: Bool { chapterIndex.map { $0 > 0 } ?? false }
+    var canGoForward: Bool {
+        guard let chapterIndex, let script else { return false }
+        return chapterIndex + 1 < script.segments.count
+    }
+
     var playbackAction: String {
         switch state {
         case .speaking: "Pause briefing"
@@ -763,10 +774,43 @@ import MediaPlayer
         self.key = key
         problem = nil
         state = .speaking
+        currentSegment = script.segments[0].id
         installRemoteControls()
         updateNowPlaying()
+        enqueue(script, from: 0)
+    }
+
+    func playChapter(_ id: String) {
+        guard let index = script?.segments.firstIndex(where: { $0.id == id }) else { return }
+        selectChapter(index, play: true)
+    }
+
+    func previousChapter() {
+        guard canGoBack, let chapterIndex else { return }
+        selectChapter(chapterIndex - 1, play: state == .speaking)
+    }
+
+    func nextChapter() {
+        guard canGoForward, let chapterIndex else { return }
+        selectChapter(chapterIndex + 1, play: state == .speaking)
+    }
+
+    private func selectChapter(_ index: Int, play: Bool) {
+        guard let script, script.segments.indices.contains(index), !play || state == .speaking || activate() else { return }
+        cancelUtterances()
+        currentSegment = script.segments[index].id
+        state = play ? .speaking : .paused
+        problem = nil
+        if play {
+            if playbackID == nil { installRemoteControls() }
+            enqueue(script, from: index)
+        }
+        updateNowPlaying()
+    }
+
+    private func enqueue(_ script: DigestBriefingScript, from index: Int) {
         let voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
-        for segment in script.segments {
+        for segment in script.segments.dropFirst(index) {
             let utterance = AVSpeechUtterance(string: segment.speech)
             utterance.voice = voice
             utterance.postUtteranceDelay = 0.3
@@ -783,22 +827,33 @@ import MediaPlayer
     }
 
     func resume() {
-        guard state == .paused, activate(), synthesizer.continueSpeaking() else { return }
+        guard state == .paused, let script, let chapterIndex, activate() else { return }
+        if !synthesizer.isPaused || !synthesizer.continueSpeaking() {
+            cancelUtterances()
+            enqueue(script, from: chapterIndex)
+        }
         state = .speaking
         problem = nil
+        if playbackID == nil { installRemoteControls() }
         updateNowPlaying()
     }
 
     func stop() {
-        if synthesizer.isSpeaking || synthesizer.isPaused { synthesizer.stopSpeaking(at: .immediate) }
-        segments = [:]
-        last = nil
+        let hadSession = playbackID != nil
+        cancelUtterances()
         currentSegment = nil
         script = nil
         key = nil
         state = .idle
         clearRemoteControls()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if hadSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
+    private func cancelUtterances() {
+        let queued = !segments.isEmpty
+        segments.removeAll()
+        last = nil
+        if queued || synthesizer.isSpeaking || synthesizer.isPaused { synthesizer.stopSpeaking(at: .immediate) }
     }
 
     private func activate() -> Bool {
@@ -829,6 +884,8 @@ import MediaPlayer
         register(commands.playCommand, session: identity) { $0.resume() }
         register(commands.pauseCommand, session: identity) { $0.pause() }
         register(commands.stopCommand, session: identity) { $0.stop() }
+        register(commands.previousTrackCommand, session: identity) { $0.previousChapter() }
+        register(commands.nextTrackCommand, session: identity) { $0.nextChapter() }
         register(commands.togglePlayPauseCommand, session: identity) { session in
             if session.state == .speaking { session.pause() } else { session.resume() }
         }
@@ -848,6 +905,9 @@ import MediaPlayer
 
     private func updateNowPlaying() {
         guard playbackID != nil else { return }
+        let commands = MPRemoteCommandCenter.shared()
+        commands.previousTrackCommand.isEnabled = canGoBack
+        commands.nextTrackCommand.isEnabled = canGoForward
         // System controls carry a generic title, separate from in-app holdings and script text.
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: "Kea briefing",
@@ -871,19 +931,20 @@ import MediaPlayer
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        Task { @MainActor in
-            guard let segment = self.segments[id] else { return }
+        Task { @MainActor [utterance] in
+            guard let segment = self.segments[ObjectIdentifier(utterance)] else { return }
             self.currentSegment = segment
+            self.updateNowPlaying()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        Task { @MainActor in
+        Task { @MainActor [utterance] in
+            let id = ObjectIdentifier(utterance)
+            guard self.segments.removeValue(forKey: id) != nil else { return }
             guard id == self.last else { return }
             self.state = .finished
-            self.currentSegment = nil
+            self.last = nil
             self.clearRemoteControls()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
@@ -893,12 +954,23 @@ import MediaPlayer
 private struct BriefingTranscript: View {
     let script: DigestBriefingScript
     let currentSegment: String?
+    var playFrom: ((String) -> Void)? = nil
 
     var body: some View {
         ForEach(script.segments) { segment in
             VStack(alignment: .leading, spacing: 4) {
                 Text(segment.text).font(.kea(.footnote, weight: currentSegment == segment.id ? .semibold : .regular))
                     .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                if let playFrom {
+                    Button { playFrom(segment.id) } label: {
+                        Label("Play from here", systemImage: "play.circle")
+                            .font(.kea(.footnote, weight: .medium))
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.focus)
+                    .accessibilityIdentifier("briefing.playChapter." + segment.id)
+                }
                 if let url = segment.source {
                     if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") {
                         CompactSECFilingLink(title: "Original SEC filing", url: url)
@@ -983,6 +1055,7 @@ struct PlayingBriefingView: View {
                                 HStack(spacing: 16) { playbackControls }
                                 VStack(alignment: .leading, spacing: 8) { playbackControls }
                             }
+                            chapterControls(total: script.segments.count)
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -992,7 +1065,7 @@ struct PlayingBriefingView: View {
                             Text(problem).font(.kea(.footnote)).foregroundStyle(Palette.caution)
                         }
                         SectionHeader(title: "Transcript")
-                        BriefingTranscript(script: script, currentSegment: speech.currentSegment)
+                        BriefingTranscript(script: script, currentSegment: speech.currentSegment, playFrom: speech.playChapter)
                     }
                     .padding(20).readableWidth()
                 }
@@ -1014,6 +1087,30 @@ struct PlayingBriefingView: View {
             dismiss()
         }
         .buttonStyle(SecondaryButtonStyle())
+    }
+
+    private func chapterControls(total: Int) -> some View {
+        HStack(spacing: 8) {
+            Button(action: speech.previousChapter) {
+                Image(systemName: "backward.end.fill").frame(width: 44, height: 44)
+            }
+            .disabled(!speech.canGoBack)
+            .accessibilityLabel("Previous chapter")
+            .accessibilityIdentifier("briefing.previousChapter")
+            if let index = speech.chapterIndex {
+                Text("Chapter \(index + 1) of \(total)")
+                    .font(.mono(.footnote, weight: .medium))
+                    .accessibilityIdentifier("briefing.chapterNumber")
+            }
+            Button(action: speech.nextChapter) {
+                Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+            }
+            .disabled(!speech.canGoForward)
+            .accessibilityLabel("Next chapter")
+            .accessibilityIdentifier("briefing.nextChapter")
+        }
+        .buttonStyle(.bordered)
+        .tint(KeaField.onField)
     }
 }
 

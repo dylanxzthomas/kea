@@ -2,6 +2,8 @@
 
 ## November 24 research workflows
 
+The sourced audio briefing adds chapter skipping and Play from here in the transcript. The iPhone simulator skipped while paused, restarted at the selected chapter and kept the original filing links available. The simulator logged an audio-session main-thread warning. Locked-phone playback and car controls still need physical verification.
+
 Spotify’s included history adds six standalone IFRS quarters in EUR, with links to the original Form 6-Ks. The signed-out simulator opened the September 2026 quarter at EUR 4.97 billion with EUR 2.48 diluted EPS, opened its original report, then switched to the annual series and its Form 20-F. The importer verifies which columns report a standalone quarter and reconciles gross profit, operating income and net income. [Spotify September interim report](https://www.sec.gov/Archives/edgar/data/1639920/000162828026066889/spot-20260930x6xk.htm)
 
 UiPath, Charles Schwab and BlackSky now use Kea’s shared business-profile structure. The signed-out simulator opened UiPath’s latest filed discussion from its profile and verified that its software licenses, cloud subscriptions, customers and history appear together. [UiPath annual report](https://www.sec.gov/Archives/edgar/data/1734722/000173472226000012/path-20260131.htm) · [Charles Schwab annual report](https://www.sec.gov/Archives/edgar/data/316709/000031670926000009/schw-20251231.htm) · [BlackSky annual report](https://www.sec.gov/Archives/edgar/data/1753539/000175353926000032/bksy-20251231.htm)
