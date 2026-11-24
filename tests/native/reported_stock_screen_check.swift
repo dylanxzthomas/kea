@@ -136,6 +136,19 @@ import Foundation
         }
         precondition(ranked.matched == matches.count && ranked.results.map(\.id) == matches.prefix(50).map(\.id))
         try ranked.validate(metric: .revenueGrowth, period: .quarterly, now: .now, criteria: bothFloors)
+        let quarter = included.first { $0.metric == .revenueGrowth && $0.period == .quarterly && $0.criteria == nil }!
+        let net = quarter.results.first { $0.listing.symbol == "SOFI" }!
+        precondition(net.revenueConcept == .netOfInterest && net.reportedRevenue == 1_385_099_000)
+        let cloud = quarter.results.first { $0.listing.symbol == "CRWD" }!
+        precondition(cloud.revenueConcept == .includingAssessedTax && cloud.reportedRevenue == 1_583_419_000)
+        let iren = quarter.results.first { $0.listing.symbol == "IREN" }!
+        precondition(iren.revenueConcept == .consolidatedTotal && iren.reportedRevenue == 228_000_000
+                     && iren.priorRevenue == 240_000_000 && iren.signedRate == -5)
+        var old = net
+        old.revenueConcept = nil
+        let from = OwnerFilingCheckValidator.timestamp(quarter.oldestPeriodEnd, dateAllowed: true)!
+        let checkedAt = OwnerFilingCheckValidator.timestamp(quarter.asOf)!
+        precondition(!old.validate(metric: quarter.metric, period: quarter.period, minimumDay: from, asOf: checkedAt, criteria: nil))
 
         let industryData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-industries.json"))
         let industries = IncludedReportedScreens.validatedIndustries(industryData, in: included)!

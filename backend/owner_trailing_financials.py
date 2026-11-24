@@ -7,7 +7,7 @@ import json
 
 from .financial_history import (
     METRICS, SUPPLEMENTAL_METRICS, _BASIS, _PRESENTATION_CURRENCY,
-    _concept_rows, _exact_number, _filing_key, _point,
+    _concept_rows, _exact_number, _filing_key, _point, metric_concepts,
 )
 from .market_history import SEC_FACTS_BASE
 from .research_api import MAX_COMPANY_FACTS_BYTES
@@ -74,11 +74,10 @@ def _interim_periods(annual, quarterly, revenue_rows):
     return start.isoformat(), prior_end.isoformat(), (prior_end + timedelta(days=1)).isoformat()
 
 
-def _metrics(concepts, taxonomy, unit, annual, interim):
+def _metrics(concepts, taxonomy, unit, annual, interim, cik):
     result = []
     for metric in _METRICS:
-        tags = metric.us_gaap if taxonomy == "us-gaap" else metric.ifrs
-        for tag in tags:
+        for tag in metric_concepts(metric, taxonomy, cik):
             rows = _concept_rows(concepts, tag, unit)
             baseline = _amounts(rows, annual, annual["period_start"], {annual["period_end"]})
             if baseline is None:
@@ -123,9 +122,9 @@ def trailing_financials(archive, company, *, now):
     facts = json.loads(raw, parse_float=Decimal)["facts"]
     anchors = []
     revenue = METRICS[0]
-    for taxonomy, tags in (("us-gaap", revenue.us_gaap), ("ifrs-full", revenue.ifrs)):
+    for taxonomy in _BASIS:
         concepts = facts.get(taxonomy, {})
-        for tag in tags:
+        for tag in metric_concepts(revenue, taxonomy, cik):
             rows = _concept_rows(concepts, tag, unit)
             annual = _latest_anchor(rows, cik, cutoff, _ANNUAL, 150)
             quarterly = _latest_anchor(rows, cik, cutoff, {"10-Q"}, 90)
@@ -149,7 +148,7 @@ def trailing_financials(archive, company, *, now):
         return unavailable
     if (date.fromisoformat(now[:10]) - date.fromisoformat(end)).days > 550:
         return unavailable
-    metrics = _metrics(facts[taxonomy], taxonomy, unit, annual, interim)
+    metrics = _metrics(facts[taxonomy], taxonomy, unit, annual, interim, cik)
     if not metrics or metrics[0]["id"] != "revenue":
         return unavailable
     return {**unavailable, "status": "available", "report": {

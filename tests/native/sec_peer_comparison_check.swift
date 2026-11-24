@@ -43,6 +43,11 @@
         let rows = SECPeerComparison.rows(first: calendarA, second: calendarB, firstListing: nvda, secondListing: amd)
         precondition(rows.map { $0.first?.periodEnd } == ["2025-12-31", "2024-12-31"], "most recent first")
         precondition(rows[0].status == .comparable(difference: 300, higher: nvda) && rows[1].status == .comparable(difference: 0, higher: nil))
+        let sofi = SECListing(symbol: "SOFI", name: "SoFi Technologies, Inc.", cik: "0001818874", exchange: "Nasdaq")
+        var net = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "1818874")])
+        net.revenueConcept = .netOfInterest
+        let differentRevenue = SECPeerComparison.rows(first: calendarA, second: net, firstListing: nvda, secondListing: sofi)
+        precondition(differentRevenue.first?.status == .differentRevenue && net.displayLabel == "Net revenue")
         // A 52/53-week year closing within a week counts as the same year.
         let weekly = metric("revenue", [point("410", "2024-12-29", "2025-12-27", issuer: "2488")])
         precondition(SECPeerComparison.rows(first: calendarA, second: weekly, firstListing: nvda, secondListing: amd)[0].status

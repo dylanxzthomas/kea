@@ -676,7 +676,7 @@ private struct CompanyTrailingFinancialsView: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             ForEach(report.metrics) { metric in
                 if let value = metric.value {
-                    LabeledContent(metric.id.label, value: number(value / 1_000_000_000))
+                    LabeledContent(metric.label, value: number(value / 1_000_000_000))
                         .font(.kea(.subheadline)).monospacedDigit()
                 }
             }
@@ -723,9 +723,9 @@ private struct CompanyTrailingFinancialsView: View {
                 .formatted(.number.precision(.fractionLength(0...8)).locale(locale)) ?? raw
         }
         if let current = metric.currentYtd, let previous = metric.priorYtd {
-            return "\(metric.id.label)  \(decimal(metric.annual)) + \(decimal(current)) − \(decimal(previous)) = \(decimal(metric.trailing))"
+            return "\(metric.label)  \(decimal(metric.annual)) + \(decimal(current)) − \(decimal(previous)) = \(decimal(metric.trailing))"
         }
-        return "\(metric.id.label)  \(decimal(metric.trailing))"
+        return "\(metric.label)  \(decimal(metric.trailing))"
     }
 
     @ViewBuilder private func original(_ filing: SECTrailingFinancials.Report.Filing, title: String) -> some View {

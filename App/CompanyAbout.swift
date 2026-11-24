@@ -102,6 +102,14 @@ struct CompanyAboutProfile {
                             sourceTitle: "Micron corporate timeline", sourceURL: "https://www.micron.com/about/company/company-timeline"),
         "0001321655": .init(text: "Palantir started in 2003 and initially built software for the U.S. intelligence community.",
                             sourceTitle: "Palantir’s company history", sourceURL: "https://www.palantir.com/offerings/intelligence"),
+        "0001535527": .init(text: "CrowdStrike started in 2011 to deliver security software through the cloud.",
+                            sourceTitle: "CrowdStrike FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000010/crwd-20260131.htm"),
+        "0001818874": .init(text: "SoFi began in 2011 with student-loan refinancing. It expanded into consumer lending, banking and investing.",
+                            sourceTitle: "SoFi FY2025 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1818874/000181887426000013/sofi-20251231.htm"),
+        "0001736297": .init(text: "Astera Labs incorporated in Delaware in 2017 and went public in 2024.",
+                            sourceTitle: "Astera Labs IPO registration", sourceURL: "https://www.sec.gov/Archives/edgar/data/1736297/000119312524062817/d285484ds1a.htm"),
+        "0001878848": .init(text: "IREN began in Australia as Iris Energy in 2018, listed on Nasdaq in 2021 and adopted the IREN name in 2024.",
+                            sourceTitle: "IREN FY2026 annual report", sourceURL: "https://www.sec.gov/Archives/edgar/data/1878848/000187884826000052/iren-20260630.htm"),
     ]
 
     private static let listedProfiles: [String: Self] = [
@@ -131,6 +139,62 @@ struct CompanyAboutProfile {
             currentFocus: .init(text: "Palantir reported expanding sales to existing government and commercial customers. Third-party cloud hosting was its largest reported increase in cost of revenue.",
                                 report: "Palantir Q3 2026 quarterly report",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000048/pltr-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
+        "0001535527:CRWD:Nasdaq": .init(
+            cik: "0001535527",
+            whatItDoes: "CrowdStrike makes cloud security software that detects and responds to threats across devices, cloud workloads and employee accounts.",
+            howItMakesMoney: ["Charges subscriptions for the Falcon platform and its security modules.",
+                              "Sells professional services, including help investigating and responding to breaches."],
+            operations: [], listing: [],
+            report: "CrowdStrike FY2026 annual report", source: .annual(periodEnd: "2026-01-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000010/crwd-20260131.htm",
+            whoPays: ["Businesses and government organizations buy directly or through security service providers and channel partners."],
+            currentFocus: .init(text: "CrowdStrike announced an agreement to acquire Zscaler and bring its network security into Falcon. The transaction remains subject to closing conditions.",
+                                report: "CrowdStrike merger filing",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1535527/000110465926130785/tm2630454d1_8k.htm",
+                                dated: .filed("2026-11-23"))
+        ),
+        "0001818874:SOFI:Nasdaq": .init(
+            cik: "0001818874",
+            whatItDoes: "SoFi provides online lending, banking and investing, and sells financial software to other companies.",
+            howItMakesMoney: ["Earns net interest after funding costs, as well as fees from arranging, selling and servicing loans.",
+                              "Earns fees from products such as payments and brokerage, and charges institutions for payments and banking technology."],
+            operations: [.init(label: "Reported segments", value: "Lending, Technology Platform and Financial Services")], listing: [],
+            report: "SoFi FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1818874/000181887426000013/sofi-20251231.htm",
+            whoPays: ["Consumers borrow, bank and invest through SoFi. Financial institutions and other partners pay for technology or for SoFi to arrange loans."],
+            currentFocus: .init(text: "In its September quarter, SoFi attributed higher fee-based revenue to loan originations, card fees and brokerage. Its platform also arranges loans for other lenders.",
+                                report: "SoFi Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1818874/000181887426000070/sofi-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
+        "0001736297:ALAB:Nasdaq": .init(
+            cik: "0001736297",
+            whatItDoes: "Astera Labs designs chips and hardware that move data between processors, memory and networks in AI servers.",
+            howItMakesMoney: ["Sells connectivity chips, cable modules and switches to customers directly and through distributors.",
+                              "Software helps customers deploy and monitor the hardware."],
+            operations: [], listing: [],
+            report: "Astera Labs FY2025 annual report", source: .annual(periodEnd: "2025-12-31"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1736297/000173629726000010/alab-20251231.htm",
+            whoPays: ["Major cloud operators, AI chip makers and server manufacturers use the products. Their manufacturing partners and distributors often buy them."],
+            currentFocus: .init(text: "Astera Labs reported that stronger demand for its Scorpio, Aries and Taurus products helped lift shipments in the September quarter.",
+                                report: "Astera Labs Q3 2026 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1736297/000173629726000045/alab-20260930.htm",
+                                dated: .periodEnded("2026-09-30"))
+        ),
+        "0001878848:IREN:Nasdaq": .init(
+            cik: "0001878848",
+            whatItDoes: "IREN runs data centers and rents access to GPUs for AI workloads. It has also used some of those sites to mine Bitcoin.",
+            howItMakesMoney: ["Customers pay for GPU computing under contracts or based on usage.",
+                              "Bitcoin mining earns network rewards and transaction fees. IREN sells the Bitcoin it earns."],
+            operations: [], listing: [],
+            report: "IREN FY2026 annual report", source: .annual(periodEnd: "2026-06-30"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/1878848/000187884826000052/iren-20260630.htm",
+            whoPays: ["AI cloud customers rent computing capacity. The Bitcoin business earns network rewards instead of charging cloud customers."],
+            currentFocus: .init(text: "IREN reported that it began recording AI Cloud lease revenue after Microsoft accepted the first Horizon data center. Management targeted the end of 2026 for most of the shift from mining to AI Cloud.",
+                                report: "IREN Q1 FY2027 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/1878848/000187884826000066/iren-20260930.htm",
                                 dated: .periodEnded("2026-09-30"))
         ),
     ]

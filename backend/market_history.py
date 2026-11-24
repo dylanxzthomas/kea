@@ -13,7 +13,7 @@ import zipfile
 import zlib
 
 from .financial_history import (
-    METRICS, SUPPLEMENTAL_METRICS, _ACCESSION, _ANNUAL_FORMS, _BALANCE_TAGS, _CASH_FLOW_TAGS,
+    METRICS, SUPPLEMENTAL_METRICS, US_GAAP_ISSUER_REVENUE, _ACCESSION, _ANNUAL_FORMS, _BALANCE_TAGS, _CASH_FLOW_TAGS,
     _QUARTERLY_FORMS, _FinancialReceipts, _exact_number, _filing_key, _receipt_clock,
 )
 from .research_api import COMPANIES_BY_CIK, MAX_COMPANY_FACTS_BYTES, filing_url, utc_now, valid_filing_date
@@ -110,6 +110,8 @@ def _observations(facts, header):
         tagged = facts.get(taxonomy)
         if not isinstance(tagged, dict):
             continue
+        if taxonomy == "us-gaap" and (revenue := US_GAAP_ISSUER_REVENUE.get(header["cik"])):
+            permitted = permitted | {revenue}
         for concept in permitted & tagged.keys():
             units = tagged[concept].get("units") if isinstance(tagged[concept], dict) else None
             if not isinstance(units, dict):
@@ -223,6 +225,33 @@ class MarketHistory:
                 return retained
             check = connection.execute("SELECT checked_at FROM sec_company_refresh WHERE cik=?", (cik,)).fetchone()
         return max(retained or "", check[0]) if check else retained
+
+    def reindex_issuer(self, cik, *, now=None):
+        """Fill observations from retained originals without changing acquisition or refresh times."""
+        if not isinstance(cik, str) or _CIK.fullmatch(cik) is None or int(cik) == 0:
+            raise ValueError("Provide a ten-digit SEC issuer CIK.")
+        now = now or utc_now()
+        _receipt_clock(now)
+        with closing(sqlite3.connect(self.database, timeout=0.25)) as connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            snapshots = connection.execute("""
+                SELECT sha256, retrieved_at, source_url, compressed_json
+                FROM sec_company_snapshot WHERE cik = ? AND retrieved_at <= ?
+                ORDER BY retrieved_at, sha256
+            """, (cik, now))
+            count = 0
+            for digest, retrieved, source_url, compressed in snapshots:
+                if len(compressed) > MAX_COMPANY_FACTS_BYTES:
+                    raise ValueError("The retained SEC snapshot exceeds its byte limit.")
+                with gzip.GzipFile(fileobj=BytesIO(compressed)) as payload:
+                    raw = payload.read(MAX_COMPANY_FACTS_BYTES + 1)
+                header, facts = _company_facts(cik, raw, retrieved)
+                if header["raw_sha256"] != digest or header["source_url"] != source_url:
+                    raise ValueError("The retained SEC snapshot has an invalid source or checksum.")
+                with connection:
+                    connection.executemany(_FACT_UPSERT, _observations(facts, header))
+                count += 1
+            return count
 
     def index_bulk_zip(self, source, *, retrieved_at, ciks=None, now=None):
         """Stream an operator-acquired SEC Company Facts ZIP, one issuer per transaction."""
@@ -353,11 +382,16 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--receipt-directory", type=Path)
     source.add_argument("--companyfacts-zip", type=Path)
+    source.add_argument("--reindex-issuer", action="append", metavar="CIK")
     parser.add_argument("--retrieved-at", help="Original UTC acquisition time for the SEC bulk download")
     parser.add_argument("--cik", action="append", help="Limit a bulk import to these SEC issuers")
     args = parser.parse_args(argv)
     archive = MarketHistory(args.database)
-    if args.companyfacts_zip is not None:
+    if args.reindex_issuer is not None:
+        if args.retrieved_at is not None or args.cik is not None or not args.database.is_file():
+            parser.error("Choose an existing archive and supply issuer CIKs with --reindex-issuer.")
+        report = {"replayed_originals": {cik: archive.reindex_issuer(cik) for cik in dict.fromkeys(args.reindex_issuer)}}
+    elif args.companyfacts_zip is not None:
         if args.retrieved_at is None:
             parser.error("Supply the original bulk archive retrieval time with --retrieved-at.")
         report = archive.index_bulk_zip(args.companyfacts_zip, retrieved_at=args.retrieved_at, ciks=args.cik)

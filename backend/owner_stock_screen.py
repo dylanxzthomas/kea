@@ -7,7 +7,8 @@ from decimal import Decimal, localcontext
 import re
 import sqlite3
 
-from .financial_history import METRICS, _BASIS, _CASH_FLOW_TAGS, _filed_comparison, _latest_points
+from .financial_history import (METRICS, US_GAAP_ISSUER_REVENUE, _BASIS, _CASH_FLOW_TAGS, _filed_comparison,
+                                _latest_points, issuer_revenue_evidence, metric_concepts)
 from .owner_industry import industry_window, valid_industry_code, _evidence
 from .research_api import COMPANIES, ResearchError
 
@@ -30,7 +31,8 @@ _OPERATING_CASH_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "
                         for taxonomy, tags in _CASH_FLOW_TAGS.items()}
 _CAPEX_TAGS = {taxonomy: tuple(tag for field, tag in tags if field == "capital_expenditure")
                for taxonomy, tags in _CASH_FLOW_TAGS.items()}
-_CONCEPTS = {name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in group.values() for name in tags}
+_CONCEPTS = ({name for group in (_REVENUE_TAGS, _OPERATING_TAGS) for tags in group.values() for name in tags}
+             | set(US_GAAP_ISSUER_REVENUE.values()))
 _CASH_CONCEPTS = {name for group in (_OPERATING_CASH_TAGS, _CAPEX_TAGS) for tags in group.values() for name in tags}
 _ASSET_TAGS = {"us-gaap": ("Assets",), "ifrs-full": ("Assets",)}
 _LIABILITY_TAGS = {"us-gaap": ("Liabilities",), "ifrs-full": ("Liabilities",)}
@@ -79,7 +81,7 @@ def _current_revenue(groups, cik, period, as_of, cutoff):
     candidates = []
     for key, values in groups.items():
         taxonomy, concept, unit = key
-        tags = _REVENUE_TAGS.get(taxonomy, ())
+        tags = metric_concepts(_REVENUE, taxonomy, cik) if taxonomy in _BASIS else ()
         if concept not in tags:
             continue
         series = _latest_points(values, cik, as_of)[period]
@@ -198,6 +200,7 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
         "period_start": current["period_start"], "period_end": current["period_end"],
         "form": current["form"], "accession": current["accession"], "filed_at": current["filed_at"],
         "source_url": current["filing_url"], "observed_at": observed,
+        **issuer_revenue_evidence(cik, "revenue"),
         **inputs,
     }
 

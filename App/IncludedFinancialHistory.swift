@@ -73,7 +73,7 @@ enum IncludedListedFinancialHistory {
     }()
 
     static func decode(_ data: Data) -> [String: SECListingDetailReceipt] {
-        guard data.count <= 2_000_000,
+        guard data.count <= 3_000_000,
               let entries = try? ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: data),
               entries.count <= 40 else { return [:] }
         return entries.filter { $0.key == $0.value.listing.id }
@@ -322,7 +322,8 @@ enum IncludedReportedScreens {
             guard let row, let amount else { return nil }
             let point = OwnerFinancialHistory.Point(value: amount, periodStart: row.periodStart, periodEnd: row.periodEnd,
                                                     form: row.form, filedAt: row.filedAt, accession: row.accession, filingUrl: row.sourceUrl)
-            return .init(id: metric.rawValue, label: metric.label, unit: row.unit, accountingBasis: row.basis, points: [point])
+            return .init(id: metric.rawValue, label: metric.label, unit: row.unit, accountingBasis: row.basis,
+                         points: [point], revenueConcept: metric == .revenue ? row.revenueConcept : nil)
         }
     }
 }

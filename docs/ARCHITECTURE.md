@@ -83,7 +83,7 @@ flowchart TD
     IncludedStock --> IncludedWatch["Follow on this iPhone · exact ticker, issuer and venue"]
     IncludedWatch --> Today
     IncludedStock --> AddPosition
-    IncludedStock --> ListedHistory["24 included long-term histories · charts, statements and eligible DCF inputs"]
+    IncludedStock --> ListedHistory["35 included long-term histories · charts, statements and eligible DCF inputs"]
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     ListedSources --> Evidence

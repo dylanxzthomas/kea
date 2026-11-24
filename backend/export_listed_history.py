@@ -77,7 +77,7 @@ def export_history(sec_cache, included_screens, symbols, now):
             **{field: fields[field] for field in ("balance_sheets", "cash_flow_statements") if field in fields},
         }
     encoded = json.dumps(histories, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
-    if len(encoded) > 2_000_000:
+    if len(encoded) > 3_000_000:
         raise ValueError("The selected listing histories exceed the iPhone bundle limit.")
     return encoded
 

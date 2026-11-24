@@ -96,6 +96,27 @@ METRICS = (
     ), ("CashFlowsFromUsedInOperatingActivities",)),
 )
 
+# The consolidated totals in these issuers' original income statements use a different
+# standard tag. In particular, SoFi's contract revenue is only part of its net revenue.
+US_GAAP_ISSUER_REVENUE = {
+    "0001535527": "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "0001818874": "RevenuesNetOfInterestExpense",
+    "0001878848": "Revenues",
+}
+
+
+def metric_concepts(metric, taxonomy, cik):
+    if metric.identifier == "revenue" and cik in US_GAAP_ISSUER_REVENUE:
+        return (US_GAAP_ISSUER_REVENUE[cik],) if taxonomy == "us-gaap" else ()
+    return metric.us_gaap if taxonomy == "us-gaap" else metric.ifrs
+
+
+def issuer_revenue_evidence(cik, metric):
+    if metric == "revenue" and (concept := US_GAAP_ISSUER_REVENUE.get(cik)):
+        return {"revenue_concept": concept}
+    return {}
+
+
 SUPPLEMENTAL_METRICS = (
     Metric("gross_profit", "Gross profit", ("GrossProfit",), ("GrossProfit",)),
     Metric("capital_expenditure", "Capital expenditure", ("PaymentsToAcquirePropertyPlantAndEquipment",), ()),
@@ -203,11 +224,11 @@ def _metric_history(metric, facts, cik, as_of, *, accession=None, currency=None)
     currency = currency or _PRESENTATION_CURRENCY.get(cik, "USD")
     unit = f"{currency}/shares" if metric.per_share else currency
     best = None
-    for taxonomy, concepts in (("us-gaap", metric.us_gaap), ("ifrs-full", metric.ifrs)):
+    for taxonomy in _BASIS:
         taxonomy_data = facts.get(taxonomy)
         if not isinstance(taxonomy_data, dict):
             continue
-        for concept in concepts:
+        for concept in metric_concepts(metric, taxonomy, cik):
             tagged = taxonomy_data.get(concept)
             units = tagged.get("units") if isinstance(tagged, dict) else None
             rows = units.get(unit) if isinstance(units, dict) else None
@@ -251,7 +272,7 @@ def _concept_rows(concepts, tag, currency):
 def _report_periods(taxonomy, concepts, currency, cik, as_of):
     anchors = {}
     for metric in METRICS[:3]:
-        for tag in metric.us_gaap if taxonomy == "us-gaap" else metric.ifrs:
+        for tag in metric_concepts(metric, taxonomy, cik):
             for raw in _concept_rows(concepts, tag, currency):
                 candidate = _point(raw, cik, as_of)
                 if candidate:

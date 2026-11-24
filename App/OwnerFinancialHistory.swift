@@ -236,6 +236,8 @@ struct OwnerFinancialHistory: Decodable {
             case cloudMemory = "cloud_memory", coreDataCenter = "core_data_center", mobileAndClient = "mobile_and_client"
             case automotiveAndEmbedded = "automotive_and_embedded"
             case government, commercial
+            case subscriptions, professionalServices = "professional_services"
+            case aiCloudServices = "ai_cloud_services", aiCloudLease = "ai_cloud_lease", bitcoinMining = "bitcoin_mining"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -284,6 +286,11 @@ struct OwnerFinancialHistory: Decodable {
                 case .automotiveAndEmbedded: "Automotive and Embedded"
                 case .government: "Government"
                 case .commercial: "Commercial"
+                case .subscriptions: "Subscriptions"
+                case .professionalServices: "Professional services"
+                case .aiCloudServices: "AI Cloud Services"
+                case .aiCloudLease: "AI Cloud Lease"
+                case .bitcoinMining: "Bitcoin Mining"
                 }
             }
         }
@@ -297,6 +304,8 @@ struct OwnerFinancialHistory: Decodable {
             /// and the FY2027 structure from its Q1 FY2027 10-Q (both quarters, prior year restated).
             case microsoftFY2026 = "microsoft_fy2026_segments", microsoftFY2027 = "microsoft_fy2027_segments"
             case micronSegments = "micron_segments", palantirSegments = "palantir_segments"
+            case crowdStrikeServices = "crowdstrike_services"
+            case irenAnnual = "iren_annual_revenue", irenQuarterly = "iren_quarterly_revenue"
 
             var title: String {
                 switch self {
@@ -307,6 +316,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .salesPlatforms: "Net revenue by platform"
                 case .amazonCategories: "Net sales by category"
                 case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments: "Revenue by segment"
+                case .crowdStrikeServices, .irenAnnual, .irenQuarterly: "Revenue by source"
                 }
             }
 
@@ -317,6 +327,8 @@ struct OwnerFinancialHistory: Decodable {
                     "Microsoft’s three FY2026 segments as filed in its 10-K. From fiscal 2027 Microsoft reports two different segments, so these aren’t comparable with its quarterly view."
                 case .microsoftFY2027:
                     "Microsoft’s FY2027 segments as filed in its Q1 FY2027 10-Q, which restates the prior-year quarter on the same basis. They aren’t comparable with the FY2026 annual segments."
+                case .irenQuarterly:
+                    "IREN reports these quarterly figures to the nearest million and shows lease revenue separately."
                 default: nil
                 }
             }
@@ -334,6 +346,9 @@ struct OwnerFinancialHistory: Decodable {
                 case .microsoftFY2027: [.agentsAndInfra, .devicesAndConsumer]
                 case .micronSegments: [.cloudMemory, .coreDataCenter, .mobileAndClient, .automotiveAndEmbedded, .otherSales]
                 case .palantirSegments: [.government, .commercial]
+                case .crowdStrikeServices: [.subscriptions, .professionalServices]
+                case .irenAnnual: [.aiCloudServices, .bitcoinMining]
+                case .irenQuarterly: [.aiCloudServices, .aiCloudLease, .bitcoinMining]
                 }
             }
         }
@@ -376,6 +391,7 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         func growth(for component: Component, period: Period) -> Decimal? {
+            if kind == .irenQuarterly { return nil }
             if kind == .marketPlatforms {
                 guard let reported = period.reportedGrowthPercent?[component.rawValue] else { return nil }
                 return Self.amount(reported).map { $0 / 100 }
@@ -421,6 +437,10 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2026, "2025-08-29", "2026-09-03"), (2025, "2024-08-30", "2025-08-28"), (2024, "2023-09-01", "2024-08-29")]),
             "0001321655": .init(kind: .palantirSegments, accession: "0001321655-26-000011", filename: "pltr-20251231.htm", filedAt: "2026-02-17",
                                 periods: [(2025, "2025-01-01", "2025-12-31"), (2024, "2024-01-01", "2024-12-31"), (2023, "2023-01-01", "2023-12-31")]),
+            "0001535527": .init(kind: .crowdStrikeServices, accession: "0001535527-26-000010", filename: "crwd-20260131.htm", filedAt: "2026-03-05",
+                                periods: [(2026, "2025-02-01", "2026-01-31"), (2025, "2024-02-01", "2025-01-31"), (2024, "2023-02-01", "2024-01-31")]),
+            "0001878848": .init(kind: .irenAnnual, accession: "0001878848-26-000052", filename: "iren-20260630.htm", filedAt: "2026-08-27",
+                                periods: [(2026, "2025-07-01", "2026-06-30"), (2025, "2024-07-01", "2025-06-30"), (2024, "2023-07-01", "2024-06-30")]),
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
@@ -440,6 +460,10 @@ struct OwnerFinancialHistory: Decodable {
                                 periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 1),
             "0001321655": .init(kind: .palantirSegments, accession: "0001321655-26-000048", filename: "pltr-20260930.htm", filedAt: "2026-11-03",
                                 periods: [(2026, "2026-07-01", "2026-09-30"), (2025, "2025-07-01", "2025-09-30")], fiscalQuarter: 3),
+            "0001535527": .init(kind: .crowdStrikeServices, accession: "0001535527-26-000038", filename: "crwd-20261031.htm", filedAt: "2026-11-23",
+                                periods: [(2027, "2026-08-01", "2026-10-31"), (2026, "2025-08-01", "2025-10-31")], fiscalQuarter: 3),
+            "0001878848": .init(kind: .irenQuarterly, accession: "0001878848-26-000066", filename: "iren-20260930.htm", filedAt: "2026-11-05",
+                                periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 1),
         ]
 
         static func supports(cik: String) -> Bool { filings[cik] != nil || quarterlyFilings[cik] != nil }

@@ -297,11 +297,11 @@ struct ReportedStockScreenView: View {
                             figure("Total liabilities", row.totalLiabilities, unit: row.unit)
                             figure("Total assets", row.totalAssets, unit: row.unit)
                         } else {
-                            figure("Revenue", row.reportedRevenue, unit: row.unit)
+                            figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
                             figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
                         }
                         if let before = row.previousEnd {
-                            figure("Revenue through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
+                            figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
                             figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
                         }
                         if row.reportedOperatingCashFlow != nil {

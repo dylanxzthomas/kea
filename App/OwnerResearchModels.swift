@@ -1,5 +1,25 @@
 import Foundation
 
+enum ReportedRevenueConcept: String, Decodable {
+    case includingAssessedTax = "RevenueFromContractWithCustomerIncludingAssessedTax"
+    case netOfInterest = "RevenuesNetOfInterestExpense"
+    case consolidatedTotal = "Revenues"
+
+    static func required(for cik: String, metric: String = "revenue") -> Self? {
+        guard metric == "revenue" else { return nil }
+        switch cik {
+        case "0001535527": return .includingAssessedTax
+        case "0001818874": return .netOfInterest
+        case "0001878848": return .consolidatedTotal
+        default: return nil
+        }
+    }
+
+    static func label(_ base: String, concept: Self?) -> String {
+        concept == .netOfInterest ? "Net revenue" : base
+    }
+}
+
 struct SECTrailingFinancials: Decodable {
     enum Status: String, Decodable { case available, unavailable }
 
@@ -75,14 +95,19 @@ struct SECTrailingFinancials: Decodable {
             let trailing: String
 
             var value: Decimal? { Self.amount(trailing) }
+            var label: String { ReportedRevenueConcept.label(id.label, concept: ReportedRevenueConcept(rawValue: concept)) }
+            var isNetRevenue: Bool { id == .revenue && concept == ReportedRevenueConcept.netOfInterest.rawValue }
 
             static func amount(_ string: String) -> Decimal? {
                 guard string.range(of: #"\A-?(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,8})?\z"#, options: .regularExpression) != nil else { return nil }
                 return Decimal(string: string, locale: Locale(identifier: "en_US_POSIX"))
             }
 
-            func valid(basis: String, interim: Bool) -> Bool {
-                guard (basis == "US GAAP" ? id.usGaap : id.ifrs).contains(concept),
+            func valid(basis: String, interim: Bool, cik: String) -> Bool {
+                let permitted: Set<String> = ReportedRevenueConcept.required(for: cik, metric: id.rawValue).map {
+                    basis == "US GAAP" ? [$0.rawValue] : []
+                } ?? (basis == "US GAAP" ? id.usGaap : id.ifrs)
+                guard permitted.contains(concept),
                       let annual = Self.amount(annual), let value else { return false }
                 var amounts = [annual, value]
                 if interim {
@@ -125,6 +150,7 @@ struct SECTrailingFinancials: Decodable {
 
         func alignsForComparison(with other: Self) -> Bool {
             guard unit == other.unit, accountingBasis == other.accountingBasis,
+                  metrics.first?.isNetRevenue == other.metrics.first?.isNetRevenue,
                   let start = Self.day(periodStart), let end = Self.day(periodEnd),
                   let otherStart = Self.day(other.periodStart), let otherEnd = Self.day(other.periodEnd) else { return false }
             return abs(start.timeIntervalSince(otherStart)) <= 7 * 86_400 &&
@@ -140,7 +166,7 @@ struct SECTrailingFinancials: Decodable {
                   (350...380).contains(Self.days(from: start, through: end)), now.timeIntervalSince(end) < 551 * 86_400,
                   annualFiling.valid(issuer: issuer, observed: observed, annual: true),
                   metrics.first?.id == .revenue, metrics.count <= 6, Set(metrics.map(\.id)).count == metrics.count,
-                  metrics.allSatisfy({ $0.valid(basis: accountingBasis, interim: method == .annualPlusYtd) }) else { return false }
+                  metrics.allSatisfy({ $0.valid(basis: accountingBasis, interim: method == .annualPlusYtd, cik: cik) }) else { return false }
             if method == .annual {
                 return interimFiling == nil && priorYtdEnd == nil && periodStart == annualFiling.periodStart && periodEnd == annualFiling.periodEnd
             }
@@ -398,8 +424,10 @@ struct ReportedStockScreenReceipt: Decodable {
         var previousOperatingIncome: String? = nil
         var reportedAssets: String? = nil
         var reportedLiabilities: String? = nil
+        var revenueConcept: ReportedRevenueConcept? = nil
 
         var id: String { listing.id }
+        var revenueLabel: String { ReportedRevenueConcept.label("Revenue", concept: revenueConcept) }
         var filing: URL? { listing.originalURL(sourceUrl, accession: accession) }
         var signedRate: Decimal? { Self.amount(percent) }
         var reportedRevenue: Decimal? { Self.amount(revenue) }
@@ -428,7 +456,8 @@ struct ReportedStockScreenReceipt: Decodable {
 
         func validate(metric: ReportedScreenMetric, period: ReportedScreenPeriod, minimumDay: Date, asOf: Date,
                       criteria: ReportedScreenCriteria?) -> Bool {
-            guard listing.valid, ["US GAAP", "IFRS"].contains(basis), unit.count == 3,
+            guard listing.valid, revenueConcept == ReportedRevenueConcept.required(for: listing.cik),
+                  revenueConcept == nil || basis == "US GAAP", ["US GAAP", "IFRS"].contains(basis), unit.count == 3,
                   unit.allSatisfy({ $0.isASCII && $0.isUppercase }),
                   filing?.lastPathComponent == accession + "-index.html",
                   let start = Self.day(periodStart), let end = Self.day(periodEnd), let filed = Self.day(filedAt),
@@ -703,6 +732,9 @@ struct SECListingDetailReceipt: Decodable {
         let unit: String
         let accountingBasis: String
         let points: [OwnerFinancialHistory.Point]
+        var revenueConcept: ReportedRevenueConcept? = nil
+        var displayLabel: String { ReportedRevenueConcept.label(label, concept: revenueConcept) }
+        var isNetRevenue: Bool { revenueConcept == .netOfInterest }
     }
     let schemaVersion: String
     let listing: SECListing
@@ -766,6 +798,8 @@ struct SECListingDetailReceipt: Decodable {
                 let accountingBasis: String
                 let current: String
                 let previous: String
+                var revenueConcept: ReportedRevenueConcept? = nil
+                var displayLabel: String { ReportedRevenueConcept.label(label, concept: revenueConcept) }
 
                 var amounts: (current: Decimal, prior: Decimal)? {
                     let locale = Locale(identifier: "en_US_POSIX")
@@ -824,6 +858,8 @@ struct SECListingDetailReceipt: Decodable {
         return report.metrics.allSatisfy { metric in
             guard let definition = allowed.first(where: { $0.rawValue == metric.id }) else { return false }
             return metric.label == definition.label && validFinancialUnit(metric.unit, perShare: definition == .dilutedEPS)
+                && metric.revenueConcept == ReportedRevenueConcept.required(for: listing.cik, metric: metric.id)
+                && (metric.revenueConcept == nil || metric.accountingBasis == "US GAAP")
                 && ["US GAAP", "IFRS"].contains(metric.accountingBasis) && metric.amounts != nil
         }
     }
@@ -953,6 +989,8 @@ struct SECListingDetailReceipt: Decodable {
         let counts = Dictionary(grouping: metrics, by: \.id).mapValues(\.count)
         return metrics.filter { metric in
             guard counts[metric.id] == 1, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
+                  metric.revenueConcept == ReportedRevenueConcept.required(for: listing.cik, metric: metric.id),
+                  metric.revenueConcept == nil || metric.accountingBasis == "US GAAP",
                   Self.validFinancialUnit(metric.unit, perShare: kind == .dilutedEPS), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
                   (1...quarterlyLimit).contains(metric.points.count), Set(metric.points.map(\.periodEnd)).count == metric.points.count,
                   Set(metric.points.map(\.periodStart)).count == metric.points.count else { return false }
@@ -1072,6 +1110,8 @@ struct SECListingDetailReceipt: Decodable {
         let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
         for metric in annualMetrics {
             guard let figureClock, let kind = supported.first(where: { $0.rawValue == metric.id }), metric.label == kind.label,
+                  metric.revenueConcept == ReportedRevenueConcept.required(for: listing.cik, metric: metric.id),
+                  metric.revenueConcept == nil || metric.accountingBasis == "US GAAP",
                   Self.validFinancialUnit(metric.unit, perShare: kind == .dilutedEPS), ["US GAAP", "IFRS"].contains(metric.accountingBasis),
                   !metric.points.isEmpty, metric.points.count <= annualLimit, Set(metric.points.map(\.periodEnd)).count == metric.points.count else {
                 throw OwnerResearchError.invalidResponse

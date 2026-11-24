@@ -10,7 +10,9 @@ import Foundation
         let covered = directory.filter { CompanyAboutProfile.lookup($0) != nil }
         precondition(Set(covered.map(\.symbol)) == Set(CompanyAboutProfile.symbols), "every profile belongs to a directory listing with its exact CIK")
 
-        let exactProfiles = [("MU", "0000723125", "mu-20260903.htm"), ("PLTR", "0001321655", "pltr-20251231.htm")]
+        let exactProfiles = [("MU", "0000723125", "mu-20260903.htm"), ("PLTR", "0001321655", "pltr-20251231.htm"),
+                             ("CRWD", "0001535527", "crwd-20260131.htm"), ("SOFI", "0001818874", "sofi-20251231.htm"),
+                             ("ALAB", "0001736297", "alab-20251231.htm"), ("IREN", "0001878848", "iren-20260630.htm")]
         for (symbol, cik, report) in exactProfiles {
             let listed = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Nasdaq")
             precondition(listed?.cik == cik && listed?.filingURL.hasSuffix(report) == true)

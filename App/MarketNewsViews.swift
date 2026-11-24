@@ -24,6 +24,7 @@ struct MarketStory: Identifiable, Hashable {
     var timestampKind: IssuerHeadlineReceipt.Headline.TimestampKind? = nil
     var otherListings: Set<String> = []
     var isIncluded = false
+    var callReplay: URL? = nil
     var listedSymbols: Set<String> { otherListings.union([symbol]) }
     var publicationLabel: String {
         if let timestampKind {
@@ -104,18 +105,33 @@ enum IncludedIssuerNews {
         let title: String
         let summary: String
         let original: String
+        var topic: MarketNewsTopic = .companyNews
+        var otherListings: Set<String> = []
+        var callReplay: String? = nil
 
         func story(now: Date) -> MarketStory? {
             guard let date = OwnerFilingCheckValidator.timestamp(day, dateAllowed: true), date <= now,
                   let url = URL(string: original), url.scheme == "https" else { return nil }
-            return MarketStory(id: "news:\(url.absoluteString)", symbol: symbol, topic: .companyNews,
+            let replay = callReplay.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+            return MarketStory(id: "news:\(url.absoluteString)", symbol: symbol, topic: topic,
                                headline: title, body: summary, date: date, publisher: publisher,
-                               original: url, publication: day, otherListings: symbol == "GOOG" ? ["GOOGL"] : [], isIncluded: true)
+                               original: url, publication: day, otherListings: otherListings, isIncluded: true, callReplay: replay)
         }
     }
 
     /// Dated public announcements checked November 24, 2026. Summaries describe the issuers’ own releases.
     private static let releases: [Release] = [
+        .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
+              title: "CrowdStrike agrees to acquire Zscaler",
+              summary: "The companies agreed to an all-stock deal valued at about $43.9 billion based on CrowdStrike’s November 20 closing price. The agreement sets an exchange ratio of 1.135 CrowdStrike shares per Zscaler share. Closing requires approvals and other conditions.",
+              original: "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero",
+              otherListings: ["ZS"]),
+        .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
+              title: "CrowdStrike reports 28% revenue growth",
+              summary: "CrowdStrike reported $1.58 billion of October-quarter revenue, including $1.50 billion from subscriptions. The issuer replaced its December 1 results call with the November 23 earnings and transaction call.",
+              original: "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-reports-third-quarter-fiscal-year-2027-financial",
+              topic: .earnings,
+              callReplay: "https://ir.crowdstrike.com/events/event-details/crowdstrike-fiscal-third-quarter-2027-results-conference-call"),
         .init(symbol: "ANT", day: "2026-11-20", publisher: "Anthropic",
               title: "Anthropic closes its IPO",
               summary: "Anthropic said its IPO closed at $83 per Class A share, including the underwriters’ full option. The shares began Nasdaq trading under ANT on November 19.",
@@ -127,7 +143,8 @@ enum IncludedIssuerNews {
         .init(symbol: "GOOG", day: "2026-11-18", publisher: "News from Google",
               title: "Google starts rolling out Gemini 4 Neon",
               summary: "Google said the model had begun rolling out through the Gemini API and in selected paid consumer and business products.",
-              original: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/"),
+              original: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
+              otherListings: ["GOOGL"]),
         .init(symbol: "NVDA", day: "2026-11-17", publisher: "NVIDIA Newsroom",
               title: "NVIDIA says its first Vera Rubin systems have shipped",
               summary: "NVIDIA confirmed the shipment in its fiscal third-quarter release. The same release reports Data Center revenue of $107.6 billion, up 110% from a year earlier.",
@@ -575,6 +592,9 @@ private struct MarketArticleView: View {
                 }
                 if let exhibit = story.exhibit, exhibit != story.original {
                     SafariLinkButton(title: "Read earnings exhibit", url: exhibit, prominent: false)
+                }
+                if let replay = story.callReplay {
+                    SafariLinkButton(title: "Open earnings call replay", url: replay, prominent: false)
                 }
                 if let url = story.original, url.scheme == "https" {
                     SafariLinkButton(title: isSECDisclosure ? "Read original SEC filing" : "Read original article", url: url, prominent: false)

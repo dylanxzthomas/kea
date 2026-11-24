@@ -145,7 +145,7 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count == 24)
+        precondition(listed.count == 35)
         for receipt in listed.values {
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
             precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)
@@ -154,6 +154,22 @@ import Foundation
         }
         precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
         precondition(listed["0001321655:PLTR:Nasdaq"]?.validatedPassages(now: now)?.cik == "0001321655")
+        let sofi = listed["0001818874:SOFI:Nasdaq"]!
+        let sofiRevenue = sofi.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
+        precondition(sofiRevenue.isNetRevenue && sofiRevenue.displayLabel == "Net revenue"
+                     && sofiRevenue.points.first?.decimal == 1_385_099_000
+                     && sofiRevenue.points.first?.accession == "0001818874-26-000070")
+        let crowdStrike = listed["0001535527:CRWD:Nasdaq"]!
+        let crowdStrikeRevenue = crowdStrike.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
+        precondition(crowdStrikeRevenue.revenueConcept == .includingAssessedTax
+                     && crowdStrikeRevenue.points.first?.decimal == 1_583_419_000
+                     && crowdStrikeRevenue.points.first?.accession == "0001535527-26-000038")
+        let astera = listed["0001736297:ALAB:Nasdaq"]!
+        precondition(astera.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }?.points.first?.decimal == 584_899_000)
+        let iren = listed["0001878848:IREN:Nasdaq"]!
+        let irenRevenue = iren.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
+        precondition(irenRevenue.revenueConcept == .consolidatedTotal && irenRevenue.points.first?.decimal == 228_000_000
+                     && irenRevenue.points.first?.accession == "0001878848-26-000066")
         let micron = listed["0000723125:MU:Nasdaq"]!
         precondition(micron.validatedProfile(now: now)?.businessReport?.documentUrl
             == "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm")
@@ -169,6 +185,14 @@ import Foundation
         let damaged = Data(String(decoding: mixes, as: UTF8.self).replacingOccurrences(of: "2402287000", with: "2402287001").utf8)
         precondition(IncludedListedRevenueMix.verified(damaged, for: palantir, now: now)?.annual == nil)
         precondition(IncludedListedRevenueMix.verified(damaged, for: palantir, now: now)?.quarterly != nil)
+        let irenMix = IncludedListedRevenueMix.verified(mixes, for: iren.listing, now: now)!
+        precondition(irenMix.annual?.periods.first?.value(.bitcoinMining) == 578_212_000)
+        let irenQuarter = irenMix.quarterly?.periods.first
+        precondition(irenQuarter?.revenue == 228_000_000 && irenQuarter?.value(.aiCloudLease) == 65_000_000
+                     && irenQuarter?.value(.aiCloudServices) == 135_000_000 && irenQuarter?.value(.bitcoinMining) == 28_000_000)
+        let crowdStrikeMix = IncludedListedRevenueMix.verified(mixes, for: crowdStrike.listing, now: now)!
+        precondition(crowdStrikeMix.annual?.periods.first?.value(.subscriptions) == 4_564_683_000)
+        precondition(crowdStrikeMix.quarterly?.periods.first?.value(.subscriptions) == 1_502_926_000)
         let wrongExchange = SECListing(symbol: "MU", name: micron.listing.name, cik: micron.listing.cik, exchange: "NYSE")
         precondition(!IncludedListedFinancialHistory.valid(micron, for: wrongExchange, now: now))
         precondition(IncludedListedRevenueMix.verified(mixes, for: wrongExchange, now: now) == nil)

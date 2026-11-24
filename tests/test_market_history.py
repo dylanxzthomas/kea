@@ -6,16 +6,48 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import warnings
 from zipfile import ZipFile
 
-from backend.financial_history import OwnerFinancialHistory
+from backend.financial_history import OwnerFinancialHistory, US_GAAP_ISSUER_REVENUE
 from backend.market_history import MarketHistory, SEC_FACTS_BULK
+from backend.owner_listings import _issuer_financials
+from backend.owner_stock_screen import read_reported_screen
 from backend.research_api import SECClient, company_facts_url
 from tests.test_financial_history import NVDA, REVENUE, fact, payload
 
 
 class MarketHistoryTests(unittest.TestCase):
+    def test_reindex_retained_net_revenue_and_screen_use_the_issuer_total(self):
+        clock = "2026-11-24T12:00:00Z"
+        cik, concept = "0001818874", "RevenuesNetOfInterestExpense"
+        listing = {"cik": cik, "symbol": "SOFI", "exchange": "Nasdaq", "name": "SoFi Technologies, Inc."}
+        source = {"cik": int(cik), "facts": {"us-gaap": {
+            REVENUE: {"units": {"USD": [fact(41), fact(40, start="2024-01-01", end="2024-12-31")]}},
+            concept: {"units": {"USD": [fact(280), fact(200, start="2024-01-01", end="2024-12-31")]}},
+        }}}
+        raw = json.dumps(source).encode()
+        with TemporaryDirectory() as scratch:
+            archive = MarketHistory(Path(scratch) / "facts.sqlite3")
+            with patch.dict(US_GAAP_ISSUER_REVENUE, clear=True):
+                archive.index_company_facts(cik, raw, retrieved_at=clock, now=clock)
+            self.assertEqual(archive.series(cik, "us-gaap", concept, "USD", through_filing_date=clock[:10]), [])
+            self.assertEqual(archive.reindex_issuer(cik, now=clock), 1)
+            self.assertEqual(archive.reindex_issuer(cik, now=clock), 1)
+            self.assertEqual(archive.last_verified_at(cik), clock)
+            series = archive.series(cik, "us-gaap", concept, "USD", through_filing_date=clock[:10])
+            self.assertEqual([(row["value"], row["observed_at"], row["snapshot_sha256"]) for row in series],
+                             [("280", clock, sha256(raw).hexdigest()), ("200", clock, sha256(raw).hexdigest())])
+            detail = _issuer_financials(listing, source, clock, as_reported=True)
+            revenue = detail["annual_metrics"][0]
+            self.assertEqual((revenue["revenue_concept"], revenue["points"][0]["value"]), (concept, "280"))
+            screen = read_reported_screen(archive, (clock, {("SOFI", cik, "Nasdaq"): listing}),
+                                          metric="revenue_growth", period="annual", now=clock)
+            row, = screen["results"]
+            self.assertEqual((row["revenue_concept"], row["revenue"], row["previous_revenue"], row["percent"]),
+                             (concept, "280", "200", "40.000000"))
+
     def test_bulk_import_retains_source_identity_and_replays_without_duplicates(self):
         clock = "2026-11-23T12:00:00Z"
         retained, duplicate, mismatch, missing = "0001321655", "0001067983", "0000059478", "0001000000"

@@ -13,7 +13,7 @@ import threading
 
 from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, METRICS, SUPPLEMENTAL_METRICS,
                                 _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _filed_comparison,
-                                _metric_history, _point)
+                                _metric_history, _point, issuer_revenue_evidence, metric_concepts)
 from .insider_history import InsiderHistory
 from .market_history import SEC_FACTS_BASE
 from .owner_business import ListedBusinessSources
@@ -247,6 +247,7 @@ def _collect_changes(groups, projection, facts, cik, as_of):
         })
         comparison["metrics"].append({
             **{key: projection[key] for key in ("id", "label", "unit", "accounting_basis")},
+            **issuer_revenue_evidence(cik, projection["id"]),
             "current": current["value"], "previous": previous["value"],
         })
 
@@ -259,11 +260,11 @@ def _listing_currency(facts, cik, as_of, *, accession=None):
     latest = None
     options = set()
     for metric in METRICS:
-        for taxonomy, concepts in (("us-gaap", metric.us_gaap), ("ifrs-full", metric.ifrs)):
+        for taxonomy in ("us-gaap", "ifrs-full"):
             group = facts.get(taxonomy)
             if not isinstance(group, dict):
                 continue
-            for concept in concepts:
+            for concept in metric_concepts(metric, taxonomy, cik):
                 tag = group.get(concept)
                 units = tag.get("units") if isinstance(tag, dict) else None
                 if not isinstance(units, dict):
@@ -305,7 +306,8 @@ def _issuer_financials(listing, payload, captured_at, *, compared_accession=None
         projection = _metric_history(metric, facts, cik, as_of, accession=compared_accession, currency=currency)
         if projection["unit"] is None or (not as_reported and projection["unit"] not in {"USD", "USD/shares"}):
             continue
-        info = {key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
+        info = ({key: projection[key] for key in ("id", "label", "unit", "accounting_basis")}
+                | issuer_revenue_evidence(cik, projection["id"]))
         if projection["annual"] and compared_accession is None:
             result["annual_metrics"].append(info | {"points": projection["annual"][:annual_limit]})
         if projection["quarterly"] and compared_accession is None:

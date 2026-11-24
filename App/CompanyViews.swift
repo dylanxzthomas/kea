@@ -312,6 +312,7 @@ enum SECPeerComparison {
         case differentClose
         case differentLength
         case differentBasis
+        case differentRevenue
         case differentUnit
         case onlyFirst
         case onlySecond
@@ -363,6 +364,7 @@ enum SECPeerComparison {
             let status: Status
             if first.unit != second.unit { status = .differentUnit }
             else if first.accountingBasis != second.accountingBasis { status = .differentBasis }
+            else if first.isNetRevenue != second.isNetRevenue { status = .differentRevenue }
             else if gap > week { status = .differentClose }
             else if !matchingFullYears(start: start, end: end, other: other) { status = .differentLength }
             else if let x = point.decimal, let y = other.decimal {
@@ -395,6 +397,7 @@ enum SECPeerComparison {
             return "Fiscal years close on different dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? "")), so they aren't compared."
         case .differentLength: return "A direct comparison needs two full fiscal years of similar length."
         case .differentBasis: return "Different accounting bases (\(first.accountingBasis) vs \(second.accountingBasis)), so they aren't compared."
+        case .differentRevenue: return "Each company reports a different measure of revenue."
         case .differentUnit: return "Different units, so they aren't compared."
         case .onlyFirst: return "\(secondListing.symbol) has no fiscal year near this one in the checked SEC facts."
         case .onlySecond: return "\(firstListing.symbol) has no fiscal year near this one in the checked SEC facts."
@@ -644,7 +647,8 @@ private struct IncludedSECListingReader: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Included SEC figures · \(ResearchDate.display(String(fact.checkedAt.prefix(10))))")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-            Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
+            Text(row.revenueConcept == .netOfInterest ? "Reported net revenue" : "Reported revenue")
+                .font(.kea(.subheadline, weight: .semibold))
             if let amount = row.reportedRevenue {
                 let compact = amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
                 FinancialNumberText(text: "\(row.unit) \(compact)", value: amount, contextID: row.accession)
@@ -822,7 +826,7 @@ private struct SECListingFinancials: View {
             if let metric = resolved.metric {
                 if available.count > 1 {
                     Picker("Metric", selection: Binding(get: { metric.id }, set: { save(.init(period: resolved.period, metric: $0)) })) {
-                        ForEach(available) { Text($0.label).tag($0.id) }
+                        ForEach(available) { Text($0.displayLabel).tag($0.id) }
                     }
                     .pickerStyle(.menu).tint(Palette.accent)
                 }
@@ -874,7 +878,7 @@ private struct SECListingFinancials: View {
         }
         let width: CGFloat = bars.count > 24 ? 6 : bars.count > 8 ? 10 : 18
         return Chart(bars) { bar in
-            BarMark(x: .value("Period ended", bar.end), y: .value(metric.label, bar.value), width: .fixed(width))
+            BarMark(x: .value("Period ended", bar.end), y: .value(metric.displayLabel, bar.value), width: .fixed(width))
                 .foregroundStyle(bar.key == selected?.periodEnd ? Palette.focus : Palette.faint)
         }
         .chartXAxis {
@@ -903,7 +907,7 @@ private struct SECListingFinancials: View {
     private func detail(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric,
                         period: SECListingSeries.Period) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(metric.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(metric.displayLabel).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.display(.title2)).monospacedDigit()
             Text("\(period == .annual ? "Fiscal year" : "Quarter") \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))")
                 .font(.kea(.subheadline))
@@ -1365,13 +1369,14 @@ private struct SECPeerComparisonSection: View {
                     if shared.count > 1 {
                         Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil })) {
                             ForEach(shared, id: \.self) { key in
-                                Text(first.first { $0.id == key }?.label ?? key).tag(key)
+                                Text(first.first { $0.id == key }?.displayLabel ?? key).tag(key)
                             }
                         }
                         .pickerStyle(.menu).tint(Palette.accent)
                     }
                     let rows = SECPeerComparison.rows(first: a, second: b, firstListing: self.first, secondListing: peer)
-                    if a.unit == b.unit && a.accountingBasis == b.accountingBasis && (!included || (a.points.count > 1 && b.points.count > 1)) {
+                    if a.unit == b.unit && a.accountingBasis == b.accountingBasis && a.isNetRevenue == b.isNetRevenue
+                        && (!included || (a.points.count > 1 && b.points.count > 1)) {
                         chart(a, b, peer: peer)
                     }
                     ForEach(rows) { row in pair(row, a, b, peer: peer) }
@@ -1464,6 +1469,7 @@ private struct SECPeerComparisonSection: View {
     @ViewBuilder private func side(_ listing: SECListing, _ point: OwnerFinancialHistory.Point?, _ metric: SECListingDetailReceipt.Metric) -> some View {
         if let point {
             VStack(alignment: .leading, spacing: 1) {
+                if metric.isNetRevenue { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
                 Text("\(listing.symbol) · \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 Text(value(point, metric)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
@@ -1580,7 +1586,7 @@ private struct SECReportedChangeFigures: View {
             comparison = "\(direction) \(amount(magnitude, unit: metric.unit))"
         }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(metric.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(metric.displayLabel).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             ViewThatFits(in: .horizontal) {
                 HStack {
                     Text(amount(current, unit: metric.unit)).font(.kea(.headline)).monospacedDigit()
