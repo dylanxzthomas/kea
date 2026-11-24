@@ -132,6 +132,17 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 
     func snapshot() async throws -> MarketNewsSnapshot { try await load() }
 
+    static func newsroom(for company: ResearchCompany) -> URL? {
+        switch (company.symbol, company.cik) {
+        case ("ANT", "0002130357"):
+            return URL(string: "https://investor.anthropic.com/news-and-events/news/default.aspx")
+        case ("TSM", "0001046179"):
+            return URL(string: "https://pr.tsmc.com/english/latest-news")
+        default:
+            return nil
+        }
+    }
+
     static func headlines(from receipt: IssuerHeadlineReceipt?, companies: [ResearchCompany] = []) -> [MarketStory] {
         receipt?.items.compactMap { headline in
             guard let date = OwnerFilingCheckValidator.timestamp(headline.timestamp) else { return nil }

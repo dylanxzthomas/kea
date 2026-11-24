@@ -12,6 +12,8 @@ Kea’s private stock reader fetches feeds offered for subscription by the publi
 | MSFT | [Microsoft Source RSS](https://news.microsoft.com/source/feed/) | Dated company announcements from Microsoft Source, Microsoft’s corporate blogs, the Windows blogs, and Microsoft Security. |
 | META | [Meta Newsroom RSS](https://about.fb.com/news/feed/) | Articles under Meta’s Newsroom by year and month. |
 
+Anthropic and TSMC have direct Company Overview links to their official announcements. These routes open the issuer’s site and work without a private connection. Filing events for both companies use the SEC monitoring workflow. [Anthropic investor news](https://investor.anthropic.com/news-and-events/news/default.aspx) · [TSMC Press Center](https://pr.tsmc.com/english/latest-news)
+
 ## Private service interface
 
 The authenticated `/owner/v1/issuer-news?symbols=AAPL,AMD,AVGO,GOOG,META,MSFT,NVDA` route reads the requested publisher subset. The app validates the requested symbols, publisher identities, article links, and timestamp kinds before it shows the results. It requests Alphabet's publisher feed once using GOOG and allows either verified listing to match it on-device. Company Overview reads only that issuer's feed and shows its most recent two headlines from the past 30 days. News & alerts combines the publisher feeds with the separate filing monitor. A publisher outage leaves SEC disclosures and the other publishers visible. When an older service rejects the request, the reader retries the requested sources from earlier versions and marks unsupported sources as unavailable.

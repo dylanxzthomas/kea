@@ -24,7 +24,19 @@ import Foundation
         try verifyIssuerHeadlines()
         try verifySharedIssuerHeadline()
         try verifyMicrosoftAndMetaHeadlines()
+        verifyOfficialNewsroomRoutes()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
+    }
+
+    private static func verifyOfficialNewsroomRoutes() {
+        let anthropic = ResearchCompany(symbol: "ANT", name: "Anthropic, PBC", cik: "0002130357")
+        let tsmc = ResearchCompany(symbol: "TSM", name: "Taiwan Semiconductor", cik: "0001046179")
+        precondition(IssuerDisclosureNews.newsroom(for: anthropic)?.absoluteString ==
+                     "https://investor.anthropic.com/news-and-events/news/default.aspx")
+        precondition(IssuerDisclosureNews.newsroom(for: tsmc)?.absoluteString == "https://pr.tsmc.com/english/latest-news")
+        precondition(IssuerDisclosureNews.newsroom(for: .init(symbol: "ANT", name: "Other", cik: tsmc.cik)) == nil)
+        precondition(IssuerDisclosureNews.newsroom(for: .init(symbol: "OTHER", name: anthropic.name, cik: anthropic.cik)) == nil)
+        precondition(IssuerDisclosureNews.headlines(from: nil).isEmpty)
     }
 
     private static func verifyReadAlerts(_ sample: [MarketStory]) throws {

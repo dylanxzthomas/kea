@@ -2003,6 +2003,10 @@ struct CompanyHub: View {
                 if !researchEmptyOffersFilings { edgarButton }
                 OwnerInvestorRelationsLink(company: company)
             }
+            if let newsroom = IssuerDisclosureNews.newsroom(for: company) {
+                SafariLinkButton(title: "Read \(company.displayName) announcements", url: newsroom)
+                    .accessibilityIdentifier("company.issuerNewsroom")
+            }
         }
     }
 
