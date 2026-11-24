@@ -212,6 +212,15 @@ import Foundation
         precondition(micron.validatedProfile(now: now)?.businessReport?.documentUrl
             == "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm")
         let mixes = try Data(contentsOf: root.appendingPathComponent("Listed-revenue-mix.json"))
+        let lam = listed["0000707549:LRCX:Nasdaq"]!.listing
+        let lamMix = IncludedListedRevenueMix.verified(mixes, for: lam, now: now)!
+        precondition(lamMix.annual?.periods.map(\.fiscalYear) == [2026, 2025, 2024])
+        precondition(lamMix.annual?.periods.first?.value(.customerSupportAndOther) == 8_347_202_000)
+        precondition(lamMix.quarterly?.periods.first?.revenue == 8_219_418_000)
+        precondition(lamMix.quarterly?.periods.first?.value(.systemSales) == 5_732_907_000)
+        precondition(lamMix.quarterly?.periods.last?.value(.systemSales) == 3_547_565_000)
+        let damagedLam = Data(String(decoding: mixes, as: UTF8.self).replacingOccurrences(of: "5732907000", with: "5732907001").utf8)
+        precondition(IncludedListedRevenueMix.verified(damagedLam, for: lam, now: now)?.quarterly == nil)
         let micronMix = IncludedListedRevenueMix.verified(mixes, for: micron.listing, now: now)
         precondition(micronMix?.annual?.periods.first?.value(.cloudMemory) == 43_085_000_000)
         precondition(micronMix?.annual?.periods.count == 3 && micronMix?.quarterly == nil)

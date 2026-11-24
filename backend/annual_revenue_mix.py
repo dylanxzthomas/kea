@@ -40,6 +40,8 @@ class RevenueMixLayout:
     total_concept: str
     plain: frozenset[str] = frozenset()
     hedging: bool = False
+    scale: str = "6"
+    require_all_periods: bool = False
 
     @property
     def source_url(self):
@@ -88,6 +90,13 @@ REVENUE_MIX_LAYOUTS = {
         (("productivity_and_business_processes", "msft:ProductivityAndBusinessProcessesMember"),
          ("intelligent_cloud", "msft:IntelligentCloudMember"), ("more_personal_computing", "msft:MorePersonalComputingMember")),
         _SALES, _SALES,
+    ),
+    "LRCX": RevenueMixLayout(
+        FilingIdentity("0000707549", "0000707549-26-000037", "10-K", "lrcx-20260628.htm", "2026-08-07"),
+        'xmlns:lrcx="http://www.lamresearch.com/20260628"', _PRODUCTS, "lam_research_revenue",
+        ((2026, "2025-06-30", "2026-06-28"), (2025, "2024-07-01", "2025-06-29"), (2024, "2023-06-26", "2024-06-30")),
+        (("system_sales", "lrcx:SystemMember"), ("customer_support_and_other", "lrcx:CustomerSupportandOtherMember")),
+        _SALES, _SALES, scale="3", require_all_periods=True,
     ),
 }
 EXPANDED_MIX_SYMBOLS = frozenset({"AMZN", "META", "MSFT"})
@@ -150,6 +159,12 @@ QUARTERLY_INLINE_MIX = {
         issuer_namespace='xmlns:msft="http://www.microsoft.com/20260930"', kind="microsoft_fy2027_segments",
         periods=((2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")),
         components=(("agents_and_infra", "msft:AgentsAndInfraMember"), ("devices_and_consumer", "msft:DevicesAndConsumerMember")),
+    )),
+    "LRCX": (1, replace(
+        REVENUE_MIX_LAYOUTS["LRCX"],
+        filing=FilingIdentity("0000707549", "0000707549-26-000054", "10-Q", "lrcx-20260927.htm", "2026-10-22"),
+        issuer_namespace='xmlns:lrcx="http://www.lamresearch.com/20260927"',
+        periods=((2027, "2026-06-29", "2026-09-27"), (2026, "2025-06-30", "2025-09-28")),
     )),
 }
 QUARTERLY_REVENUE_FILES = {
@@ -400,7 +415,7 @@ def _inline_revenue_mix(layout, response, retrieved_at, *, quarter=None):
     expected = set(fields.values())
     amounts = monetary_facts(html, issuer=layout.filing.cik, currency="USD",
                              periods={(start, end) for _, start, end in layout.periods}, fields=fields,
-                             outlays=expected-{"hedging"}, scales={"6"}, plain_fields=layout.plain,
+                             outlays=expected-{"hedging"}, scales={layout.scale}, plain_fields=layout.plain,
                              dimension_axis=layout.axis)
     periods = []
     for year, start, end in layout.periods:
@@ -411,9 +426,13 @@ def _inline_revenue_mix(layout, response, retrieved_at, *, quarter=None):
         if sum(figures.values(), Decimal(0)) != total:
             continue
         periods.append(_period(year, start, end, total, figures))
-    if not periods or periods[0]["period_end"] != layout.periods[0][2]:
+    if (not periods or periods[0]["period_end"] != layout.periods[0][2]
+            or (layout.require_all_periods and len(periods) != len(layout.periods))):
         raise ValueError("The latest breakdown did not reconcile to consolidated revenue.")
-    return _report(layout.kind, layout.filing, layout.source_url, retrieved_at, periods, quarter=quarter)
+    report = _report(layout.kind, layout.filing, layout.source_url, retrieved_at, periods, quarter=quarter)
+    if layout.require_all_periods:
+        report["source_sha256"] = sha256(response.body).hexdigest()
+    return report
 
 
 def _period(year, start, end, total, figures):

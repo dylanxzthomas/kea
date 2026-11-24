@@ -100,6 +100,8 @@ struct CompanyAboutProfile {
                             sourceTitle: "Costco corporate history", sourceURL: "https://www.costco.com/about.html"),
         "0000723125": .init(text: "Micron began in Boise in 1978 as a small chip design company. Construction of its first chip factory began in 1980.",
                             sourceTitle: "Micron corporate timeline", sourceURL: "https://www.micron.com/about/company/company-timeline"),
+        "0000707549": .init(text: "David Lam founded Lam Research in 1980. Its first chipmaking tool was the AutoEtch, introduced the next year.",
+                            sourceTitle: "Lam Research company timeline", sourceURL: "https://www.lamresearch.com/company/history/"),
         "0001321655": .init(text: "Palantir started in 2003 and initially built software for the U.S. intelligence community.",
                             sourceTitle: "Palantir’s company history", sourceURL: "https://www.palantir.com/offerings/intelligence"),
         "0001535527": .init(text: "CrowdStrike started in 2011 to deliver security software through the cloud.",
@@ -272,6 +274,20 @@ struct CompanyAboutProfile {
                                 report: "Micron FY2026 annual report",
                                 sourceURL: "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm",
                                 dated: .periodEnded("2026-09-03"))
+        ),
+        "0000707549:LRCX:Nasdaq": .init(
+            cik: "0000707549",
+            whatItDoes: "Lam Research makes machines that add, remove and clean layers of material on silicon wafers as chipmakers build devices.",
+            howItMakesMoney: ["Sells new equipment for wafer fabrication, including deposition, etch and cleaning systems.",
+                              "Sells maintenance, spare parts, upgrades and equipment for older manufacturing processes."],
+            operations: [.init(label: "Core processes", value: "Deposition, etch and wafer cleaning")], listing: [],
+            report: "Lam Research FY2026 annual report", source: .annual(periodEnd: "2026-06-28"),
+            filingURL: "https://www.sec.gov/Archives/edgar/data/707549/000070754926000037/lrcx-20260628.htm",
+            whoPays: ["Memory manufacturers, foundries that make chips for other companies, and semiconductor companies with their own factories."],
+            currentFocus: .init(text: "Lam attributed its September quarter’s sales growth from June to strong systems demand from foundry and memory customers.",
+                                report: "Lam Research Q1 FY2027 quarterly report",
+                                sourceURL: "https://www.sec.gov/Archives/edgar/data/707549/000070754926000054/lrcx-20260927.htm",
+                                dated: .periodEnded("2026-09-27"))
         ),
         "0001321655:PLTR:Nasdaq": .init(
             cik: "0001321655",

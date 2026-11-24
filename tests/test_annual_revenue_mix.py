@@ -44,7 +44,7 @@ def source(symbol, *, include_prior=False, mutation=None, layout=None):
                             f'<xbrli:endDate>{end}</xbrli:endDate></xbrli:period></xbrli:context>')
             fmt = '' if label in layout.plain else ' format="ixt:num-dot-decimal"'
             sign = ' sign="-"' if value < 0 else ''
-            facts.append(f'<ix:nonFraction name="{tag}" contextRef="{identifier}" unitRef="usd" scale="6"'
+            facts.append(f'<ix:nonFraction name="{tag}" contextRef="{identifier}" unitRef="usd" scale="{layout.scale}"'
                          f'{fmt}{sign}>{abs(value)}</ix:nonFraction>')
     doc = ('<html xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" '
            'xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" '
@@ -248,6 +248,20 @@ class AnnualRevenueMixTests(unittest.TestCase):
                 extract_annual_revenue_mix("AAPL", source("AAPL", mutation=mutation), retrieved_at=NOW)
         with self.assertRaises(ValueError):
             extract_annual_revenue_mix("GOOG", replace(source("GOOG"), final_url="https://www.sec.gov/"), retrieved_at=NOW)
+
+    def test_lam_research_uses_filed_thousands_and_requires_the_comparable_quarter(self):
+        quarter, layout = QUARTERLY_INLINE_MIX["LRCX"]
+        original = source("LRCX", include_prior=True, layout=layout)
+        report = extract_quarterly_revenue_mix("LRCX", original, retrieved_at=NOW)
+        self.assertEqual(report["fiscal_quarter"], quarter)
+        self.assertEqual(report["source_sha256"], sha256(original.body).hexdigest())
+        self.assertEqual(report["periods"][0]["components"], {"system_sales": "30000", "customer_support_and_other": "30000"})
+        self.assertEqual([period["total"] for period in report["periods"]], ["60000", "60000"])
+        for damaged in (source("LRCX", layout=layout),
+                        replace(original, body=original.body.replace(b'scale="3"', b'scale="6"')),
+                        replace(original, body=original.body.replace(b'>60</ix:nonFraction>', b'>61</ix:nonFraction>', 1))):
+            with self.assertRaises(ValueError):
+                extract_quarterly_revenue_mix("LRCX", damaged, retrieved_at=NOW)
 
     def test_financial_history_retains_the_original_receipt_across_reopen(self):
         with TemporaryDirectory() as temporary:
