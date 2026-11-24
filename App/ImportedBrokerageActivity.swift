@@ -12,6 +12,7 @@ struct ImportedBrokerageActivity: Codable, Hashable {
     let amount: Decimal?
     let currency: String
     let units: Decimal?
+    var price: Decimal? = nil
     let detail: String?
 
     var title: String {
@@ -42,6 +43,7 @@ struct ImportedBrokerageActivity: Codable, Hashable {
             && (symbol.map(ResearchCompanyValidator.validSymbol) ?? true)
             && PortfolioPosition.currencies.contains(currency)
             && (amount.map(Self.validNumber) ?? true) && (units.map(Self.validNumber) ?? true)
+            && (price.map { $0 >= 0 && Self.validNumber($0) } ?? true)
             && (detail.map { value in
                 !value.isEmpty && value.count <= 600
                     && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t" }
@@ -51,15 +53,25 @@ struct ImportedBrokerageActivity: Codable, Hashable {
     private static func validNumber(_ value: Decimal) -> Bool {
         !value.isNaN && abs(value) <= 999_999_999_999_999
     }
+
+    /// The earlier saved format recorded the signed cash amount and quantity without a fill price.
+    fileprivate var overlapIdentity: Self {
+        var key = self
+        key.price = nil
+        return key
+    }
 }
 
 enum BrokerageActivityCSV {
+    static let limit = 1024 * 1024
+
     private struct Columns {
         let date: Int
         let code: Int
         let amount: Int
         let symbol: Int?
         let units: Int?
+        let price: Int?
         let detail: Int?
         let currency: Int?
         let account: Int?
@@ -80,6 +92,7 @@ enum BrokerageActivityCSV {
             self.amount = amount
             symbol = column("instrument", "symbol", "ticker")
             units = column("quantity", "shares")
+            price = column("price", "fillprice", "pricepershare")
             detail = column("description", "details")
             currency = column("currency", "currencycode")
             account = column("account", "accountname", "accountnumber")
@@ -87,16 +100,26 @@ enum BrokerageActivityCSV {
     }
 
     static func decode(_ data: Data) throws -> [ImportedBrokerageActivity] {
-        let table = try HoldingsCSVMapping.parse(data, matchingHeader: { Columns($0) != nil })
+        let table = try HoldingsCSVMapping.parse(data, limit: limit, matchingHeader: { Columns($0) != nil })
         guard let columns = Columns(table.header) else { throw PositionsCSV.Issue(message: "The report is missing required columns.") }
+        func value(_ row: [String], _ index: Int?) -> String {
+            guard let index, row.indices.contains(index) else { return "" }
+            return row[index].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // A trailing single-cell note cannot contain a dated event, code or financial value.
+        let last = table.rows.lastIndex { row in
+            let entries = row.filter { !$0.isEmpty }
+            if entries.isEmpty { return false }
+            let hasFields = [columns.code, columns.amount, columns.units, columns.price].contains { !value(row, $0).isEmpty }
+            let dateText = value(row, columns.date)
+            return entries.count != 1 || hasFields || date(dateText) != nil
+                || !entries[0].contains(where: \.isWhitespace) || entries[0].count < 24
+        }
         var transactions: [ImportedBrokerageActivity] = []
         var sourceAccount: String?
-        for (row, line) in zip(table.rows, table.lines) {
+        for (row, line) in zip(table.rows.prefix((last ?? -1) + 1), table.lines) {
             if row.allSatisfy(\.isEmpty) { continue }
-            func cell(_ index: Int?) -> String {
-                guard let index, row.indices.contains(index) else { return "" }
-                return row[index].trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+            func cell(_ index: Int?) -> String { value(row, index) }
             func invalid(_ field: String) -> PositionsCSV.Issue {
                 .init(message: "Line \(line) has an unreadable \(field). Check the original report.")
             }
@@ -110,18 +133,20 @@ enum BrokerageActivityCSV {
                 }
                 sourceAccount = account
             }
-            let amount = cell(columns.amount), quantity = cell(columns.units)
+            let amount = cell(columns.amount), quantity = cell(columns.units), quotedPrice = cell(columns.price)
             let currency = columns.currency == nil ? "USD" : cell(columns.currency).uppercased()
             let amountValue = decimal(amount, allowsDollar: currency == "USD")
             let units = decimal(quantity)
+            let price = decimal(quotedPrice, allowsDollar: currency == "USD")
             guard amount.isEmpty || amountValue != nil else { throw invalid("amount") }
             guard quantity.isEmpty || units != nil else { throw invalid("quantity") }
+            guard quotedPrice.isEmpty || price != nil else { throw invalid("price") }
             let instrument = cell(columns.symbol).uppercased()
             let detail = cell(columns.detail)
             let normalizedDetail = detail.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             let transaction = ImportedBrokerageActivity(date: day, code: cell(columns.code).uppercased(),
                 symbol: ResearchCompanyValidator.validSymbol(instrument) ? instrument : nil, amount: amountValue,
-                currency: currency, units: units, detail: normalizedDetail.isEmpty ? nil : normalizedDetail)
+                currency: currency, units: units, price: price, detail: normalizedDetail.isEmpty ? nil : normalizedDetail)
             guard transaction.valid else { throw invalid("transaction type, currency or description") }
             transactions.append(transaction)
         }
@@ -197,10 +222,12 @@ struct BrokerageActivityBook {
 
     /// Compare occurrence counts so two identical fills in one report are preserved and reimporting that report does not duplicate them.
     func newRows(_ report: [ImportedBrokerageActivity], in portfolio: String) -> [ImportedBrokerageActivity] {
-        var available = Dictionary(grouping: rows(in: portfolio), by: { $0 }).mapValues(\.count)
+        var available: [ImportedBrokerageActivity: Int] = [:]
+        for saved in rows(in: portfolio) { available[saved.overlapIdentity, default: 0] += 1 }
         return report.filter { row in
-            guard let count = available[row], count > 0 else { return true }
-            available[row] = count - 1
+            let key = row.overlapIdentity
+            guard let count = available[key], count > 0 else { return true }
+            available[key] = count - 1
             return false
         }
     }
@@ -322,7 +349,7 @@ struct ImportedBrokerageActivityView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { result in
             do {
-                let report = try BrokerageActivityCSV.decode(PortfolioPositionsView.readCSV(result.get()))
+                let report = try BrokerageActivityCSV.decode(PortfolioPositionsView.readCSV(result.get(), limit: BrokerageActivityCSV.limit))
                 status = nil
                 review = .init(transactions: report, additions: book.newRows(report, in: portfolioID).count)
             } catch { status = error.localizedDescription }
@@ -394,10 +421,12 @@ struct ImportedBrokerageActivityView: View {
                         .monospacedDigit().font(.kea(.subheadline))
                 }
             }
-            HStack {
-                Text(ResearchDate.display(row.date))
-                if let units = row.units { Text("· \(units.formatted()) units") }
-            }.font(.mono(.caption2)).foregroundStyle(Palette.muted)
+            let details = [ResearchDate.display(row.date),
+                           row.units.map { "\($0.formatted()) units" },
+                           row.price.map { $0.formatted(.currency(code: row.currency)) }].compactMap { $0 }
+            Text(details.joined(separator: " · "))
+                .font(.mono(.caption2)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail = row.detail {
                 Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).textSelection(.enabled)
             }

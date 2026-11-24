@@ -786,14 +786,7 @@ struct UpdatesUpcomingSection: View {
                 Text("Sample mode has no confirmed reporting dates. The earnings calendar shows fictional dates for exploring.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else if !owner.isConnected {
-                let included = EarningsCalendarEvent.includedReports(companies: store.followedCompanies, now: .now)
-                var reportedSymbols = Set<String>()
-                let latest = included.filter { reportedSymbols.insert($0.symbol).inserted }
-                lastReported(Array(latest.prefix(5)), detail: "Latest included SEC figures for your followed companies.")
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Upcoming reports")
-                    UpdatesConnectionPrompt()
-                }
+                includedUpcoming
             } else if followed.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Upcoming reports")
@@ -810,10 +803,34 @@ struct UpdatesUpcomingSection: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             calendarLink
+            if store.mode != .demo { macroCalendarLink }
         }
         .task(id: request) { await load(request) }
         .sheet(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
         .onChange(of: owner.sessionID) { _, _ in source = nil }
+    }
+
+    @ViewBuilder private var includedUpcoming: some View {
+        let now = Date()
+        let followed = store.followedCompanies
+        let schedule = EarningsCalendarEvent.includedSchedule(companies: followed, now: now)
+        if let next = schedule.first {
+            featuredCard(next, now: now, inWeek: false)
+            ForEach(schedule.dropFirst().prefix(3)) { event in
+                tileRow(event, now: now)
+                Hairline()
+            }
+        }
+        let reports = EarningsCalendarEvent.includedReports(companies: followed, now: now)
+        var seen = Set<String>()
+        let latest = reports.filter { seen.insert($0.symbol).inserted }
+        lastReported(Array(latest.prefix(5)), detail: "Latest included SEC figures for your followed companies.")
+        if schedule.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Upcoming reports")
+                UpdatesConnectionPrompt()
+            }
+        }
     }
 
     @ViewBuilder private func content(_ read: Read) -> some View {
@@ -879,7 +896,8 @@ struct UpdatesUpcomingSection: View {
     private func featuredCard(_ event: EarningsCalendarEvent, now: Date, inWeek: Bool) -> some View {
         let countdown = UpdatesUpcoming.countdown(to: event.date, now: now, calendar: calendar)
         return VStack(alignment: .leading, spacing: 14) {
-            Text(inWeek ? (event.kind == .investorEvent ? "Next investor event" : "Next report") : "Next confirmed · after this week")
+            Text(event.includedScheduleDay != nil ? "Published schedule" :
+                 inWeek ? (event.kind == .investorEvent ? "Next investor event" : "Next report") : "Next confirmed · after this week")
                 .font(.mono(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Palette.muted).textCase(.uppercase)
             companyButton(event.symbol) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -943,6 +961,10 @@ struct UpdatesUpcomingSection: View {
         if let checked = event.scheduleCheckedAt {
             Text("\(event.scheduleIsCurrent ? "Confirmed" : "Last confirmed") \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
                 .font(.kea(.caption)).foregroundStyle(event.scheduleIsCurrent ? Palette.muted : Palette.caution)
+        }
+        if let includedDay = event.includedScheduleDay {
+            Text("Included schedule · checked \(ResearchDate.display(includedDay))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -1041,6 +1063,25 @@ struct UpdatesUpcomingSection: View {
         .accessibilityIdentifier("updates.earningsCalendar")
     }
 
+    private var macroCalendarLink: some View {
+        NavigationLink {
+            MacroCalendarView()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("U.S. macro calendar").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    Text("Fed decisions, jobs and inflation dates").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("updates.macroCalendar")
+    }
+
     /// Issuer schedules for followed covered companies, and the retained filing receipt for their releases.
     @MainActor private func load(_ requested: Request?) async {
         guard let requested, requested == request else { return }
@@ -1048,10 +1089,12 @@ struct UpdatesUpcomingSection: View {
         async let watch = try? await owner.readFilingWatch()
         var unchecked = covered.map(\.symbol)
         var schedule: [EarningsCalendarEvent] = []
+        var readSources = Set<String>()
         if !covered.isEmpty {
             do {
                 if let receipt = try await owner.readReportingCalendar(for: covered) {
                     schedule = EarningsCalendarEvent.refreshedSchedule(receipt, companies: covered, now: Date())
+                    readSources = Set(receipt.sources.filter { $0.status != .unavailable }.map(\.symbol))
                     let checked = Set(receipt.sources.filter { $0.status == .checked }.map(\.symbol))
                     unchecked.removeAll(where: checked.contains)
                 }
@@ -1062,9 +1105,11 @@ struct UpdatesUpcomingSection: View {
         let filingWatch = await watch
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
-        let reported = filingWatch == nil ? EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
-            : EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
-                + EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
+        schedule += EarningsCalendarEvent.includedSchedule(companies: covered.filter { !readSources.contains($0.symbol) }, now: now)
+        let includedReports = EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
+        let releases = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
+        let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
+        let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports)
         read = Read(request: requested, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
 }

@@ -225,8 +225,8 @@ enum HoldingsCSVMapping {
 
     /// Standard CSV: UTF-8 with an optional BOM, CRLF or LF, quoted fields with commas and doubled quotes.
     /// Statement preamble lines before the header row are skipped.
-    static func parse(_ data: Data, matchingHeader: (([String]) -> Bool)? = nil) throws -> Table {
-        guard data.count <= PositionsCSV.limit else { throw Issue(message: "Choose a CSV file no larger than 128 KB.") }
+    static func parse(_ data: Data, limit: Int = PositionsCSV.limit, matchingHeader: (([String]) -> Bool)? = nil) throws -> Table {
+        guard data.count <= limit else { throw Issue(message: "Choose a CSV file no larger than \(limit / 1024) KB.") }
         guard var text = String(data: data, encoding: .utf8) else { throw Issue(message: "Save the CSV as UTF-8 text.") }
         if text.first == "\u{FEFF}" { text.removeFirst() }
         var records: [[String]] = [], field = "", record: [String] = [], quoted = false, line = 1, lines: [Int] = [], start = 1
@@ -1275,14 +1275,25 @@ struct PortfolioChangesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
+            if !owner.isConnected, !scope.isEmpty {
+                let included = recentIncludedFilings()
+                if !included.isEmpty {
+                    SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.")
+                    includedRows(included)
+                }
+            } else if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
                 SectionHeader(title: "What changed")
                 if let result, result.key == key {
                     if result.changes.isEmpty {
-                        Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
-                                                                                     : "No recent filings from these holdings.")
-                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                            .accessibilityIdentifier("portfolio.changes.quiet")
+                        let fallback = result.checkedThrough == nil ? recentIncludedFilings() : []
+                        if fallback.isEmpty {
+                            Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
+                                                                                         : "No recent filings from these holdings.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                                .accessibilityIdentifier("portfolio.changes.quiet")
+                        } else {
+                            includedRows(fallback)
+                        }
                     } else {
                         ForEach(Array(result.changes.enumerated()), id: \.element.id) { index, change in
                             row(change, compact: index > 0)
@@ -1304,6 +1315,7 @@ struct PortfolioChangesSection: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
+                    includedRows(recentIncludedFilings())
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
@@ -1311,6 +1323,47 @@ struct PortfolioChangesSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.changes")
         .task(id: Trigger(key: key, visible: visible)) { await read() }
+    }
+
+    private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
+        let verified = scope.listings.compactMap { holding -> SECListing? in
+            guard let cik = scope.expectedIssuers[holding.id] else { return nil }
+            return IncludedReportedScreens.exactListings(symbol: holding.symbol).first {
+                $0.exchange == holding.exchange && $0.cik == cik
+            }
+        }
+        let start = InvestorDigest.calendar.date(byAdding: .day, value: -PortfolioChanges.listingWindowDays, to: now) ?? now
+        let since = InvestorDigest.day(start)
+        let entries = InvestorDigest.included(companies: scope.companies, listings: verified, now: now).entries
+        return Array(entries.filter { $0.day >= since }
+            .sorted { ($0.day, $0.company.symbol) > ($1.day, $1.company.symbol) }
+            .prefix(PortfolioChanges.limit))
+    }
+
+    @ViewBuilder private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
+        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(entry.company.symbol) · \(entry.title)").font(.kea(.subheadline, weight: .semibold))
+                Text("Included SEC report · Filed \(ResearchDate.display(entry.day))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if let figures = entry.figures {
+                    if let line = figures.lines.first {
+                        Text("\(line.label) · \(line.current)").font(index == 0 ? .display(.title3, weight: .regular) : .kea(.subheadline, weight: .semibold))
+                            .monospacedDigit()
+                        if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                    }
+                    Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                if let source = entry.source {
+                    CompactSECFilingLink(title: "Original SEC report", url: source)
+                        .accessibilityIdentifier("portfolio.includedChange.source.\(entry.company.symbol)")
+                }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background { FilingPreviewSurface(featured: index == 0, color: Palette.raised) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("portfolio.includedChange.\(entry.company.symbol)")
+        }
     }
 
     @ViewBuilder private func row(_ change: PortfolioChange, compact: Bool) -> some View {
@@ -1831,9 +1884,10 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     if !positions.isEmpty { portfolioHeadline }
-                    if !isSample && owner.isConnected {
+                    if !isSample {
+                        let directory = owner.isConnected ? owner.companies : store.companies
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
-                        PortfolioChangesSection(scope: .init(companies: owner.companies.filter { quoteSymbols.contains($0.symbol) },
+                        PortfolioChangesSection(scope: .init(companies: directory.filter { quoteSymbols.contains($0.symbol) },
                                                              listings: listed.holdings, expectedIssuers: listed.issuers))
                     }
                     if !isSample && owner.isConnected && store.mode != .demo {
@@ -2058,18 +2112,19 @@ struct PortfolioPositionsView: View {
         .refreshable { refresh += 1 }
     }
 
-    static func readCSV(_ url: URL) throws -> Data {
+    static func readCSV(_ url: URL, limit: Int = PositionsCSV.limit) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else { throw PositionsCSV.Issue(message: "Choose a regular CSV file.") }
-        guard (values.fileSize ?? 0) <= PositionsCSV.limit else { throw PositionsCSV.Issue(message: "Choose a CSV file no larger than 128 KB.") }
+        let tooLarge = PositionsCSV.Issue(message: "Choose a CSV file no larger than \(limit / 1024) KB.")
+        guard (values.fileSize ?? 0) <= limit else { throw tooLarge }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var data = Data()
-        while let part = try handle.read(upToCount: PositionsCSV.limit + 1 - data.count), !part.isEmpty {
+        while let part = try handle.read(upToCount: limit + 1 - data.count), !part.isEmpty {
             data.append(part)
-            guard data.count <= PositionsCSV.limit else { throw PositionsCSV.Issue(message: "Choose a CSV file no larger than 128 KB.") }
+            guard data.count <= limit else { throw tooLarge }
         }
         return data
     }

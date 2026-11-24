@@ -3,6 +3,18 @@ import Foundation
 @main struct EarningsCalendarCheck {
     static func main() throws {
         let now = ISO8601DateFormatter().date(from: "2026-11-23T15:00:00Z")!
+        let macro = MacroRelease.upcoming(from: now)
+        precondition(macro.count == 37 && Set(macro.map(\.id)).count == 37)
+        precondition(macro.prefix(4).map(\.kind) == [.employment, .fedDecision, .fedPressConference, .inflation])
+        precondition(macro[0].referenceMonth == "2026-11" && macro[0].date == ResearchDate.parse("2026-12-04T13:30:00Z"))
+        precondition(macro[1].date == ResearchDate.parse("2026-12-09T19:00:00Z"))
+        precondition(macro[2].date.timeIntervalSince(macro[1].date) == 1800)
+        precondition(macro[3].kind.source?.absoluteString == "https://www.bls.gov/schedule/news_release/cpi.htm")
+        precondition(macro.first { $0.id == "inflation|2027-03" }?.date == ResearchDate.parse("2027-04-13T12:30:00Z"))
+        precondition(macro.first { $0.id == "fedPolicyMeeting|2027-11" }?.date == ResearchDate.parse("2027-11-16T05:00:00Z"))
+        precondition(!macro.contains { $0.id == "fedPolicyMeeting|2027-12" || $0.id == "fedPolicyMeeting|2027-10" })
+        precondition(macro.first { $0.id == "fedStrategyMeeting|2027-10" }?.kind.source?.lastPathComponent == "monetary20261112a.htm")
+        precondition(MacroRelease.upcoming(from: .distantFuture).isEmpty)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
         let records = ResearchCompany.initial
@@ -33,6 +45,9 @@ import Foundation
         let next = calendar.date(byAdding: .month, value: 1, to: now)!
         precondition(EarningsCalendarEvent.inMonth(examples, month: next, symbol: nil, upcoming: true, calendar: calendar).isEmpty)
         let schedule = EarningsCalendarEvent.issuerSchedule(companies: records, now: now)
+        let published = EarningsCalendarEvent.includedSchedule(companies: records, now: now)
+        precondition(published.map(\.id) == schedule.map(\.id))
+        precondition(published.allSatisfy { !$0.scheduleIsCurrent && $0.includedScheduleDay == "2026-11-23" })
         let tsmSchedule = schedule.filter { $0.symbol == "TSM" }
         precondition(schedule.count == 3 && tsmSchedule.count == 2 && tsmSchedule.allSatisfy { $0.source?.host == "investor.tsmc.com" })
         precondition(tsmSchedule.map(\.periodEnd) == ["2026-11-30", "2026-12-31"])

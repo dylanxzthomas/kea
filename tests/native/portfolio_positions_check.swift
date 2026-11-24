@@ -408,9 +408,10 @@ private extension PortfolioPositionsCheck {
         let fill = #"11/24/2026,11/24/2026,11/25/2026,AAPL,"Fractional, fill",Buy,0.25,$200.00,($50.00),1"#
         let dividend = #"2026-11-20,,,NVDA,"Dividend ""Q3""",CDIV,,,$1.25,1"#
         let transfer = #"2026-11-19,,,,"Deposit",ACH,,,"$1,200.00",1"#
-        let decoded = try BrokerageActivityCSV.decode(Data("\u{FEFF}Account activity report\r\n\(header)\r\n\(fill)\r\n\(fill)\r\n\(dividend)\r\n\(transfer)\r\n".utf8))
+        let footer = #""Broker report for informational purposes only.""#
+        let decoded = try BrokerageActivityCSV.decode(Data("\u{FEFF}Account activity report\r\n\(header)\r\n\(fill)\r\n\(fill)\r\n\(dividend)\r\n\(transfer)\r\n\(footer)\r\n".utf8))
         precondition(decoded.count == 4 && decoded[0] == decoded[1])
-        precondition(decoded[0].date == "2026-11-24" && decoded[0].amount == -50 && decoded[0].units == 0.25)
+        precondition(decoded[0].date == "2026-11-24" && decoded[0].amount == -50 && decoded[0].units == 0.25 && decoded[0].price == 200)
         precondition(decoded[0].symbol == "AAPL" && decoded[0].detail == "Fractional, fill")
         precondition(decoded[2].title == "Dividend" && decoded[2].amount == 1.25)
         precondition(decoded[3].symbol == nil && decoded[3].amount == 1200)
@@ -421,6 +422,8 @@ private extension PortfolioPositionsCheck {
             [header, fill, String(dividend.dropLast()) + "2"].joined(separator: "\n"),
             [header, dividend.replacingOccurrences(of: "2026-11-20", with: "2026-02-30")].joined(separator: "\n"),
             [header, fill.replacingOccurrences(of: "($50.00)", with: "($5x.00)")].joined(separator: "\n"),
+            [header, fill.replacingOccurrences(of: "$200.00", with: "$-200.00")].joined(separator: "\n"),
+            [header, footer, fill].joined(separator: "\n"),
             "symbol,shares,average_cost,currency\nAAPL,3,100,USD"
         ] {
             do {
@@ -440,6 +443,12 @@ private extension PortfolioPositionsCheck {
         precondition(repeatCount == 0 && ledger.rows(in: "primary").count == 4)
         let overlapping = try ledger.merge([decoded[0], decoded[2]], in: "primary")
         precondition(overlapping == 0)
+        var earlier = decoded[0]
+        earlier.price = nil
+        let olderAppBook = try ledger.merge([earlier], in: "legacy")
+        precondition(olderAppBook == 1)
+        let updatedImport = try ledger.merge([decoded[0]], in: "legacy")
+        precondition(updatedImport == 0)
         let newAccount = try ledger.merge([decoded[2]], in: "second")
         precondition(newAccount == 1)
         var outdated = stale

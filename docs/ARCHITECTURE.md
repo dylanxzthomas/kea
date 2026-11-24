@@ -96,6 +96,8 @@ flowchart TD
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
     ImportedActivity --> ActivityReview["Files CSV · explicit portfolio, date range and duplicate review"]
     ActivityReview --> ActivityStore["On-device history · exact signed amounts and transaction filters"]
+    Portfolio --> IncludedHoldingDisclosures["Recent included reports · selected manual holdings"]
+    IncludedHoldingDisclosures --> Evidence
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> Hub
@@ -212,6 +214,8 @@ flowchart TD
     UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
     ListedFollow --> ListedFilingFeed
     UpdatesUpcoming --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]
+    UpdatesUpcoming --> MacroCalendar["U.S. macro calendar · published jobs, CPI and Federal Reserve dates"]
+    MacroCalendar --> MacroSources["BLS release schedules and Federal Reserve calendars"]
     UpdatesUpcoming --> LastReported["Last reported · latest followed-company results"]
     LastReported --> Evidence
     UpdatesUpcoming --> Evidence
@@ -308,6 +312,8 @@ flowchart TD
 The comparison flow draws on Seeking Alpha’s stock comparison and screening tools. The company overview groups price history, earnings and financials in the same research session, a workflow also documented by Robinhood. [Seeking Alpha feature list](https://help.seekingalpha.com/premium/seeking-alpha-premium-feature-list) · [Robinhood stock details](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
 
 The November 23 snapshot includes Broadcom’s December 9 earnings call and two TSMC monthly sales dates. Upcoming entries show the local time and link to each issuer’s schedule. Elapsed dates leave the upcoming calendar. The reported calendar uses SEC publication dates. [Broadcom announcement](https://investors.broadcom.com/news-releases/news-release-details/broadcom-inc-announce-fourth-quarter-and-fiscal-year-2026) · [TSMC financial calendar](https://investor.tsmc.com/english/financial-calendar)
+
+The U.S. macro reader uses official schedules checked November 24. It displays the December 9 Fed decision and press conference at their published times, jobs and CPI releases through December 2027, and the revised tentative Fed meetings. The October 2027 meeting is for strategy. The planned November meeting replaces the older December date in the original schedule. [Fed December calendar](https://www.federalreserve.gov/newsevents/2026-december.htm) · [Revised Fed schedule](https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm) · [BLS jobs](https://www.bls.gov/schedule/news_release/empsit.htm) · [BLS CPI](https://www.bls.gov/schedule/news_release/cpi.htm)
 
 Kea’s NVIDIA reader matches the public event feed against the exact issuer event page. The November 24 source check verified the December 1 investor conference at 14:35 UTC alongside both TSMC dates. Investor events have an original announcement, an event reminder and a separate label from earnings in Upcoming and the audio briefing. [NVIDIA event announcement](https://investor.nvidia.com/events-and-presentations/events-and-presentations/event-details/2026/UBS-Global-Technology-and-AI-Conference-2026-v2uBKdJHGN/default.aspx)
 

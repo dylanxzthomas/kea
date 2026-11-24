@@ -14,6 +14,7 @@ def main():
         binary = Path(directory) / "calendar-check"
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
                         "App/PrivateWatchlistViews.swift", "App/CompanyLatestReport.swift", "App/EarningsCalendarViews.swift", "App/ReportingReminderViews.swift",
+                        "App/MacroCalendar.swift",
                         "tests/native/earnings_calendar_check.swift", "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)
         subprocess.run([str(binary)], check=True, timeout=30)

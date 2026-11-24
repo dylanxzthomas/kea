@@ -279,6 +279,7 @@ struct EarningsCalendarEvent: Identifiable {
     var title: String { name ?? kind.rawValue }
     var scheduleIsCurrent = true
     var scheduleCheckedAt: Date? = nil
+    var includedScheduleDay: String? = nil
     /// Verified reported revenue and/or diluted EPS from this release's own SEC exhibit.
     var result: EarningsCalendarResult? = nil
     /// Two records of this filing carried different verified figures, so none are shown.
@@ -315,6 +316,15 @@ struct EarningsCalendarEvent: Identifiable {
                                periodEnd: nil, source: source, fiscalPeriod: "Fourth quarter and fiscal year 2026"))
         }
         return events.sorted { $0.date < $1.date }
+    }
+
+    static func includedSchedule(companies: [ResearchCompany], now: Date) -> [Self] {
+        issuerSchedule(companies: companies, now: now).map { item in
+            var snapshot = item
+            snapshot.scheduleIsCurrent = false
+            snapshot.includedScheduleDay = "2026-11-23"
+            return snapshot
+        }
     }
 
     static func refreshedSchedule(_ receipt: IssuerCalendarReceipt, companies: [ResearchCompany],
@@ -702,6 +712,7 @@ struct EarningsCalendarView: View {
         return currentSchedule?.receipt?.sources.filter { wanted.contains($0.symbol) } ?? []
     }
     private var upcomingSchedule: [EarningsCalendarEvent] {
+        if !owner.isConnected { return EarningsCalendarEvent.includedSchedule(companies: companies, now: today) }
         if let currentSchedule, let receipt = currentSchedule.receipt {
             return EarningsCalendarEvent.refreshedSchedule(receipt, companies: companies, now: today,
                                                             refreshFailed: currentSchedule.failed)
@@ -1043,6 +1054,10 @@ struct EarningsCalendarView: View {
             if let checked = event.scheduleCheckedAt, !event.scheduleIsCurrent {
                 Text("Last confirmed \(checked.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
                     .font(.kea(.caption)).foregroundStyle(Palette.caution)
+            }
+            if let includedDay = event.includedScheduleDay {
+                Text("Included schedule · checked \(ResearchDate.display(includedDay))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if let end = event.periodEnd {
                 Text("Period ended \(ResearchDate.display(end))")
