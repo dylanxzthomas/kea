@@ -123,6 +123,10 @@ flowchart TD
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
+    Portfolio --> ManualHoldings["Holdings · shares and the available market, CSV or cost figure"]
+    ManualHoldings --> HoldingDetails["Position details · cost, quote timestamp and attribution"]
+    ManualHoldings --> Hub
+    ManualHoldings --> IncludedStock
     Portfolio --> HeldNews["Recent issuer news for the selected account or manual portfolio"]
     Portfolio --> FundOverlap["QQQ overlap · disclosed holdings also held directly"]
     LinkedAccounts --> FundOverlap

@@ -2305,6 +2305,7 @@ struct PortfolioPositionsView: View {
     @State private var isSample = false
     @State private var samplePositions = PortfolioPosition.samples
     @State private var editor: Editor?
+    @State private var detailedPosition: PortfolioPosition?
     @State private var error: String?
     private enum NameAction: String, Identifiable { case create, rename; var id: Self { self } }
     @State private var nameAction: NameAction?
@@ -2448,6 +2449,30 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     if !positions.isEmpty { portfolioHeadline }
+                    if showsAll {
+                        combinedPositions
+                    } else if !positions.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            SectionHeader(title: "Holdings").padding(.bottom, 4)
+                            ForEach(positions) { position in
+                                holdingRow(position, scope: isSample ? "sample" : book.activeID)
+                                Hairline()
+                            }
+                        }
+                        .accessibilityIdentifier("portfolio.holdings")
+                    } else {
+                        Text("Track the shares you own").font(.kea(.title2, weight: .bold))
+                        Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
+                            .foregroundStyle(Palette.muted)
+                    }
+                    if !showsAll && !availableCompanies.isEmpty {
+                        addPositionButton.accessibilityIdentifier("portfolio.add")
+                    }
+                    if positions.isEmpty && !showsAll && !isSample {
+                        Button("Import positions from CSV", action: openCSVImport)
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("portfolio.importEmpty")
+                    }
                     if !isSample {
                         let directory = owner.isConnected ? owner.companies : store.companies
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
@@ -2485,32 +2510,11 @@ struct PortfolioPositionsView: View {
                         }.accessibilityIdentifier("portfolio.importedActivity")
                     }
                     priceChanges
-                    if showsAll {
-                        combinedPositions
-                    } else if !positions.isEmpty {
-                        allocationLinks
-                        ForEach(positions) { position in
-                            positionRow(position)
-                            Hairline()
-                        }
-                    } else {
-                        Text("Track the shares you own").font(.kea(.title2, weight: .bold))
-                        Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
-                            .foregroundStyle(Palette.muted)
-                    }
+                    if !showsAll && !positions.isEmpty { allocationLinks }
                     if !isSample, let fund = FundResearch.included,
                        let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
                                                                securities: Set(positions.compactMap(\.fundOverlapSecurity))) {
                         FundPortfolioOverlapCard(overlap: overlap)
-                    }
-                    if !showsAll && !availableCompanies.isEmpty {
-                        Button("Add position") { editor = Editor(existing: nil) }.buttonStyle(PrimaryButtonStyle())
-                            .accessibilityIdentifier("portfolio.add")
-                    }
-                    if positions.isEmpty && !showsAll && !isSample {
-                        Button("Import positions from CSV", action: openCSVImport)
-                            .buttonStyle(SecondaryButtonStyle())
-                            .accessibilityIdentifier("portfolio.importEmpty")
                     }
                     if embedded && !isSample {
                         Button("Try sample portfolio") { isSample = true }
@@ -2533,6 +2537,9 @@ struct PortfolioPositionsView: View {
         .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !embedded { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .sheet(item: $detailedPosition) { position in
+            holdingDetails(position)
         }
         .sheet(item: $editor) { form in
             PositionEditor(existing: form.existing, choices: availableCompanies, placement: form.placement,
@@ -2824,10 +2831,10 @@ struct PortfolioPositionsView: View {
     private var combinedPositions: some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(book.portfolios) { portfolio in
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: portfolio.name)
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeader(title: portfolio.name).padding(.bottom, 4)
                     ForEach(portfolio.positions) { position in
-                        positionRow(position, canEdit: false)
+                        holdingRow(position, scope: portfolio.id, canEdit: false)
                         Hairline()
                     }
                     if portfolio.positions.isEmpty {
@@ -2999,57 +3006,101 @@ struct PortfolioPositionsView: View {
         return (price, snapshot.currency, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
     }
 
-    private func positionRow(_ position: PortfolioPosition, canEdit: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+    @ViewBuilder private var addPositionButton: some View {
+        let button = Button("Add position") { editor = Editor(existing: nil) }
+        if positions.isEmpty { button.buttonStyle(PrimaryButtonStyle()) }
+        else { button.buttonStyle(SecondaryButtonStyle()) }
+    }
+
+    private func holdingRow(_ position: PortfolioPosition, scope: String, canEdit: Bool = true) -> some View {
+        let connected = PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode)
+        let company = connected ? owner.companies.first { $0.symbol == position.symbol } : store.company(position.symbol)
+        let canOpenCompany = company != nil && (openCompany != nil || embedded)
+        let shares = "\(position.shares.formatted()) \(position.shares == 1 ? "share" : "shares")"
+        let amount = holdingAmount(position, scope: scope)
+        let summary = HoldingRowLabel(ticker: position.symbol, subtitle: shares, amount: amount)
+        return HStack(spacing: 4) {
+            Group {
                 if let listing = position.listing {
-                    NavigationLink {
-                        SECListingView(listing: listing)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(position.symbol).font(.kea(.headline))
-                            Image(systemName: "chevron.right").font(.kea(.caption2)).accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityLabel("Open \(position.symbol) research")
-                } else if let openCompany, store.company(position.symbol) != nil {
-                    Button { openCompany(position.symbol) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(position.symbol).font(.kea(.headline))
-                            Image(systemName: "chevron.right").font(.kea(.caption2)).accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityLabel("Open \(position.symbol) research")
+                    NavigationLink { SECListingView(listing: listing) } label: { summary }
+                } else if canOpenCompany, let openCompany {
+                    Button { openCompany(position.symbol) } label: { summary }
+                } else if canOpenCompany {
+                    NavigationLink(value: Route.company(position.symbol)) { summary }
                 } else {
-                    Text(position.symbol).font(.kea(.headline))
+                    Button { detailedPosition = position } label: { summary }
                 }
-                Spacer()
+            }
+            .buttonStyle(RowPressStyle())
+            .foregroundStyle(Palette.ink)
+            .accessibilityLabel(position.listing != nil || canOpenCompany
+                                ? "Open \(position.symbol) research" : "\(position.symbol) details")
+            .accessibilityValue([shares, amount.map { "\($0.basis) \($0.text)" }].compactMap { $0 }.joined(separator: ", "))
+            Menu {
+                Button("Position details") { detailedPosition = position }
                 if canEdit {
-                    Menu("Manage") {
-                        Button("Edit position") { editor = Editor(existing: position) }
-                        Button("Remove position", role: .destructive) { deleting = position }
-                    }.accessibilityLabel("Manage \(position.symbol)")
+                    Button("Edit position") { editor = Editor(existing: position) }
+                    Button("Remove position", role: .destructive) { deleting = position }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.kea(.body, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Manage \(position.symbol)")
+        }
+    }
+
+    private func holdingAmount(_ position: PortfolioPosition, scope: String) -> HoldingRowAmount? {
+        let context = "\(scope)|\(position.quoteID)|\(position.currency)"
+        if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
+            return .init(basis: "Market value", text: money(value.market, position.currency), value: value.market,
+                         context: "\(context)|market|\(quotedSession ?? "")")
+        }
+        if let reported = position.importedValue {
+            return .init(basis: "CSV · \(ResearchDate.display(reported.day))", text: money(reported.amount, position.currency),
+                         value: reported.amount, context: "\(context)|imported|\(reported.fileID)")
+        }
+        if let cost = position.cost {
+            return .init(basis: "Cost basis", text: money(cost, position.currency), value: cost, context: "\(context)|cost")
+        }
+        return nil
+    }
+
+    private func holdingDetails(_ position: PortfolioPosition) -> some View {
+        NavigationStack {
+            List {
+                Section("Position") {
+                    LabeledContent("Shares", value: position.shares.formatted())
+                    LabeledContent("Average cost", value: position.averageCost.map { money($0, position.currency) } ?? "Unknown")
+                    if let cost = position.cost {
+                        LabeledContent("Cost basis", value: money(cost, position.currency))
+                    }
+                }
+                if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
+                    Section {
+                        LabeledContent("Market value", value: money(value.market, position.currency))
+                        LabeledContent("Price per share", value: money(quote.price, position.currency))
+                        if let change = value.change {
+                            LabeledContent("Unrealized gain/loss", value: money(change, position.currency))
+                        }
+                    } footer: { Text(quote.attribution) }
+                } else if position.importedValue != nil {
+                    Section("Last imported value") { ImportedHoldingValue(position: position) }
+                } else {
+                    Section("Market value") {
+                        Text("Awaiting a \(position.currency) quote").foregroundStyle(Palette.muted)
+                    }
                 }
             }
-            let shares = "\(position.shares.formatted()) shares"
-            if let average = position.averageCost, let cost = position.cost {
-                Text("\(shares) · average cost \(money(average, position.currency))").font(.kea(.subheadline))
-                Text("Cost basis  \(money(cost, position.currency))").font(.kea(.subheadline))
-            } else {
-                Text("\(shares) · cost unknown").font(.kea(.subheadline))
+            .monospacedDigit()
+            .navigationTitle("\(position.symbol) position").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedPosition = nil } }
             }
-            if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
-                Text("Market value  \(money(value.market, position.currency))").font(.kea(.subheadline, weight: .semibold))
-                if let change = value.change {
-                    Text("Unrealized gain/loss  \(money(change, position.currency))").font(.kea(.subheadline))
-                }
-                Text("\(money(quote.price, quote.currency)) per share · \(quote.attribution)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-            } else if position.importedValue != nil {
-                ImportedHoldingValue(position: position)
-            } else {
-                Text("Awaiting a \(position.currency) quote").font(.kea(.caption)).foregroundStyle(Palette.muted)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private struct QuoteRequest: Hashable {
@@ -3730,6 +3781,67 @@ private struct ImportedPortfolioHistory: View {
                 .buttonStyle(RowPressStyle()).accessibilityIdentifier("portfolio.history.holding.\(item.symbol)")
         } else {
             content.accessibilityElement(children: .combine).accessibilityIdentifier("portfolio.history.holding.\(item.symbol)")
+        }
+    }
+}
+
+private struct HoldingRowAmount {
+    let basis: String
+    let text: String
+    let value: Decimal
+    let context: String
+}
+
+private struct HoldingRowLabel: View {
+    let ticker: String
+    let subtitle: String
+    let amount: HoldingRowAmount?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if let amount {
+                if typeSize.isAccessibilitySize {
+                    stacked(amount)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            identity.fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            valuation(amount, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+                        }
+                        stacked(amount)
+                    }
+                }
+            } else {
+                identity
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(ticker).font(.mono(.subheadline, weight: .semibold))
+            Text(subtitle).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func stacked(_ amount: HoldingRowAmount) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            identity
+            valuation(amount, alignment: .leading)
+        }
+    }
+
+    private func valuation(_ amount: HoldingRowAmount, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
+            FinancialNumberText(text: amount.text, value: amount.value, contextID: amount.context)
+                .font(.kea(.subheadline, weight: .medium))
+            Text(amount.basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 }

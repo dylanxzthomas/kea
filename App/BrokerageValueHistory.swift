@@ -277,10 +277,17 @@ struct ValueHistoryChart: View {
     var amountLabel = "Estimated value"
     var pointsOnly = false
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let utc = ValueHistoryRange.utc
         Chart {
+            if picked != nil && values.count > 1 {
+                RuleMark(x: .value("Selected date", selected.day))
+                    .foregroundStyle(Palette.muted.opacity(0.55))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                    .accessibilityHidden(true)
+            }
             ForEach(values) { value in
                 if !pointsOnly {
                     LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
@@ -297,14 +304,26 @@ struct ValueHistoryChart: View {
         }
         .chartXSelection(value: $picked)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) {
+            AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 3)) {
                 AxisGridLine()
-                AxisValueLabel(format: Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale,
+                AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
                                                       calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day())
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
-        .frame(height: 190).accessibilityLabel(accessibilityText)
+        .frame(height: 190)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityValue("\(ResearchDate.display(selected.date)), \(selected.amount.formatted())")
+        .accessibilityAdjustableAction { direction in
+            guard let index = values.firstIndex(where: { $0.id == selected.id }) else { return }
+            let next: Int
+            switch direction {
+            case .increment: next = index + 1
+            case .decrement: next = index - 1
+            @unknown default: return
+            }
+            if values.indices.contains(next) { picked = values[next].day }
+        }
     }
 }
 
@@ -416,19 +435,20 @@ struct CombinedBrokerageHistoryView: View {
         if let latest = group.points.last?.day {
             let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
-                Text(selected.amount.formatted(.currency(code: group.currency).locale(locale))).font(.display(.largeTitle)).monospacedDigit()
-                    .contentTransition(.numericText())
+                FinancialNumberText(text: selected.amount.formatted(.currency(code: group.currency).locale(locale)), value: selected.amount,
+                                    contextID: "combined-history|\(group.currency)|\(range.rawValue)|\(selected.date)")
+                    .font(.display(.largeTitle, weight: .light)).monospacedDigit()
                 Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 ValueHistoryChart(values: visible, selected: selected, picked: $picked,
                                   accessibilityText: "Estimated combined value in \(group.currency) by date")
-                if let first = visible.first, let last = visible.last, first.id != last.id {
-                    LabeledContent("Change in estimated value", value: (last.amount - first.amount).formatted(.currency(code: group.currency).locale(locale)))
-                        .font(.kea(.subheadline)).monospacedDigit()
-                }
             }
             Picker("Value history range", selection: $range) {
                 ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
             }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+            if let first = visible.first, let last = visible.last, first.id != last.id {
+                LabeledContent("Change in estimated value", value: (last.amount - first.amount).formatted(.currency(code: group.currency).locale(locale)))
+                    .font(.kea(.subheadline)).monospacedDigit()
+            }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -519,19 +539,21 @@ struct BrokerageValueHistoryView: View {
             if let currency = receipt.currency, let latest = receipt.points.last?.day {
                 let visible = samples(in: receipt, latest: latest)
                 if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
-                    Text(selected.amount.formatted(.currency(code: currency).locale(locale))).font(.display(.largeTitle)).monospacedDigit()
-                        .contentTransition(.numericText())
+                    FinancialNumberText(text: selected.amount.formatted(.currency(code: currency).locale(locale)), value: selected.amount,
+                                        contextID: "account-history|\(accountID)|\(currency)|\(range.rawValue)|\(selected.date)")
+                        .font(.display(.largeTitle, weight: .light)).monospacedDigit()
                     Text(ResearchDate.display(selected.date))
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    ValueHistoryChart(values: visible, selected: selected, picked: $picked)
-                    if let first = visible.first, let last = visible.last, first.id != last.id {
-                        LabeledContent("Change in account value", value: (last.amount - first.amount).formatted(.currency(code: currency).locale(locale)))
-                            .font(.kea(.subheadline)).monospacedDigit()
-                    }
+                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                                      accessibilityText: "Estimated account value in \(currency) by date")
                 }
                 Picker("Value history range", selection: $range) {
                     ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+                if let first = visible.first, let last = visible.last, first.id != last.id {
+                    LabeledContent("Change in account value", value: (last.amount - first.amount).formatted(.currency(code: currency).locale(locale)))
+                        .font(.kea(.subheadline)).monospacedDigit()
+                }
                 Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
                               : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
